@@ -209,36 +209,99 @@ class AIPS_Job_Repository {
 	}
 
 	/**
-	 * Query job records with filtering and pagination.
+	 * Maximum length of a search term, in characters.
+	 */
+	const SEARCH_MAX_LENGTH = 100;
+
+	/**
+	 * Build the WHERE clause shared by query(), count() and get_status_counts().
 	 *
-	 * @param array $filters (job_type, status, group_name, search)
+	 * Supported filters:
+	 * - `job_type`   string|string[] Exact job type slug(s).
+	 * - `status`     string|string[] Exact status value(s).
+	 * - `group_name` string          Exact group name.
+	 * - `search`     string          Matches a job_id prefix or any part of error_message.
+	 *
+	 * Values are not validated against the registry or the status constants here;
+	 * callers that take user input validate first. An empty string or an array
+	 * with no non-empty values means "no filter" for that key.
+	 *
+	 * @param array $filters Filters.
+	 * @return array{0:string,1:array} SQL fragment (without WHERE) and its prepare() params.
+	 */
+	private function build_where( array $filters ): array {
+		$where  = array( '1=1' );
+		$params = array();
+
+		foreach ( array( 'job_type', 'status' ) as $column ) {
+			$values = isset( $filters[ $column ] ) ? $this->normalize_filter_values( $filters[ $column ] ) : array();
+			if ( empty( $values ) ) {
+				continue;
+			}
+
+			if ( 1 === count( $values ) ) {
+				$where[]  = "{$column} = %s";
+				$params[] = $values[0];
+			} else {
+				$where[] = "{$column} IN (" . implode( ',', array_fill( 0, count( $values ), '%s' ) ) . ')';
+				$params  = array_merge( $params, $values );
+			}
+		}
+
+		if ( isset( $filters['group_name'] ) && is_scalar( $filters['group_name'] ) && '' !== (string) $filters['group_name'] ) {
+			$where[]  = 'group_name = %s';
+			$params[] = (string) $filters['group_name'];
+		}
+
+		$search = isset( $filters['search'] ) && is_scalar( $filters['search'] ) ? trim( (string) $filters['search'] ) : '';
+		if ( '' !== $search ) {
+			$search   = function_exists( 'mb_substr' ) ? mb_substr( $search, 0, self::SEARCH_MAX_LENGTH ) : substr( $search, 0, self::SEARCH_MAX_LENGTH );
+			$escaped  = $this->wpdb->esc_like( $search );
+			$where[]  = '(job_id LIKE %s OR error_message LIKE %s)';
+			$params[] = $escaped . '%';
+			$params[] = '%' . $escaped . '%';
+		}
+
+		return array( implode( ' AND ', $where ), $params );
+	}
+
+	/**
+	 * Normalize a string-or-array filter value into a list of unique non-empty strings.
+	 *
+	 * @param mixed $value Raw filter value.
+	 * @return string[]
+	 */
+	private function normalize_filter_values( $value ): array {
+		$values = is_array( $value ) ? $value : array( $value );
+		$clean  = array();
+
+		foreach ( $values as $item ) {
+			if ( ! is_scalar( $item ) ) {
+				continue;
+			}
+			$item = (string) $item;
+			if ( '' !== $item ) {
+				$clean[ $item ] = $item;
+			}
+		}
+
+		return array_values( $clean );
+	}
+
+	/**
+	 * Query job records with filtering and pagination, newest first.
+	 *
+	 * @param array $filters See build_where() for the supported keys.
 	 * @param int   $limit
 	 * @param int   $offset
 	 * @return AIPS_Job_Record[]
 	 */
 	public function query( array $filters = array(), int $limit = 50, int $offset = 0 ): array {
-		$where  = array( '1=1' );
-		$params = array();
+		list( $where_clause, $params ) = $this->build_where( $filters );
 
-		if ( ! empty( $filters['job_type'] ) ) {
-			$where[]  = 'job_type = %s';
-			$params[] = (string) $filters['job_type'];
-		}
-
-		if ( ! empty( $filters['status'] ) ) {
-			$where[]  = 'status = %s';
-			$params[] = (string) $filters['status'];
-		}
-
-		if ( ! empty( $filters['group_name'] ) ) {
-			$where[]  = 'group_name = %s';
-			$params[] = (string) $filters['group_name'];
-		}
-
-		$where_clause = implode( ' AND ', $where );
-		$query        = "SELECT * FROM {$this->table_name} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d OFFSET %d";
-		$params[]     = $limit;
-		$params[]     = $offset;
+		$query    = "SELECT * FROM {$this->table_name} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d OFFSET %d";
+		$params[] = max( 0, $limit );
+		$params[] = max( 0, $offset );
 
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare( $query, $params ),
@@ -308,30 +371,13 @@ class AIPS_Job_Repository {
 	/**
 	 * Count jobs matching filters.
 	 *
-	 * @param array $filters
+	 * @param array $filters See build_where() for the supported keys.
 	 * @return int
 	 */
 	public function count( array $filters = array() ): int {
-		$where  = array( '1=1' );
-		$params = array();
+		list( $where_clause, $params ) = $this->build_where( $filters );
 
-		if ( ! empty( $filters['job_type'] ) ) {
-			$where[]  = 'job_type = %s';
-			$params[] = (string) $filters['job_type'];
-		}
-
-		if ( ! empty( $filters['status'] ) ) {
-			$where[]  = 'status = %s';
-			$params[] = (string) $filters['status'];
-		}
-
-		if ( ! empty( $filters['group_name'] ) ) {
-			$where[]  = 'group_name = %s';
-			$params[] = (string) $filters['group_name'];
-		}
-
-		$where_clause = implode( ' AND ', $where );
-		$query        = "SELECT COUNT(*) FROM {$this->table_name} WHERE {$where_clause}";
+		$query = "SELECT COUNT(*) FROM {$this->table_name} WHERE {$where_clause}";
 
 		if ( ! empty( $params ) ) {
 			$query = $this->wpdb->prepare( $query, $params );
@@ -361,18 +407,26 @@ class AIPS_Job_Repository {
 	/**
 	 * Return count of jobs grouped by status for given statuses.
 	 *
-	 * @param string[] $statuses
+	 * Any `status` key in $filters is ignored so the counts can power status
+	 * filter pills that respect the other active filters (type, group, search).
+	 *
+	 * @param string[] $statuses Statuses to count; each is returned, zero when absent.
+	 * @param array    $filters  Optional filters, see build_where().
 	 * @return array<string,int>
 	 */
-	public function get_status_counts( array $statuses = array( 'pending', 'running', 'failed' ) ): array {
-		$counts = array_fill_keys( $statuses, 0 );
+	public function get_status_counts( array $statuses = array( 'pending', 'running', 'failed' ), array $filters = array() ): array {
+		$statuses = $this->normalize_filter_values( $statuses );
+		$counts   = array_fill_keys( $statuses, 0 );
 		if ( empty( $statuses ) ) {
 			return $counts;
 		}
 
+		unset( $filters['status'] );
+		list( $where_clause, $params ) = $this->build_where( $filters );
+
 		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
-		$sql          = "SELECT status, COUNT(*) as cnt FROM {$this->table_name} WHERE status IN ($placeholders) GROUP BY status";
-		$rows         = $this->wpdb->get_results( $this->wpdb->prepare( $sql, $statuses ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$sql          = "SELECT status, COUNT(*) as cnt FROM {$this->table_name} WHERE {$where_clause} AND status IN ($placeholders) GROUP BY status";
+		$rows         = $this->wpdb->get_results( $this->wpdb->prepare( $sql, array_merge( $params, $statuses ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( is_array( $rows ) ) {
 			foreach ( $rows as $row ) {
