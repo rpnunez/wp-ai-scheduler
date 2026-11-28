@@ -200,7 +200,7 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertSame( 'idle', $cancelled['status'] );
 	}
 
-	public function test_heartbeat_active_count_not_double_counted_and_recent_runs_zeroes_non_ai() {
+	public function test_heartbeat_active_count_not_double_counted_and_recompute_estimate_has_no_ai_calls() {
 		$this->job_manager->dispatch(
 			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
 			array( 'author_id' => 0 ),
@@ -209,24 +209,6 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 
 		$payload = $this->controller->get_heartbeat_payload();
 		$this->assertSame( 1, $payload['active_count'], 'Single active unified job must not be double-counted across snapshots and jobs' );
-
-		$cpu_job_id = wp_generate_uuid4();
-		$this->job_repo->insert( array(
-			'job_id'      => $cpu_job_id,
-			'job_type'    => AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
-			'group_name'  => AIPS_Job_Registry::GROUP_INDEXER,
-			'status'      => AIPS_Job_Record::STATUS_COMPLETED,
-			'total'       => 8,
-			'processed'   => 8,
-			'finished_at' => time(),
-			'created_at'  => time() + 10,
-			'updated_at'  => time() + 10,
-		) );
-
-		$runs = $this->controller->get_recent_runs( 5 );
-		$this->assertNotEmpty( $runs );
-		$this->assertSame( $cpu_job_id, $runs[0]->id );
-		$this->assertSame( 0, $runs[0]->ai_calls_used, 'CPU-only relationships_recompute job must report 0 AI calls used' );
 
 		$estimate = $this->controller->get_estimate( AIPS_Relationships_Recompute_Service::KEY, array( 'mode' => 'missing' ) );
 		$this->assertSame( 0, $estimate['ai_calls'] );

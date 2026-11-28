@@ -1277,42 +1277,6 @@ class AIPS_Background_Processes_Controller {
 		return $response;
 	}
 
-	/**
-	 * Recent background runs for the diagnostics tab.
-	 *
-	 * @param int $limit
-	 * @return object[]
-	 */
-	public function get_recent_runs( int $limit = 15 ): array {
-		$jobs         = $this->job_repo->query( array(), $limit );
-		$runs         = array();
-		$non_ai_types = array(
-			AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
-			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
-			AIPS_Link_Index_Service::BACKFILL_JOB_TYPE,
-			AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH,
-			'review_publish',
-		);
-
-		foreach ( $jobs as $job ) {
-			$uses_ai = ! in_array( $job->get_job_type(), $non_ai_types, true );
-			$runs[]  = (object) array(
-				'id'            => $job->get_job_id(),
-				'process_key'   => $job->get_job_type(),
-				'status'        => $job->get_status(),
-				'started_at'    => $job->get_created_at(),
-				'finished_at'   => $job->get_finished_at(),
-				'processed'     => $job->get_processed(),
-				'total'         => $job->get_total(),
-				'failed'        => $job->get_failed(),
-				'ai_calls_used' => $uses_ai ? $job->get_processed() : 0,
-				'message'       => $job->get_error_message() ? $job->get_error_message() : '',
-			);
-		}
-
-		return $runs;
-	}
-
 	// -------------------------------------------------------------------------
 	// AJAX Endpoints
 	// -------------------------------------------------------------------------

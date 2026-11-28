@@ -172,7 +172,7 @@ class AIPS_Diagnostics_Controller {
 		$tabs['background-processes'] = array(
 			'label'       => __('Background Processes', 'ai-post-scheduler'),
 			'icon'        => 'dashicons-update',
-			'description' => __('Indexing & other long-running jobs', 'ai-post-scheduler'),
+			'description' => __('Processes and the jobs they run', 'ai-post-scheduler'),
 		);
 
 		$tabs['stress-test'] = array(
