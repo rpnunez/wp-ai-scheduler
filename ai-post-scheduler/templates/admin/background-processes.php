@@ -200,8 +200,7 @@ if (!defined('ABSPATH')) {
 	</div>
 
 	<div id="aips-job-detail-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-job-detail-title">
-		<div class="aips-modal-backdrop"></div>
-		<div class="aips-modal-dialog aips-modal-lg">
+		<div class="aips-modal-content aips-modal-large">
 			<div class="aips-modal-header">
 				<h2 id="aips-job-detail-title" class="aips-modal-title"><?php esc_html_e('Job details', 'ai-post-scheduler'); ?></h2>
 				<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close', 'ai-post-scheduler'); ?>">&times;</button>
@@ -245,7 +244,7 @@ if (!defined('ABSPATH')) {
 			<div class="aips-bg-actions">
 				<button type="button" class="aips-btn aips-btn-ghost aips-btn-sm" data-aips-job-action="details"><?php esc_html_e('Details', 'ai-post-scheduler'); ?></button>
 				<button type="button" class="aips-btn aips-btn-primary aips-btn-sm" data-aips-job-action="retry" {{retry_hidden}}><?php esc_html_e('Retry', 'ai-post-scheduler'); ?></button>
-				<button type="button" class="aips-btn aips-btn-ghost aips-btn-danger aips-btn-sm" data-aips-job-action="cancel" {{cancel_hidden}}><?php esc_html_e('Cancel', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-ghost aips-btn-danger aips-btn-sm" data-aips-job-action="cancel" {{cancel_hidden}}><?php esc_html_e('Stop', 'ai-post-scheduler'); ?></button>
 				<span class="aips-jobs-readonly" title="{{read_only_reason}}" {{readonly_hidden}}><?php esc_html_e('Read-only', 'ai-post-scheduler'); ?></span>
 			</div>
 		</td>

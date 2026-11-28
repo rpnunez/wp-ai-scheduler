@@ -250,6 +250,39 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 	}
 
+	public function test_failing_slice_does_not_revive_a_job_cancelled_mid_slice() {
+		$manager_ref = null;
+		add_filter(
+			'aips_registered_jobs',
+			function( $defs ) use ( &$manager_ref ) {
+				$defs['mock_cancel_then_fail_job'] = array(
+					'label'             => 'Mock Cancel Then Fail Job',
+					'hook'              => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'max_retries'       => 3,
+					'retry_backoff_sec' => 30,
+					'handler'           => function( AIPS_Job_Context $context ) use ( &$manager_ref ) {
+						// An admin stops the job while this slice is still running...
+						$manager_ref->cancel( $context->get_job_id() );
+						// ...and then the slice fails.
+						throw new RuntimeException( 'Provider timeout' );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$manager_ref   = $this->manager;
+		$job_id        = $this->manager->dispatch( 'mock_cancel_then_fail_job' );
+
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_cancelled(), 'A failing slice must not overwrite an admin cancel.' );
+		$this->assertSame( 0, $record->get_attempts() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
 	public function test_dispatch_sync_executes_immediately() {
 		add_filter(
 			'aips_registered_jobs',

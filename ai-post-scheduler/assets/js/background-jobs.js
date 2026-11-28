@@ -303,9 +303,9 @@
 				} else {
 					self.renderMessage((response && response.data && response.data.message) || L10n.loadFailed);
 				}
-			}).fail(function () {
+			}).fail(function (xhr) {
 				if (seq === self.requestSeq) {
-					self.renderMessage(L10n.loadFailed);
+					self.renderMessage(self.errorMessage(xhr, L10n.loadFailed));
 				}
 			}).always(function () {
 				if (seq === self.requestSeq) {
@@ -475,7 +475,11 @@
 		/**
 		 * Patch visible rows from the Heartbeat's open jobs, and re-fetch when
 		 * the set of open jobs changed (a job started, finished, failed, was
-		 * paused or cancelled).
+		 * paused or stopped).
+		 *
+		 * The key is job IDs only: a working job flips between pending and
+		 * running on every slice, and those flips are patched in place rather
+		 * than re-rendering the page (which would also drop keyboard focus).
 		 *
 		 * @param {Array} openJobs Raw job records (AIPS_Job_Record::to_array()).
 		 */
@@ -487,7 +491,7 @@
 				if (!raw || !raw.job_id) {
 					return;
 				}
-				ids.push(raw.job_id + ':' + raw.status);
+				ids.push(String(raw.job_id));
 				self.patchRow(raw);
 			});
 
@@ -501,7 +505,10 @@
 		},
 
 		/**
-		 * Update progress cells of a visible row in place.
+		 * Update the status and progress cells of a visible row in place.
+		 *
+		 * Only open statuses arrive here (pending / running), and both allow the
+		 * same actions, so the action buttons do not change.
 		 *
 		 * @param {Object} raw Raw job record.
 		 */
@@ -514,8 +521,12 @@
 			var total   = Number(raw.total || 0);
 			var handled = Number(raw.processed || 0) + Number(raw.failed || 0);
 			var percent = total > 0 ? Math.min(100, Math.round(handled / total * 100)) : 0;
+			var labels  = L10n.statusLabels || {};
+			var status  = raw.status ? String(raw.status) : row.status;
 
 			$.extend(row, {
+				status: status,
+				status_label: labels[status] || status,
 				processed: Number(raw.processed || 0),
 				total: total,
 				failed: Number(raw.failed || 0),
@@ -531,6 +542,8 @@
 			}
 
 			var view = this.rowView(row);
+			$tr.attr('data-aips-job-status', row.status).toggleClass('aips-bg-active', row.status === 'running');
+			$tr.find('[data-aips-job-field="status_label"]').text(row.status_label);
 			$tr.find('[data-aips-job-field="progress_text"]').text(view.progress_text);
 			$tr.find('[data-aips-job-field="failed_text"]').text(view.failed_text).prop('hidden', !row.failed);
 			$tr.find('[data-aips-job-field="attempts_text"]').text(view.attempts_text);
@@ -576,12 +589,12 @@
 			}
 
 			AIPS.Utilities.confirm(
-				L10n.confirmCancel || 'Cancel this job? Work already done is kept, but the job will not continue.',
-				L10n.cancelHeading || 'Cancel job',
+				L10n.confirmCancel || 'Stop this job? Work already done is kept, but the job will not continue.',
+				L10n.cancelHeading || 'Stop job',
 				[
-					{ label: L10n.keepJob || 'Keep job', className: 'aips-btn aips-btn-secondary' },
+					{ label: L10n.keepJob || 'Keep running', className: 'aips-btn aips-btn-secondary' },
 					{
-						label: L10n.cancelJob || 'Cancel job',
+						label: L10n.cancelJob || 'Stop job',
 						className: 'aips-btn aips-btn-danger-solid',
 						action: function () {
 							self.runAction('aips_jobs_cancel', jobId, $btn);
@@ -612,8 +625,8 @@
 					self.toast((response && response.data && response.data.message) || L10n.requestFailed, 'error');
 				}
 				self.fetch();
-			}).fail(function () {
-				self.toast(L10n.requestFailed, 'error');
+			}).fail(function (xhr) {
+				self.toast(self.errorMessage(xhr, L10n.requestFailed), 'error');
 			});
 
 			this.lock($btn, request);
@@ -651,30 +664,91 @@
 
 				self.$modal.find('[data-aips-job-detail-body]').html(AIPS.Templates.render('aips-tmpl-job-detail', view));
 				self.$modal.show();
+				self.watchModalClose($btn);
 				self.$modal.find('.aips-modal-close').first().trigger('focus');
-			}).fail(function () {
-				self.toast(L10n.requestFailed, 'error');
+			}).fail(function (xhr) {
+				self.toast(self.errorMessage(xhr, L10n.requestFailed), 'error');
 			});
 
 			this.lock($btn, request);
 		},
 
 		/**
+		 * Return focus to the button that opened the detail modal once the shared
+		 * modal handlers (close button, overlay click, Escape) hide it.
+		 *
+		 * @param {jQuery} $trigger Button that opened the modal.
+		 */
+		watchModalClose: function ($trigger) {
+			var self = this;
+			var ns   = '.aipsJobDetail';
+
+			$(document).off(ns).on('click' + ns + ' keydown' + ns, function () {
+				// The shared handlers run in the same event; check once they are done.
+				setTimeout(function () {
+					if (self.$modal.is(':visible')) {
+						return;
+					}
+					$(document).off(ns);
+
+					var jobId = $trigger.closest('[data-aips-job-id]').attr('data-aips-job-id');
+					var $target = $trigger.closest('body').length ? $trigger : self.$body.find('tr').filter(function () {
+						return $(this).attr('data-aips-job-id') === jobId;
+					}).find('[data-aips-job-action="details"]');
+
+					$target.first().trigger('focus');
+				}, 0);
+			});
+		},
+
+		/**
 		 * @param {string} text Text to copy.
 		 */
 		copy: function (text) {
-			var self = this;
+			var self   = this;
+			var report = function (ok) {
+				self.toast(
+					ok ? (L10n.copied || 'Job ID copied.') : (L10n.copyFailed || 'Could not copy. Select the ID and copy it manually.'),
+					ok ? 'success' : 'error'
+				);
+			};
 
-			if (navigator.clipboard && navigator.clipboard.writeText) {
+			if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
 				navigator.clipboard.writeText(text).then(function () {
-					self.toast(L10n.copied || 'Job ID copied.', 'success');
+					report(true);
 				}, function () {
-					self.toast(L10n.copyFailed || 'Could not copy. Select the ID and copy it manually.', 'error');
+					report(self.copyWithSelection(text));
 				});
 				return;
 			}
 
-			this.toast(L10n.copyFailed || 'Could not copy. Select the ID and copy it manually.', 'error');
+			// Plain-HTTP admin sites have no Clipboard API: copy through a temporary selection.
+			report(this.copyWithSelection(text));
+		},
+
+		/**
+		 * Legacy copy through a temporary, off-screen textarea.
+		 *
+		 * @param {string} text Text to copy.
+		 * @return {boolean} Whether the browser reported success.
+		 */
+		copyWithSelection: function (text) {
+			var $area = $('<textarea readonly aria-hidden="true"></textarea>')
+				.val(text)
+				.css({ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0 });
+			var ok = false;
+
+			$('body').append($area);
+			$area.trigger('select');
+
+			try {
+				ok = document.execCommand('copy');
+			} catch (err) {
+				ok = false;
+			}
+
+			$area.remove();
+			return !!ok;
 		},
 
 		// ---------------------------------------------------------------------
@@ -695,6 +769,24 @@
 				var value = position ? args[parseInt(position, 10) - 1] : args[index++];
 				return value === undefined ? '' : String(value);
 			});
+		},
+
+		/**
+		 * Message for a failed request. Error responses with an HTTP error status
+		 * (expired nonce 403, invalid request 400) still carry a JSON message.
+		 *
+		 * @param {jqXHR}  xhr      Failed request.
+		 * @param {string} fallback Message when the body has none.
+		 * @return {string}
+		 */
+		errorMessage: function (xhr, fallback) {
+			var data = xhr && xhr.responseJSON && xhr.responseJSON.data;
+
+			if (data && data.code === 'invalid_nonce') {
+				return L10n.sessionExpired || 'Your session has expired. Reload the page and try again.';
+			}
+
+			return (data && data.message) || fallback || '';
 		},
 
 		/**

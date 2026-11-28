@@ -527,6 +527,17 @@ class AIPS_Job_Manager {
 	 * Handle failure with retry backoff policy.
 	 */
 	private function handle_tick_failure( string $job_id, AIPS_Job_Record $record, AIPS_Job_Type $type_spec, Throwable $exception ): void {
+		// An admin may have stopped or paused the job while this slice ran. Their
+		// decision wins: do not reschedule or overwrite the status.
+		$latest = $this->repository->find( $job_id );
+		if ( $latest && ( $latest->is_cancelled() || $latest->is_paused() ) ) {
+			$this->logger->log(
+				sprintf( 'Job %s slice failed after it was %s; leaving it as is: %s', $job_id, $latest->get_status(), $exception->getMessage() ),
+				'warning'
+			);
+			return;
+		}
+
 		$attempts    = $record->get_attempts() + 1;
 		$max_retries = $record->get_max_retries();
 		$error_msg   = $exception->getMessage();

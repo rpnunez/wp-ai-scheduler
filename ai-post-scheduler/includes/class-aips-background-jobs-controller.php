@@ -117,7 +117,7 @@ class AIPS_Background_Jobs_Controller {
 			AIPS_Job_Record::STATUS_PAUSED    => __( 'Paused', 'ai-post-scheduler' ),
 			AIPS_Job_Record::STATUS_FAILED    => __( 'Failed', 'ai-post-scheduler' ),
 			AIPS_Job_Record::STATUS_COMPLETED => __( 'Completed', 'ai-post-scheduler' ),
-			AIPS_Job_Record::STATUS_CANCELLED => __( 'Cancelled', 'ai-post-scheduler' ),
+			AIPS_Job_Record::STATUS_CANCELLED => __( 'Stopped', 'ai-post-scheduler' ),
 		);
 	}
 
@@ -532,11 +532,11 @@ class AIPS_Background_Jobs_Controller {
 		}
 
 		if ( ! in_array( $job->get_status(), self::get_open_statuses(), true ) ) {
-			return new WP_Error( 'aips_job_cannot_cancel', __( 'Only pending, running or paused jobs can be cancelled.', 'ai-post-scheduler' ) );
+			return new WP_Error( 'aips_job_cannot_cancel', __( 'Only pending, running or paused jobs can be stopped.', 'ai-post-scheduler' ) );
 		}
 
 		if ( ! $this->job_manager->cancel( $job->get_job_id() ) ) {
-			return new WP_Error( 'aips_job_cancel_failed', __( 'The job could not be cancelled. It may have finished in the meantime.', 'ai-post-scheduler' ) );
+			return new WP_Error( 'aips_job_cancel_failed', __( 'The job could not be stopped. It may have finished in the meantime.', 'ai-post-scheduler' ) );
 		}
 
 		return $this->after_action( $job->get_job_id() );
@@ -672,7 +672,7 @@ class AIPS_Background_Jobs_Controller {
 	public function ajax_cancel() {
 		$this->verify_request();
 
-		$this->respond( $this->cancel_job( $this->get_job_id_from_request() ), __( 'Job cancelled.', 'ai-post-scheduler' ) );
+		$this->respond( $this->cancel_job( $this->get_job_id_from_request() ), __( 'Job stopped.', 'ai-post-scheduler' ) );
 	}
 
 	/**
