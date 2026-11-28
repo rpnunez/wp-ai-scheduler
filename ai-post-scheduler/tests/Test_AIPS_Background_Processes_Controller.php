@@ -68,6 +68,38 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertSame( 'a', $filtered[0]['key'] );
 	}
 
+	public function test_process_directory_maps_processes_to_job_types() {
+		$directory = $this->controller->get_process_directory();
+		$snapshots = $this->controller->get_snapshots();
+
+		// Same processes, same labels as the snapshot table.
+		$this->assertSame( wp_list_pluck( $snapshots, 'label', 'key' ), wp_list_pluck( $directory, 'label' ) );
+
+		$this->assertSame( array(), $directory['content_indexer_queue']['job_types'] );
+		$this->assertContains( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, $directory['link_index_scan']['job_types'] );
+		$this->assertSame( array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ), $directory['author_topic_embeddings']['job_types'] );
+		$this->assertSame(
+			AIPS_Background_Processes_Controller::get_bulk_generation_job_types(),
+			$directory['bulk_generation']['job_types']
+		);
+	}
+
+	public function test_bulk_generation_job_types_are_filterable_and_sanitized() {
+		$filter = function ( $types ) {
+			$types[] = 'Custom Bulk Type';
+			$types[] = 'bulk_post_generation';
+			return $types;
+		};
+		add_filter( 'aips_bulk_generation_job_types', $filter );
+
+		$types = AIPS_Background_Processes_Controller::get_bulk_generation_job_types();
+
+		remove_filter( 'aips_bulk_generation_job_types', $filter );
+
+		$this->assertContains( 'custombulktype', $types );
+		$this->assertSame( count( $types ), count( array_unique( $types ) ) );
+	}
+
 	public function test_heartbeat_payload_structure() {
 		$payload = $this->controller->get_heartbeat_payload();
 

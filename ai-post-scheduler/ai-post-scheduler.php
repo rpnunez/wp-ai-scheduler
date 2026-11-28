@@ -588,6 +588,11 @@ final class AI_Post_Scheduler {
             return new AIPS_Background_Processes_Controller();
         });
 
+        // Jobs panel on Diagnostics → Background Processes (list, details, cancel, retry)
+        $container->singleton(AIPS_Background_Jobs_Controller::class, function( $container ) {
+            return new AIPS_Background_Jobs_Controller();
+        });
+
         // Register the link index (actual <a href> links in post content)
         $container->singleton(AIPS_Link_Index_Repository::class, function( $container ) {
             return new AIPS_Link_Index_Repository();
