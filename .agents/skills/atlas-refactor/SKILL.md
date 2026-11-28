@@ -1,6 +1,6 @@
 ---
 name: atlas-refactor
-description: Find and rank architectural and code-quality refactor opportunities in wp-ai-scheduler (oversized functions, singleton/new coupling, interface hygiene, magic option strings, god objects and $wpdb leaks, missing DocBlocks, dead code and naming) using measured signals, then optionally apply ONE small backward-compatible refactor with tests, a journal entry, and an Atlas PR. Supports read-only scan, interactive refactor, and unattended scheduled (Jules) runs.
+description: Find and rank architectural and code-quality refactor opportunities in wp-ai-scheduler (oversized functions, singleton/new coupling, interface hygiene, magic option strings, god objects and $wpdb leaks, missing DocBlocks, dead code and naming) using measured signals, then optionally apply ONE small backward-compatible refactor with tests, a journal entry, and an Atlas PR. Supports read-only scan, interactive refactor, unattended scheduled (Jules) runs, and a propose report for Ask First work.
 ---
 
 # Atlas Refactor (v4.2)
@@ -24,9 +24,9 @@ Mode differences that matter:
 
 - **`propose`:** same research as `scan`, but the output is a design for an Ask First (or user-named) target. Write `.artifacts/atlas/YYYY-MM-DD-propose.md` from `resources/propose-template.md`. Make no code changes. Optionally say that `feature-slicing` can turn the proposal into slices; do not run that skill unless the user asks.
 - In `scheduled` mode, Ask First targets are still skipped (nobody can approve). `propose` is how a human captures them instead of losing them.
-- **Lens**: `scheduled` uses the weekday rotation. `scan` and `refactor` use the lens or target the user named, else the weekday lens.
+- **Lens**: `scheduled` uses the weekday rotation. `scan`, `propose`, and `refactor` use the lens or target the user named, else the weekday lens.
 - **Capacity (Phase 0.5):** open Atlas PR count is **advisory**, not a hard stop.
-  - `scan` and `refactor` always continue. List open Atlas PRs and note the count.
+  - `scan`, `propose`, and `refactor` always continue. List open Atlas PRs and note the count.
   - `scheduled` uses a **soft cap**: if open Atlas PRs ≥ limit, no-op with "No-op: scheduled capacity reached" unless the invocation set an override. Default limit is `3`. Override with env `ATLAS_MAX_OPEN_PRS` (integer; `0` = unlimited) or a plain argument `capacity=N` / `unlimited`.
   - An explicit target (`path::Symbol` or a path under `ai-post-scheduler/`) **ignores the cap** in every mode. CLAIMED, CONTESTED, and "file already in an open PR" still skip that target.
 - **Commit, push, PR**: in `refactor` mode only when the user asks for them. `scheduled` mode always ends in a PR or a no-op report.
@@ -49,7 +49,7 @@ Mode differences that matter:
 5. **Capacity:** count open Atlas PRs from step 2.
    - Always print the list and the count in the final report.
    - Resolve limit: argument `capacity=N` or `unlimited` wins; else `ATLAS_MAX_OPEN_PRS`; else `3`.
-   - `scan` / `refactor`: never stop because of this count.
+   - `scan` / `propose` / `refactor`: never stop because of this count.
    - `scheduled`: if limit > 0 and count ≥ limit and the user did not name an explicit target, STOP with "No-op: scheduled capacity reached" and list the PRs. Do not open another PR.
    - Never treat capacity as permission to touch CLAIMED/CONTESTED files.
 6. **Read memory** from `main`, not your working tree: `git ls-tree --name-only origin/main .build/atlas/` and `MSYS_NO_PATHCONV=1 git show origin/main:.build/atlas/<entry>.md` for entries from the last 30 days, plus the legacy `.build/atlas-journal.md` (`MSYS_NO_PATHCONV=1 git show origin/main:.build/atlas-journal.md`, read-only; skim its tail). The `MSYS_NO_PATHCONV=1` prefix is harmless elsewhere; on Git for Windows (Git Bash) it is required, because without it the `rev:path` argument is rewritten as a Windows path and `git show` fails with "ambiguous argument". For each open Atlas PR, read any `.build/atlas/*.md` it adds (from its files list). Never edit or delete existing entries.
@@ -86,7 +86,7 @@ Test-coverage gaps belong to Vera; do not open tests-only PRs.
    - `scheduled`: skip and record "needs human decision".
    - `scan`: list them in the scan report.
    - `propose`: write the propose report for the highest-ranked Ask First candidate (or the named target) and stop. If none, no-op with why.
-5. Take the highest-ranked remaining candidate. If none qualifies for the lens, try the next lens in the table. If none qualifies at all: **No-op, report why, open no PR.**
+5. Take the highest-ranked remaining candidate. If none qualifies for the lens, try the next lens in the table. If none qualifies at all: **No-op, report why, open no PR.** `propose` does not continue to step 5; it stops per step 4 and the propose mode output section.
 
 ### `scan` mode output
 
