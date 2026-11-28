@@ -18,10 +18,12 @@ Pick the mode from the invocation; when no argument is given, use `scan` if a hu
 | `scan` | `atlas-refactor scan [lens\|all]` | 0 (steps 1–4, 6), 1, 2 → report | No | No |
 | `refactor` | `atlas-refactor refactor [lens\|path::Symbol]` | 0–5, then stop | Yes, one target | Only if the user asks |
 | `scheduled` | `atlas-refactor scheduled` (Jules / cron) | 0–6 | Yes, one target | Yes |
+| `propose` | `atlas-refactor propose [lens\|path::Symbol]` | 0 (steps 1–4, 6), 1, 2 → propose report | No | No |
 
 Mode differences that matter:
 
-- **Ask First items** (Phase 2.4): in `refactor` mode, ask the user and wait; in `scheduled` mode, skip and record "needs human decision" (nobody is there to answer). In `scan` mode, list them in the report.
+- **`propose`:** same research as `scan`, but the output is a design for an Ask First (or user-named) target. Write `.artifacts/atlas/YYYY-MM-DD-propose.md` from `resources/propose-template.md`. Make no code changes. Optionally say that `feature-slicing` can turn the proposal into slices; do not run that skill unless the user asks.
+- In `scheduled` mode, Ask First targets are still skipped (nobody can approve). `propose` is how a human captures them instead of losing them.
 - **Lens**: `scheduled` uses the weekday rotation. `scan` and `refactor` use the lens or target the user named, else the weekday lens.
 - **Capacity (Phase 0.5):** open Atlas PR count is **advisory**, not a hard stop.
   - `scan` and `refactor` always continue. List open Atlas PRs and note the count.
@@ -79,12 +81,20 @@ Test-coverage gaps belong to Vera; do not open tests-only PRs.
    Treat the numbers as ranking signals, not verdicts. Known blind spots: dynamic calls (`call_user_func`, hook callbacks built from strings, `$this->$method()`) can make a used private method look dead; `$wpdb` in `AIPS_DB_Manager`/`AIPS_DB_Migrations`/cache drivers/job stores is often intentional; magic numbers are not measured (use `rg`); duplicate logic is not measured (compare candidate functions by hand).
 2. **Verify the top candidates by reading them.** Confirm the problem is real and that the fix fits Phase 3's constraints before ranking it first. Check callers with `rg` (including `tests/` and `templates/`).
 3. **Exclude** any candidate that is in the CLAIMED or CONTESTED set, shares a file with any open PR, or was refactored by Atlas in the last 30 days (per `.build/atlas/`), unless an entry explicitly lists a follow-up.
-4. **Skip Ask First targets**: anything that needs a brand-new architectural pattern or layer, a split into more than 3 files, a DB schema change, or a change to provider adapters' contracts (`includes/providers/`, `AIPS_AI_Provider_Interface`). Mode decides what happens (see Modes). Never proceed on a guess.
+4. **Ask First targets** (new architectural pattern or layer, split into more than 3 files, DB schema change, provider adapter contract change):
+   - `refactor`: ask the user and wait; never guess.
+   - `scheduled`: skip and record "needs human decision".
+   - `scan`: list them in the scan report.
+   - `propose`: write the propose report for the highest-ranked Ask First candidate (or the named target) and stop. If none, no-op with why.
 5. Take the highest-ranked remaining candidate. If none qualifies for the lens, try the next lens in the table. If none qualifies at all: **No-op, report why, open no PR.**
 
 ### `scan` mode output
 
 Stop after step 5 and write `.artifacts/atlas/YYYY-MM-DD-scan.md` (gitignored; never commit it) with, per lens scanned: the top candidates with their measurement, a one-line diagnosis for each one you verified by reading, the recommended technique, an S/M/L effort estimate, and the exclusions (CLAIMED, CONTESTED, Ask First) with reasons. End with the single recommended next target. Make no code changes; `git status` must be clean of tracked changes.
+
+### `propose` mode output
+
+Stop after the Ask First handling in step 4 (highest-ranked Ask First candidate, or the user-named target) and write `.artifacts/atlas/YYYY-MM-DD-propose.md` from [`resources/propose-template.md`](resources/propose-template.md) (gitignored; never commit it). Make no code changes; `git status` must be clean of tracked changes. No journal entry.
 
 ## Phase 3: Refactor (small and incremental)
 
@@ -142,4 +152,4 @@ Create `.build/atlas/YYYY-MM-DD-<target-slug>.md`:
 
 ## Final report (every mode)
 
-State the mode and lens, the target (or "No-op" and why), the top measurements, exclusions with reasons, Ask First items needing a human decision, exactly which tests ran with results, containers started/stopped, and the PR link or the scan report path.
+State the mode and lens, the target (or "No-op" and why), the top measurements, exclusions with reasons, Ask First items needing a human decision, exactly which tests ran with results, containers started/stopped, and the PR link, the scan report path, or the propose report path.
