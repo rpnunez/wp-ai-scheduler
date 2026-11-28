@@ -287,6 +287,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$row = $this->controller->format_job( $this->repository->find( $job_id ) );
 
 		$this->assertFalse( $row['is_managed'] );
+		$this->assertSame( 'Link index backfill', $row['type_label'] );
 		$this->assertFalse( $row['can_cancel'] );
 		$this->assertFalse( $row['can_retry'] );
 		$this->assertSame( 'link_index_scan', $row['process_key'] );
@@ -326,6 +327,15 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$this->assertSame( array( 'schedule_id' => 7 ), json_decode( $job['payload_json'], true ) );
 		$this->assertSame( array( 'post_id' => 42 ), json_decode( $job['result_json'], true ) );
 		$this->assertFalse( $job['payload_truncated'] );
+	}
+
+	public function test_get_returns_empty_string_for_empty_payload_and_result() {
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_PENDING );
+
+		$details = $this->controller->get_job_details( $job_id );
+
+		$this->assertSame( '', $details['payload_json'] );
+		$this->assertSame( '', $details['result_json'] );
 	}
 
 	public function test_get_truncates_huge_payload() {

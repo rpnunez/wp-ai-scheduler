@@ -209,7 +209,7 @@ class AIPS_Admin_Assets {
 		}
 
 		if ($this->is_diagnostics_tab($page, 'background-processes')) {
-			AIPS_Background_Process_Assets::enqueue();
+			AIPS_Background_Process_Assets::enqueue_jobs();
 		}
 
 		if (self::PAGE_STATUS === $page || $this->hook_contains($hook, self::PAGE_STATUS) || $this->is_diagnostics_tab($page, 'status') || $this->is_diagnostics_tab($page, 'system-info') || $this->is_diagnostics_tab($page, 'health') || $this->is_diagnostics_tab($page, 'operations')) {

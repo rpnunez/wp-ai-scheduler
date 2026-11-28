@@ -395,7 +395,8 @@ class AIPS_Background_Jobs_Controller {
 	}
 
 	/**
-	 * Human label for a job type: the registry label, else the slug.
+	 * Human label for a job type: the registry label, else the slug made readable
+	 * ("link_index_backfill" → "Link index backfill").
 	 *
 	 * @param string $type Job type slug.
 	 * @return string
@@ -406,7 +407,9 @@ class AIPS_Background_Jobs_Controller {
 			return $spec->get_label();
 		}
 
-		return $type;
+		$readable = trim( str_replace( array( '_', '-' ), ' ', $type ) );
+
+		return '' !== $readable ? ucfirst( $readable ) : $type;
 	}
 
 	/**
@@ -458,12 +461,16 @@ class AIPS_Background_Jobs_Controller {
 	}
 
 	/**
-	 * Pretty-printed JSON, truncated above DETAIL_JSON_MAX_BYTES.
+	 * Pretty-printed JSON, truncated above DETAIL_JSON_MAX_BYTES; '' for empty data.
 	 *
 	 * @param array $data Data.
 	 * @return array{json:string,truncated:bool}
 	 */
 	private function encode_json_for_display( array $data ): array {
+		if ( empty( $data ) ) {
+			return array( 'json' => '', 'truncated' => false );
+		}
+
 		$json = (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 
 		if ( strlen( $json ) <= self::DETAIL_JSON_MAX_BYTES ) {
