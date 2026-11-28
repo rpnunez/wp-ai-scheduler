@@ -24,7 +24,10 @@ class AIPS_System_Diagnostics_Service {
 	private $history_repository;
 
 	/**
-	 * @var AIPS_Bulk_Batch_Job_Store|null
+	 * Optional leftover store from callers that still inject a cleanup helper.
+	 * Unified jobs are cleaned via AIPS_Job_Manager::cleanup_finished_jobs().
+	 *
+	 * @var object|null
 	 */
 	private $bulk_batch_job_store;
 
@@ -74,9 +77,7 @@ class AIPS_System_Diagnostics_Service {
 			? $container->make(AIPS_History_Repository::class)
 			: new AIPS_History_Repository());
 
-		$this->bulk_batch_job_store = $bulk_batch_job_store ?: ($container->has(AIPS_Bulk_Batch_Job_Store::class)
-			? $container->make(AIPS_Bulk_Batch_Job_Store::class)
-			: (class_exists('AIPS_Bulk_Batch_Job_Store') ? new AIPS_Bulk_Batch_Job_Store() : null));
+		$this->bulk_batch_job_store = $bulk_batch_job_store;
 
 		$this->resilience_service = $resilience_service ?: ($container->has(AIPS_Resilience_Service::class)
 			? $container->make(AIPS_Resilience_Service::class)
@@ -372,13 +373,14 @@ class AIPS_System_Diagnostics_Service {
 	 */
 	public function reschedule_missed_cron() {
 		$cron_events    = AI_Post_Scheduler::get_cron_events();
+		$cron_manager   = AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class);
 		$rescheduled    = 0;
 		$base_timestamp = AIPS_DateTime::now()->timestamp() + MINUTE_IN_SECONDS;
 
 		foreach ($cron_events as $hook => $config) {
 			$schedule = isset($config['schedule']) ? $config['schedule'] : 'hourly';
-			wp_unschedule_hook($hook);
-			if (wp_schedule_event($base_timestamp, $schedule, $hook) !== false) {
+			$cron_manager->unschedule_all_for_hook($hook);
+			if ($cron_manager->schedule_recurring($hook, $schedule, $base_timestamp)) {
 				$rescheduled++;
 			}
 		}
@@ -395,13 +397,16 @@ class AIPS_System_Diagnostics_Service {
 	 * @return array
 	 */
 	public function retry_failed_slices() {
-		$scheduled = 0;
-		$now       = AIPS_DateTime::now()->timestamp();
+		$scheduled    = 0;
+		$now          = AIPS_DateTime::now()->timestamp();
+		$cron_manager = AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class);
 
-		if (wp_schedule_single_event($now, 'aips_retry_failed_author_slices_topics')) {
+		// dedupe=false: preserve WP-Cron's own 10-minute duplicate guard and the
+		// historic "count only when a new event was queued" semantics.
+		if ($cron_manager->schedule_single('aips_retry_failed_author_slices_topics', $now, array(), false)) {
 			$scheduled++;
 		}
-		if (wp_schedule_single_event($now, 'aips_retry_failed_author_slices_posts')) {
+		if ($cron_manager->schedule_single('aips_retry_failed_author_slices_posts', $now, array(), false)) {
 			$scheduled++;
 		}
 
@@ -457,8 +462,10 @@ class AIPS_System_Diagnostics_Service {
 	public function cleanup_stale_jobs_cache() {
 		$deleted = 0;
 
-		if ($this->bulk_batch_job_store) {
+		if ($this->bulk_batch_job_store && method_exists($this->bulk_batch_job_store, 'cleanup_old_jobs')) {
 			$deleted = $this->bulk_batch_job_store->cleanup_old_jobs();
+		} else {
+			$deleted = AIPS_Container::get_instance()->get_job_manager()->cleanup_finished_jobs( 7 * DAY_IN_SECONDS );
 		}
 
 		$cache_flushed = false;
@@ -630,19 +637,16 @@ class AIPS_System_Diagnostics_Service {
 			$removed_options++;
 		}
 
-		$unscheduled_events = 0;
+		$container          = AIPS_Container::get_instance();
+		$cron_manager       = $container->has(AIPS_Cron_Manager::class) ? $container->make(AIPS_Cron_Manager::class) : new AIPS_Cron_Manager();
 		$legacy_hook        = 'aips_send_review_notifications';
-		$next_run           = wp_next_scheduled($legacy_hook);
-		while ($next_run) {
-			wp_unschedule_event($next_run, $legacy_hook);
-			$unscheduled_events++;
-			$next_run = wp_next_scheduled($legacy_hook);
-		}
+		$unscheduled_events = ( $cron_manager->next_scheduled($legacy_hook) !== false ) ? 1 : 0;
+		$cron_manager->unschedule_all_for_hook($legacy_hook);
 
-		$rollup_scheduled = (bool) wp_next_scheduled('aips_notification_rollups');
+		$rollup_scheduled = ($cron_manager->next_scheduled('aips_notification_rollups') !== false);
 		if (!$rollup_scheduled) {
-			wp_schedule_event(AIPS_DateTime::now()->timestamp(), 'daily', 'aips_notification_rollups');
-			$rollup_scheduled = (bool) wp_next_scheduled('aips_notification_rollups');
+			$cron_manager->schedule_recurring('aips_notification_rollups', 'daily', AIPS_DateTime::now()->timestamp());
+			$rollup_scheduled = ($cron_manager->next_scheduled('aips_notification_rollups') !== false);
 		}
 
 		$registry            = AIPS_Notifications::get_notification_type_registry();

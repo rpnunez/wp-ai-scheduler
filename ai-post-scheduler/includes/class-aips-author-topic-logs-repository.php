@@ -220,6 +220,78 @@ class AIPS_Author_Topic_Logs_Repository {
 	 * @param int $author_id Author ID.
 	 * @return int Number of generated posts.
 	 */
+	/**
+	 * Get generated-post counts for a list of author IDs.
+	 *
+	 * Returns an associative array of author_id => count for the specified author IDs.
+	 * Batches the query using `WHERE at.author_id IN (...)` to prevent N+1 queries.
+	 *
+	 * @param array $author_ids Array of author IDs.
+	 * @return array<int, int> Map of author_id => post count.
+	 */
+	public function get_post_generation_counts_bulk( array $author_ids ) {
+		$sanitized_ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $author_ids ) ) ) );
+		if ( empty( $sanitized_ids ) ) {
+			return array();
+		}
+
+		$topics_table = $this->wpdb->prefix . 'aips_author_topics';
+		$placeholders = implode( ',', array_fill( 0, count( $sanitized_ids ), '%d' ) );
+
+		$results = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT at.author_id, COUNT(*) AS cnt
+				 FROM {$this->table_name} atl
+				 INNER JOIN {$topics_table} at ON atl.author_topic_id = at.id
+				 WHERE atl.action = 'post_generated'
+				 AND atl.post_id IS NOT NULL
+				 AND at.author_id IN ({$placeholders})
+				 GROUP BY at.author_id",
+				$sanitized_ids
+			)
+		);
+
+		$counts = array_fill_keys( $sanitized_ids, 0 );
+		foreach ( $results as $row ) {
+			$counts[ (int) $row->author_id ] = (int) $row->cnt;
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Get the most recent posts generated for an author, newest first.
+	 *
+	 * Only rows that still reference a post are returned (deleted posts are
+	 * disassociated by disassociate_post_id()).
+	 *
+	 * @param int $author_id Author ID.
+	 * @param int $limit     Maximum rows to return.
+	 * @return array<int, object> Rows with post_id, created_at and topic_title.
+	 */
+	public function get_recent_generated_posts_by_author($author_id, $limit = 10) {
+		$author_id = absint($author_id);
+		$limit     = absint($limit);
+		if (!$author_id || $limit < 1) {
+			return array();
+		}
+
+		$topics_table = $this->wpdb->prefix . 'aips_author_topics';
+
+		return $this->wpdb->get_results($this->wpdb->prepare(
+			"SELECT l.post_id, l.created_at, t.topic_title
+			FROM {$this->table_name} l
+			INNER JOIN {$topics_table} t ON l.author_topic_id = t.id
+			WHERE t.author_id = %d
+			AND l.action = 'post_generated'
+			AND l.post_id IS NOT NULL
+			ORDER BY l.created_at DESC, l.id DESC
+			LIMIT %d",
+			$author_id,
+			$limit
+		));
+	}
+
 	public function count_generated_posts_by_author($author_id) {
 		$topics_table = $this->wpdb->prefix . 'aips_author_topics';
 

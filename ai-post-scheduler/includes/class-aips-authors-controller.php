@@ -126,8 +126,13 @@ class AIPS_Authors_Controller {
 			'post_category' => isset($_POST['post_category']) ? absint($_POST['post_category']) : null,
 			'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
 			'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
+			'image_prompt' => isset($_POST['image_prompt']) ? wp_kses_post(wp_unslash($_POST['image_prompt'])) : '',
 			'generate_featured_image' => isset($_POST['generate_featured_image']) ? 1 : 0,
-			'featured_image_source' => isset($_POST['featured_image_source']) ? sanitize_text_field(wp_unslash($_POST['featured_image_source'])) : 'ai_prompt',
+			'generate_slug' => isset($_POST['generate_slug']) ? 1 : 0,
+			'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
+			'featured_image_source' => (new AIPS_Post_Images_Service())->normalize_source(isset($_POST['featured_image_source']) ? wp_unslash($_POST['featured_image_source']) : 'ai_prompt'),
+			'featured_image_unsplash_keywords' => isset($_POST['featured_image_unsplash_keywords']) ? sanitize_textarea_field(wp_unslash($_POST['featured_image_unsplash_keywords'])) : '',
+			'featured_image_media_ids' => isset($_POST['featured_image_media_ids']) ? sanitize_text_field(wp_unslash($_POST['featured_image_media_ids'])) : '',
 			'voice_tone' => isset($_POST['voice_tone']) ? sanitize_text_field(wp_unslash($_POST['voice_tone'])) : '',
 			'writing_style' => isset($_POST['writing_style']) ? sanitize_text_field(wp_unslash($_POST['writing_style'])) : '',
 			// New expanded author profile fields
@@ -177,6 +182,11 @@ class AIPS_Authors_Controller {
 		
 		$this->record_author_event($author_id ? AIPS_History_Event_Type::AUTHOR_UPDATED : AIPS_History_Event_Type::AUTHOR_CREATED, (int) $id, $name, (bool) $result);
 		if ($result) {
+			$post_images_repo = new AIPS_Post_Images_Repository();
+			$submitted_post_images = isset($_POST['author_post_images']) ? $_POST['author_post_images'] : (isset($_POST['post_images']) ? $_POST['post_images'] : array());
+			$author_post_images = (new AIPS_Post_Images_Service())->normalize_submitted_rows($submitted_post_images);
+			$post_images_repo->sync_for_entity('author', $id, $author_post_images, 'content');
+
 			AIPS_Ajax_Response::success(array(
 				'message' => __('Author saved successfully.', 'ai-post-scheduler'),
 				'author_id' => $id
@@ -251,6 +261,9 @@ class AIPS_Authors_Controller {
 		// Delete topics via repository
 		$this->topics_repository->delete_by_author($author_id);
 		
+		// Delete image configuration via repository
+		(new AIPS_Post_Images_Repository())->delete_for_entity('author', $author_id);
+
 		// Delete author
 		$result = $this->repository->delete($author_id);
 		$this->record_author_event(AIPS_History_Event_Type::AUTHOR_DELETED, $author_id, ($author_for_history && !empty($author_for_history->name)) ? (string) $author_for_history->name : '', (bool) $result);
@@ -283,6 +296,8 @@ class AIPS_Authors_Controller {
 		$author = $this->repository->get_by_id($author_id);
 		
 		if ($author) {
+			$post_images_repo = new AIPS_Post_Images_Repository();
+			$author->post_images = $post_images_repo->get_content_images_for_entity('author', $author_id);
 			AIPS_Ajax_Response::success(array('author' => $author));
 		} else {
 			AIPS_Ajax_Response::error(__('Author not found.', 'ai-post-scheduler'));
@@ -449,14 +464,21 @@ class AIPS_Authors_Controller {
 		}
 
 		// Create admin bar notification for manual topic generation
-		$author = $this->repository->get_by_id($author_id);
+		$topics_count = is_array($result) ? count($result) : 0;
+		$author       = $this->repository->get_by_id($author_id);
 		if ($author && is_array($result)) {
-			$this->notifications->author_topics_generated($author->name, count($result), $author_id);
+			$this->notifications->author_topics_generated($author->name, $topics_count, $author_id);
 		}
 
+		/* translators: %d: number of generated topics */
+		$message = sprintf(_n('%d topic generated', '%d topics generated', $topics_count, 'ai-post-scheduler'), $topics_count);
+
 		AIPS_Ajax_Response::success(array(
-			'message' => __('Topics generated successfully.', 'ai-post-scheduler'),
-			'topics' => $result
+			'message'           => $message,
+			'topics_count'      => $topics_count,
+			'author_id'         => $author_id,
+			'author_topics_url' => AIPS_Admin_Menu_Helper::get_page_url('author_topics', array('author_id' => $author_id)),
+			'topics'            => $result,
 		));
 	}
 	
