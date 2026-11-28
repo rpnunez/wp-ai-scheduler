@@ -12,11 +12,11 @@ Measurement tool: [`.agents/skills/atlas-refactor/resources/atlas-measure.php`](
 Read and follow the canonical spec without diverging from it. Summary:
 
 1. **Pick the mode** from the arguments: `scan` (read-only ranked report in `.artifacts/atlas/`), `refactor` (one target, stops before commit), or `scheduled` (unattended, ends in an Atlas PR or a no-op). No argument → `scan` when the user is present.
-2. **Preflight**: fetch, compute the weekday with PHP (not `TZ=… date`), list open and recently closed Atlas PRs with `gh --jq`, build the CLAIMED and CONTESTED sets, apply the 3-open-PR capacity gate, and read `.build/atlas/` from `origin/main`.
+2. **Preflight**: fetch, compute the weekday with PHP (not `TZ=… date`), list open and recently closed Atlas PRs with `gh --jq` and the title regex `^[^A-Za-z]*Atlas(]|:)` (sanity-check an empty result), build the CLAIMED and CONTESTED sets, apply the 3-open-PR capacity gate, and read `.build/atlas/` from `origin/main`.
 3. **Measure**: `php .agents/skills/atlas-refactor/resources/atlas-measure.php --lens=<lens> --top=15`, then read the top candidates to confirm them. Exclude claimed, contested, and recently refactored targets.
 4. **Ask First** (new pattern/layer, >3-file split, schema change, provider contract change): in an interactive session, ask the user with `AskUserQuestion` and wait; never guess.
 5. **Refactor** one target with strict backward compatibility (hooks, options, cron/AJAX names, public signatures, schema), optional-parameter DI fallbacks, and DocBlocks.
-6. **Verify** with `php -l`, `composer lint:repository-boundary`, and `make test-session ARGS="..."` per `TESTING.md` (full `make test-session` before a PR).
+6. **Verify** with `php -l`, `composer lint:repository-boundary`, and the targeted tests (covering plus new test files) in one `make test-session ARGS="..."` per `TESTING.md`. They must pass. The full suite is not a gate, because `main` has known pre-existing failures.
 7. **Journal** a new `.build/atlas/YYYY-MM-DD-<slug>.md`; commit, push, or open a PR only when the user asks (or in `scheduled` mode), with the `Atlas-Target`/`Atlas-Lens`/`Atlas-Files` header lines.
 
 ## Useful agents
