@@ -57,7 +57,7 @@ if (!defined('ABSPATH')) {
 				<tbody>
 					<?php foreach ($bg_processes as $snapshot) : ?>
 						<tr data-aips-bg-key="<?php echo esc_attr($snapshot['key']); ?>" data-aips-bg-status="<?php echo esc_attr($snapshot['status']); ?>" class="<?php echo !empty($snapshot['is_active']) ? 'aips-bg-active' : ''; ?>">
-							<td>
+							<td data-label="<?php esc_attr_e('Process', 'ai-post-scheduler'); ?>">
 								<strong><?php echo esc_html($snapshot['label']); ?></strong>
 								<?php if (!empty($snapshot['uses_ai'])) : ?>
 									<span class="aips-badge aips-badge-info"><?php esc_html_e('Uses AI', 'ai-post-scheduler'); ?></span>
@@ -69,26 +69,26 @@ if (!defined('ABSPATH')) {
 									</a>
 								<?php endif; ?>
 							</td>
-							<td>
+							<td data-label="<?php esc_attr_e('Status', 'ai-post-scheduler'); ?>">
 								<span class="aips-bg-chip" data-aips-bg-field="status_label"><?php echo esc_html($snapshot['status_label']); ?></span>
 								<span class="aips-bg-message" data-aips-bg-field="next_run"></span>
 								<span class="aips-bg-message" data-aips-bg-field="message"><?php echo esc_html($snapshot['message']); ?></span>
 							</td>
-							<td class="aips-bg-progress">
+							<td class="aips-bg-progress" data-label="<?php esc_attr_e('Progress', 'ai-post-scheduler'); ?>">
 								<span data-aips-bg-field="processed"><?php echo esc_html(number_format_i18n($snapshot['processed'])); ?></span>
 								/
 								<span data-aips-bg-field="total"><?php echo esc_html(number_format_i18n($snapshot['total'])); ?></span>
 								(<span data-aips-bg-field="percent"><?php echo esc_html((string) $snapshot['percent']); ?>%</span>)
 								<div class="aips-bg-progress-bar"><span data-aips-bg-bar style="width:<?php echo esc_attr((string) $snapshot['percent']); ?>%"></span></div>
 							</td>
-							<td>
+							<td data-label="<?php esc_attr_e('AI calls', 'ai-post-scheduler'); ?>">
 								<?php if (!empty($snapshot['uses_ai'])) : ?>
 									<span data-aips-bg-field="ai_calls_used"><?php echo esc_html(number_format_i18n($snapshot['ai_calls_used'])); ?></span>
 								<?php else : ?>
 									&mdash;
 								<?php endif; ?>
 							</td>
-							<td>
+							<td data-label="<?php esc_attr_e('Actions', 'ai-post-scheduler'); ?>">
 								<div class="aips-bg-actions">
 									<?php $is_recompute = AIPS_Relationships_Recompute_Service::KEY === $snapshot['key']; ?>
 									<button type="button" class="aips-btn aips-btn-primary aips-btn-sm" data-aips-bg-action="start" <?php echo empty($snapshot['can_start']) ? 'hidden' : ''; ?>>
@@ -216,7 +216,7 @@ if (!defined('ABSPATH')) {
 <?php /* Client-side templates rendered by AIPS.Templates.render() (values are HTML-escaped). */ ?>
 <script type="text/html" id="aips-tmpl-job-row">
 	<tr data-aips-job-id="{{job_id}}" data-aips-job-status="{{status}}" class="{{row_class}}">
-		<td class="aips-jobs-col-job">
+		<td class="aips-jobs-col-job" data-label="<?php esc_attr_e('Job', 'ai-post-scheduler'); ?>">
 			<strong>{{type_label}}</strong>
 			<span class="aips-jobs-sub" {{part_of_hidden}}>{{part_of}}</span>
 			<span class="aips-jobs-id">
@@ -226,21 +226,21 @@ if (!defined('ABSPATH')) {
 				</button>
 			</span>
 		</td>
-		<td>
+		<td data-label="<?php esc_attr_e('Status', 'ai-post-scheduler'); ?>">
 			<span class="aips-bg-chip aips-jobs-chip" data-aips-job-field="status_label">{{status_label}}</span>
 			<span class="aips-jobs-sub aips-jobs-error" title="{{error_message}}" {{error_hidden}}>{{error_message}}</span>
 		</td>
-		<td class="aips-bg-progress">
+		<td class="aips-bg-progress" data-label="<?php esc_attr_e('Progress', 'ai-post-scheduler'); ?>">
 			<span data-aips-job-field="progress_text">{{progress_text}}</span>
 			<span class="aips-jobs-sub aips-jobs-failed" data-aips-job-field="failed_text" {{failed_hidden}}>{{failed_text}}</span>
 			<div class="aips-bg-progress-bar"><span data-aips-job-bar style="width:{{percent}}%"></span></div>
 		</td>
-		<td data-aips-job-field="attempts_text">{{attempts_text}}</td>
-		<td class="aips-jobs-times">
+		<td data-aips-job-field="attempts_text" data-label="<?php esc_attr_e('Attempts', 'ai-post-scheduler'); ?>">{{attempts_text}}</td>
+		<td class="aips-jobs-times" data-label="<?php esc_attr_e('Timing', 'ai-post-scheduler'); ?>">
 			<span>{{created_text}}</span>
 			<span class="aips-jobs-sub" data-aips-job-field="timing_text" {{timing_hidden}}>{{timing_text}}</span>
 		</td>
-		<td>
+		<td data-label="<?php esc_attr_e('Actions', 'ai-post-scheduler'); ?>">
 			<div class="aips-bg-actions">
 				<button type="button" class="aips-btn aips-btn-ghost aips-btn-sm" data-aips-job-action="details"><?php esc_html_e('Details', 'ai-post-scheduler'); ?></button>
 				<button type="button" class="aips-btn aips-btn-primary aips-btn-sm" data-aips-job-action="retry" {{retry_hidden}}><?php esc_html_e('Retry', 'ai-post-scheduler'); ?></button>
