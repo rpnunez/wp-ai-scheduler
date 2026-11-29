@@ -181,12 +181,6 @@ class AIPS_Diagnostics_Controller {
 			'description' => __('AI provider load & reliability', 'ai-post-scheduler'),
 		);
 
-		$tabs['insights'] = array(
-			'label'       => __('Insights', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-lightbulb',
-			'description' => __('Generation analytics & trends', 'ai-post-scheduler'),
-		);
-
 		$tabs['logs'] = array(
 			'label'       => __('Logs', 'ai-post-scheduler'),
 			'icon'        => 'dashicons-media-text',
@@ -216,8 +210,8 @@ class AIPS_Diagnostics_Controller {
 		$active_tab = $active_tab ? sanitize_key($active_tab) : self::DEFAULT_TAB;
 
 		// Backward compatibility for previous Diagnostics tab keys.
-		if ('operations-insights' === $active_tab) {
-			$active_tab = 'insights';
+		if ('operations-insights' === $active_tab || 'insights' === $active_tab) {
+			$active_tab = self::DEFAULT_TAB;
 		} elseif ('status' === $active_tab) {
 			$active_tab = 'system-info';
 		}
@@ -240,7 +234,7 @@ class AIPS_Diagnostics_Controller {
 
 		// Keep in step with get_tabs(): a tab listed there but missing here is
 		// rejected by get_active_tab_key() and silently falls back to the default.
-		if (in_array($tab, array('system-info', 'health', 'operations', 'status', 'insights', 'stress-test', 'background-processes', 'ai-errors', 'logs'), true)) {
+		if (in_array($tab, array('system-info', 'health', 'operations', 'status', 'stress-test', 'background-processes', 'ai-errors', 'logs'), true)) {
 			return true;
 		}
 
@@ -313,12 +307,6 @@ class AIPS_Diagnostics_Controller {
 					$this->render_ai_errors_tab();
 				}, __('AI Errors', 'ai-post-scheduler'), true);
 				break;
-			case 'operations-insights':
-			case 'insights':
-				AIPS_Admin_Menu_Helper::safe_render(function() {
-					$this->render_operations_insights_tab();
-				}, __('Operations Insights', 'ai-post-scheduler'), true);
-				break;
 			case 'cache-monitor':
 				AIPS_Admin_Menu_Helper::safe_render(function() {
 					$this->render_cache_monitor_tab();
@@ -366,16 +354,6 @@ class AIPS_Diagnostics_Controller {
 	private function render_status_tab() {
 		$status_handler = new AIPS_System_Status();
 		$status_handler->render_page();
-	}
-
-	/**
-	 * Render the Operations Insights tab.
-	 *
-	 * @return void
-	 */
-	private function render_operations_insights_tab() {
-		$controller = new AIPS_Operations_Insights_Controller();
-		$controller->render_page();
 	}
 
 	/**

@@ -45,23 +45,8 @@ class Test_AIPS_Diagnostics_Embedded_Templates extends WP_UnitTestCase {
 		$this->assertStringContainsString('id="aips-seeder-log"', $output);
 	}
 
-	public function test_operations_insights_template_renders_as_partial() {
-		$output = $this->render_template(
-			'operations-insights.php',
-			array(
-				'days'                => 14,
-				'telemetry_enabled'   => true,
-				'history_trend'       => array(),
-				'duration_by_flow'    => array(),
-				'retry_counts'        => array(),
-				'failure_reasons'     => array(),
-				'recommended_actions' => array(),
-			)
-		);
-
-		$this->assertStringNotContainsString('class="wrap aips-admin-wrap"', $output);
-		$this->assertStringNotContainsString('<h1>Operations Insights</h1>', $output);
-		$this->assertStringContainsString('Export JSON', $output);
+	public function test_operations_insights_template_is_removed() {
+		$this->assertFileDoesNotExist(AIPS_PLUGIN_DIR . 'templates/admin/operations-insights.php');
 	}
 
 	public function test_telemetry_template_renders_as_partial() {

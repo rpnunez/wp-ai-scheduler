@@ -254,15 +254,6 @@ class AIPS_Admin_Menu {
             array($this, 'render_status_page')
         );
 
-        add_submenu_page(
-            null,
-            __('Operations Insights', 'ai-post-scheduler'),
-            __('Operations Insights', 'ai-post-scheduler'),
-            'manage_options',
-            'aips-operations-insights',
-            array($this, 'render_operations_insights_page')
-        );
-
         if (AIPS_Config::get_instance()->get_option('aips_enable_telemetry')) {
             add_submenu_page(
                 null,
@@ -802,10 +793,6 @@ class AIPS_Admin_Menu {
             $controller = new AIPS_Diagnostics_Controller();
             $controller->render_page();
         }, __('Diagnostics', 'ai-post-scheduler'));
-    }
-
-    public function render_operations_insights_page() {
-        $this->redirect_to_hub('aips-diagnostics', 'insights');
     }
 
     /**

@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Removed
+- **Operations Insights:** removed the unused Diagnostics Insights tab, hidden `aips-operations-insights` page, `AIPS_Operations_Insights_Controller`, and `admin_post_aips_operations_insights_export` action. History repository trend queries stay for History. Old `tab=insights` / `tab=operations-insights` URLs fall back to System Info.
+
 ### Added
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).

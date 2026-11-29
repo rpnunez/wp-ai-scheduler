@@ -404,11 +404,6 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-dashboard',
 						'description' => __('Scheduler, queue & pipeline metrics', 'ai-post-scheduler'),
 					),
-					'insights' => array(
-						'label'       => __('Operations Insights', 'ai-post-scheduler'),
-						'icon'        => 'dashicons-chart-area',
-						'description' => __('Detailed cron job and scheduler execution trends', 'ai-post-scheduler'),
-					),
 					'telemetry' => array(
 						'label'       => __('Telemetry', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-performance',
@@ -436,7 +431,6 @@ class AIPS_Admin_Page_Context {
 					),
 				),
 				'child_pages' => array(
-					'aips-operations-insights' => 'insights',
 					'aips-status'              => 'health',
 					'aips-telemetry'           => 'telemetry',
 					'aips-cache-monitor'       => 'cache-monitor',
