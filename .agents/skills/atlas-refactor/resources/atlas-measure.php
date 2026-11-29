@@ -2,7 +2,7 @@
 /**
  * Atlas measurement tool: ranks refactor candidates under includes/ (+ templates/ and --extra-dir).
  *
- * Read-only scan. --json-out writes JSON to the given path and nowhere else. Run from the repository root:
+ * Read-only scan. --json-out=PATH always writes JSON to PATH; stdout is JSON only when --json is set. Run from the repository root:
  *
  *   php .agents/skills/atlas-refactor/resources/atlas-measure.php [--lens=all] [--top=15] [--json]
  *
@@ -16,7 +16,7 @@
  *                      contains this string. Applied before --top: total counts every
  *                      match, and rows are still capped.
  * --extra-dir=REL      Repeatable extra PHP trees (default already includes templates/).
- * --json-out=PATH      Write JSON to PATH as well as (when --json) stdout.
+ * --json-out=PATH      Always write JSON to PATH; stdout JSON only with --json.
  *
  * The numbers are signals for ranking, not verdicts: always read the code before choosing.
  */

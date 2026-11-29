@@ -15,10 +15,10 @@ Pick the mode from the invocation; when no argument is given, use `scan` if a hu
 
 | Mode | Invocation | Phases | Writes code? | Opens PR? |
 |---|---|---|---|---|
-| `scan` | `atlas-refactor scan [lens\|all]` | 0 (steps 1–4, 6), 1, 2 → report | No | No |
+| `scan` | `atlas-refactor scan [lens\|all]` | 0 (steps 1–7; never stop for scheduled capacity), 1, 2 → report | No | No |
 | `refactor` | `atlas-refactor refactor [lens\|path::Symbol]` | 0–5, then stop | Yes, one target | Only if the user asks |
 | `scheduled` | `atlas-refactor scheduled` (Jules / cron) | 0–6 | Yes, one target | Yes |
-| `propose` | `atlas-refactor propose [lens\|path::Symbol]` | 0 (steps 1–4, 6), 1, 2 → propose report | No | No |
+| `propose` | `atlas-refactor propose [lens\|path::Symbol]` | 0 (steps 1–7; never stop for scheduled capacity), 1, 2 → propose report | No | No |
 
 Mode differences that matter:
 
