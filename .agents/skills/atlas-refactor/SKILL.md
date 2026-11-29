@@ -53,6 +53,7 @@ Mode differences that matter:
    - `scheduled`: if limit > 0 and count ≥ limit and the user did not name an explicit target, STOP with "No-op: scheduled capacity reached" and list the PRs. Do not open another PR.
    - Never treat capacity as permission to touch CLAIMED/CONTESTED files.
 6. **Read memory** from `main`, not your working tree: `git ls-tree --name-only origin/main .build/atlas/` and `MSYS_NO_PATHCONV=1 git show origin/main:.build/atlas/<entry>.md` for entries from the last 30 days, plus the legacy `.build/atlas-journal.md` (`MSYS_NO_PATHCONV=1 git show origin/main:.build/atlas-journal.md`, read-only; skim its tail). The `MSYS_NO_PATHCONV=1` prefix is harmless elsewhere; on Git for Windows (Git Bash) it is required, because without it the `rev:path` argument is rewritten as a Windows path and `git show` fails with "ambiguous argument". For each open Atlas PR, read any `.build/atlas/*.md` it adds (from its files list). Never edit or delete existing entries.
+7. **Journal index (Phase 0.6):** after step 6, also `MSYS_NO_PATHCONV=1 git show origin/main:.build/atlas/INDEX.md` when that path exists on `main`. INDEX is generated from journal files; do not treat it as authoritative over the journals themselves. When ranking in Phase 2, treat a journal **Follow-up** other than `none`/empty as a candidate **boost** for the same `path::Symbol` named in **Target** (do not auto-select that target in `scheduled` if the follow-up work is Ask First).
 
 ## Phase 1: Choose the lens
 
@@ -112,7 +113,10 @@ Stop after the Ask First handling in step 4 (highest-ranked Ask First candidate,
 - Add or update PHPUnit tests that pin the behavior you preserved: new files named `Test_AIPS_<Name>.php` (class `Test_AIPS_<Name>`, extends `WP_UnitTestCase`), matching neighbors in `ai-post-scheduler/tests/`.
 - **Test gate: targeted tests.** Run the test files that cover the touched code plus every test file you added or changed, all in one invocation per the Agent test protocol in `TESTING.md`: `make test-session ARGS="tests/Test_A.php tests/Test_B.php"`. Every one of them must pass. Find the covering files with `rg -l "<ClassName>" ai-post-scheduler/tests`. Do not filter output through `grep`/`head`/`tail`; redirect to a scratch file if long. Without Docker (CI parity): `make test-ci`, or `cd ai-post-scheduler && AIPS_WP_TEST_SKIP_DB_CREATE=true composer test` (needs a WP test library and MySQL; `composer test:setup` prepares it).
 - The full suite (`make test-session` with no ARGS) is **not** required. `main` carries known pre-existing failures, so it cannot serve as a pass/fail gate. If you do run it, report its counts in the PR, but don't gate on them.
-- If a targeted test fails, even for a reason unrelated to your change, do not open a PR; report the failure. If you could not run the targeted tests at all, open no PR for code changes (a refactor with unrun tests is a failure) and say so explicitly. Never claim a run that didn't happen.
+- If a targeted test fails, even for a reason unrelated to your change, do not open a PR; report the failure.
+- `refactor`: if targeted tests cannot be run, stop after the journal, tell the user, and do not commit or open a PR unless they explicitly accept a comments-only / tests-deferred change.
+- `scheduled`: if targeted tests cannot be run, **No-op**: revert or discard the working tree changes (including the new journal file), write a gitignored `.artifacts/atlas/YYYY-MM-DD-noop.md` explaining Docker/PHPUnit was unavailable, and open **no** PR. Do not claim a run that did not happen.
+- A comments-only DocBlock change still needs the covering test file to run if one was added or required by Phase 4. No exception for "comments only".
 - A fresh worktree has no `.env`, so Docker Compose falls back to fixed container names that collide with other checkouts. Copy `.env.example` to `.env` and set unique `AIPS_WEB_CONTAINER`/`AIPS_DB_CONTAINER`/`AIPS_PMA_CONTAINER` and free `WP_PORT`/`MYSQL_PORT`/`PHPMYADMIN_PORT`/`XDEBUG_PORT` before the first test run. Never `make down` or `-v`.
 - Report what you started and stopped (containers), per `TESTING.md` cleanup rules.
 
@@ -133,12 +137,18 @@ Create `.build/atlas/YYYY-MM-DD-<target-slug>.md`:
 - **Tests:** [Tests added/updated, and exactly what was run]
 ```
 
-`refactor` mode stops here: summarize the change, the test results, and the journal path, and ask whether to commit / open a PR.
+After writing the journal file, rebuild the index from the repo root (rewrites only `.build/atlas/INDEX.md`):
+
+```bash
+php .agents/skills/atlas-refactor/resources/atlas-index.php --write
+```
+
+`refactor` mode stops here: summarize the change, the test results, the journal path, and the updated INDEX, and ask whether to commit / open a PR.
 
 ## Phase 6: Re-check, then present (`scheduled`, or `refactor` when asked)
 
 1. Re-run the open-PR query. Abort (no PR) if any open PR now shares your target or files, OR any open PR body contains the same `jules.google.com/task/<id>` as your task (a second submission of the same task is a duplicate).
-2. Diff allowlist: `git diff --name-only origin/main` may list only files under `ai-post-scheduler/(includes|templates|assets|tests|config)/`, plus your `.build/atlas/` entry. Anything else (scratch scripts, `.txt` dumps, `.artifacts/`, `vendor/`, `composer.lock`) must be removed first.
+2. Diff allowlist: `git diff --name-only origin/main` may list only files under `ai-post-scheduler/(includes|templates|assets|tests|config)/`, plus your `.build/atlas/` journal entry and `.build/atlas/INDEX.md`. Anything else (scratch scripts, `.txt` dumps, `.artifacts/`, `vendor/`, `composer.lock`) must be removed first.
 3. Branch (requested; Jules may rename it): `atlas/<lens>-<target-slug>`. Title: `[Atlas] <Lens>: <Target>`. Add the label `atlas` only if it already exists (`gh label list --search atlas`).
 4. PR body must begin with these machine-readable lines (future runs parse them), then a blank line:
 
@@ -152,4 +162,4 @@ Create `.build/atlas/YYYY-MM-DD-<target-slug>.md`:
 
 ## Final report (every mode)
 
-State the mode and lens, the target (or "No-op" and why), the top measurements, exclusions with reasons, Ask First items needing a human decision, exactly which tests ran with results, containers started/stopped, and the PR link, the scan report path, or the propose report path.
+State the mode and lens, the target (or "No-op" and why), the top measurements, exclusions with reasons, Ask First items needing a human decision, exactly which tests ran with results, containers started/stopped, the journal path and `.build/atlas/INDEX.md` when a journal was written, the gitignored noop path when `scheduled` could not run tests, and the PR link, the scan report path, or the propose report path.
