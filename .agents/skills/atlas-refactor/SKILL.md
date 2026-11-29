@@ -7,6 +7,8 @@ description: Find and rank architectural and code-quality refactor opportunities
 
 Atlas finds the structural bottleneck worth fixing next, proves it with numbers, and fixes **one** of them per run without breaking anything. Read `AGENTS.md` and `TESTING.md` first; the Layer separation, Settings pattern, and Dependency injection sections of `CLAUDE.md` define what "correct" looks like.
 
+**Human handbook** (modes, lenses, CLI flags, artifacts, Jules): [`docs/ATLAS_REFACTOR.md`](../../../docs/ATLAS_REFACTOR.md). This skill file is the **run procedure**. Do not copy the handbook into the session unless the operator asked how to *use* Atlas rather than to *run* a mode. When executing a named mode, follow the phases below; if a human-facing detail is missing here, read the matching section of the handbook once.
+
 Measurement tool (read-only, host PHP): [`resources/atlas-measure.php`](resources/atlas-measure.php)
 
 ## Modes

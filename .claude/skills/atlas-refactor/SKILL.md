@@ -7,6 +7,7 @@ argument-hint: "[scan|refactor|scheduled|propose] [lens: mon..sun|all | path::Sy
 # Atlas Refactor
 
 Canonical cross-agent skill specification: [`.agents/skills/atlas-refactor/SKILL.md`](../../../.agents/skills/atlas-refactor/SKILL.md)
+Human handbook: [`docs/ATLAS_REFACTOR.md`](../../../docs/ATLAS_REFACTOR.md)
 Measurement tool: [`.agents/skills/atlas-refactor/resources/atlas-measure.php`](../../../.agents/skills/atlas-refactor/resources/atlas-measure.php)
 
 Read and follow the canonical spec without diverging from it. Summary:
