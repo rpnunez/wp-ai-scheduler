@@ -7477,6 +7477,45 @@ button.aips-rail-item.aips-rail-item-child.active,
 		min-width: 0 !important;
 		margin-bottom: var(--aips-space-4);
 	}
+
+	.aips-settings-section-card table.form-table,
+	.aips-settings-section-card table.form-table tbody,
+	.aips-settings-section-card table.form-table tr,
+	.aips-settings-section-card table.form-table th,
+	.aips-settings-section-card table.form-table td {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	.aips-settings-section-card table.form-table th {
+		padding-bottom: 0;
+	}
+
+	.aips-settings-section-card table.form-table input[type="text"],
+	.aips-settings-section-card table.form-table input[type="number"],
+	.aips-settings-section-card table.form-table input[type="url"],
+	.aips-settings-section-card table.form-table input[type="email"],
+	.aips-settings-section-card table.form-table select,
+	.aips-settings-section-card table.form-table textarea {
+		width: 100%;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	.aips-settings-section-card table.form-table td p.description,
+	.aips-settings-section-card table.form-table td .description {
+		overflow-wrap: anywhere;
+	}
+
+	.aips-wp-ai-connectors,
+	.aips-wp-ai-connectors select {
+		max-width: 100%;
+		min-width: 0 !important;
+		width: 100%;
+		box-sizing: border-box;
+	}
 }
 
 /* Stress Test & Diagnostics Hub Utilities */
@@ -10075,6 +10114,31 @@ tr.aips-row-details > td {
 	color: var(--aips-white);
 	white-space: pre-wrap;
 	word-break: break-all;
+}
+
+@media screen and (max-width: 782px) {
+	.aips-logs-master-detail {
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	.aips-logs-sidebar {
+		width: 100%;
+		border-right: 0;
+		border-bottom: 1px solid var(--aips-gray-200);
+	}
+
+	.aips-logs-file-list {
+		max-height: 220px;
+	}
+
+	.aips-logs-toolbar,
+	.aips-logs-toolbar-top,
+	.aips-logs-toolbar-bottom,
+	.aips-logs-actions {
+		flex-wrap: wrap;
+		min-width: 0;
+	}
 }
 
 .aips-logs-loading,

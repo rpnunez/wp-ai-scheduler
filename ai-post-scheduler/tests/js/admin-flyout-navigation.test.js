@@ -49,6 +49,12 @@ test('flyout includes hover intent, keyboard, responsive, and cleanup behavior',
 	assert.match(source, /isOpen: function\(\)/);
 });
 
+test('hub landing pages do not restore a remembered tab from localStorage', function() {
+	assert.doesNotMatch(adminSource, /localStorage\.getItem\('aips_active_tab_' \+ page\)/);
+	const settingsSource = fs.readFileSync(path.resolve(__dirname, '../../assets/js/admin-settings.js'), 'utf8');
+	assert.doesNotMatch(settingsSource, /localStorage\.getItem\('aips_active_tab_aips-settings'\)/);
+});
+
 test('Structure sub-tabs preserve canonical Studio route keys', function() {
 	assert.match(adminSource, /data\('route-tab'\) \|\| tabId/);
 	assert.match(adminSource, /searchParams\.set\('tab', routeTab\)/);

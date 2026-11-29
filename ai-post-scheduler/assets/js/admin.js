@@ -242,11 +242,9 @@
                 page = new URLSearchParams(window.location.search).get('page') || '';
             } catch (e) {}
 
-            if (!tabId && page) {
-                try {
-                    tabId = localStorage.getItem('aips_active_tab_' + page) || '';
-                } catch (e) {}
-            }
+            // Do not restore a remembered tab when the URL has no tab and no hash.
+            // Hub submenu clicks (Settings, Content, Studio, …) must keep the
+            // server-rendered default instead of jumping to the last visited section.
 
             if (tabId) {
                 // Handle aliases
