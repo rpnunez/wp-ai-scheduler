@@ -1057,4 +1057,154 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			);
 		}
 	}
+
+	/**
+	 * Invoke a private migration step.
+	 *
+	 * @param string $method Migration method name.
+	 * @return bool
+	 */
+	private function run_migration_step( string $method ): bool {
+		$reflection = new ReflectionMethod( AIPS_DB_Migrations::class, $method );
+		$reflection->setAccessible( true );
+		return (bool) $reflection->invoke( new AIPS_DB_Migrations() );
+	}
+
+	/**
+	 * migrate_to_3_8_0() must copy an in-flight legacy auto-link run as an
+	 * autolink_run job that keeps its ID, not as bulk post generation.
+	 */
+	public function test_migrate_to_3_8_0_keeps_legacy_autolink_runs_as_autolink_jobs() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$bulk_table = $wpdb->prefix . 'aips_bulk_batch_jobs';
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+		$job_id     = wp_generate_uuid4();
+
+		$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+		$wpdb->query( "DELETE FROM `{$bulk_table}`" );
+
+		try {
+			$wpdb->insert(
+				$bulk_table,
+				array(
+					'job_id'       => $job_id,
+					'job_type'     => AIPS_Autolink_Run_Service::JOB_TYPE,
+					'items_json'   => wp_json_encode( array( 5, 6, 7, 8 ) ),
+					'options_json' => wp_json_encode( array( 'scope' => 'low' ) ),
+					'status'       => 'processing',
+					'total'        => 4,
+					'processed'    => 2,
+					'created_at'   => time() - 600,
+					'updated_at'   => time() - 60,
+				)
+			);
+
+			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_0' ) );
+
+			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$jobs_table}` WHERE job_id = %s", $job_id ) );
+			$this->assertNotNull( $row, 'The run keeps its job ID so its state option still points at it.' );
+			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $row->job_type );
+			$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $row->group_name );
+			$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $row->status );
+			$this->assertSame( 2, (int) $row->processed );
+			$this->assertSame( array( 'items' => array( 5, 6, 7, 8 ), 'scope' => 'low' ), json_decode( $row->payload_json, true ) );
+			$this->assertFalse(
+				wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ),
+				'Auto-link runs tick on their own hook, never aips_job_tick.'
+			);
+		} finally {
+			$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+			$wpdb->query( "DELETE FROM `{$bulk_table}`" );
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		}
+	}
+
+	/**
+	 * migrate_to_3_8_2() must give auto-link runs that 3.8.0 copied as bulk
+	 * generation jobs their type back: the tracked run paused at its own
+	 * progress, other copies cancelled, real bulk jobs untouched.
+	 */
+	public function test_migrate_to_3_8_2_repairs_autolink_runs_copied_as_bulk_jobs() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+		$repo       = new AIPS_Job_Repository();
+		$current_id = wp_generate_uuid4();
+		$old_id     = wp_generate_uuid4();
+		$bulk_id    = wp_generate_uuid4();
+
+		$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+
+		$hijacked = function ( string $job_id, string $status ) use ( $repo ) {
+			$repo->insert(
+				array(
+					'job_id'     => $job_id,
+					'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+					'group_name' => AIPS_Job_Registry::GROUP_BULK_BATCH,
+					'status'     => $status,
+					'total'      => 5,
+					'processed'  => 4,
+					'failed'     => 3,
+					'cursor_id'  => 4,
+					'payload'    => array(
+						'scope'          => 'orphans',
+						'items'          => array( 1, 2, 3, 4, 5 ),
+						'strategy'       => 'autolink_run',
+						'queue_job_type' => 'autolink_run',
+					),
+				)
+			);
+		};
+
+		try {
+			$hijacked( $current_id, AIPS_Job_Record::STATUS_PENDING );
+			$hijacked( $old_id, AIPS_Job_Record::STATUS_COMPLETED );
+			$repo->insert(
+				array(
+					'job_id'     => $bulk_id,
+					'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+					'group_name' => AIPS_Job_Registry::GROUP_BULK_BATCH,
+					'status'     => AIPS_Job_Record::STATUS_PENDING,
+					'total'      => 1,
+					'payload'    => array( 'items' => array( 9 ), 'strategy' => 'author_topic_post' ),
+				)
+			);
+			wp_schedule_single_event( time() + 60, AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $current_id ) );
+			update_option(
+				AIPS_Autolink_Run_Service::CURRENT_OPTION,
+				array( 'job_id' => $current_id, 'status' => 'processing', 'processed' => 2 ),
+				false
+			);
+
+			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_2' ) );
+
+			$current = $repo->find( $current_id );
+			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $current->get_job_type() );
+			$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $current->get_group_name() );
+			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $current->get_status() );
+			$this->assertSame( 2, $current->get_processed(), 'Progress comes from the run state, not the bulk handler.' );
+			$this->assertSame( 0, $current->get_failed() );
+			$this->assertSame( array( 'items' => array( 1, 2, 3, 4, 5 ), 'scope' => 'orphans' ), $current->get_payload() );
+			$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $current_id ) ) );
+
+			$old = $repo->find( $old_id );
+			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $old->get_job_type() );
+			$this->assertSame( AIPS_Job_Record::STATUS_CANCELLED, $old->get_status() );
+
+			$bulk = $repo->find( $bulk_id );
+			$this->assertSame( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $bulk->get_job_type() );
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $bulk->get_status() );
+
+			// Idempotent: a second pass finds nothing left to repair.
+			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_2' ) );
+			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $repo->find( $current_id )->get_status() );
+		} finally {
+			$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+			delete_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		}
+	}
 }
