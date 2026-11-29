@@ -51,6 +51,14 @@ test('flyout includes hover intent, keyboard, responsive, and cleanup behavior',
 
 test('Structure sub-tabs preserve canonical Studio route keys', function() {
 	assert.match(adminSource, /data\('route-tab'\) \|\| tabId/);
+	assert.match(adminSource, /searchParams\.set\('tab', routeTab\)/);
+	assert.match(adminSource, /data\('route-tab'\) === tabId \|\| \$el\.attr\('data-route-tab'\) === tabId/);
 	assert.match(structuresTemplate, /data-route-tab="structures"/);
 	assert.match(structuresTemplate, /data-route-tab="structure-sections"/);
+});
+
+test('flyout badge labels distinguish singular and plural pending reviews', function() {
+	assert.match(source, /formatPendingReviewLabel/);
+	assert.match(source, /pendingReviewSingularLabel/);
+	assert.match(source, /pendingReviewLabel/);
 });

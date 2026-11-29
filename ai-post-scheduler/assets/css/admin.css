@@ -7056,44 +7056,6 @@ Studio Launchpad & Workspace Component Styles
 	margin-bottom: var(--aips-space-6);
 }
 
-.aips-launchpad-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-	gap: var(--aips-space-4);
-	margin-bottom: var(--aips-space-6);
-}
-
-.aips-launchpad-card {
-	background: var(--aips-white);
-	border: 1px solid var(--aips-gray-200);
-	border-radius: var(--aips-radius-lg);
-	padding: var(--aips-space-6);
-	box-shadow: var(--aips-shadow-sm);
-	display: flex;
-	flex-direction: column;
-	justify-content: space-between;
-	transition: transform var(--aips-transition-base), box-shadow var(--aips-transition-base), border-color var(--aips-transition-base);
-	position: relative;
-	overflow: hidden;
-}
-
-.aips-launchpad-card:hover {
-	transform: translateY(-2px);
-	box-shadow: var(--aips-shadow-md);
-	border-color: var(--aips-primary);
-}
-
-.aips-launchpad-card::before {
-	content: '';
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	height: 3px;
-	background: var(--aips-gray-300);
-	transition: background var(--aips-transition-base);
-}
-
 .aips-card-templates::before { background: #2271b1; }
 .aips-card-voices::before { background: #7c3aed; }
 .aips-card-structures::before { background: #059669; }

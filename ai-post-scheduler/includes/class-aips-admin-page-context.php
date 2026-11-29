@@ -443,7 +443,7 @@ class AIPS_Admin_Page_Context {
 				'description' => __('Review system health, generation operations, telemetry, seeding utilities, and developer tools from one place.', 'ai-post-scheduler'),
 				'default_tab' => 'system-info',
 				'flyout_groups' => array(
-					__('System', 'ai-post-scheduler')              => array('column' => 1, 'sections' => array('system-info', 'health', 'operations', 'ai-errors', 'insights')),
+					__('System', 'ai-post-scheduler')              => array('column' => 1, 'sections' => array('system-info', 'health', 'operations', 'ai-errors', 'insights', 'logs')),
 					__('Tools & Performance', 'ai-post-scheduler') => array('column' => 2, 'sections' => array('telemetry', 'cache-monitor', 'background-processes', 'stress-test', 'dev-tools')),
 				),
 				'sections'    => array(
@@ -471,6 +471,11 @@ class AIPS_Admin_Page_Context {
 						'label'       => __('Insights', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-lightbulb',
 						'description' => __('Generation analytics & trends', 'ai-post-scheduler'),
+					),
+					'logs' => array(
+						'label'       => __('Logs', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-media-text',
+						'description' => __('View, search, tail, and manage plugin log files', 'ai-post-scheduler'),
 					),
 					'telemetry' => array(
 						'label'       => __('Telemetry', 'ai-post-scheduler'),
@@ -505,6 +510,7 @@ class AIPS_Admin_Page_Context {
 					'aips-cache-monitor'       => 'cache-monitor',
 					'aips-dev-tools'           => 'dev-tools',
 					'aips-stress-test'         => 'stress-test',
+					'aips-logs'                => 'logs',
 				),
 			),
 		);

@@ -30,11 +30,12 @@ class AIPS_Admin_Flyout_Navigation {
 	/**
 	 * Build the flyout payload for the current request.
 	 *
-	 * @param string|null $page_slug Optional page slug override.
-	 * @param string|null $tab_key   Optional tab key override.
+	 * @param string|null $page_slug      Optional page slug override.
+	 * @param string|null $tab_key        Optional tab key override.
+	 * @param bool        $include_badges Whether to query live badge counts. Skip on non-plugin wp-admin screens.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function get_payload($page_slug = null, $tab_key = null) {
+	public static function get_payload($page_slug = null, $tab_key = null, $include_badges = true) {
 		if (!current_user_can('manage_options')) {
 			return array();
 		}
@@ -71,7 +72,7 @@ class AIPS_Admin_Flyout_Navigation {
 						'active'      => $active === $section_key,
 					);
 
-					if (AIPS_Admin_Page_Context::HUB_CONTENT === $hub_key && 'aips-pending-review' === $section_key) {
+					if ($include_badges && AIPS_Admin_Page_Context::HUB_CONTENT === $hub_key && 'aips-pending-review' === $section_key) {
 						$badge = self::get_pending_review_count();
 						if ($badge > 0) {
 							$item['badge'] = $badge;

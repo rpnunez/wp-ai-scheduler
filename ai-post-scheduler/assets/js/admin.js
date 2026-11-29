@@ -261,7 +261,8 @@
                 }
 
                 var $tabLink = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                    return $(this).data('tab') === tabId || $(this).attr('data-tab') === tabId;
+                    var $el = $(this);
+                    return $el.data('tab') === tabId || $el.attr('data-tab') === tabId || $el.data('route-tab') === tabId || $el.attr('data-route-tab') === tabId;
                 });
                 if ($tabLink.length) {
                     $tabLink.trigger('click');
@@ -279,7 +280,8 @@
                             targetTab = 'settings-ai';
                         }
                         var $link = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                            return $(this).data('tab') === targetTab || $(this).attr('data-tab') === targetTab;
+                            var $el = $(this);
+                            return $el.data('tab') === targetTab || $el.attr('data-tab') === targetTab || $el.data('route-tab') === targetTab || $el.attr('data-route-tab') === targetTab;
                         });
                         if ($link.length && !$link.hasClass('active')) {
                             $link.trigger('click');
@@ -862,7 +864,7 @@
                     if (val) {
                         try {
                             var refUrl = new URL(val, window.location.origin);
-                            refUrl.searchParams.set('tab', tabId);
+                            refUrl.searchParams.set('tab', routeTab);
                             $(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
                         } catch (e) {
                             if (val.indexOf('tab=') > -1) {

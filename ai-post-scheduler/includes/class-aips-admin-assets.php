@@ -131,7 +131,7 @@ class AIPS_Admin_Assets {
 	 */
 	public function enqueue_admin_assets($hook) {
         $page = $this->get_current_page_slug();
-		$this->enqueue_admin_flyout_assets();
+		$this->enqueue_admin_flyout_assets($hook, $page);
 
         if (!$this->is_plugin_admin_page($hook, $page)) {
             if ($this->is_native_post_admin_page($hook)) {
@@ -276,9 +276,11 @@ class AIPS_Admin_Assets {
 	/**
 	 * Enqueue the lightweight flyout navigation on WordPress admin screens.
 	 *
+	 * @param string $hook Current admin page hook.
+	 * @param string $page Current sanitized page slug.
 	 * @return void
 	 */
-	private function enqueue_admin_flyout_assets() {
+	private function enqueue_admin_flyout_assets($hook, $page) {
 		if (!current_user_can('manage_options')) {
 			return;
 		}
@@ -329,14 +331,15 @@ class AIPS_Admin_Assets {
 		}
 
 		wp_localize_script('aips-admin-flyout-navigation', 'aipsAdminFlyouts', array(
-			'hubs'               => AIPS_Admin_Flyout_Navigation::get_payload(),
-			'currentHub'         => $current_hub,
-			'openDelay'          => 120,
-			'closeDelay'         => 200,
-			'breakpoint'         => 782,
-			'navigationLabel'    => __('navigation', 'ai-post-scheduler'),
-			'sectionsLabel'      => __('sections', 'ai-post-scheduler'),
-			'pendingReviewLabel' => __('pending reviews', 'ai-post-scheduler'),
+			'hubs'                       => AIPS_Admin_Flyout_Navigation::get_payload(null, null, $this->is_plugin_admin_page($hook, $page)),
+			'currentHub'                 => $current_hub,
+			'openDelay'                  => 120,
+			'closeDelay'                 => 200,
+			'breakpoint'                 => 782,
+			'navigationLabel'            => __('navigation', 'ai-post-scheduler'),
+			'sectionsLabel'              => __('sections', 'ai-post-scheduler'),
+			'pendingReviewLabel'         => __('pending reviews', 'ai-post-scheduler'),
+			'pendingReviewSingularLabel' => __('pending review', 'ai-post-scheduler'),
 		));
 	}
 

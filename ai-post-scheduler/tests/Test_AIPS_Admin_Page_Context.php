@@ -109,6 +109,7 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-templates', AIPS_Admin_Page_Context::HUB_STUDIO));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-voices', AIPS_Admin_Page_Context::HUB_STUDIO));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-telemetry', AIPS_Admin_Page_Context::HUB_DIAGNOSTICS));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-logs', AIPS_Admin_Page_Context::HUB_DIAGNOSTICS));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-content-intelligence', AIPS_Admin_Page_Context::HUB_CONTENT));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-post-clusters', AIPS_Admin_Page_Context::HUB_CONTENT));
 		$this->assertFalse(AIPS_Admin_Page_Context::is_child_page('aips-templates', AIPS_Admin_Page_Context::HUB_AUTOMATIONS));
@@ -131,6 +132,11 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$ctx = AIPS_Admin_Page_Context::resolve('aips-status');
 		$this->assertEquals(AIPS_Admin_Page_Context::HUB_DIAGNOSTICS, $ctx->hub_key);
 		$this->assertEquals('system-info', $ctx->section_key);
+
+		$logs = AIPS_Admin_Page_Context::resolve('aips-diagnostics', 'logs');
+		$this->assertEquals(AIPS_Admin_Page_Context::HUB_DIAGNOSTICS, $logs->hub_key);
+		$this->assertEquals('logs', $logs->section_key);
+		$this->assertEquals('Logs', $logs->context_title);
 	}
 
 	/**

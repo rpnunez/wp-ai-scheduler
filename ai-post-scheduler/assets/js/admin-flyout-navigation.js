@@ -38,6 +38,13 @@
 			return !!(this.$panel.length && !this.$panel.prop('hidden'));
 		},
 
+		formatPendingReviewLabel: function(count) {
+			var label = count === 1
+				? (config.pendingReviewSingularLabel || 'pending review')
+				: (config.pendingReviewLabel || 'pending reviews');
+			return String(count) + ' ' + label;
+		},
+
 		getDisableQuery: function() {
 			var breakpoint = parseInt(config.breakpoint || 782, 10);
 			return '(max-width: ' + breakpoint + 'px), (hover: none) and (pointer: coarse)';
@@ -191,7 +198,7 @@
 						icon: item.icon,
 						label: item.label,
 						badgeClass: hasBadge ? '' : 'aips-is-hidden',
-						badgeLabel: hasBadge ? String(item.badge) + ' ' + (config.pendingReviewLabel || 'pending reviews') : '',
+						badgeLabel: hasBadge ? AIPS.AdminFlyoutNavigation.formatPendingReviewLabel(item.badge) : '',
 						badgeCount: hasBadge ? item.badge : ''
 					});
 				});
@@ -268,7 +275,7 @@
 						label: item.label,
 						description: item.description,
 						badgeClass: hasBadge ? '' : 'aips-is-hidden',
-						badgeLabel: hasBadge ? String(item.badge) + ' ' + (config.pendingReviewLabel || 'pending reviews') : '',
+						badgeLabel: hasBadge ? AIPS.AdminFlyoutNavigation.formatPendingReviewLabel(item.badge) : '',
 						badgeCount: hasBadge ? item.badge : ''
 					});
 				});

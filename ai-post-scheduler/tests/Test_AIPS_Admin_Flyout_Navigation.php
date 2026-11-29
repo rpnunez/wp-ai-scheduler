@@ -141,6 +141,41 @@ class Test_AIPS_Admin_Flyout_Navigation extends WP_UnitTestCase {
 		$this->assertSame('aips-content-indexer', $active[0]['key']);
 	}
 
+	public function test_diagnostics_payload_includes_logs() {
+		$payload = AIPS_Admin_Flyout_Navigation::get_payload('aips-diagnostics', 'logs');
+		$items   = $this->flatten_items($payload[4]);
+		$keys    = wp_list_pluck($items, 'key');
+		$active  = array_values(array_filter($items, function($item) {
+			return $item['active'];
+		}));
+
+		$this->assertSame('diagnostics', $payload[4]['key']);
+		$this->assertSame(
+			array('system-info', 'health', 'operations', 'ai-errors', 'insights', 'logs'),
+			wp_list_pluck($payload[4]['groups'][0]['items'], 'key')
+		);
+		$this->assertContains('logs', $keys);
+		$this->assertCount(1, $active);
+		$this->assertSame('logs', $active[0]['key']);
+		$this->assertStringContainsString('tab=logs', $active[0]['url']);
+	}
+
+	public function test_pending_review_badge_is_omitted_when_badges_disabled() {
+		$with_badges    = $this->flatten_items(AIPS_Admin_Flyout_Navigation::get_payload('aips-generated-posts', 'aips-pending-review', true)[3]);
+		$without_badges = $this->flatten_items(AIPS_Admin_Flyout_Navigation::get_payload('aips-generated-posts', 'aips-pending-review', false)[3]);
+
+		$pending_with = array_values(array_filter($with_badges, function($item) {
+			return 'aips-pending-review' === $item['key'];
+		}));
+		$pending_without = array_values(array_filter($without_badges, function($item) {
+			return 'aips-pending-review' === $item['key'];
+		}));
+
+		$this->assertCount(1, $pending_with);
+		$this->assertCount(1, $pending_without);
+		$this->assertArrayNotHasKey('badge', $pending_without[0]);
+	}
+
 	public function test_non_administrators_receive_no_payload() {
 		$subscriber = self::factory()->user->create(array('role' => 'subscriber'));
 		wp_set_current_user($subscriber);
