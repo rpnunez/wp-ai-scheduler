@@ -8,7 +8,7 @@ This directory contains repository-specific Codex skills for common contribution
 - `generation-changes`: generation/regeneration and prompt architecture changes.
 - `pr-triage`: overlap detection and review-risk triage.
 - `matrix-review`: two-phase scenario-matrix and execution-traced deep code review (links to `.agents/skills/matrix-review/SKILL.md`).
-- `atlas-refactor`: measured scan for architectural and refactor opportunities, then one backward-compatible refactor (links to `.agents/skills/atlas-refactor/SKILL.md`).
+- `atlas-refactor`: scan / refactor / scheduled / propose; measured ranking; advisory Atlas PR count; scheduled requires targeted PHPUnit (links to `.agents/skills/atlas-refactor/SKILL.md`).
 - `feature-slicing`: planning work into mergeable slices.
 
 Each skill is documented in a `SKILL.md` file within its folder.
