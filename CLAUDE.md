@@ -26,7 +26,7 @@ Project-scoped subagents live in `.claude/agents/` and are auto-delegated by Cla
 | `pr-xray-report-assembler` | Writing PR Xray reports and creating a validated downloadable ZIP |
 
 Skills (step-by-step implementation guides) live in `.claude/skills/`:
-`ajax-controller-changes`, `db-changes`, `feature-slicing`, `generation-changes`, `pr-portfolio-triage`, `pr-xray`, `matrix-review`, `admin-ui-changes`, `batch-job-changes`, `sql-batch` (read-only SQL diagnostics on dev/prod via `make sql-batch`), `atlas-refactor` (measured scan for architectural/refactor opportunities; optionally one backward-compatible refactor + Atlas PR).
+`ajax-controller-changes`, `db-changes`, `feature-slicing`, `generation-changes`, `pr-portfolio-triage`, `pr-xray`, `matrix-review`, `admin-ui-changes`, `batch-job-changes`, `sql-batch` (read-only SQL diagnostics on dev/prod via `make sql-batch`), `atlas-refactor` (scan / refactor / scheduled / propose; measured ranking; advisory Atlas PR count; scheduled requires targeted PHPUnit; handbook [`docs/ATLAS_REFACTOR.md`](docs/ATLAS_REFACTOR.md)).
 
 Saved multi-agent workflows live in `.claude/workflows/`:
 - `.claude/workflows/ajax-security-sweep.md` — fans out one agent per AJAX controller to audit security compliance.
