@@ -398,6 +398,11 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-rest-api',
 						'description' => __('Models & AI provider connection', 'ai-post-scheduler'),
 					),
+					'settings-ai-assistance' => array(
+						'label'       => __('AI Assistance', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-superhero-alt',
+						'description' => __('Suggestion behavior & privacy', 'ai-post-scheduler'),
+					),
 					'settings-linking' => array(
 						'label'       => __('Internal Linking', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-admin-links',
@@ -432,6 +437,11 @@ class AIPS_Admin_Page_Context {
 						'label'       => __('API Keys', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-admin-network',
 						'description' => __('API credentials and external tokens', 'ai-post-scheduler'),
+					),
+					'settings-developers' => array(
+						'label'       => __('Developers', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-editor-code',
+						'description' => __('Debug & dev tools', 'ai-post-scheduler'),
 					),
 				),
 				'child_pages' => array(),

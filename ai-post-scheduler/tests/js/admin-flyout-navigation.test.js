@@ -52,6 +52,7 @@ test('flyout includes hover intent, keyboard, responsive, and cleanup behavior',
 test('Structure sub-tabs preserve canonical Studio route keys', function() {
 	assert.match(adminSource, /data\('route-tab'\) \|\| tabId/);
 	assert.match(adminSource, /searchParams\.set\('tab', routeTab\)/);
+	assert.match(adminSource, /syncPageHeaderFromRail/);
 	assert.match(adminSource, /data\('route-tab'\) === tabId \|\| \$el\.attr\('data-route-tab'\) === tabId/);
 	assert.match(structuresTemplate, /data-route-tab="structures"/);
 	assert.match(structuresTemplate, /data-route-tab="structure-sections"/);

@@ -100,6 +100,20 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$this->assertEquals('Voices', $voices->context_title);
 	}
 
+	public function test_settings_sections_include_assistance_and_developers() {
+		$hubs = AIPS_Admin_Page_Context::get_canonical_hubs();
+		$this->assertArrayHasKey('settings-ai-assistance', $hubs[AIPS_Admin_Page_Context::HUB_SETTINGS]['sections']);
+		$this->assertArrayHasKey('settings-developers', $hubs[AIPS_Admin_Page_Context::HUB_SETTINGS]['sections']);
+
+		$engine = AIPS_Admin_Page_Context::resolve('aips-settings', 'settings-ai');
+		$this->assertEquals('Engine', $engine->section_label);
+		$this->assertEquals('Engine', $engine->context_title);
+
+		$assist = AIPS_Admin_Page_Context::resolve('aips-settings', 'settings-ai-assistance');
+		$this->assertEquals('AI Assistance', $assist->section_label);
+		$this->assertEquals('AI Assistance', $assist->context_title);
+	}
+
 	/**
 	 * Test is_child_page mapping.
 	 */

@@ -796,6 +796,8 @@
                     $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                 }
 
+                AIPS.syncPageHeaderFromRail($tabLink);
+
                 // Scroll page back to top when switching tabs in vertical rail layout or settings
                 try {
                     var prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -884,6 +886,43 @@
             // Notify other modules of the tab switch.
             // Passes tabId (string) as the first argument: $(document).on('aips:tabSwitch', function(e, tabId) { ... })
             $(document).trigger('aips:tabSwitch', [tabId]);
+        },
+
+        /**
+         * Keep the page header breadcrumb and subtitle aligned with the active rail item.
+         *
+         * @param {jQuery} $tabLink Active rail or tab link.
+         * @return {void}
+         */
+        syncPageHeaderFromRail: function($tabLink) {
+            var label = String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            var desc = String($tabLink.find('.aips-rail-desc').first().text() || '').trim();
+            var $header = $tabLink.closest('.aips-page-container').find('.aips-page-header').first();
+            if (!$header.length) {
+                return;
+            }
+
+            var $current = $header.find('.aips-title-breadcrumb-current').last();
+            if ($current.length && label) {
+                $current.text(label);
+            } else if (label) {
+                var $ctx = $header.find('.aips-page-context-label');
+                if ($ctx.length) {
+                    $ctx.text(label);
+                }
+            }
+
+            if (desc) {
+                var $desc = $header.find('.aips-page-description');
+                if ($desc.length) {
+                    $desc.text(desc);
+                } else {
+                    $header.find('.aips-page-title').after($('<p/>', {
+                        'class': 'aips-page-description',
+                        text: desc
+                    }));
+                }
+            }
         },
 
         /**
