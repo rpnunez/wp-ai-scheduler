@@ -72,13 +72,13 @@ Test-coverage gaps belong to Vera; do not open tests-only PRs.
 
 ## Phase 2: Measure and select ONE target
 
-1. **Measure, don't eyeball.** `phpcs`/`phpmd` are not configured here. Run the bundled tool from the repo root (it writes nothing):
+1. **Measure, don't eyeball.** `phpcs`/`phpmd` are not configured here. Run the bundled tool from the repo root (it writes nothing unless `--json-out` is set):
    ```bash
    php .agents/skills/atlas-refactor/resources/atlas-measure.php --lens=<mon|tue|wed|thu|fri|sat|sun|all> --top=15
    ```
-   Options: `--json` (machine-readable), `--min-loc=N` (Mon threshold, default 20), `--since-days=N` (Sat window, default 30). If its output is long, redirect it to a file in your scratch directory and read that.
+   Options: `--json` (machine-readable), `--json-out=PATH` (write that JSON to PATH as well as stdout when `--json` is set), `--min-loc=N` (Mon threshold, default 20), `--since-days=N` (Sat window, default 30), `--exclude-path=REL` (repeatable; skip files whose repo-relative path contains this substring), `--class=AIPS_Foo` (only rows whose file, symbol, option, where, or members contain this string), `--extra-dir=REL` (repeatable extra PHP trees; `includes/` and `templates/` are already scanned). If its output is long, redirect it to a file in your scratch directory and read that.
    Supplement with `rg`, `wc -l`, and `cd ai-post-scheduler && composer lint:repository-boundary`. Any extra throwaway script goes in a scratch directory **outside the repo**.
-   Treat the numbers as ranking signals, not verdicts. Known blind spots: dynamic calls (`call_user_func`, hook callbacks built from strings, `$this->$method()`) can make a used private method look dead; `$wpdb` in `AIPS_DB_Manager`/`AIPS_DB_Migrations`/cache drivers/job stores is often intentional; magic numbers are not measured (use `rg`); duplicate logic is not measured (compare candidate functions by hand).
+   Treat the numbers as ranking signals, not verdicts. Known blind spots: dynamic calls; intentional `$wpdb` in DB manager/migrations/cache/job stores; magic numbers in array indexes may still appear; duplicate hash misses reformatted copies; JS/CSS not measured.
 2. **Verify the top candidates by reading them.** Confirm the problem is real and that the fix fits Phase 3's constraints before ranking it first. Check callers with `rg` (including `tests/` and `templates/`).
 3. **Exclude** any candidate that is in the CLAIMED or CONTESTED set, shares a file with any open PR, or was refactored by Atlas in the last 30 days (per `.build/atlas/`), unless an entry explicitly lists a follow-up.
 4. **Ask First targets** (new architectural pattern or layer, split into more than 3 files, DB schema change, provider adapter contract change):

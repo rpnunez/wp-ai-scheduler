@@ -1,14 +1,20 @@
 <?php
 /**
- * Atlas measurement tool: ranks refactor candidates under ai-post-scheduler/includes/.
+ * Atlas measurement tool: ranks refactor candidates under includes/ (+ templates/ and --extra-dir).
  *
- * Read-only. Never writes to the repository. Run from the repository root:
+ * Read-only scan. --json-out writes JSON to the given path and nowhere else. Run from the repository root:
  *
  *   php .agents/skills/atlas-refactor/resources/atlas-measure.php [--lens=all] [--top=15] [--json]
  *
  * Lenses: mon (oversized functions), tue (hard coupling), wed (interface hygiene),
- * thu (magic option strings), fri (god objects / $wpdb leaks), sat (missing DocBlocks on
- * recently changed files), sun (dead private methods / naming), all.
+ * thu (magic option strings / magic-number signals), fri (god objects / $wpdb leaks),
+ * sat (missing DocBlocks on recently changed files), sun (dead private methods /
+ * duplicate bodies / naming), all.
+ *
+ * --exclude-path=REL   Repeatable. Skip files whose repo-relative path contains this substring.
+ * --class=AIPS_Foo     Only emit rows whose symbol/class contains this string.
+ * --extra-dir=REL      Repeatable extra PHP trees (default already includes templates/).
+ * --json-out=PATH      Write JSON to PATH as well as (when --json) stdout.
  *
  * The numbers are signals for ranking, not verdicts: always read the code before choosing.
  */
@@ -17,13 +23,44 @@ if (PHP_SAPI !== 'cli') {
 	exit(1);
 }
 
-$opts = getopt('', array('lens::', 'top::', 'json', 'root::', 'since-days::', 'min-loc::'));
+$opts = getopt('', array(
+	'lens::',
+	'top::',
+	'json',
+	'root::',
+	'since-days::',
+	'min-loc::',
+	'exclude-path::',
+	'class::',
+	'extra-dir::',
+	'json-out::',
+));
 $lens = isset($opts['lens']) ? strtolower((string) $opts['lens']) : 'all';
 $top = isset($opts['top']) ? max(1, (int) $opts['top']) : 15;
 $as_json = isset($opts['json']);
 $root = isset($opts['root']) ? rtrim((string) $opts['root'], '/\\') : getcwd();
+$root_real = realpath($root);
+if (false !== $root_real) {
+	$root = $root_real;
+}
 $since_days = isset($opts['since-days']) ? max(1, (int) $opts['since-days']) : 30;
 $min_loc = isset($opts['min-loc']) ? max(1, (int) $opts['min-loc']) : 20;
+$exclude_paths = array();
+if (isset($opts['exclude-path'])) {
+	$raw = is_array($opts['exclude-path']) ? $opts['exclude-path'] : array($opts['exclude-path']);
+	foreach ($raw as $ex) {
+		$exclude_paths[] = str_replace('\\', '/', (string) $ex);
+	}
+}
+$class_filter = isset($opts['class']) ? (string) $opts['class'] : '';
+$extra_dirs = array();
+if (isset($opts['extra-dir'])) {
+	$raw = is_array($opts['extra-dir']) ? $opts['extra-dir'] : array($opts['extra-dir']);
+	foreach ($raw as $d) {
+		$extra_dirs[] = $d;
+	}
+}
+$json_out = isset($opts['json-out']) ? (string) $opts['json-out'] : '';
 
 $valid_lenses = array('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'all');
 if (!in_array($lens, $valid_lenses, true)) {
@@ -106,14 +143,149 @@ function atlas_is_open($t) {
 	return is_array($t) && in_array($t[0], array(T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES), true);
 }
 
+/**
+ * Normalized body hash. Empty when fewer than 8 non-comment lines remain.
+ * The function name is not appended: twins with the same body must collide.
+ *
+ * @param string $src        File source.
+ * @param int    $start_line First line (1-based), inclusive.
+ * @param int    $end_line   Last line (1-based), inclusive.
+ * @return string
+ */
+function atlas_fn_hash($src, $start_line, $end_line) {
+	$lines = explode("\n", str_replace("\r\n", "\n", $src));
+	$slice = array_slice($lines, max(0, $start_line - 1), max(1, $end_line - $start_line + 1));
+	$norm = array();
+	foreach ($slice as $line) {
+		$line = preg_replace('/\s+/', ' ', trim($line));
+		if ('' === $line || 0 === strpos($line, '//') || 0 === strpos($line, '*') || 0 === strpos($line, '/*')) {
+			continue;
+		}
+		$norm[] = $line;
+	}
+	if (count($norm) < 8) {
+		return '';
+	}
+	return md5(implode("\n", $norm));
+}
+
+/**
+ * Whether token $i is the index of a variable: T_VARIABLE '[' number ']'.
+ *
+ * @param array $tokens Token list.
+ * @param int   $i      Number token index.
+ * @return bool
+ */
+function atlas_is_var_index($tokens, $i) {
+	$p = atlas_prev($tokens, $i);
+	if ($p < 0 || '[' !== $tokens[$p]) {
+		return false;
+	}
+	$pp = atlas_prev($tokens, $p);
+	return $pp > -1 && is_array($tokens[$pp]) && T_VARIABLE === $tokens[$pp][0];
+}
+
+/**
+ * Numeric value of a T_LNUMBER or T_DNUMBER, including a leading unary minus.
+ *
+ * @param array $tokens Token list.
+ * @param int   $i      Number token index.
+ * @return float
+ */
+function atlas_num_value($tokens, $i) {
+	$raw = (float) $tokens[$i][1];
+	$p = atlas_prev($tokens, $i);
+	if ($p < 0 || '-' !== $tokens[$p]) {
+		return $raw;
+	}
+	$pp = atlas_prev($tokens, $p);
+	if ($pp > -1) {
+		$ppt = $tokens[$pp];
+		if (')' === $ppt || ']' === $ppt) {
+			return $raw;
+		}
+		if (is_array($ppt) && in_array($ppt[0], array(T_VARIABLE, T_LNUMBER, T_DNUMBER, T_STRING, T_CONSTANT_ENCAPSED_STRING), true)) {
+			return $raw;
+		}
+	}
+	return 0 - $raw;
+}
+
+/**
+ * True when a numeric value is on the magic-number allowlist.
+ *
+ * @param float $num Value.
+ * @return bool
+ */
+function atlas_num_allowed($num) {
+	foreach (array(0, 1, 2, -1, 100) as $allow) {
+		if ((float) $allow === (float) $num) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Resolve an extra scan directory against the repository root.
+ *
+ * @param string $root Repository root.
+ * @param string $dir  Relative or absolute directory.
+ * @return string
+ */
+function atlas_resolve_dir($root, $dir) {
+	$dir = str_replace('\\', '/', (string) $dir);
+	if ('' === $dir) {
+		return '';
+	}
+	$absolute = (0 === strpos($dir, '/')) || (1 === preg_match('/^[A-Za-z]:\//', $dir));
+	if (!$absolute) {
+		$dir = rtrim(str_replace('\\', '/', $root), '/') . '/' . ltrim($dir, '/');
+	}
+	return $dir;
+}
+
 // ---------------------------------------------------------------------------
 // Collect files.
 // ---------------------------------------------------------------------------
+$scan_dirs = array($includes);
+$templates = $root . '/ai-post-scheduler/templates';
+if (is_dir($templates)) {
+	$scan_dirs[] = $templates;
+}
+foreach ($extra_dirs as $extra) {
+	$resolved = atlas_resolve_dir($root, $extra);
+	if ('' !== $resolved && is_dir($resolved)) {
+		$scan_dirs[] = $resolved;
+	}
+}
+
 $files = array();
-$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($includes, FilesystemIterator::SKIP_DOTS));
-foreach ($it as $info) {
-	if ($info->isFile() && 'php' === strtolower($info->getExtension())) {
-		$files[] = $info->getPathname();
+$seen_files = array();
+foreach ($scan_dirs as $scan_dir) {
+	$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($scan_dir, FilesystemIterator::SKIP_DOTS));
+	foreach ($it as $info) {
+		if (!$info->isFile() || 'php' !== strtolower($info->getExtension())) {
+			continue;
+		}
+		$path = $info->getPathname();
+		$rel = atlas_rel($root, $path);
+		$skip = false;
+		foreach ($exclude_paths as $ex) {
+			if ('' !== $ex && false !== strpos($rel, $ex)) {
+				$skip = true;
+				break;
+			}
+		}
+		if ($skip) {
+			continue;
+		}
+		$key = str_replace('\\', '/', $path);
+		if (isset($seen_files[$key])) {
+			continue;
+		}
+		$seen_files[$key] = true;
+		$files[] = $path;
 	}
 }
 sort($files);
@@ -273,6 +445,8 @@ foreach ($files as $path) {
 				'name' => $tokens[$nm][1],
 				'line' => $t[2],
 				'end' => $t[2],
+				'start_line' => $t[2],
+				'end_line' => $t[2],
 				'loc' => 0,
 				'visibility' => $visibility,
 				'static' => in_array('static', $modifiers, true),
@@ -282,6 +456,9 @@ foreach ($files as $path) {
 				'singleton_calls' => array(),
 				'new_aips' => array(),
 				'code_lines' => array(),
+				'body_hash' => '',
+				'magic' => array(),
+				'magic_hits' => 0,
 			);
 			if ($body > -1) {
 				// Jump to the body brace; the generic brace handling below opens the scope.
@@ -300,6 +477,22 @@ foreach ($files as $path) {
 				}
 			}
 			$cur = $fn_stack[count($fn_stack) - 1][0];
+			if (is_array($t) && (T_LNUMBER === $t[0] || T_DNUMBER === $t[0]) && !atlas_is_var_index($tokens, $i)) {
+				$num = atlas_num_value($tokens, $i);
+				if (!atlas_num_allowed($num)) {
+					$functions[$cur]['magic_hits']++;
+					if (count($functions[$cur]['magic']) < 3) {
+						$stored = (float) $num;
+						if (is_finite($stored) && $stored == floor($stored)) {
+							$stored = (int) $stored;
+						}
+						$functions[$cur]['magic'][] = array(
+							'line' => $t[2],
+							'value' => $stored,
+						);
+					}
+				}
+			}
 			if (is_array($t) && T_DOUBLE_COLON === $t[0]) {
 				$p = atlas_prev($tokens, $i);
 				$m = atlas_next($tokens, $i);
@@ -342,7 +535,11 @@ foreach ($files as $path) {
 			if (!empty($fn_stack) && $fn_stack[count($fn_stack) - 1][1] === $depth) {
 				$f = array_pop($fn_stack);
 				$functions[$f[0]]['end'] = $line;
+				$functions[$f[0]]['end_line'] = $line;
 				$functions[$f[0]]['loc'] = count($functions[$f[0]]['code_lines']);
+				if ($functions[$f[0]]['has_body'] && $functions[$f[0]]['loc'] >= 8) {
+					$functions[$f[0]]['body_hash'] = atlas_fn_hash($src, $functions[$f[0]]['start_line'], $line);
+				}
 			}
 			if (!empty($class_stack) && $class_stack[count($class_stack) - 1][1] === $depth) {
 				$c = array_pop($class_stack);
@@ -576,16 +773,44 @@ if (in_array($lens, array('thu', 'all'), true)) {
 		$files_using = array_keys($by_file);
 		$rows[] = array('option' => $name, 'files' => count($files_using), 'uses' => array_sum($by_file), 'where' => implode(', ', array_map('basename', array_slice($files_using, 0, 4))) . (count($files_using) > 4 ? ', ...' : ''));
 	}
-	$sections['thu'] = array('title' => 'Thu: hardcoded aips_* option-name literals in get/update/add/delete_option() calls (rank by spread). Magic numbers: search with rg.', 'total' => count($rows), 'rows' => atlas_top($rows, 'files', $top));
+	$sections['thu'] = array('title' => 'Thu: hardcoded aips_* option-name literals in get/update/add/delete_option() calls (rank by spread). Non-numeric magic: search with rg.', 'total' => count($rows), 'rows' => atlas_top($rows, 'files', $top));
+	$magic_rows = array();
+	foreach ($functions as $f) {
+		if (empty($f['magic'])) {
+			continue;
+		}
+		$symbol = ($f['class'] ? $f['class'] . '::' : '') . $f['name'] . '()';
+		foreach ($f['magic'] as $hit) {
+			$magic_rows[] = array(
+				'file' => $f['file'],
+				'symbol' => $symbol,
+				'line' => $hit['line'],
+				'value' => $hit['value'],
+				'hits' => $f['magic_hits'],
+			);
+		}
+	}
+	$sections['thu_magic'] = array(
+		'title' => 'Thu: magic-number signals inside functions (allowlist 0, 1, 2, -1, 100; these are signals; rg still needed for non-numeric magic)',
+		'total' => count($magic_rows),
+		'rows' => atlas_top($magic_rows, 'hits', $top),
+	);
 }
 
 if (in_array($lens, array('fri', 'all'), true)) {
 	$sections['fri_god'] = array('title' => 'Fri: largest classes (god-object candidates)', 'total' => count($god), 'rows' => atlas_top($god, 'loc', $top));
 	$rows = array();
+	$template_rows = array();
 	foreach ($wpdb_leaks as $file => $count) {
-		$rows[] = array('file' => $file, 'wpdb_calls' => $count);
+		$row = array('file' => $file, 'wpdb_calls' => $count);
+		if (false !== strpos($file, '/templates/')) {
+			$template_rows[] = $row;
+		} else {
+			$rows[] = $row;
+		}
 	}
 	$sections['fri_wpdb'] = array('title' => 'Fri: $wpdb-> usage outside *-repository.php (broader than lint:repository-boundary, which checks only controllers/services; DB manager/migrations are expected)', 'total' => count($rows), 'rows' => atlas_top($rows, 'wpdb_calls', $top));
+	$sections['fri_templates'] = array('title' => 'Fri: $wpdb-> usage under templates/ (always a leak; templates are never *-repository.php)', 'total' => count($template_rows), 'rows' => atlas_top($template_rows, 'wpdb_calls', $top));
 }
 
 if (in_array($lens, array('sat', 'all'), true)) {
@@ -600,6 +825,42 @@ if (in_array($lens, array('sat', 'all'), true)) {
 
 if (in_array($lens, array('sun', 'all'), true)) {
 	$sections['sun_dead'] = array('title' => 'Sun: private methods with no reference in their own file (verify: dynamic calls and hooks can hide uses)', 'total' => count($dead_private), 'rows' => atlas_top($dead_private, 'loc', $top));
+	$by_hash = array();
+	foreach ($functions as $f) {
+		if ('' === $f['body_hash']) {
+			continue;
+		}
+		$by_hash[$f['body_hash']][] = $f;
+	}
+	$dup_rows = array();
+	foreach ($by_hash as $hash => $group) {
+		if (count($group) < 2) {
+			continue;
+		}
+		$files_in = array();
+		$classes_in = array();
+		foreach ($group as $g) {
+			$files_in[$g['file']] = true;
+			$classes_in[(string) $g['class']] = true;
+		}
+		if (count($files_in) < 2 && count($classes_in) < 2) {
+			continue;
+		}
+		$members = array();
+		foreach ($group as $g) {
+			$members[] = ($g['class'] ? $g['class'] . '::' : '') . $g['name'] . '()';
+		}
+		$dup_rows[] = array(
+			'hash8' => substr($hash, 0, 8),
+			'loc' => $group[0]['loc'],
+			'members' => implode(', ', $members),
+		);
+	}
+	$sections['sun_dup'] = array(
+		'title' => 'Sun: duplicate function bodies (normalized hash; same body in different files or classes)',
+		'total' => count($dup_rows),
+		'rows' => atlas_top($dup_rows, 'loc', $top),
+	);
 	$sections['sun_naming'] = array('title' => 'Sun: names that break the AIPS_* / class-aips-*.php convention', 'total' => count($naming), 'rows' => array_slice($naming, 0, $top));
 }
 
@@ -610,8 +871,36 @@ $summary = array(
 	'largest_files' => atlas_top(array_values($file_rows), 'loc', min($top, 10)),
 );
 
+if ('' !== $class_filter) {
+	foreach ($sections as $sid => $section) {
+		$kept = array();
+		foreach ($section['rows'] as $row) {
+			$match = false;
+			foreach (array('file', 'symbol', 'option', 'where', 'members') as $field) {
+				if (isset($row[$field]) && false !== strpos((string) $row[$field], $class_filter)) {
+					$match = true;
+					break;
+				}
+			}
+			if ($match) {
+				$kept[] = $row;
+			}
+		}
+		$sections[$sid]['rows'] = $kept;
+		$sections[$sid]['total'] = count($kept);
+	}
+}
+
+$payload = array('summary' => $summary, 'sections' => $sections);
+if ($json_out !== '') {
+	$dir = dirname($json_out);
+	if ($dir && !is_dir($dir)) {
+		mkdir($dir, 0777, true);
+	}
+	file_put_contents($json_out, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+}
 if ($as_json) {
-	echo json_encode(array('summary' => $summary, 'sections' => $sections), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+	echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
 	exit(0);
 }
 
@@ -644,7 +933,7 @@ function atlas_table($rows) {
 }
 
 echo "# Atlas measurement\n\n";
-echo "Scanned {$summary['files']} files, {$summary['classes']} class-likes, {$summary['functions']} functions under ai-post-scheduler/includes/.\n";
+echo "Scanned {$summary['files']} files, {$summary['classes']} class-likes, {$summary['functions']} functions under includes/ (+ templates/ and --extra-dir).\n";
 echo "LOC for functions counts lines that contain code (blank and comment-only lines excluded).\n\n";
 echo "## Largest files\n\n";
 atlas_table($summary['largest_files']);
