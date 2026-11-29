@@ -12,7 +12,9 @@
  * duplicate bodies / naming), all.
  *
  * --exclude-path=REL   Repeatable. Skip files whose repo-relative path contains this substring.
- * --class=AIPS_Foo     Only emit rows whose symbol/class contains this string.
+ * --class=AIPS_Foo     Only emit rows whose file, symbol, option, where, or members
+ *                      contains this string. Applied before --top: total counts every
+ *                      match, and rows are still capped.
  * --extra-dir=REL      Repeatable extra PHP trees (default already includes templates/).
  * --json-out=PATH      Write JSON to PATH as well as (when --json) stdout.
  *
@@ -144,21 +146,48 @@ function atlas_is_open($t) {
 }
 
 /**
+ * Line number of token $i, including single-character tokens such as '{'.
+ *
+ * @param array $tokens Token list.
+ * @param int   $i      Token index.
+ * @return int
+ */
+function atlas_token_line($tokens, $i) {
+	$t = $tokens[$i];
+	if (is_array($t)) {
+		return (int) $t[2];
+	}
+	for ($q = $i - 1; $q >= 0; $q--) {
+		if (is_array($tokens[$q])) {
+			return (int) $tokens[$q][2] + substr_count($tokens[$q][1], "\n");
+		}
+	}
+	return 1;
+}
+
+/**
  * Normalized body hash. Empty when fewer than 8 non-comment lines remain.
- * The function name is not appended: twins with the same body must collide.
+ * The slice is the body after '{' through the closing line. Declaration lines
+ * are dropped so twins with different method names still collide.
  *
  * @param string $src        File source.
- * @param int    $start_line First line (1-based), inclusive.
- * @param int    $end_line   Last line (1-based), inclusive.
+ * @param int    $start_line First body line (1-based), inclusive.
+ * @param int    $end_line   Closing line (1-based), inclusive.
  * @return string
  */
 function atlas_fn_hash($src, $start_line, $end_line) {
+	if ($end_line < $start_line) {
+		return '';
+	}
 	$lines = explode("\n", str_replace("\r\n", "\n", $src));
 	$slice = array_slice($lines, max(0, $start_line - 1), max(1, $end_line - $start_line + 1));
 	$norm = array();
 	foreach ($slice as $line) {
 		$line = preg_replace('/\s+/', ' ', trim($line));
 		if ('' === $line || 0 === strpos($line, '//') || 0 === strpos($line, '*') || 0 === strpos($line, '/*')) {
+			continue;
+		}
+		if (preg_match('/\bfunction\s+(&\s*)?[A-Za-z_\x80-\xff]/', $line)) {
 			continue;
 		}
 		$norm[] = $line;
@@ -186,14 +215,57 @@ function atlas_is_var_index($tokens, $i) {
 }
 
 /**
+ * Parse a PHP integer or float literal, including 0x, 0b, 0o, legacy octal, and underscores.
+ * Do not cast the raw token with (float): (float) '0xffff' is 0.
+ *
+ * @param string $text Token text.
+ * @return int|float
+ */
+function atlas_parse_literal($text) {
+	$text = str_replace('_', '', (string) $text);
+	if (preg_match('/^0[xX]([0-9A-Fa-f]+)$/', $text, $m)) {
+		return atlas_intish(hexdec($m[1]));
+	}
+	if (preg_match('/^0[bB]([01]+)$/', $text, $m)) {
+		return atlas_intish(bindec($m[1]));
+	}
+	if (preg_match('/^0[oO]([0-7]+)$/', $text, $m)) {
+		return atlas_intish(octdec($m[1]));
+	}
+	if (preg_match('/^0[0-7]+$/', $text)) {
+		return atlas_intish(octdec($text));
+	}
+	if (preg_match('/^[0-9]+$/', $text)) {
+		return atlas_intish(0 + $text);
+	}
+	return (float) $text;
+}
+
+/**
+ * Coerce a whole number to int when it fits.
+ *
+ * @param int|float $n Value.
+ * @return int|float
+ */
+function atlas_intish($n) {
+	if (is_int($n)) {
+		return $n;
+	}
+	if (is_float($n) && is_finite($n) && $n == floor($n) && $n <= PHP_INT_MAX && $n >= PHP_INT_MIN) {
+		return (int) $n;
+	}
+	return $n;
+}
+
+/**
  * Numeric value of a T_LNUMBER or T_DNUMBER, including a leading unary minus.
  *
  * @param array $tokens Token list.
  * @param int   $i      Number token index.
- * @return float
+ * @return int|float
  */
 function atlas_num_value($tokens, $i) {
-	$raw = (float) $tokens[$i][1];
+	$raw = atlas_parse_literal($tokens[$i][1]);
 	$p = atlas_prev($tokens, $i);
 	if ($p < 0 || '-' !== $tokens[$p]) {
 		return $raw;
@@ -457,10 +529,12 @@ foreach ($files as $path) {
 				'new_aips' => array(),
 				'code_lines' => array(),
 				'body_hash' => '',
+				'body_line' => 0,
 				'magic' => array(),
 				'magic_hits' => 0,
 			);
 			if ($body > -1) {
+				$functions[count($functions) - 1]['body_line'] = atlas_token_line($tokens, $body);
 				// Jump to the body brace; the generic brace handling below opens the scope.
 				$fn_stack[] = array(count($functions) - 1, $depth + 1);
 				$depth++;
@@ -482,8 +556,8 @@ foreach ($files as $path) {
 				if (!atlas_num_allowed($num)) {
 					$functions[$cur]['magic_hits']++;
 					if (count($functions[$cur]['magic']) < 3) {
-						$stored = (float) $num;
-						if (is_finite($stored) && $stored == floor($stored)) {
+						$stored = $num;
+						if (is_float($stored) && is_finite($stored) && $stored == floor($stored) && $stored <= PHP_INT_MAX && $stored >= PHP_INT_MIN) {
 							$stored = (int) $stored;
 						}
 						$functions[$cur]['magic'][] = array(
@@ -537,8 +611,8 @@ foreach ($files as $path) {
 				$functions[$f[0]]['end'] = $line;
 				$functions[$f[0]]['end_line'] = $line;
 				$functions[$f[0]]['loc'] = count($functions[$f[0]]['code_lines']);
-				if ($functions[$f[0]]['has_body'] && $functions[$f[0]]['loc'] >= 8) {
-					$functions[$f[0]]['body_hash'] = atlas_fn_hash($src, $functions[$f[0]]['start_line'], $line);
+				if ($functions[$f[0]]['has_body'] && $functions[$f[0]]['loc'] >= 8 && $functions[$f[0]]['body_line'] > 0) {
+					$functions[$f[0]]['body_hash'] = atlas_fn_hash($src, $functions[$f[0]]['body_line'] + 1, $line);
 				}
 			}
 			if (!empty($class_stack) && $class_stack[count($class_stack) - 1][1] === $depth) {
@@ -713,6 +787,51 @@ function atlas_top($rows, $key, $top) {
 	return array_slice($rows, 0, $top);
 }
 
+/**
+ * Whether a row matches --class (file, symbol, option, where, or members).
+ *
+ * @param array  $row          Row.
+ * @param string $class_filter Filter string. Empty matches everything.
+ * @return bool
+ */
+function atlas_match_class($row, $class_filter) {
+	if ('' === $class_filter) {
+		return true;
+	}
+	foreach (array('file', 'symbol', 'option', 'where', 'members') as $field) {
+		if (isset($row[$field]) && false !== strpos((string) $row[$field], $class_filter)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Apply --class before capping. Total is the full match count; rows are sliced to $top.
+ *
+ * @param array       $rows         Rows.
+ * @param string|null $key          Sort key, or null to keep the current order.
+ * @param int         $top          Row cap.
+ * @param string      $class_filter Class substring.
+ * @return array
+ */
+function atlas_limit($rows, $key, $top, $class_filter) {
+	if ('' !== $class_filter) {
+		$kept = array();
+		foreach ($rows as $row) {
+			if (atlas_match_class($row, $class_filter)) {
+				$kept[] = $row;
+			}
+		}
+		$rows = $kept;
+	}
+	$total = count($rows);
+	if (null === $key || '' === $key) {
+		return array($total, array_slice($rows, 0, $top));
+	}
+	return array($total, atlas_top($rows, $key, $top));
+}
+
 if (in_array($lens, array('mon', 'all'), true)) {
 	$rows = array();
 	foreach ($functions as $f) {
@@ -720,7 +839,8 @@ if (in_array($lens, array('mon', 'all'), true)) {
 			$rows[] = array('file' => $f['file'], 'symbol' => ($f['class'] ? $f['class'] . '::' : '') . $f['name'] . '()', 'line' => $f['line'], 'loc' => $f['loc'], 'visibility' => $f['visibility']);
 		}
 	}
-	$sections['mon'] = array('title' => "Mon: oversized functions (> {$min_loc} code lines)", 'total' => count($rows), 'rows' => atlas_top($rows, 'loc', $top));
+	list($mon_total, $mon_rows) = atlas_limit($rows, 'loc', $top, $class_filter);
+	$sections['mon'] = array('title' => "Mon: oversized functions (> {$min_loc} code lines)", 'total' => $mon_total, 'rows' => $mon_rows);
 }
 
 if (in_array($lens, array('tue', 'all'), true)) {
@@ -759,12 +879,15 @@ if (in_array($lens, array('tue', 'all'), true)) {
 		unset($r['worst']);
 		$rows[] = $r;
 	}
-	$sections['tue'] = array('title' => 'Tue: hard coupling (::get_instance()/::instance()/$mwai/new AIPS_* inside methods; container fallbacks in constructors excluded)', 'total' => count($rows), 'rows' => atlas_top($rows, 'score', $top));
+	list($tue_total, $tue_rows) = atlas_limit($rows, 'score', $top, $class_filter);
+	$sections['tue'] = array('title' => 'Tue: hard coupling (::get_instance()/::instance()/$mwai/new AIPS_* inside methods; container fallbacks in constructors excluded)', 'total' => $tue_total, 'rows' => $tue_rows);
 }
 
 if (in_array($lens, array('wed', 'all'), true)) {
-	$sections['wed_hints'] = array('title' => 'Wed: parameters type-hinted on a concrete class that implements an interface', 'total' => count($concrete_hints), 'rows' => array_slice($concrete_hints, 0, $top));
-	$sections['wed_gaps'] = array('title' => 'Wed: public methods an implementation exposes beyond its interface(s)', 'total' => count($iface_gaps), 'rows' => atlas_top($iface_gaps, 'count', $top));
+	list($hint_total, $hint_rows) = atlas_limit($concrete_hints, null, $top, $class_filter);
+	list($gap_total, $gap_rows) = atlas_limit($iface_gaps, 'count', $top, $class_filter);
+	$sections['wed_hints'] = array('title' => 'Wed: parameters type-hinted on a concrete class that implements an interface', 'total' => $hint_total, 'rows' => $hint_rows);
+	$sections['wed_gaps'] = array('title' => 'Wed: public methods an implementation exposes beyond its interface(s)', 'total' => $gap_total, 'rows' => $gap_rows);
 }
 
 if (in_array($lens, array('thu', 'all'), true)) {
@@ -773,7 +896,8 @@ if (in_array($lens, array('thu', 'all'), true)) {
 		$files_using = array_keys($by_file);
 		$rows[] = array('option' => $name, 'files' => count($files_using), 'uses' => array_sum($by_file), 'where' => implode(', ', array_map('basename', array_slice($files_using, 0, 4))) . (count($files_using) > 4 ? ', ...' : ''));
 	}
-	$sections['thu'] = array('title' => 'Thu: hardcoded aips_* option-name literals in get/update/add/delete_option() calls (rank by spread). Non-numeric magic: search with rg.', 'total' => count($rows), 'rows' => atlas_top($rows, 'files', $top));
+	list($thu_total, $thu_rows) = atlas_limit($rows, 'files', $top, $class_filter);
+	$sections['thu'] = array('title' => 'Thu: hardcoded aips_* option-name literals in get/update/add/delete_option() calls (rank by spread). Non-numeric magic: search with rg.', 'total' => $thu_total, 'rows' => $thu_rows);
 	$magic_rows = array();
 	foreach ($functions as $f) {
 		if (empty($f['magic'])) {
@@ -790,15 +914,17 @@ if (in_array($lens, array('thu', 'all'), true)) {
 			);
 		}
 	}
+	list($magic_total, $magic_shown) = atlas_limit($magic_rows, 'hits', $top, $class_filter);
 	$sections['thu_magic'] = array(
 		'title' => 'Thu: magic-number signals inside functions (allowlist 0, 1, 2, -1, 100; these are signals; rg still needed for non-numeric magic)',
-		'total' => count($magic_rows),
-		'rows' => atlas_top($magic_rows, 'hits', $top),
+		'total' => $magic_total,
+		'rows' => $magic_shown,
 	);
 }
 
 if (in_array($lens, array('fri', 'all'), true)) {
-	$sections['fri_god'] = array('title' => 'Fri: largest classes (god-object candidates)', 'total' => count($god), 'rows' => atlas_top($god, 'loc', $top));
+	list($god_total, $god_rows) = atlas_limit($god, 'loc', $top, $class_filter);
+	$sections['fri_god'] = array('title' => 'Fri: largest classes (god-object candidates)', 'total' => $god_total, 'rows' => $god_rows);
 	$rows = array();
 	$template_rows = array();
 	foreach ($wpdb_leaks as $file => $count) {
@@ -809,8 +935,10 @@ if (in_array($lens, array('fri', 'all'), true)) {
 			$rows[] = $row;
 		}
 	}
-	$sections['fri_wpdb'] = array('title' => 'Fri: $wpdb-> usage outside *-repository.php (broader than lint:repository-boundary, which checks only controllers/services; DB manager/migrations are expected)', 'total' => count($rows), 'rows' => atlas_top($rows, 'wpdb_calls', $top));
-	$sections['fri_templates'] = array('title' => 'Fri: $wpdb-> usage under templates/ (always a leak; templates are never *-repository.php)', 'total' => count($template_rows), 'rows' => atlas_top($template_rows, 'wpdb_calls', $top));
+	list($wpdb_total, $wpdb_rows) = atlas_limit($rows, 'wpdb_calls', $top, $class_filter);
+	list($tpl_total, $tpl_rows) = atlas_limit($template_rows, 'wpdb_calls', $top, $class_filter);
+	$sections['fri_wpdb'] = array('title' => 'Fri: $wpdb-> usage outside *-repository.php (broader than lint:repository-boundary, which checks only controllers/services; DB manager/migrations are expected)', 'total' => $wpdb_total, 'rows' => $wpdb_rows);
+	$sections['fri_templates'] = array('title' => 'Fri: $wpdb-> usage under templates/ (always a leak; templates are never *-repository.php)', 'total' => $tpl_total, 'rows' => $tpl_rows);
 }
 
 if (in_array($lens, array('sat', 'all'), true)) {
@@ -820,11 +948,13 @@ if (in_array($lens, array('sat', 'all'), true)) {
 			$rows[] = array('file' => $f['file'], 'symbol' => ($f['class'] ? $f['class'] . '::' : '') . $f['name'] . '()', 'line' => $f['line'], 'loc' => $f['loc']);
 		}
 	}
-	$sections['sat'] = array('title' => "Sat: functions without a DocBlock in files changed in the last {$since_days} days (" . count($recent) . ' files changed)', 'total' => count($rows), 'rows' => atlas_top($rows, 'loc', $top));
+	list($sat_total, $sat_rows) = atlas_limit($rows, 'loc', $top, $class_filter);
+	$sections['sat'] = array('title' => "Sat: functions without a DocBlock in files changed in the last {$since_days} days (" . count($recent) . ' files changed)', 'total' => $sat_total, 'rows' => $sat_rows);
 }
 
 if (in_array($lens, array('sun', 'all'), true)) {
-	$sections['sun_dead'] = array('title' => 'Sun: private methods with no reference in their own file (verify: dynamic calls and hooks can hide uses)', 'total' => count($dead_private), 'rows' => atlas_top($dead_private, 'loc', $top));
+	list($dead_total, $dead_rows) = atlas_limit($dead_private, 'loc', $top, $class_filter);
+	$sections['sun_dead'] = array('title' => 'Sun: private methods with no reference in their own file (verify: dynamic calls and hooks can hide uses)', 'total' => $dead_total, 'rows' => $dead_rows);
 	$by_hash = array();
 	foreach ($functions as $f) {
 		if ('' === $f['body_hash']) {
@@ -856,12 +986,14 @@ if (in_array($lens, array('sun', 'all'), true)) {
 			'members' => implode(', ', $members),
 		);
 	}
+	list($dup_total, $dup_shown) = atlas_limit($dup_rows, 'loc', $top, $class_filter);
 	$sections['sun_dup'] = array(
 		'title' => 'Sun: duplicate function bodies (normalized hash; same body in different files or classes)',
-		'total' => count($dup_rows),
-		'rows' => atlas_top($dup_rows, 'loc', $top),
+		'total' => $dup_total,
+		'rows' => $dup_shown,
 	);
-	$sections['sun_naming'] = array('title' => 'Sun: names that break the AIPS_* / class-aips-*.php convention', 'total' => count($naming), 'rows' => array_slice($naming, 0, $top));
+	list($name_total, $name_rows) = atlas_limit($naming, null, $top, $class_filter);
+	$sections['sun_naming'] = array('title' => 'Sun: names that break the AIPS_* / class-aips-*.php convention', 'total' => $name_total, 'rows' => $name_rows);
 }
 
 $summary = array(
@@ -870,26 +1002,6 @@ $summary = array(
 	'functions' => count($functions),
 	'largest_files' => atlas_top(array_values($file_rows), 'loc', min($top, 10)),
 );
-
-if ('' !== $class_filter) {
-	foreach ($sections as $sid => $section) {
-		$kept = array();
-		foreach ($section['rows'] as $row) {
-			$match = false;
-			foreach (array('file', 'symbol', 'option', 'where', 'members') as $field) {
-				if (isset($row[$field]) && false !== strpos((string) $row[$field], $class_filter)) {
-					$match = true;
-					break;
-				}
-			}
-			if ($match) {
-				$kept[] = $row;
-			}
-		}
-		$sections[$sid]['rows'] = $kept;
-		$sections[$sid]['total'] = count($kept);
-	}
-}
 
 $payload = array('summary' => $summary, 'sections' => $sections);
 if ($json_out !== '') {
