@@ -545,6 +545,10 @@ final class AI_Post_Scheduler {
             return new AIPS_System_Status_Diagnostics_Service();
         });
 
+        $container->singleton(AIPS_Diagnostics_Overview_Service::class, function( $container ) {
+            return new AIPS_Diagnostics_Overview_Service();
+        });
+
         // Register AIPS_Embeddings_Repository
         $container->singleton(AIPS_Embeddings_Repository::class, function( $container ) {
             return new AIPS_Embeddings_Repository();

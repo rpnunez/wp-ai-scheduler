@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed
+- **Diagnostics hub IA:** Default tab is **Overview** (honest status cards, recommended next action, Copy Support Bundle) with Observe / Repair / Lab rail groups. Legacy `aips-status` and `tab=status` open Overview. Repair no longer selects destructive refresh tasks by default; table optimize and wipe sit under Advanced maintenance.
+
 ### Removed
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 

@@ -14,25 +14,58 @@ class Test_AIPS_Diagnostics_Embedded_Templates extends WP_UnitTestCase {
 		return ob_get_clean();
 	}
 
-	public function test_system_status_template_renders_as_partial() {
+	public function test_legacy_system_status_template_is_removed() {
+		$this->assertFileDoesNotExist(AIPS_PLUGIN_DIR . 'templates/admin/system-status.php');
+	}
+
+	public function test_overview_template_renders_cards_and_bundle() {
 		$output = $this->render_template(
-			'system-status.php',
+			'diagnostics-overview.php',
 			array(
-				'system_info'    => array(
-					'wordpress' => array(
-						'version' => array(
-							'label'  => 'Version',
-							'value'  => '6.9',
-							'status' => 'ok',
+				'snapshot' => array(
+					'overall'     => array('label' => 'Operational', 'type' => 'success'),
+					'cards'       => array(
+						array('key' => 'cron', 'label' => 'Cron', 'value' => 'Active', 'type' => 'success', 'href' => ''),
+					),
+					'recommended' => array('label' => 'View insights', 'href' => '#'),
+				),
+				'support_bundle' => "# report\n",
+			)
+		);
+		$this->assertStringContainsString('aips-diagnostics-overview', $output);
+		$this->assertStringContainsString('Copy Support Bundle', $output);
+		$this->assertStringContainsString('Cron', $output);
+	}
+
+	public function test_repair_template_leaves_destructive_tasks_unchecked() {
+		$output = $this->render_template(
+			'system-health.php',
+			array(
+				'refresh_task_groups' => array(
+					array(
+						'label' => 'System Maintenance',
+						'tasks' => array(
+							array(
+								'step'        => 'rebuild_caches',
+								'label'       => 'Warm System Caches',
+								'destructive' => false,
+							),
+							array(
+								'step'        => 'prune_history_logs',
+								'label'       => 'Prune History Logs',
+								'destructive' => true,
+							),
 						),
 					),
 				),
+				'tables_status' => array(),
 			)
 		);
-
-		$this->assertStringNotContainsString('class="wrap aips-wrap"', $output);
-		$this->assertStringNotContainsString('class="aips-page-header"', $output);
-		$this->assertStringContainsString('class="aips-status-page"', $output);
+		$this->assertStringContainsString('aips-refresh-task-destructive', $output);
+		$this->assertStringContainsString('aips-advanced-maintenance', $output);
+		$this->assertStringNotContainsString('Cron Status', $output);
+		$this->assertMatchesRegularExpression('/value="rebuild_caches"[^>]*checked/', $output);
+		$this->assertDoesNotMatchRegularExpression('/value="prune_history_logs"[^>]*checked/', $output);
 	}
 
 	public function test_dev_tools_template_includes_seeder_form() {
