@@ -3104,7 +3104,32 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-content-strategy',
 				'section'      => 'aips_content_strategy_section',
 				'label'        => __( 'Target Research Niches', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'description'  => __( 'One niche per line.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
+				'render_callback' => static function( $definition, $value ) {
+					$lines = is_array( $value ) ? implode( "\n", array_map( 'strval', $value ) ) : (string) $value;
+					return sprintf(
+						'<textarea name="%1$s" id="%1$s" rows="5" class="large-text">%2$s</textarea>',
+						esc_attr( $definition->get_key() ),
+						esc_textarea( $lines )
+					);
+				},
+				'sanitize_callback' => static function( $value ) {
+					if ( is_string( $value ) ) {
+						$value = preg_split( '/[\r\n,]+/', $value );
+					}
+					if ( ! is_array( $value ) ) {
+						return array();
+					}
+					$out = array();
+					foreach ( $value as $item ) {
+						$item = sanitize_text_field( (string) $item );
+						if ( '' !== $item ) {
+							$out[] = $item;
+						}
+					}
+					return $out;
+				},
 			),
 
 			// -----------------------------------------------------------------

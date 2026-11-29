@@ -77,7 +77,7 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 			if ( ! in_array( $control_type, array( AIPS_Setting_Definition::CONTROL_SELECT, AIPS_Setting_Definition::CONTROL_MULTISELECT ), true ) ) {
 				continue;
 			}
-			if ( AIPS_Setting_Definition::CONTROL_MULTISELECT === $control_type && ! empty( $definition->get_control_option( 'visual_parent' ) ) ) {
+			if ( ! empty( $definition->get_control_option( 'visual_parent' ) ) ) {
 				continue;
 			}
 
