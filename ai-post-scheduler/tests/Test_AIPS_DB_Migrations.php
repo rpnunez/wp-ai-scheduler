@@ -965,6 +965,19 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.7.24' );
 		AIPS_DB_Migrations::check_and_run();
 		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+
+		$table = $wpdb->prefix . 'aips_telemetry';
+		$this->disable_wp_table_rewrites();
+		try {
+			$wpdb->query( "CREATE TABLE IF NOT EXISTS `{$table}` (id bigint(20) unsigned NOT NULL AUTO_INCREMENT, PRIMARY KEY (id))" );
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.0' );
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ), 'sites already on 3.8.0 must still stamp 3.8.1' );
+			$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ), '3.8.0 installs must still drop retired telemetry tables' );
+		} finally {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+			$this->enable_wp_table_rewrites();
+		}
 	}
 
 	/**

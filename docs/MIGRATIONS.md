@@ -1,8 +1,8 @@
 # AI Post Scheduler - Database Schema Updates
 
-## Remove Telemetry and Cache Monitor tables (3.7.26)
+## Remove Telemetry and Cache Monitor tables (3.8.1)
 
-`migrate_to_3_7_26()` drops `{prefix}aips_telemetry`, `{prefix}aips_cache_index`, and `{prefix}aips_cache_events` (`DROP TABLE IF EXISTS`). Those tables are also gone from `AIPS_DB_Manager::get_schema()`, so new installs never create them and dbDelta does not recreate them on upgrade. The migration copies `aips_telemetry_prune_interval` to `aips_db_prune_interval` when the new option is unset, deletes the retired Telemetry / Cache Monitor options, and unschedules `aips_cache_monitor_maintenance`. Every step is idempotent.
+`migrate_to_3_7_26()` drops `{prefix}aips_telemetry`, `{prefix}aips_cache_index`, and `{prefix}aips_cache_events` (`DROP TABLE IF EXISTS`). The upgrade gate is **3.8.1** so sites already stamped `3.8.0` on `main` still run the drop. Those tables are also gone from `AIPS_DB_Manager::get_schema()`, so new installs never create them and dbDelta does not recreate them on upgrade. The migration copies `aips_telemetry_prune_interval` to `aips_db_prune_interval` when the new option is unset, deletes the retired Telemetry / Cache Monitor options, and unschedules `aips_cache_monitor_maintenance`. Every step is idempotent.
 
 ## Author featured images and post content images (3.7.24)
 
