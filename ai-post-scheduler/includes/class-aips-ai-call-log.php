@@ -7,7 +7,7 @@
  * The service still decides when a call is logged; this class only records it.
  *
  * @package AI_Post_Scheduler
- * @since   3.7.25
+ * @since   3.8.1
  */
 
 if (!defined('ABSPATH')) {
@@ -98,8 +98,10 @@ class AIPS_AI_Call_Log {
 			),
 		);
 
-		$level   = $error_message ? 'error' : 'info';
-		$message = $error_message ? "AI {$type} generation failed: {$error_message}" : "AI {$type} generation successful";
+		// Match the entry's success flag: any non-null error (even '') is a failure.
+		$failed  = null !== $error_message;
+		$level   = $failed ? 'error' : 'info';
+		$message = $failed ? "AI {$type} generation failed: {$error_message}" : "AI {$type} generation successful";
 
 		$this->logger->log($message, $level, array(
 			'type'            => $type,

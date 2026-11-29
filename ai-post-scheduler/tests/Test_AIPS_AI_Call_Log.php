@@ -36,9 +36,16 @@ class AIPS_AI_Call_Log_Test_Logger implements AIPS_Logger_Interface {
 }
 
 /**
- * Provider double that only needs an id for the lifetime counter.
+ * Provider double with a fixed id for the lifetime counter and a settable text reply.
  */
 class AIPS_AI_Call_Log_Test_Provider implements AIPS_AI_Provider_Interface {
+
+	/**
+	 * Text returned by generate_text().
+	 *
+	 * @var string
+	 */
+	public $text = '';
 
 	/**
 	 * @return string
@@ -74,7 +81,7 @@ class AIPS_AI_Call_Log_Test_Provider implements AIPS_AI_Provider_Interface {
 	 * @return string
 	 */
 	public function generate_text(string $prompt, array $params): string {
-		return '';
+		return $this->text;
 	}
 
 	/**
@@ -178,7 +185,8 @@ class Test_AIPS_AI_Call_Log extends WP_UnitTestCase {
 		$this->assertTrue($entries[0]['response']['success']);
 		$this->assertSame('Hello', $entries[0]['response']['content']);
 		$this->assertNull($entries[0]['response']['error']);
-		$this->assertMatchesRegularExpression('/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/', $entries[0]['timestamp']);
+		// AIPS_DateTime::toIso8601() uses format('c'): 2026-01-01T12:00:00+00:00.
+		$this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/', $entries[0]['timestamp']);
 
 		$this->assertSame('info', $this->logger->entries[0]['level']);
 		$this->assertSame('AI text generation successful', $this->logger->entries[0]['message']);
@@ -263,5 +271,38 @@ class Test_AIPS_AI_Call_Log extends WP_UnitTestCase {
 		$service->clear_call_log();
 		$this->assertSame(array(), $service->get_call_log());
 		$this->assertSame(0, $service->get_call_statistics()['total']);
+	}
+
+	public function test_service_generation_records_through_log_call_with_active_provider() {
+		$this->provider->text = 'Generated body';
+		$service              = new AIPS_AI_Service($this->logger, null, null, $this->provider, $this->log);
+
+		// generate_text() calls log_call() without a provider, so the service
+		// must fall back to its active provider for the lifetime counter.
+		$result = $service->generate_text('Write via service');
+
+		$this->assertSame('Generated body', $result);
+
+		$entries = $service->get_call_log();
+		$this->assertCount(1, $entries);
+		$this->assertSame($entries, $this->log->get_entries());
+		$this->assertSame('text', $entries[0]['type']);
+		$this->assertSame('Write via service', $entries[0]['request']['prompt']);
+		$this->assertTrue($entries[0]['response']['success']);
+		$this->assertSame('Generated body', $entries[0]['response']['content']);
+
+		$counts = AIPS_AI_Call_Counter::get_counts();
+		$this->assertSame(1, $counts['providers']['call_log_stub']['total']);
+		$this->assertSame(1, $counts['providers']['call_log_stub']['by_type']['text']);
+		$this->assertSame(0, $counts['providers']['call_log_stub']['failed']);
+	}
+
+	public function test_empty_string_error_is_logged_as_failure() {
+		$this->log->record('text', 'Prompt', array(), '', null, $this->provider);
+
+		$entry = $this->log->get_entries()[0];
+		$this->assertFalse($entry['response']['success']);
+		$this->assertSame('error', $this->logger->entries[0]['level']);
+		$this->assertSame('AI text generation failed: ', $this->logger->entries[0]['message']);
 	}
 }
