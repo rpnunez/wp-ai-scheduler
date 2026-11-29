@@ -110,10 +110,6 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
 		$this->assertEquals('aips-studio', $result);
 
-		$_GET['page'] = 'aips-operations-insights';
-		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
-		$this->assertEquals('aips-diagnostics', $result);
-
 		$_GET['page'] = 'aips-status';
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
 		$this->assertEquals('aips-diagnostics', $result);
@@ -174,7 +170,18 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 			'Diagnostics should be visible in the primary submenu.'
 		);
 
-		foreach (array('aips-operations-insights', 'aips-status') as $hidden_page) {
+		$this->assertNotContains(
+			'aips-operations-insights',
+			$submenu_pages,
+			'Operations Insights should not appear in the primary submenu.'
+		);
+		$this->assertArrayNotHasKey(
+			'admin_page_aips-operations-insights',
+			$_registered_pages,
+			'Operations Insights should not be registered as a hidden admin page.'
+		);
+
+		foreach (array('aips-status') as $hidden_page) {
 			$this->assertNotContains(
 				$hidden_page,
 				$submenu_pages,
