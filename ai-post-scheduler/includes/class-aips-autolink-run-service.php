@@ -12,7 +12,7 @@
  *  - review → left pending in the review queue,
  *  - skip   → discarded.
  *
- * Runs are a chain of single cron events (TICK_HOOK), so they can be paused,
+ * Runs execute in slices via AIPS_Job_Manager, so they can be paused,
  * resumed and cancelled between batches. Every inserted link records the run
  * ID, so a whole run can be undone.
  *
@@ -32,12 +32,7 @@ class AIPS_Autolink_Run_Service {
 	/**
 	 * Job store type for runs.
 	 */
-	const JOB_TYPE = 'autolink_run';
-
-	/**
-	 * Cron hook processing one run batch.
-	 */
-	const TICK_HOOK = 'aips_autolink_run_tick';
+	const JOB_TYPE = AIPS_Job_Registry::TYPE_AUTOLINK_RUN;
 
 	/**
 	 * Option holding the current (most recent) run state.
@@ -120,12 +115,18 @@ class AIPS_Autolink_Run_Service {
 	private $job_repo;
 
 	/**
-	 * @param AIPS_Inbound_Links_Service|null     $inbound    Inbound suggestions.
-	 * @param AIPS_Link_Index_Service|null        $link_index Link index.
-	 * @param AIPS_Internal_Links_Repository|null $links_repo Suggestions repository.
-	 * @param AIPS_Autolink_Policy|null           $policy     Auto-link policy.
-	 * @param AIPS_Config|null                    $config     Config.
-	 * @param AIPS_Job_Repository|null            $job_repo   Job repository.
+	 * @var AIPS_Job_Manager|null
+	 */
+	private $job_manager;
+
+	/**
+	 * @param AIPS_Inbound_Links_Service|null     $inbound     Inbound suggestions.
+	 * @param AIPS_Link_Index_Service|null        $link_index  Link index.
+	 * @param AIPS_Internal_Links_Repository|null $links_repo  Suggestions repository.
+	 * @param AIPS_Autolink_Policy|null           $policy      Auto-link policy.
+	 * @param AIPS_Config|null                    $config      Config.
+	 * @param AIPS_Job_Repository|null            $job_repo    Job repository.
+	 * @param AIPS_Job_Manager|null               $job_manager Job manager.
 	 */
 	public function __construct(
 		?AIPS_Inbound_Links_Service $inbound = null,
@@ -133,27 +134,58 @@ class AIPS_Autolink_Run_Service {
 		?AIPS_Internal_Links_Repository $links_repo = null,
 		?AIPS_Autolink_Policy $policy = null,
 		?AIPS_Config $config = null,
-		?AIPS_Job_Repository $job_repo = null
+		?AIPS_Job_Repository $job_repo = null,
+		?AIPS_Job_Manager $job_manager = null
 	) {
-		$container        = AIPS_Container::get_instance();
-		$this->link_index = $link_index ?: ($container->has(AIPS_Link_Index_Service::class) ? $container->make(AIPS_Link_Index_Service::class) : new AIPS_Link_Index_Service());
-		$this->inbound    = $inbound ?: ($container->has(AIPS_Inbound_Links_Service::class) ? $container->make(AIPS_Inbound_Links_Service::class) : new AIPS_Inbound_Links_Service(null, $this->link_index));
-		$this->links_repo = $links_repo ?: new AIPS_Internal_Links_Repository();
-		$this->policy     = $policy ?: new AIPS_Autolink_Policy();
-		$this->config     = $config ?: AIPS_Config::get_instance();
-		$this->job_repo   = $job_repo ?: new AIPS_Job_Repository();
+		$container         = AIPS_Container::get_instance();
+		$this->link_index  = $link_index ?: ($container->has(AIPS_Link_Index_Service::class) ? $container->make(AIPS_Link_Index_Service::class) : new AIPS_Link_Index_Service());
+		$this->inbound     = $inbound ?: ($container->has(AIPS_Inbound_Links_Service::class) ? $container->make(AIPS_Inbound_Links_Service::class) : new AIPS_Inbound_Links_Service(null, $this->link_index));
+		$this->links_repo  = $links_repo ?: new AIPS_Internal_Links_Repository();
+		$this->policy      = $policy ?: new AIPS_Autolink_Policy();
+		$this->config      = $config ?: AIPS_Config::get_instance();
+		$this->job_repo    = $job_repo ?: $container->get_job_repository();
+		$this->job_manager = $job_manager;
 	}
 
 	/**
-	 * Start a run.
+	 * Lazily resolve AIPS_Job_Manager from the container when not injected.
+	 *
+	 * @return AIPS_Job_Manager
+	 */
+	private function get_job_manager(): AIPS_Job_Manager {
+		if (null === $this->job_manager) {
+			$this->job_manager = AIPS_Container::get_instance()->get_job_manager();
+		}
+
+		return $this->job_manager;
+	}
+
+	/**
+	 * Start a run (backward-compatible alias of start_run()).
 	 *
 	 * @param string $scope   SCOPE_ORPHANS or SCOPE_LOW.
 	 * @param bool   $dry_run Only create suggestions for review, even when auto-linking is enabled.
 	 * @return array|WP_Error Current run state.
 	 */
 	public function start(string $scope = self::SCOPE_ORPHANS, bool $dry_run = false) {
+		return $this->start_run($scope, $dry_run);
+	}
+
+	/**
+	 * Start a run via AIPS_Job_Manager.
+	 *
+	 * @param string $scope   SCOPE_ORPHANS or SCOPE_LOW.
+	 * @param bool   $dry_run Only create suggestions for review, even when auto-linking is enabled.
+	 * @return array|WP_Error Current run state.
+	 */
+	public function start_run(string $scope = self::SCOPE_ORPHANS, bool $dry_run = false) {
 		$current = $this->get_current();
-		if ($current && in_array($current['status'], array(AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Link_Index_Service::STATUS_PAUSED), true)) {
+		if ($current && in_array($current['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Job_Record::STATUS_PAUSED), true)) {
+			return new WP_Error('aips_autolink_run_in_progress', __('An auto-link run is already running or paused. Resume or cancel it first.', 'ai-post-scheduler'));
+		}
+
+		$open = $this->job_repo->get_open_jobs(AIPS_Job_Registry::TYPE_AUTOLINK_RUN);
+		if (!empty($open)) {
 			return new WP_Error('aips_autolink_run_in_progress', __('An auto-link run is already running or paused. Resume or cancel it first.', 'ai-post-scheduler'));
 		}
 
@@ -169,28 +201,26 @@ class AIPS_Autolink_Run_Service {
 			return new WP_Error('aips_autolink_nothing_to_do', __('No posts need inbound links right now.', 'ai-post-scheduler'));
 		}
 
-		$job_id = wp_generate_uuid4();
-		$this->job_repo->insert(
+		$apply  = !$dry_run && $this->policy->is_enabled();
+		$job_id = $this->get_job_manager()->dispatch_batch(
+			AIPS_Job_Registry::TYPE_AUTOLINK_RUN,
+			$targets,
 			array(
-				'job_id'      => $job_id,
-				'job_type'    => self::JOB_TYPE,
-				'group_name'  => AIPS_Job_Registry::GROUP_INDEXER,
-				'status'      => AIPS_Job_Record::STATUS_RUNNING,
-				'total'       => count( $targets ),
-				'payload'     => array( 'items' => $targets, 'scope' => $scope ),
-				'next_run_at' => time(),
+				'scope'      => $scope,
+				'apply'      => $apply,
+				'batch_size' => self::TARGETS_PER_TICK,
 			)
 		);
 
 		$state = array(
 			'job_id'      => $job_id,
 			'scope'       => $scope,
-			'apply'       => !$dry_run && $this->policy->is_enabled(),
+			'apply'       => $apply,
 			'dry_run'     => $dry_run,
 			'user_id'     => get_current_user_id(),
 			'started_at'  => time(),
 			'finished_at' => 0,
-			'status'      => AIPS_Job_Record::STATUS_RUNNING,
+			'status'      => AIPS_Job_Record::STATUS_PENDING,
 			'processed'   => 0,
 			'total'       => count($targets),
 			'applied'     => 0,
@@ -201,26 +231,70 @@ class AIPS_Autolink_Run_Service {
 			'source_new'  => array(),
 		);
 		$this->save_current($state);
-		$this->schedule_tick($job_id, 0);
 
 		return $this->public_state($state);
 	}
 
 	/**
-	 * Cron handler: process the next batch of target posts.
+	 * Job Manager slice handler: process the next batch of target posts.
 	 *
-	 * @param string $job_id Run ID.
-	 * @return void
+	 * @param AIPS_Job_Context $context Slice execution context.
+	 * @return AIPS_Job_Slice_Result
 	 */
-	public function process_tick($job_id): void {
-		$state = $this->get_raw_current();
-		if (!$state || (string) $job_id !== $state['job_id']) {
-			return;
+	public function handle_job_slice(AIPS_Job_Context $context): AIPS_Job_Slice_Result {
+		$record  = $context->get_job();
+		$job_id  = $record->get_job_id();
+		$payload = $record->get_payload();
+		$items   = isset($payload['items']) && is_array($payload['items']) ? array_values($payload['items']) : array();
+		$cursor  = max(0, $record->get_cursor_id());
+		$total   = count($items);
+
+		$state = $this->get_synced_current();
+		if ($record->get_job_type() !== self::JOB_TYPE) {
+			// 3.8.2 migration could attach an autolink run ID to a bulk job row.
+			// Synchronize first so the stale option is retired instead of revived.
+			return ($state && $state['job_id'] === $job_id)
+				? AIPS_Job_Slice_Result::complete(0, 0, $this->public_state($state))
+				: AIPS_Job_Slice_Result::complete();
 		}
 
-		$job = $this->job_repo->find($state['job_id']);
-		if (!$job || !in_array($job->status, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			return;
+		if ($state && $state['job_id'] === $job_id && !in_array($state['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING), true)) {
+			// A migrated, missing or already-finished job row must not be revived by a slice.
+			return AIPS_Job_Slice_Result::complete(0, 0, $this->public_state($state));
+		}
+		if ($state && $state['job_id'] !== $job_id && in_array($state['status'], self::active_statuses(), true)) {
+			// Never replace a different active run when an orphaned tick arrives.
+			return AIPS_Job_Slice_Result::complete();
+		}
+		if (!$state || $state['job_id'] !== $job_id) {
+			$scope = isset($payload['scope']) && $payload['scope'] === self::SCOPE_LOW ? self::SCOPE_LOW : self::SCOPE_ORPHANS;
+			$apply = isset($payload['apply']) ? (bool) $payload['apply'] : $this->policy->is_enabled();
+			$state = array(
+				'job_id'      => $job_id,
+				'scope'       => $scope,
+				'apply'       => $apply,
+				'dry_run'     => !$apply,
+				'user_id'     => 0,
+				'started_at'  => $record->get_created_at() ?: time(),
+				'finished_at' => 0,
+				'status'      => AIPS_Job_Record::STATUS_RUNNING,
+				'processed'   => $cursor,
+				'total'       => $total,
+				'applied'     => 0,
+				'review'      => 0,
+				'skipped'     => 0,
+				'errors'      => 0,
+				'reverted'    => false,
+				'source_new'  => array(),
+			);
+		}
+
+		if ($cursor >= $total) {
+			$state['status']      = AIPS_Job_Record::STATUS_COMPLETED;
+			$state['finished_at'] = time();
+			$this->save_current($state);
+			$this->archive($state);
+			return AIPS_Job_Slice_Result::complete(0, 0, $this->public_state($state));
 		}
 
 		// Act as the admin who started the run: content saved from cron is
@@ -231,47 +305,57 @@ class AIPS_Autolink_Run_Service {
 		}
 		add_filter('aips_content_indexer_skip_post_save', '__return_true');
 
-		$offset  = (int) $job->processed;
-		$batch   = array_slice((array) $job->items, $offset, self::TARGETS_PER_TICK);
-		$started = microtime(true);
-		$done    = 0;
+		$batch_size    = max(1, $context->get_batch_size());
+		$slice         = array_slice($items, $cursor, $batch_size);
+		$done          = 0;
+		$errors_before = (int) $state['errors'];
+		$started       = microtime(true);
 
 		try {
-			foreach ($batch as $target_id) {
-				$this->process_target((int) $target_id, $state);
-				$done++;
-
-				if ((microtime(true) - $started) > self::TICK_TIME_BUDGET) {
+			foreach ($slice as $target_id) {
+				if ($done > 0 && ($context->should_yield() || (microtime(true) - $started) > self::TICK_TIME_BUDGET)) {
 					break;
 				}
+				$this->process_target((int) $target_id, $state);
+				$done++;
 			}
 		} finally {
 			remove_filter('aips_content_indexer_skip_post_save', '__return_true');
 			wp_set_current_user($previous_user);
 		}
 
-		$processed          = $offset + $done;
-		$state['processed'] = $processed;
+		$next               = $cursor + $done;
+		$slice_errors       = max(0, (int) $state['errors'] - $errors_before);
+		$state['processed'] = $next;
 
-		$latest = $this->job_repo->find($state['job_id']);
-		$status = $latest ? $latest->status : AIPS_Job_Record::STATUS_RUNNING;
+		$latest = $this->job_repo->find($job_id);
+		if ($latest && ($latest->is_paused() || $latest->is_cancelled())) {
+			$state['status'] = $latest->get_status();
+			if ($latest->is_cancelled() && (int) $state['finished_at'] === 0) {
+				$state['finished_at'] = time();
+				$this->archive($state);
+			}
+			$this->save_current($state);
 
-		if ($processed >= (int) $job->total) {
-			$this->job_repo->update($state['job_id'], array('status' => AIPS_Job_Record::STATUS_COMPLETED, 'processed' => $processed, 'finished_at' => time()));
+			return $next >= $total
+				? AIPS_Job_Slice_Result::complete($done, $slice_errors)
+				: AIPS_Job_Slice_Result::continue($done, $next, $slice_errors);
+		}
+
+		if ($next >= $total) {
 			$state['status']      = AIPS_Job_Record::STATUS_COMPLETED;
 			$state['finished_at'] = time();
 			$this->save_current($state);
 			$this->archive($state);
-			return;
+
+			return AIPS_Job_Slice_Result::complete($done, $slice_errors, $this->public_state($state));
 		}
 
-		$this->job_repo->update($state['job_id'], array('status' => $status, 'processed' => $processed));
-		$state['status'] = $status;
+		$state['status'] = AIPS_Job_Record::STATUS_PENDING;
 		$this->save_current($state);
+		$delay = min(600, max(0, (int) $this->config->get_option('aips_link_index_batch_delay', 20)));
 
-		if (in_array($status, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			$this->schedule_tick($state['job_id'], min(600, max(0, (int) $this->config->get_option('aips_link_index_batch_delay', 20))));
-		}
+		return AIPS_Job_Slice_Result::continue($done, $next, $slice_errors)->with_retry_delay($delay);
 	}
 
 	/**
@@ -344,7 +428,34 @@ class AIPS_Autolink_Run_Service {
 	 * @return bool
 	 */
 	public function pause(): bool {
-		return $this->transition(array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), AIPS_Link_Index_Service::STATUS_PAUSED);
+		$state  = $this->get_raw_current();
+		$job_id = '';
+
+		if ($state && !empty($state['job_id'])) {
+			$job = $this->job_repo->find($state['job_id']);
+			if ($job && $job->is_active()) {
+				$job_id = $job->get_job_id();
+			}
+		}
+
+		if ('' === $job_id) {
+			$active = $this->job_repo->get_active_jobs(AIPS_Job_Registry::TYPE_AUTOLINK_RUN);
+			if (!empty($active)) {
+				$job_id = $active[0]->get_job_id();
+			}
+		}
+
+		if ('' === $job_id) {
+			return false;
+		}
+
+		$ok = $this->get_job_manager()->pause($job_id);
+		if ($ok && $state && $state['job_id'] === $job_id) {
+			$state['status'] = AIPS_Job_Record::STATUS_PAUSED;
+			$this->save_current($state);
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -353,12 +464,40 @@ class AIPS_Autolink_Run_Service {
 	 * @return bool
 	 */
 	public function resume(): bool {
-		if (!$this->transition(array(AIPS_Link_Index_Service::STATUS_PAUSED), AIPS_Job_Record::STATUS_RUNNING)) {
+		$state  = $this->get_raw_current();
+		$job_id = '';
+
+		if ($state && !empty($state['job_id'])) {
+			$job = $this->job_repo->find($state['job_id']);
+			if ($job && $job->is_paused()) {
+				$job_id = $job->get_job_id();
+			}
+		}
+
+		if ('' === $job_id) {
+			$paused = $this->job_repo->query(
+				array(
+					'job_type' => AIPS_Job_Registry::TYPE_AUTOLINK_RUN,
+					'status'   => AIPS_Job_Record::STATUS_PAUSED,
+				),
+				1
+			);
+			if (!empty($paused)) {
+				$job_id = $paused[0]->get_job_id();
+			}
+		}
+
+		if ('' === $job_id) {
 			return false;
 		}
-		$state = $this->get_raw_current();
-		$this->schedule_tick($state['job_id'], 0);
-		return true;
+
+		$ok = $this->get_job_manager()->resume($job_id);
+		if ($ok && $state && $state['job_id'] === $job_id) {
+			$state['status'] = AIPS_Job_Record::STATUS_PENDING;
+			$this->save_current($state);
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -367,14 +506,36 @@ class AIPS_Autolink_Run_Service {
 	 * @return bool
 	 */
 	public function cancel(): bool {
-		if (!$this->transition(array(AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Link_Index_Service::STATUS_PAUSED), AIPS_Link_Index_Service::STATUS_CANCELLED)) {
+		$state  = $this->get_raw_current();
+		$job_id = '';
+
+		if ($state && !empty($state['job_id'])) {
+			$job = $this->job_repo->find($state['job_id']);
+			if ($job && ($job->is_active() || $job->is_paused())) {
+				$job_id = $job->get_job_id();
+			}
+		}
+
+		if ('' === $job_id) {
+			$open = $this->job_repo->get_open_jobs(AIPS_Job_Registry::TYPE_AUTOLINK_RUN);
+			if (!empty($open)) {
+				$job_id = $open[0]->get_job_id();
+			}
+		}
+
+		if ('' === $job_id) {
 			return false;
 		}
-		$state                = $this->get_raw_current();
-		$state['finished_at'] = time();
-		$this->save_current($state);
-		$this->archive($state);
-		return true;
+
+		$ok = $this->get_job_manager()->cancel($job_id);
+		if ($ok && $state && $state['job_id'] === $job_id) {
+			$state['status']      = AIPS_Job_Record::STATUS_CANCELLED;
+			$state['finished_at'] = time();
+			$this->save_current($state);
+			$this->archive($state);
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -385,7 +546,9 @@ class AIPS_Autolink_Run_Service {
 	 */
 	public function undo_run(string $job_id) {
 		$current = $this->get_raw_current();
-		if ($current && $current['job_id'] === $job_id && in_array($current['status'], array(AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Link_Index_Service::STATUS_PAUSED), true)) {
+		$job     = $this->job_repo->find($job_id);
+		$status  = $job ? $job->get_status() : (($current && $current['job_id'] === $job_id) ? $current['status'] : '');
+		if (in_array($status, array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Job_Record::STATUS_PAUSED), true)) {
 			return new WP_Error('aips_autolink_run_active', __('Cancel the run before undoing it.', 'ai-post-scheduler'));
 		}
 
@@ -444,18 +607,6 @@ class AIPS_Autolink_Run_Service {
 	}
 
 	/**
-	 * Re-queue a running run whose next tick went missing.
-	 *
-	 * @return void
-	 */
-	public function ensure_scheduled(): void {
-		$state = $this->get_synced_current();
-		if ($state && $state['status'] === AIPS_Job_Record::STATUS_RUNNING && !wp_next_scheduled(self::TICK_HOOK, array($state['job_id']))) {
-			$this->schedule_tick($state['job_id'], 0);
-		}
-	}
-
-	/**
 	 * Current (most recent) run for the UI, or null.
 	 *
 	 * @return array|null
@@ -503,7 +654,7 @@ class AIPS_Autolink_Run_Service {
 				$state['status'] = $status;
 				$this->save_current($state);
 				if ($status !== AIPS_Job_Record::STATUS_RUNNING) {
-					wp_clear_scheduled_hook(self::TICK_HOOK, array($state['job_id']));
+					wp_clear_scheduled_hook('aips_autolink_run_tick', array($state['job_id']));
 				}
 			}
 			return $state;
@@ -513,7 +664,7 @@ class AIPS_Autolink_Run_Service {
 		$finished = array(AIPS_Job_Record::STATUS_COMPLETED, AIPS_Job_Record::STATUS_CANCELLED, AIPS_Job_Record::STATUS_FAILED);
 		$state['status']      = in_array($status, $finished, true) ? $status : AIPS_Job_Record::STATUS_FAILED;
 		$state['finished_at'] = time();
-		wp_clear_scheduled_hook(self::TICK_HOOK, array($state['job_id']));
+		wp_clear_scheduled_hook('aips_autolink_run_tick', array($state['job_id']));
 		$this->save_current($state);
 		$this->archive($state);
 
@@ -614,30 +765,6 @@ class AIPS_Autolink_Run_Service {
 	}
 
 	/**
-	 * Move the current run between statuses.
-	 *
-	 * @param string[] $from Allowed current statuses.
-	 * @param string   $to   New status.
-	 * @return bool
-	 */
-	private function transition(array $from, string $to): bool {
-		$state = $this->get_synced_current();
-		if (!$state || !in_array($state['status'], $from, true)) {
-			return false;
-		}
-
-		$this->job_repo->update($state['job_id'], array('status' => $to));
-		$state['status'] = $to;
-		$this->save_current($state);
-
-		if (!in_array($to, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			wp_clear_scheduled_hook(self::TICK_HOOK, array($state['job_id']));
-		}
-
-		return true;
-	}
-
-	/**
 	 * Add a finished run to history (newest first, capped).
 	 *
 	 * @param array $state Run state.
@@ -701,16 +828,5 @@ class AIPS_Autolink_Run_Service {
 	private function public_state(array $state): array {
 		unset($state['source_new'], $state['user_id']);
 		return $state;
-	}
-
-	/**
-	 * @param string $job_id Run ID.
-	 * @param int    $delay  Seconds from now.
-	 * @return void
-	 */
-	private function schedule_tick(string $job_id, int $delay): void {
-		if ($job_id !== '' && !wp_next_scheduled(self::TICK_HOOK, array($job_id))) {
-			wp_schedule_single_event(time() + max(0, $delay), self::TICK_HOOK, array($job_id));
-		}
 	}
 }

@@ -37,13 +37,15 @@ class Test_AIPS_Cron_Deactivation_And_Diagnostics extends WP_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	public function test_unschedule_all_plugin_crons_clears_all_hooks() {
-		// Schedule events across various types
+		// Schedule events across various types (including legacy hooks and unified job tick hook)
 		$this->cron_manager->schedule_single( 'aips_process_author_embeddings', time() + 100, array( array( 'author_id' => 1 ) ) );
 		$this->cron_manager->schedule_single( 'aips_index_posts_batch', time() + 200, array( array( 'batch_size' => 10 ) ) );
+		$this->cron_manager->schedule_single( AIPS_Job_Registry::DEFAULT_TICK_HOOK, time() + 250, array( 'job-uuid-1' ) );
 		$this->cron_manager->schedule_single( 'aips_process_pending_indexer_queue', time() + 300, array() );
 
 		$this->assertNotFalse( wp_next_scheduled( 'aips_process_author_embeddings', array( array( 'author_id' => 1 ) ) ) );
 		$this->assertNotFalse( wp_next_scheduled( 'aips_index_posts_batch', array( array( 'batch_size' => 10 ) ) ) );
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-1' ) ) );
 		$this->assertNotFalse( wp_next_scheduled( 'aips_process_pending_indexer_queue', array() ) );
 
 		// Run full deactivation cleanup
@@ -52,16 +54,20 @@ class Test_AIPS_Cron_Deactivation_And_Diagnostics extends WP_UnitTestCase {
 		// Every event must be gone
 		$this->assertFalse( wp_next_scheduled( 'aips_process_author_embeddings', array( array( 'author_id' => 1 ) ) ) );
 		$this->assertFalse( wp_next_scheduled( 'aips_index_posts_batch', array( array( 'batch_size' => 10 ) ) ) );
+		$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-1' ) ) );
 		$this->assertFalse( wp_next_scheduled( 'aips_process_pending_indexer_queue', array() ) );
 	}
 
 	public function test_deactivate_method_calls_unschedule_all_plugin_crons() {
 		wp_schedule_single_event( time() + 100, 'aips_process_pending_indexer_queue' );
+		wp_schedule_single_event( time() + 150, AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-2' ) );
 		$this->assertNotFalse( wp_next_scheduled( 'aips_process_pending_indexer_queue' ) );
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-2' ) ) );
 
 		AI_Post_Scheduler::get_instance()->deactivate();
 
 		$this->assertFalse( wp_next_scheduled( 'aips_process_pending_indexer_queue' ) );
+		$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-2' ) ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -86,28 +92,28 @@ class Test_AIPS_Cron_Deactivation_And_Diagnostics extends WP_UnitTestCase {
 
 	public function test_diagnostics_surfaces_scheduled_on_demand_hooks() {
 		$time = time() + 600;
-		wp_schedule_single_event( $time, 'aips_process_pending_indexer_queue' );
+		wp_schedule_single_event( $time, AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-3' ) );
 
 		$provider    = new AIPS_System_Diagnostics_Scheduler_Provider();
 		$diagnostics = $provider->get_diagnostics();
 		$health      = $diagnostics['scheduler health'];
 
-		$hook_key = 'cron_hook_aips_process_pending_indexer_queue';
+		$hook_key = 'cron_hook_' . AIPS_Job_Registry::DEFAULT_TICK_HOOK;
 		$this->assertArrayHasKey( $hook_key, $health );
 		$this->assertSame( 'ok', $health[ $hook_key ]['status'] );
 		$this->assertStringContainsString( 'Active (1)', $health[ $hook_key ]['value'] );
 
-		wp_unschedule_hook( 'aips_process_pending_indexer_queue' );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 	}
 
 	public function test_diagnostics_surfaces_idle_on_demand_hooks() {
-		wp_unschedule_hook( 'aips_process_pending_indexer_queue' );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 
 		$provider    = new AIPS_System_Diagnostics_Scheduler_Provider();
 		$diagnostics = $provider->get_diagnostics();
 		$health      = $diagnostics['scheduler health'];
 
-		$hook_key = 'cron_hook_aips_process_pending_indexer_queue';
+		$hook_key = 'cron_hook_' . AIPS_Job_Registry::DEFAULT_TICK_HOOK;
 		$this->assertArrayHasKey( $hook_key, $health );
 		$this->assertSame( 'info', $health[ $hook_key ]['status'] );
 		$this->assertSame( 'Idle (no active job)', $health[ $hook_key ]['value'] );

@@ -11,6 +11,11 @@
 
 class Test_AIPS_Post_History_UI extends WP_UnitTestCase {
 
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		AIPS_DB_Manager::install_tables();
+	}
+
 	public function setUp(): void {
 		parent::setUp();
 
@@ -21,6 +26,9 @@ class Test_AIPS_Post_History_UI extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 		unregister_post_type('aips_ui_test_cpt');
 		parent::tearDown();
 	}
@@ -124,9 +132,11 @@ class Test_AIPS_Post_History_UI extends WP_UnitTestCase {
 		$redirect = $ui->handle_bulk_actions('edit.php', 'aips_bulk_index', array($post_id1, $post_id2));
 
 		$this->assertStringContainsString('aips_queued_count=2', $redirect);
-		$queue = (array) get_option('aips_pending_index_queue', array());
-		$this->assertContains($post_id1, $queue);
-		$this->assertContains($post_id2, $queue);
+		$open_jobs = AIPS_Container::get_instance()->get_job_repository()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+		$this->assertCount(1, $open_jobs);
+		$items = $open_jobs[0]->get_payload()['items'];
+		$this->assertContains(array('type' => 'post', 'id' => $post_id1), $items);
+		$this->assertContains(array('type' => 'post', 'id' => $post_id2), $items);
 	}
 }
 

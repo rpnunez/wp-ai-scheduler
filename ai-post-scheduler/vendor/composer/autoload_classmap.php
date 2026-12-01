@@ -1416,6 +1416,7 @@ return array(
     'Test_AIPS_Author_Topic_Auto_Approval' => $baseDir . '/tests/Test_AIPS_Author_Topic_Auto_Approval.php',
     'Test_AIPS_Authors_List_Table_Query_Count' => $baseDir . '/tests/Test_AIPS_Authors_List_Table_Query_Count.php',
     'Test_AIPS_Autolink_Policy' => $baseDir . '/tests/Test_AIPS_Autolink_Policy.php',
+    'Test_AIPS_Autolink_Run_Service' => $baseDir . '/tests/Test_AIPS_Autolink_Run_Service.php',
     'Test_AIPS_Background_Processes_Controller' => $baseDir . '/tests/Test_AIPS_Background_Processes_Controller.php',
     'Test_AIPS_Batch_Queue_Service' => $baseDir . '/tests/Test_AIPS_Batch_Queue_Service.php',
     'Test_AIPS_Batch_Slicer' => $baseDir . '/tests/Test_AIPS_Batch_Slicer.php',

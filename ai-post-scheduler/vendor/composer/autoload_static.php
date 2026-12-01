@@ -1451,6 +1451,7 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'Test_AIPS_Author_Topic_Auto_Approval' => __DIR__ . '/../..' . '/tests/Test_AIPS_Author_Topic_Auto_Approval.php',
         'Test_AIPS_Authors_List_Table_Query_Count' => __DIR__ . '/../..' . '/tests/Test_AIPS_Authors_List_Table_Query_Count.php',
         'Test_AIPS_Autolink_Policy' => __DIR__ . '/../..' . '/tests/Test_AIPS_Autolink_Policy.php',
+        'Test_AIPS_Autolink_Run_Service' => __DIR__ . '/../..' . '/tests/Test_AIPS_Autolink_Run_Service.php',
         'Test_AIPS_Background_Processes_Controller' => __DIR__ . '/../..' . '/tests/Test_AIPS_Background_Processes_Controller.php',
         'Test_AIPS_Batch_Queue_Service' => __DIR__ . '/../..' . '/tests/Test_AIPS_Batch_Queue_Service.php',
         'Test_AIPS_Batch_Slicer' => __DIR__ . '/../..' . '/tests/Test_AIPS_Batch_Slicer.php',
