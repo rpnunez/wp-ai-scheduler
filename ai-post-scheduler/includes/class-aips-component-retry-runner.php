@@ -88,7 +88,16 @@ class AIPS_Component_Retry_Runner {
 		}
 
 		$code = (string) $result->get_error_code();
-		if (in_array($code, self::$non_retryable_codes, true)) {
+		$codes = self::$non_retryable_codes;
+		if (class_exists('AIPS_Resilience_Service')) {
+			$codes = array_merge(
+				$codes,
+				AIPS_Resilience_Service::NON_RETRYABLE_CODES,
+				AIPS_Resilience_Service::PERMANENT_CAPABILITY_CODES,
+				AIPS_Resilience_Service::IMMEDIATE_OPEN_CODES
+			);
+		}
+		if (in_array($code, array_values(array_unique($codes)), true)) {
 			return true;
 		}
 

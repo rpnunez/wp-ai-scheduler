@@ -221,7 +221,15 @@ class AIPS_Featured_Image_Post_Component extends AIPS_Abstract_Post_Component {
 			);
 		}
 
-		$attachment_id = $this->get_image_service()->generate_and_upload_featured_image($processed_image_prompt, $title);
+		$attachment_id = $this->invoke_with_component_retries(
+			'post_featured_image',
+			function () use ($processed_image_prompt, $title) {
+				return $this->get_image_service()->generate_and_upload_featured_image($processed_image_prompt, $title);
+			},
+			function ($candidate) {
+				return !is_wp_error($candidate) && absint($candidate) > 0;
+			}
+		);
 
 		if (is_wp_error($attachment_id)) {
 			if ($history_container) {

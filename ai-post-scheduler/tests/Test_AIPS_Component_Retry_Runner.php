@@ -196,6 +196,10 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 			'provider quota' => array('insufficient_quota'),
 			'reservation lock' => array('aips_generation_reservation_busy'),
 			'circuit breaker' => array('circuit_breaker_open'),
+			'invalid api key' => array('invalid_api_key'),
+			'model not found' => array('model_not_found'),
+			'content policy' => array('content_policy_violation'),
+			'image capability' => array('image_generation_not_supported'),
 		);
 	}
 
@@ -776,6 +780,54 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 		$this->assertTrue($post_manager->created_post_data['component_statuses']['post_slug']);
 		// Sleep should only fire ONCE (between standalone attempt 1 and attempt 2), NOT before standalone attempt 1.
 		$this->assertCount(1, $sleeps);
+	}
+
+	public function test_metadata_slug_timeout_falls_back_to_title_derived_slug() {
+		add_filter('aips_component_retry_delay_ms', '__return_zero');
+		update_option('aips_conversational_generation', 1);
+		update_option('aips_component_generation_retries', array(
+			'post_slug' => 1,
+		));
+		AIPS_Config::get_instance()->flush_option_cache();
+
+		$ai_service = new AIPS_Test_Conversational_AI_Service(array(
+			'<p>Conversational article body.</p>',
+			new WP_Error('timeout', 'Slug provider timed out.'),
+			new WP_Error('timeout', 'Slug provider timed out again.'),
+		));
+		$ai_service->conversation_supported = true;
+		$ai_service->json_responses = array(
+			array(
+				'title'   => 'Metadata Post Title',
+				'excerpt' => 'Metadata post excerpt.',
+				'slug'    => '',
+			),
+		);
+
+		$post_manager    = new AIPS_Test_Conversational_Post_Manager();
+		$history_service = new AIPS_Test_Conversational_History_Service();
+		$generator       = new AIPS_Generator(null, $ai_service, null, null, null, $post_manager, $history_service);
+
+		$template = (object) array(
+			'id'                      => 912,
+			'name'                    => 'Metadata Slug Error Template',
+			'prompt_template'         => 'Write about {{topic}}.',
+			'title_prompt'            => 'Write a title.',
+			'generate_featured_image' => false,
+			'generate_slug'           => 1,
+			'slug_prompt'             => 'Keep slug concise.',
+			'post_status'             => 'draft',
+			'post_type'               => 'post',
+			'post_category'           => '',
+			'post_tags'               => '',
+			'post_author'             => 1,
+		);
+
+		$post_id = $generator->generate_post(new AIPS_Template_Context($template, null, 'Slug Errors'));
+
+		$this->assertIsInt($post_id);
+		$this->assertSame('metadata-post-title', $post_manager->created_post_data['slug']);
+		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_slug']);
 	}
 
 	public function test_compute_backoff_ms_applies_jitter_on_attempt_one() {

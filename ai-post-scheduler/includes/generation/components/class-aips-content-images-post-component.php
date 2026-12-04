@@ -232,7 +232,23 @@ class AIPS_Content_Images_Post_Component extends AIPS_Abstract_Post_Component {
 				}
 			}
 
-			$resolved = $generator->resolve_post_image($config, $title, $context->get_topic());
+			$resolved = $this->invoke_with_component_retries(
+				'post_images',
+				function () use ($generator, $config, $title, $context) {
+					return $generator->resolve_post_image($config, $title, $context->get_topic());
+				},
+				function ($candidate) {
+					return is_array($candidate) && !empty($candidate['attachment_id']);
+				}
+			);
+			if (!is_array($resolved)) {
+				$resolved = array(
+					'attachment_id' => 0,
+					'image_url'     => '',
+					'prompt'        => '',
+					'error'         => is_wp_error($resolved) ? $resolved->get_error_message() : 'Content image generation failed.',
+				);
+			}
 
 			if ($resolved['attachment_id'] <= 0) {
 				$has_previous_image = (int) $target_row->attachment_id > 0;

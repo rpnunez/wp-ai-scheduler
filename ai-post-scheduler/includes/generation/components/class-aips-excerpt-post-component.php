@@ -161,7 +161,15 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		$ai_options = $this->merge_directive_option($this->extract_provider_options($options), $directive);
 
 		$generator->set_conversation($session);
-		$result = $generator->generate_excerpt_text($title, $content, $voice, $topic_str, $ai_options, $context);
+		$result = $this->invoke_with_component_retries(
+			'post_excerpt',
+			function () use ($generator, $title, $content, $voice, $topic_str, $ai_options, $context) {
+				return $generator->generate_excerpt_text($title, $content, $voice, $topic_str, $ai_options, $context);
+			},
+			function ($candidate) {
+				return !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate);
+			}
+		);
 		$generator->set_conversation(null);
 
 		if (is_wp_error($result)) {

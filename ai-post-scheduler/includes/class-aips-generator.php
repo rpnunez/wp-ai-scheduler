@@ -75,6 +75,8 @@ class AIPS_Generator {
 	private $retry_runner;
 	/** @var bool Whether inline retries are enabled for the active generation request. */
 	private $component_retries_enabled = true;
+	/** @var bool Defer featured-image metric snapshots until the retry loop finishes. */
+	private $defer_featured_image_metrics = false;
 
     /**
      * Constructor.
@@ -889,17 +891,25 @@ class AIPS_Generator {
      *                    'ai_variables' keys, or null to fall back.
      */
     private function generate_metadata_turn($context) {
+		$result = null;
 		if ($this->retry_runner && $this->component_retries_enabled && $this->use_metadata_turn()) {
 			$metadata_run = $this->run_component_with_retries(
 				'post_meta',
 				function () use ($context) { return $this->generate_metadata_turn_once($context); },
-				function ($result) { return is_array($result); }
+				function ($candidate) { return is_array($candidate); }
 			);
-			if ($metadata_run['valid'] && is_array($metadata_run['result'])) { return $metadata_run['result']; }
-			if (is_wp_error($metadata_run['result']) && in_array($metadata_run['result']->get_error_code(), array('aips_generation_rate_limit_exceeded', 'aips_generation_reservation_busy', 'circuit_breaker_open', 'rate_limit_exceeded'), true)) { return $metadata_run['result']; }
-			return null;
+			$result = $metadata_run['result'];
+		} elseif ($this->use_metadata_turn()) {
+			$result = $this->generate_metadata_turn_once($context);
 		}
-		return $this->generate_metadata_turn_once($context);
+
+		if (is_array($result)) {
+			return $result;
+		}
+		if ($this->generation_guard_error($result)) {
+			return $result;
+		}
+		return null;
 	}
 
 	/** Perform one combined metadata request. */
@@ -1153,7 +1163,20 @@ class AIPS_Generator {
 
 	/** Return a failed generation result when component retry receives a hard gate rejection. */
 	private function generation_guard_error($error) {
-		if (!is_wp_error($error) || !in_array($error->get_error_code(), array('aips_generation_rate_limit_exceeded', 'aips_generation_reservation_busy', 'circuit_breaker_open', 'rate_limit_exceeded'), true)) {
+		if (!is_wp_error($error) || !in_array($error->get_error_code(), array(
+			'aips_generation_rate_limit_exceeded',
+			'aips_generation_reservation_busy',
+			'circuit_breaker_open',
+			'rate_limit_exceeded',
+			'ai_unavailable',
+			'ai_engine_missing',
+			'ai_disabled',
+			'no_connector',
+			'generation_limit_exceeded',
+			'insufficient_quota',
+			'billing_not_active',
+			'quota_exceeded',
+		), true)) {
 			return null;
 		}
 		return new WP_Error('aips_generation_component_rejected', $error->get_error_message(), array('cause_code' => $error->get_error_code()));
@@ -1264,21 +1287,41 @@ class AIPS_Generator {
 			$retryable = ('ai_prompt' === $source && $this->ai_service->is_available())
 				|| ('unsplash' === $source && $this->image_service->has_unsplash_access_key());
 			if ($retryable) {
-				$image_service = $this->image_service;
-				$run = $this->run_component_with_retries(
-					'post_featured_image',
-					function () use ($context, $post_id, $title, &$component_success, $content, $precomputed_image_prompt, $image_service) {
-						$component_success = false;
-						$result = $this->set_featured_image_from_context($context, $post_id, $title, $component_success, $content, $precomputed_image_prompt);
-						return is_wp_error($result) ? $result : array('id' => $result, 'success' => $component_success);
-					},
-					function ($result) { return is_array($result) && !empty($result['success']) && !empty($result['id']); }
-				);
-				if (is_array($run['result'])) {
-					$component_success = !empty($run['result']['success']);
+				$this->defer_featured_image_metrics = true;
+				$image_generation_start = microtime(true);
+				try {
+					$run = $this->run_component_with_retries(
+						'post_featured_image',
+						function () use ($context, $post_id, $title, &$component_success, $content, $precomputed_image_prompt) {
+							$component_success = false;
+							$result = $this->set_featured_image_from_context($context, $post_id, $title, $component_success, $content, $precomputed_image_prompt);
+							return is_wp_error($result) ? $result : array('id' => $result, 'success' => $component_success);
+						},
+						function ($result) { return is_array($result) && !empty($result['success']) && !empty($result['id']); }
+					);
+				} finally {
+					$this->defer_featured_image_metrics = false;
+				}
+				$succeeded = is_array($run['result']) && !empty($run['result']['success']) && !empty($run['result']['id']);
+				$component_success = $succeeded;
+				if ($this->current_history) {
+					$this->current_history->record(
+						'metric_generation_result',
+						'Featured image generation metric snapshot',
+						array(
+							'outcome'          => $succeeded ? 'completed' : 'failed',
+							'duration_seconds' => (int) round(microtime(true) - $image_generation_start),
+							'image_attempted'  => true,
+							'image_success'    => $succeeded,
+							'image_source'     => $source,
+						),
+						null,
+						array('component' => 'featured_image')
+					);
+				}
+				if ($succeeded) {
 					return $run['result']['id'];
 				}
-				$component_success = false;
 				return is_wp_error($run['result']) ? $run['result'] : null;
 			}
 		}
@@ -1685,7 +1728,7 @@ class AIPS_Generator {
             }
         }
 
-        if ($this->current_history) {
+        if ($this->current_history && !$this->defer_featured_image_metrics) {
             $this->current_history->record(
                 'metric_generation_result',
                 'Featured image generation metric snapshot',
@@ -2137,6 +2180,7 @@ class AIPS_Generator {
 		$excerpt_result = $this->resolve_generated_excerpt($title_result['title'], $content, $context, $metadata);
 		if (is_wp_error($excerpt_result)) { return $excerpt_result; }
 		$slug_result    = $this->resolve_generated_slug($title_result['title'], $content, $context, $metadata);
+		if (is_wp_error($slug_result)) { return $slug_result; }
 
 		$resolved_image_prompt          = $metadata !== null ? $metadata['image_prompt'] : null;
 		$resolved_content_image_prompts = ($metadata !== null && !empty($metadata['content_image_prompts'])) ? (array) $metadata['content_image_prompts'] : array();
@@ -2165,7 +2209,7 @@ class AIPS_Generator {
 				}
 			}
 
-			if (!empty($missing_indexes)) {
+			if (!empty($missing_indexes) && $this->component_retries_enabled) {
 				$builder   = $this->get_post_metadata_prompt_builder();
 				$recovery_run = $this->retry_runner
 					? $this->retry_runner->execute_deficit_recovery('post_images', $missing_indexes, function (array $still_missing, $attempt) use ($context, $builder, $configured_templates, $content, $title_result) {
@@ -2232,9 +2276,12 @@ class AIPS_Generator {
 					function ($candidate) use (&$slug_success) { return $slug_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); }
 				);
 				$slug = $slug_run['result'];
-				$slug_guard_error = $this->generation_guard_error($slug);
-				if ($slug_guard_error) { return $slug_guard_error; }
-				$slug_success = (bool) $slug_run['valid'];
+				if (is_wp_error($slug)) {
+					$slug         = '';
+					$slug_success = false;
+				} else {
+					$slug_success = (bool) $slug_run['valid'];
+				}
 			}
 		} else {
 			$slug_run = $this->run_component_with_retries(
@@ -2243,8 +2290,6 @@ class AIPS_Generator {
 				function ($candidate) use (&$slug_success) { return $slug_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); }
 			);
 			$slug = $slug_run['result'];
-			$slug_guard_error = $this->generation_guard_error($slug);
-			if ($slug_guard_error) { return $slug_guard_error; }
 			if (is_wp_error($slug)) {
 				$slug         = '';
 				$slug_success = false;
@@ -2438,18 +2483,18 @@ class AIPS_Generator {
 	 * @return array
 	 */
 	private function resolve_generated_title($context, $content, $metadata) {
-		if ($metadata !== null) {
-			$title = $metadata['title'];
+		$title_run = null;
+		$metadata_title = ($metadata !== null && isset($metadata['title'])) ? $metadata['title'] : null;
+		if ($this->is_usable_generated_title($metadata_title)) {
+			$title = $metadata_title;
 		} else {
 			$ai_variables = $this->resolve_ai_variables_from_context($context, $content);
 			$title_run = $this->run_component_with_retries(
 				'post_title',
 				function () use ($context, $content, $ai_variables) { return $this->generate_title_from_context($context, $content, $ai_variables); },
-				function ($candidate) { return !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate) && !(strpos($candidate, '{{') !== false && strpos($candidate, '}}') !== false); }
+				function ($candidate) { return $this->is_usable_generated_title($candidate); }
 			);
 			$title = $title_run['result'];
-			$title_guard_error = $this->generation_guard_error($title);
-			if ($title_guard_error) { return $title_guard_error; }
 		}
 
 		if ($this->current_history) {
@@ -2543,23 +2588,54 @@ class AIPS_Generator {
 					);
 				}
 				$excerpt_run = $this->run_component_with_retries('post_excerpt', function () use ($title, $content, $context, &$excerpt_success) { $excerpt_success = false; return $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success); }, function ($candidate) use (&$excerpt_success) { return $excerpt_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); });
-				$excerpt_guard_error = $this->generation_guard_error($excerpt_run['result']);
-				if ($excerpt_guard_error) { return $excerpt_guard_error; }
 				$excerpt = is_wp_error($excerpt_run['result']) ? '' : $excerpt_run['result'];
 				$excerpt_success = (bool) $excerpt_run['valid'];
 			}
 		} else {
 			$excerpt_success = false;
 			$excerpt_run = $this->run_component_with_retries('post_excerpt', function () use ($title, $content, $context, &$excerpt_success) { $excerpt_success = false; return $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success); }, function ($candidate) use (&$excerpt_success) { return $excerpt_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); });
-			$excerpt_guard_error = $this->generation_guard_error($excerpt_run['result']);
-			if ($excerpt_guard_error) { return $excerpt_guard_error; }
 			$excerpt = is_wp_error($excerpt_run['result']) ? '' : $excerpt_run['result'];
 			$excerpt_success = (bool) $excerpt_run['valid'];
+		}
+
+		if (!$excerpt_success) {
+			$fallback = $this->excerpt_fallback_from_content($content);
+			if ($fallback !== '') {
+				$excerpt = $fallback;
+			}
 		}
 
 		return array(
 			'excerpt' => $excerpt,
 			'success' => (bool) $excerpt_success,
 		);
+	}
+
+	/**
+	 * Whether a generated title is usable (non-empty, no unresolved placeholders).
+	 *
+	 * @param mixed $title Candidate title.
+	 * @return bool
+	 */
+	private function is_usable_generated_title($title) {
+		return !is_wp_error($title)
+			&& is_string($title)
+			&& '' !== trim($title)
+			&& !(strpos($title, '{{') !== false && strpos($title, '}}') !== false);
+	}
+
+	/**
+	 * Derive a stored excerpt from generated post content after excerpt retries fail.
+	 *
+	 * @param string $content Generated post content HTML.
+	 * @return string
+	 */
+	private function excerpt_fallback_from_content($content) {
+		$text = trim(wp_strip_all_tags((string) $content));
+		if ($text === '') {
+			return '';
+		}
+
+		return self::truncate_excerpt($text);
 	}
 }
