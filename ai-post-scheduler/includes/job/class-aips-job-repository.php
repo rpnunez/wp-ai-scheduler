@@ -97,6 +97,49 @@ class AIPS_Job_Repository {
 			return true;
 		}
 
+		$result = $this->write_fields( $job_id, $fields, array( 'job_id' => $job_id ) );
+
+		return false !== $result;
+	}
+
+	/**
+	 * Update a job only while it still has the expected status.
+	 *
+	 * The status in the WHERE clause is the guard. If another request changed the
+	 * job after it was read (an admin Stop or Pause, say), no row matches and nothing
+	 * is written. Use it for writes that must not overwrite a newer decision.
+	 *
+	 * @param string $job_id          Job ID.
+	 * @param string $expected_status Status the row must still have.
+	 * @param array  $fields          Columns to set.
+	 * @return bool True when the row still had that status and was updated.
+	 */
+	public function update_if_status( string $job_id, string $expected_status, array $fields ): bool {
+		if ( empty( $fields ) ) {
+			return false;
+		}
+
+		$result = $this->write_fields(
+			$job_id,
+			$fields,
+			array(
+				'job_id' => $job_id,
+				'status' => $expected_status,
+			)
+		);
+
+		return is_int( $result ) && $result > 0;
+	}
+
+	/**
+	 * Normalize the fields and run the UPDATE with the given WHERE columns.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param array  $fields Columns to set.
+	 * @param array  $where  Column => value pairs to match.
+	 * @return int|false Rows matched, or false on a database error.
+	 */
+	private function write_fields( string $job_id, array $fields, array $where ) {
 		if ( ! isset( $fields['updated_at'] ) ) {
 			$fields['updated_at'] = AIPS_DateTime::now()->timestamp();
 		}
@@ -111,13 +154,7 @@ class AIPS_Job_Repository {
 			unset( $fields['result'] );
 		}
 
-		$result = $this->wpdb->update(
-			$this->table_name,
-			$fields,
-			array( 'job_id' => $job_id )
-		);
-
-		return false !== $result;
+		return $this->wpdb->update( $this->table_name, $fields, $where );
 	}
 
 	/**

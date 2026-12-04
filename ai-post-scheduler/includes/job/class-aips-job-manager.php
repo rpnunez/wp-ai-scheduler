@@ -527,17 +527,6 @@ class AIPS_Job_Manager {
 	 * Handle failure with retry backoff policy.
 	 */
 	private function handle_tick_failure( string $job_id, AIPS_Job_Record $record, AIPS_Job_Type $type_spec, Throwable $exception ): void {
-		// An admin may have stopped or paused the job while this slice ran. Their
-		// decision wins: do not reschedule or overwrite the status.
-		$latest = $this->repository->find( $job_id );
-		if ( $latest && ( $latest->is_cancelled() || $latest->is_paused() ) ) {
-			$this->logger->log(
-				sprintf( 'Job %s slice failed after it was %s; leaving it as is: %s', $job_id, $latest->get_status(), $exception->getMessage() ),
-				'warning'
-			);
-			return;
-		}
-
 		$attempts    = $record->get_attempts() + 1;
 		$max_retries = $record->get_max_retries();
 		$error_msg   = $exception->getMessage();
@@ -547,12 +536,16 @@ class AIPS_Job_Manager {
 			'error'
 		);
 
+		// Each write is guarded by status = running (this tick's claim). If an admin
+		// stopped or paused the job while the slice ran, the guard matches no row and
+		// their decision wins: nothing is rescheduled or overwritten.
 		if ( $attempts < $max_retries ) {
 			$backoff   = $type_spec->get_retry_backoff_sec() * ( 2 ** ( $attempts - 1 ) );
 			$next_tick = AIPS_DateTime::now()->timestamp() + $backoff;
 
-			$this->repository->update(
+			$written = $this->repository->update_if_status(
 				$job_id,
+				AIPS_Job_Record::STATUS_RUNNING,
 				array(
 					'status'        => AIPS_Job_Record::STATUS_PENDING,
 					'attempts'      => $attempts,
@@ -561,6 +554,11 @@ class AIPS_Job_Manager {
 				)
 			);
 
+			if ( ! $written ) {
+				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
+				return;
+			}
+
 			$this->cron_backend->schedule_single(
 				$next_tick,
 				$type_spec->get_hook(),
@@ -568,8 +566,9 @@ class AIPS_Job_Manager {
 				$type_spec->get_group()
 			);
 		} else {
-			$this->repository->update(
+			$written = $this->repository->update_if_status(
 				$job_id,
+				AIPS_Job_Record::STATUS_RUNNING,
 				array(
 					'status'        => AIPS_Job_Record::STATUS_FAILED,
 					'attempts'      => $attempts,
@@ -577,6 +576,12 @@ class AIPS_Job_Manager {
 					'finished_at'   => AIPS_DateTime::now()->timestamp(),
 				)
 			);
+
+			if ( ! $written ) {
+				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
+				return;
+			}
+
 			$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 		}
 	}

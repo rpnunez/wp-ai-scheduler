@@ -251,7 +251,8 @@
 			}
 
 			var $search = this.$panel.find('[data-aips-jobs-filter="search"]');
-			if ($search.val() !== this.filters.search) {
+			// Compare trimmed text, so the box keeps a typed trailing space ("rate ").
+			if ($.trim($search.val()) !== this.filters.search) {
 				$search.val(this.filters.search);
 			}
 
@@ -288,6 +289,13 @@
 		fetch: function ($btn) {
 			var self = this;
 			var seq  = ++this.requestSeq;
+
+			var process = (L10n.processes || {})[this.filters.process];
+			if (process && !(process.job_types || []).length) {
+				// A process with no job rows must show an empty list, never every job.
+				this.renderMessage(L10n.noProcessJobs || 'This process has no jobs to list.');
+				return $.Deferred().resolve().promise();
+			}
 
 			this.$panel.addClass('is-loading');
 

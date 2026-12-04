@@ -67,7 +67,7 @@ Each slice can be merged on its own and comes with its tests.
 - `search`: `( job_id LIKE 'term%' OR error_message LIKE '%term%' )` built with `$wpdb->esc_like()`. Trim it and cap it at 100 chars.
 - `get_status_counts( array $statuses = …, array $filters = array() )`: add an optional `$filters` (applied **without** its `status` key) so the pill counts respect the type/group/search filters. The default arguments keep the current behaviour for existing callers.
 - No schema change. The existing keys (`type_status`, `group_status`, `status_next_run`) cover the filters, and the 7-day pruning keeps the table small enough for `ORDER BY created_at DESC`. Revisit a `created_at` key only if benchmarks say so.
-- Tests (`tests/Test_AIPS_Job_Repository.php`): each filter alone and combined, array status/type, search on job_id prefix and error text (including `%`/`_` escaping), limit/offset, `count()` parity with `query()`, filtered status counts, unknown status ignored.
+- Tests (`tests/Test_AIPS_Job_Repository.php`): each filter alone and combined, array status/type, search on job_id prefix and error text (including `%`/`_` escaping), limit/offset, `count()` parity with `query()`, filtered status counts, unknown status matches no rows.
 
 ### Slice 2: Jobs AJAX controller
 
