@@ -326,8 +326,6 @@ class AIPS_Link_Report_Controller {
 	public function ajax_backfill_status() {
 		$this->verify_request();
 
-		$this->service->ensure_scan_scheduled();
-
 		AIPS_Ajax_Response::success(array(
 			'backfill' => $this->service->get_backfill_status(),
 			'summary'  => $this->get_totals(),

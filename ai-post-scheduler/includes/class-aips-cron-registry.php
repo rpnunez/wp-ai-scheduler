@@ -287,7 +287,6 @@ class AIPS_Cron_Registry {
 			'aips_retry_failed_author_slices_posts'           => __( 'Author Post Slice Retry', 'ai-post-scheduler' ),
 			'aips_process_author_embeddings'                  => __( 'Author Embeddings', 'ai-post-scheduler' ),
 			AIPS_Publish_Linking_Service::CRON_HOOK           => __( 'Publish Linking', 'ai-post-scheduler' ),
-			AIPS_Link_Index_Service::SCAN_TICK_HOOK           => __( 'Link Index Scan Tick', 'ai-post-scheduler' ),
 			AIPS_Autolink_Run_Service::TICK_HOOK              => __( 'Auto-link Run Tick', 'ai-post-scheduler' ),
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK              => __( 'Background Job Tick', 'ai-post-scheduler' ),
 			'aips_index_posts_batch'                          => __( 'Internal Links Index Batch', 'ai-post-scheduler' ),
@@ -314,6 +313,8 @@ class AIPS_Cron_Registry {
 			'aips_process_bulk_batch',
 			'aips_process_single_due_schedule',
 			'aips_bg_process_tick',
+			// Retired onto AIPS_Job_Manager (issue #2396); cleared, never scheduled.
+			AIPS_Link_Index_Service::SCAN_TICK_HOOK,
 		);
 	}
 
@@ -507,12 +508,6 @@ class AIPS_Cron_Registry {
 			AIPS_GSC_Keywords_Service::CRON_HOOK => array(
 				'callback'      => static function () {
 					AIPS_Container::get_instance()->make( AIPS_GSC_Keywords_Service::class )->sync();
-				},
-				'accepted_args' => 1,
-			),
-			AIPS_Link_Index_Service::SCAN_TICK_HOOK => array(
-				'callback'      => static function ( $job_id ) {
-					AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class )->process_scan_tick( $job_id );
 				},
 				'accepted_args' => 1,
 			),
