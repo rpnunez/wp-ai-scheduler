@@ -456,8 +456,7 @@ class AIPS_Settings_Registry {
 
 			// Performance & Cache Tab
 			array( 'aips_cache_section', __( 'Cache Framework & Storage Driver', 'ai-post-scheduler' ), 'settings-cache', 10 ),
-			array( 'aips_cache_monitor_section', __( 'Cache Performance Monitoring', 'ai-post-scheduler' ), 'settings-cache', 20 ),
-			array( 'aips_database_retention_section', __( 'Database & Data Retention', 'ai-post-scheduler' ), 'settings-cache', 30 ),
+			array( 'aips_database_retention_section', __( 'Database & Data Retention', 'ai-post-scheduler' ), 'settings-cache', 20 ),
 
 			// API Keys Tab
 			array( 'aips_api_keys_section', __( 'API Keys', 'ai-post-scheduler' ), 'settings-api-keys', 10 ),
@@ -3105,7 +3104,32 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-content-strategy',
 				'section'      => 'aips_content_strategy_section',
 				'label'        => __( 'Target Research Niches', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'description'  => __( 'One niche per line.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
+				'render_callback' => static function( $definition, $value ) {
+					$lines = is_array( $value ) ? implode( "\n", array_map( 'strval', $value ) ) : (string) $value;
+					return sprintf(
+						'<textarea name="%1$s" id="%1$s" rows="5" class="large-text">%2$s</textarea>',
+						esc_attr( $definition->get_key() ),
+						esc_textarea( $lines )
+					);
+				},
+				'sanitize_callback' => static function( $value ) {
+					if ( is_string( $value ) ) {
+						$value = preg_split( '/[\r\n,]+/', $value );
+					}
+					if ( ! is_array( $value ) ) {
+						return array();
+					}
+					$out = array();
+					foreach ( $value as $item ) {
+						$item = sanitize_text_field( (string) $item );
+						if ( '' !== $item ) {
+							$out[] = $item;
+						}
+					}
+					return $out;
+				},
 			),
 
 			// -----------------------------------------------------------------
@@ -3159,96 +3183,6 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'absint',
 			),
 			array(
-				'key'          => 'aips_cache_monitor_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Enable Cache Monitor', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_index_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => true,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Index Cache Keys', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_metrics_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => true,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Track Hit/Miss Metrics', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_event_retention_days',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 30,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Metrics Retention (Days)', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_max_index_entries',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 10000,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Max Index Entries', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_preview_length',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 500,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Value Preview Length', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_full_value_debug_only',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => true,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Full Value in Debug Only', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_live_refresh_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Live Monitor Refresh', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_live_refresh_interval',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 30,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Live Refresh Interval (s)', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
 				'key'          => 'aips_auto_prune_enabled',
 				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
 				'default'      => false,
@@ -3259,34 +3193,7 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'absint',
 			),
 			array(
-				'key'          => 'aips_telemetry_retention_value',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 30,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_database_retention_section',
-				'label'        => __( 'Telemetry Retention Value', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_telemetry_retention_unit',
-				'type'         => AIPS_Setting_Definition::TYPE_STRING,
-				'default'      => 'days',
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_database_retention_section',
-				'label'        => __( 'Telemetry Retention Unit', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
-				'control_options' => array(
-					'options' => array(
-						'days'   => __( 'Days', 'ai-post-scheduler' ),
-						'weeks'  => __( 'Weeks', 'ai-post-scheduler' ),
-						'months' => __( 'Months', 'ai-post-scheduler' ),
-					),
-				),
-				'sanitize_callback' => 'sanitize_key',
-			),
-			array(
-				'key'          => 'aips_telemetry_prune_interval',
+				'key'          => 'aips_db_prune_interval',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
 				'default'      => 'daily',
 				'tab'          => 'settings-cache',
@@ -3433,16 +3340,6 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_developers_section',
 				'label'        => __( 'Log Retention Period (Days)', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_enable_telemetry',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
-				'tab'          => 'settings-developers',
-				'section'      => 'aips_developers_section',
-				'label'        => __( 'Anonymous Telemetry & Diagnostics', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'sanitize_callback' => 'absint',
 			),
 		);

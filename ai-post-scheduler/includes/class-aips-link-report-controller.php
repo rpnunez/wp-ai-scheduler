@@ -641,7 +641,8 @@ class AIPS_Link_Report_Controller {
 	 */
 	private function respond_with_run(bool $ok, string $success, string $failure) {
 		if (!$ok) {
-			AIPS_Ajax_Response::error($failure, 'invalid_state');
+			// Send the real state so the page stops offering controls for a run that is not there.
+			AIPS_Ajax_Response::error($failure, 'invalid_state', 200, array('autolink' => $this->get_autolink_payload()));
 		}
 
 		AIPS_Ajax_Response::success(array(
