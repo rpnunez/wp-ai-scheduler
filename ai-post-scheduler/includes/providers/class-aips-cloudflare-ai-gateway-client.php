@@ -327,7 +327,13 @@ class AIPS_Cloudflare_AI_Gateway_Client {
 	private function extract_error(?array $decoded, string $raw): array {
 		if (!is_array($decoded)) {
 			$snippet = trim($raw);
-			return array(null, $snippet === '' ? '' : mb_substr($snippet, 0, 300));
+			if ($snippet === '') {
+				return array(null, '');
+			}
+
+			$snippet = function_exists('mb_substr') ? mb_substr($snippet, 0, 300) : substr($snippet, 0, 300);
+
+			return array(null, $snippet);
 		}
 
 		// Cloudflare v4 envelope.

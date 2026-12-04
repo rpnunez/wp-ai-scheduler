@@ -394,6 +394,18 @@ class Test_AIPS_Cloudflare_AI_Gateway_Provider extends WP_UnitTestCase {
 		$this->assertSame(array(1.0, 2.0, 3.0), $vector);
 	}
 
+	public function test_generate_embedding_rejects_non_finite_values() {
+		$this->next_response = array(
+			'response' => array('code' => 200, 'message' => 'OK'),
+			'headers'  => array('content-type' => 'application/json'),
+			'body'     => '{"result":{"data":[[1e999]]}}',
+		);
+
+		$this->expectException(Exception::class);
+		$this->expectExceptionMessage('no embedding vector');
+		$this->provider()->generate_embedding('x', array());
+	}
+
 	public function test_generate_embedding_without_vector_throws_service_error() {
 		$this->next_response = $this->http_ok(array('result' => array('shape' => array(1, 0), 'data' => array())));
 

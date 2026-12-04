@@ -58,8 +58,9 @@ class AIPS_Cloudflare_AI_Gateway_Controller {
 		// 1. Token check (cheap, needs no model).
 		try {
 			$verify = $client->verify_token();
-		} catch (AIPS_Cloudflare_AI_Gateway_Exception $e) {
-			AIPS_Ajax_Response::error(array('message' => $e->getMessage(), 'code' => $e->get_error_code()));
+		} catch (Throwable $e) {
+			$error_code = $e instanceof AIPS_Cloudflare_AI_Gateway_Exception ? $e->get_error_code() : 'cf_client_error';
+			AIPS_Ajax_Response::error(array('message' => $e->getMessage(), 'code' => $error_code));
 			return; // Unreachable after wp_send_json; keeps static analysers happy.
 		}
 
@@ -74,7 +75,7 @@ class AIPS_Cloudflare_AI_Gateway_Controller {
 		// 2. Optional end-to-end completion when a text model is configured.
 		if ($config->get_text_model() === '') {
 			AIPS_Ajax_Response::success(array(
-				'message' => __('API token verified. Set a text model to test content generation.', 'ai-post-scheduler'),
+				'message' => __('API token is active. Account access and model generation were not tested because no text model is configured.', 'ai-post-scheduler'),
 			));
 		}
 
@@ -85,10 +86,11 @@ class AIPS_Cloudflare_AI_Gateway_Controller {
 				'Reply with the single word: OK',
 				array('max_tokens' => 16, 'temperature' => 0)
 			);
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
+			$error_code = $e instanceof Exception ? $provider->extract_error_code($e->getMessage()) : 'cf_client_error';
 			AIPS_Ajax_Response::error(array(
 				'message' => $e->getMessage(),
-				'code'    => $provider->extract_error_code($e->getMessage()),
+				'code'    => $error_code,
 			));
 			return;
 		}

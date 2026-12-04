@@ -455,6 +455,10 @@ class AIPS_Cloudflare_AI_Gateway_Provider implements AIPS_AI_Provider_Interface 
 			if (!is_int($item) && !is_float($item)) {
 				return false;
 			}
+
+			if (!is_finite((float) $item)) {
+				return false;
+			}
 		}
 
 		return true;

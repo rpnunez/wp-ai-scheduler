@@ -174,6 +174,7 @@ class Test_AIPS_Cloudflare_AI_Gateway_Controller extends WP_UnitTestCase {
 
 		$this->assertTrue($response['success']);
 		$this->assertStringContainsString('text model', strtolower($response['data']['message']));
+		$this->assertStringContainsString('not tested', strtolower($response['data']['message']));
 	}
 
 	public function test_full_success_runs_a_completion() {
@@ -199,5 +200,17 @@ class Test_AIPS_Cloudflare_AI_Gateway_Controller extends WP_UnitTestCase {
 
 		$this->assertFalse($response['success']);
 		$this->assertSame('rate_limit_exceeded', $response['data']['code']);
+	}
+
+	public function test_completion_throwable_is_returned_as_ajax_error() {
+		$this->client->chat_throw = new Error('Unexpected client failure');
+
+		wp_set_current_user($this->admin_user_id);
+		$this->set_valid_nonce();
+
+		$response = $this->capture(array($this->controller(), 'ajax_test_connection'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('cf_client_error', $response['data']['code']);
 	}
 }
