@@ -203,7 +203,11 @@ class AIPS_Planner {
         }
 
         // Synchronous hard-limit rejection (e.g. when aips_large_batch_threshold > max_bulk).
-        if ( $result->was_limited ) {
+        // Guard on empty post_ids so this only fires for a true hard-mode rejection where no
+        // posts were generated. In soft limit_mode was_limited is also set AFTER posts are
+        // generated (and failed_count then means actual failures, not the selected count), so
+        // without this guard a soft-mode caller would wrongly report a rejection and drop results.
+        if ( $result->was_limited && empty( $result->post_ids ) ) {
             AIPS_Ajax_Response::error(array(
                 'message' => sprintf(
                     /* translators: 1: selected count, 2: max allowed */

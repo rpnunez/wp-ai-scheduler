@@ -119,4 +119,54 @@ class Test_AIPS_Internal_Links_Indexing_Service extends WP_UnitTestCase {
 		$this->assertFalse( $result->is_complete() );
 		$this->assertTrue( $job_manager->get_job( $job_id )->is_paused() );
 	}
+
+	/**
+	 * A failed index still spends a provider call, so it must count toward ai_budget.
+	 * With processed=1, budget=3 and this slice doing 1 success + 1 failure, budget_used
+	 * (processed + failed) reaches 3 and the job must pause instead of overshooting.
+	 */
+	public function test_ai_budget_counts_failed_items_to_avoid_overshoot() {
+		$links_service = $this->getMockBuilder( AIPS_Internal_Links_Service::class )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'process_indexing_batch', 'get_indexing_status' ) )
+			->getMock();
+
+		$links_service->expects( $this->once() )
+			->method( 'process_indexing_batch' )
+			->willReturn( array(
+				'success'      => 1,
+				'failed'       => 1,
+				'last_post_id' => 30,
+				'done'         => false,
+			) );
+		$links_service->method( 'get_indexing_status' )->willReturn( array( 'unindexed' => 5 ) );
+
+		$embeddings_service = $this->getMockBuilder( AIPS_Embeddings_Service::class )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'is_enabled', 'is_embeddings_supported', 'get_rate_limiter' ) )
+			->getMock();
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
+		$embeddings_service->method( 'is_embeddings_supported' )->willReturn( true );
+		$embeddings_service->method( 'get_rate_limiter' )->willReturn( new AIPS_Embeddings_Rate_Limiter() );
+
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+		$job_id      = $job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING,
+			array( 'ai_budget' => 3 ),
+			array( 'total' => 7 )
+		);
+		AIPS_Container::get_instance()->get_job_repository()->update( $job_id, array( 'processed' => 1 ) );
+
+		$service = new AIPS_Internal_Links_Indexing_Service( $links_service, $embeddings_service );
+		$record  = $job_manager->get_job( $job_id );
+		$result  = $service->handle_job_slice( new AIPS_Job_Context( $record ) );
+
+		$this->assertSame( 1, $result->get_processed_count() );
+		$this->assertSame( 1, $result->get_failed_count() );
+		$this->assertFalse( $result->is_complete() );
+		$this->assertTrue(
+			$job_manager->get_job( $job_id )->is_paused(),
+			'Failed item must count toward budget so the run pauses instead of overshooting'
+		);
+	}
 }

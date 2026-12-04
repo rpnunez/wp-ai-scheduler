@@ -109,9 +109,16 @@ class AIPS_Author_Embeddings_Service {
 		$budget    = isset( $payload['ai_budget'] ) ? max( 0, (int) $payload['ai_budget'] ) : 0;
 		$limit     = max( 1, $context->get_batch_size() );
 
+		// Budget semantics: ai_budget caps the number of provider calls a run may make.
+		// A provider call is spent on both a successful embedding and a genuine failure
+		// (an error that is not a rate-limit/exhaustion stall), so budget consumption is
+		// measured as processed + failed. Rate-limit/exhaustion stalls break before
+		// counting, so they never consume budget.
+		$budget_used = $record->get_processed() + $record->get_failed();
+
 		// Enforce per-run AI call budget before making any embedding calls.
 		if ( $budget > 0 ) {
-			$budget_remaining = max( 0, $budget - $record->get_processed() );
+			$budget_remaining = max( 0, $budget - $budget_used );
 			if ( $budget_remaining <= 0 ) {
 				if ( $this->count_remaining( $author_id ) <= 0 ) {
 					return new AIPS_Job_Slice_Result( 0, 0, $cursor, true );
@@ -183,7 +190,8 @@ class AIPS_Author_Embeddings_Service {
 		$is_complete = ! $stalled && ( $handled === count( $ids ) ) && ( count( $ids ) < $limit );
 
 		// If the run reached its AI call budget, complete when no topics remain; otherwise pause.
-		if ( ! $stalled && $budget > 0 && ( $record->get_processed() + $success ) >= $budget ) {
+		// Count both successes and genuine failures from this slice toward the budget.
+		if ( ! $stalled && $budget > 0 && ( $budget_used + $success + $failed ) >= $budget ) {
 			if ( $this->count_remaining( $author_id ) <= 0 ) {
 				$is_complete = true;
 			} else {

@@ -13,6 +13,10 @@
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
 
 ### Fixed
+- **Background process polish (issue #2439, H-11/H-12/H-15):**
+  - Enforce a per-run AI call budget (`ai_budget` payload) in author topic embeddings and internal links indexing: a slice caps its work to the remaining budget and pauses the job once the budget is reached while items remain, clearing the exhausted budget on explicit resume. Budget consumption counts provider calls (successful items **and** genuine failures), not successes alone, so a run no longer overshoots its budget when items fail; rate-limit/exhaustion stalls never consume budget.
+  - Expose `can_rebuild_all` in the Relationships Recompute snapshot and the Background Processes controller so the "Rebuild all" button stays available when no posts are missing relationships but indexed posts exist.
+  - Harden the Planner's synchronous bulk-generate hard-limit rejection (`ajax_bulk_generate_now()`): the "Too many topics selected" error now also requires that no posts were generated, so a future soft limit mode cannot wrongly report a rejection and discard generated posts.
 - **Background Processes mobile layout:** Stack Processes and Recent runs table cells with translated field labels at widths up to 782px, allowing long text to wrap and keeping action buttons accessible on phones.
 - **Settings dropdowns after the Settings refactor:** restored choices to empty select and multiselect controls, retained saved values when dynamic choices disappear, and kept custom-rendered field descriptions in the shared renderer.
 - **Summarized Notification Digest Batching & Settings Persistence:**
