@@ -23,9 +23,11 @@ class AIPS_Job_Registry {
 
 	const TYPE_AUTHOR_TOPIC_SLICE       = 'author_topic_slice';
 	const TYPE_AUTHOR_TOPIC_EMBEDDINGS  = 'author_topic_embeddings';
+	const TYPE_AUTOLINK_RUN             = 'autolink_run';
 	const TYPE_BULK_BATCH_SLICE         = 'bulk_batch_slice';
 	const TYPE_BULK_POST_GENERATION     = 'bulk_post_generation';
 	const TYPE_BULK_POST_PUBLISH        = 'bulk_post_publish';
+	const TYPE_CONTENT_INDEXER_QUEUE    = 'content_indexer_queue';
 	const TYPE_INTERNAL_LINKS_INDEXING  = 'internal_links_indexing';
 	const TYPE_LINK_INDEX_SCAN          = 'link_index_scan';
 	const TYPE_RELATIONSHIPS_RECOMPUTE  = 'relationships_recompute';
@@ -90,6 +92,24 @@ class AIPS_Job_Registry {
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 50,
 				'handler'           => 'AIPS_Link_Index_Service',
+			),
+			self::TYPE_AUTOLINK_RUN             => array(
+				'label'             => __( 'Auto-Link Run', 'ai-post-scheduler' ),
+				'hook'              => self::DEFAULT_TICK_HOOK,
+				'group'             => self::GROUP_INDEXER,
+				'max_retries'       => 3,
+				'retry_backoff_sec' => 60,
+				'batch_size'        => 5,
+				'handler'           => 'AIPS_Autolink_Run_Service',
+			),
+			self::TYPE_CONTENT_INDEXER_QUEUE    => array(
+				'label'             => __( 'Content Indexer Queue', 'ai-post-scheduler' ),
+				'hook'              => self::DEFAULT_TICK_HOOK,
+				'group'             => self::GROUP_INDEXER,
+				'max_retries'       => 3,
+				'retry_backoff_sec' => 60,
+				'batch_size'        => 10,
+				'handler'           => 'AIPS_Content_Indexer_Service',
 			),
 			self::TYPE_SCHEDULE_POST_GENERATION => array(
 				'label'             => __( 'Schedule Post Generation', 'ai-post-scheduler' ),

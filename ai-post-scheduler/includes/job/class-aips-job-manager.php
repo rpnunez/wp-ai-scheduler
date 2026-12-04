@@ -93,12 +93,13 @@ class AIPS_Job_Manager {
 			throw new InvalidArgumentException( sprintf( 'Unknown job type: %s', $job_type ) );
 		}
 
-		$job_id      = wp_generate_uuid4();
-		$group_name  = isset( $options['group'] ) ? (string) $options['group'] : $type_spec->get_group();
-		$delay       = isset( $options['delay'] ) ? max( 0, (int) $options['delay'] ) : 0;
-		$next_run_at = AIPS_DateTime::now()->timestamp() + $delay;
-		$total       = isset( $options['total'] ) ? max( 0, (int) $options['total'] ) : 0;
-		$max_retries = isset( $options['max_retries'] ) ? max( 0, (int) $options['max_retries'] ) : $type_spec->get_max_retries();
+		$job_id         = wp_generate_uuid4();
+		$group_name     = isset( $options['group'] ) ? (string) $options['group'] : $type_spec->get_group();
+		$delay          = isset( $options['delay'] ) ? max( 0, (int) $options['delay'] ) : 0;
+		$next_run_at    = AIPS_DateTime::now()->timestamp() + $delay;
+		$total          = isset( $options['total'] ) ? max( 0, (int) $options['total'] ) : 0;
+		$max_retries    = isset( $options['max_retries'] ) ? max( 0, (int) $options['max_retries'] ) : $type_spec->get_max_retries();
+		$defer_schedule = ! empty( $options['defer_schedule'] );
 
 		$this->repository->insert(
 			array(
@@ -113,8 +114,10 @@ class AIPS_Job_Manager {
 			)
 		);
 
-		$hook = $type_spec->get_hook();
-		$this->cron_backend->schedule_single( $next_run_at, $hook, array( $job_id ), $group_name );
+		if ( ! $defer_schedule ) {
+			$hook = $type_spec->get_hook();
+			$this->cron_backend->schedule_single( $next_run_at, $hook, array( $job_id ), $group_name );
+		}
 
 		$this->logger->log( sprintf( 'Dispatched job %s (%s) with run at %d', $job_id, $job_type, $next_run_at ), 'info' );
 
@@ -181,6 +184,7 @@ class AIPS_Job_Manager {
 				'batch_size' => $batch_size,
 			)
 		);
+		unset( $payload['defer_schedule'] );
 
 		return $this->dispatch( $job_type, $payload, $options );
 	}
@@ -232,6 +236,28 @@ class AIPS_Job_Manager {
 		$this->cron_backend->unschedule( $hook, array( $job_id ) );
 
 		return $this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_PAUSED ) );
+	}
+
+	/**
+	 * Schedule the next tick for a pending job that was dispatched with defer_schedule.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return bool
+	 */
+	public function schedule_tick( string $job_id ): bool {
+		$record = $this->repository->find( $job_id );
+		if ( ! $record || AIPS_Job_Record::STATUS_PENDING !== $record->get_status() ) {
+			return false;
+		}
+
+		$type_spec = $this->registry->get( $record->get_job_type() );
+		$hook      = $type_spec ? $type_spec->get_hook() : AIPS_Job_Registry::DEFAULT_TICK_HOOK;
+		$group     = $record->get_group_name() !== ''
+			? $record->get_group_name()
+			: ( $type_spec ? $type_spec->get_group() : AIPS_Job_Registry::GROUP_DEFAULT );
+		$next_run  = $record->get_next_run_at() > 0 ? $record->get_next_run_at() : AIPS_DateTime::now()->timestamp();
+
+		return $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group );
 	}
 
 	/**

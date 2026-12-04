@@ -1793,7 +1793,7 @@ class AIPS_DevStackTips_Setup {
 		$this->line('');
 		$this->line('Not changed by this script (manual follow-ups):');
 		$this->line('- Unsplash stays unused (no API key). Allowed image sources are AI prompt and media library.');
-		$this->line('- The indexer queue pause (aips_indexer_queue_paused) is left as is.');
+		$this->line('- The indexer queue pause state is left as is.');
 		$this->line('- Affiliate links and related posts are left as configured.');
 	}
 
