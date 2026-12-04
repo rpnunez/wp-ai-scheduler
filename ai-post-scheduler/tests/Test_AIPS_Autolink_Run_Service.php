@@ -377,8 +377,13 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 
 	public function test_handle_job_slice_rebuilds_missing_current_option_fallback() {
 		$this->create_built_orphan_posts( 2 );
+		$initiator_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$seen_user_id = 0;
 		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );
-		$inbound->method( 'generate_for_target' )->willReturn( array( 'suggestions' => array(), 'phrases' => array(), 'semantic' => 0, 'keyword' => 0 ) );
+		$inbound->method( 'generate_for_target' )->willReturnCallback( function() use ( &$seen_user_id ) {
+			$seen_user_id = get_current_user_id();
+			return array( 'suggestions' => array(), 'phrases' => array(), 'semantic' => 0, 'keyword' => 0 );
+		} );
 
 		$service   = new AIPS_Autolink_Run_Service( $inbound, $this->link_index, $this->links_repo, null, null, $this->job_repo, $this->job_manager );
 		$container = AIPS_Container::get_instance();
@@ -388,8 +393,10 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		} );
 
 		try {
+			wp_set_current_user( $initiator_id );
 			$started = $service->start_run( AIPS_Autolink_Run_Service::SCOPE_LOW, true );
 			$job_id  = $started['job_id'];
+			wp_set_current_user( 0 );
 
 			// Remove CURRENT_OPTION to force handle_job_slice() fallback rebuild from job payload.
 			delete_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
@@ -404,6 +411,7 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 			$this->assertFalse( $rebuilt['apply'] );
 			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $rebuilt['status'] );
 			$this->assertSame( 2, $rebuilt['processed'] );
+			$this->assertSame( $initiator_id, $seen_user_id );
 
 			$history = $service->get_history();
 			$this->assertCount( 1, $history );
@@ -453,6 +461,7 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id_1 ) );
 			$this->job_manager->handle_tick( $job_id_1 );
 
+			$this->assertSame( 1, $calls, 'Pause should stop the slice before processing another target.' );
 			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $this->job_repo->find( $job_id_1 )->get_status() );
 			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $service->get_current()['status'] );
 			$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id_1 ) ) );
@@ -469,6 +478,7 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id_2 ) );
 			$this->job_manager->handle_tick( $job_id_2 );
 
+			$this->assertSame( 1, $calls, 'Cancel should stop the slice before processing another target.' );
 			$this->assertSame( AIPS_Job_Record::STATUS_CANCELLED, $this->job_repo->find( $job_id_2 )->get_status() );
 			$this->assertSame( AIPS_Job_Record::STATUS_CANCELLED, $service->get_current()['status'] );
 			$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id_2 ) ) );
