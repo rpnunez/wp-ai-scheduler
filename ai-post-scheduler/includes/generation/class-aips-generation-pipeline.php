@@ -71,8 +71,26 @@ class AIPS_Generation_Pipeline {
 		$this->strategy->before_pipeline($context);
 
 		if ($this->strategy instanceof AIPS_Pipeline_Executable_Strategy_Interface) {
-			$result = $this->strategy->execute_run($context);
-			return $this->strategy->after_pipeline($context, $result);
+			$is_post_generation = $this->strategy instanceof AIPS_Post_Generation_Strategy;
+			if ($is_post_generation) {
+				$pre_generate = apply_filters('aips_pre_generate_post', null, $context);
+				if (is_wp_error($pre_generate)) {
+					if ($this->strategy instanceof AIPS_Post_Generation_Strategy) {
+						$this->strategy->set_last_error($pre_generate);
+					}
+					$result = AIPS_Generation_Result::failure(array($pre_generate->get_error_message()), 0, 0, array());
+					return $this->strategy->after_pipeline($context, $result);
+				}
+			}
+
+			try {
+				$result = $this->strategy->execute_run($context);
+				return $this->strategy->after_pipeline($context, $result);
+			} finally {
+				if ($is_post_generation && class_exists('AIPS_Container') && AIPS_Container::get_instance()->has(AIPS_Post_Generation_Limiter::class)) {
+					AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class)->release_generation_slot();
+				}
+			}
 		}
 
 		// Generic component execution loop for non-post strategies (Phases 2-3).

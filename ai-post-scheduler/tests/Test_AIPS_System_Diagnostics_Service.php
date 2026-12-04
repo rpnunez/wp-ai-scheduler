@@ -12,10 +12,6 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 			? $overrides['history_repository']
 			: $this->mock_history_repository();
 
-		$bulk_batch_job_store = isset($overrides['bulk_batch_job_store'])
-			? $overrides['bulk_batch_job_store']
-			: $this->mock_bulk_batch_job_store();
-
 		$resilience_service = isset($overrides['resilience_service'])
 			? $overrides['resilience_service']
 			: $this->mock_resilience_service();
@@ -41,7 +37,6 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 		$service = $this->getMockBuilder('AIPS_System_Diagnostics_Service')
 			->setConstructorArgs(array(
 				$history_repository,
-				$bulk_batch_job_store,
 				$resilience_service,
 				$notifications_repository,
 				$date_time_db_repair,
@@ -65,10 +60,6 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 			->getMock();
 		$mock->method('get_partial_generations')->willReturn(array('items' => array()));
 		return $mock;
-	}
-
-	private function mock_bulk_batch_job_store() {
-		return null;
 	}
 
 	private function mock_resilience_service() {

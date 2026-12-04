@@ -2276,7 +2276,8 @@ class AIPS_Admin_Assets {
                 'statusPaused'          => __('Paused', 'ai-post-scheduler'),
                 'statusCompleted'       => __('Completed', 'ai-post-scheduler'),
                 'statusCancelled'       => __('Cancelled', 'ai-post-scheduler'),
-                'statusUndone'          => __('Undone', 'ai-post-scheduler'),
+                'statusFailed'          => __('Interrupted', 'ai-post-scheduler'),
+                'statusUndone'        => __('Undone', 'ai-post-scheduler'),
                 /* translators: 1: processed posts, 2: total posts */
                 'progress'            => __('%1$d of %2$d posts processed.', 'ai-post-scheduler'),
             )

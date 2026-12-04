@@ -165,6 +165,11 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		return $this->last_error;
 	}
 
+	/** Preserve a pre-execution rejection for legacy generator callers. */
+	public function set_last_error(WP_Error $error): void {
+		$this->last_error = $error;
+	}
+
 	/**
 	 * Execute the full 6-stage post generation lifecycle.
 	 *
