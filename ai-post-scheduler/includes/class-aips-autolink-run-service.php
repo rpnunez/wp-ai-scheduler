@@ -206,10 +206,11 @@ class AIPS_Autolink_Run_Service {
 			AIPS_Job_Registry::TYPE_AUTOLINK_RUN,
 			$targets,
 			array(
-				'scope'      => $scope,
-				'apply'      => $apply,
-				'batch_size' => self::TARGETS_PER_TICK,
-				'user_id'    => get_current_user_id(),
+				'scope'          => $scope,
+				'apply'          => $apply,
+				'batch_size'     => self::TARGETS_PER_TICK,
+				'user_id'        => get_current_user_id(),
+				'defer_schedule' => true,
 			)
 		);
 
@@ -232,8 +233,14 @@ class AIPS_Autolink_Run_Service {
 			'source_new'  => array(),
 		);
 		$this->save_current($state);
+		if (!$this->get_job_manager()->schedule_tick($job_id)) {
+			$this->get_job_manager()->cancel($job_id);
+			$this->config->set_option(self::CURRENT_OPTION, array(), false);
+			return new WP_Error('aips_autolink_schedule_failed', __('Could not schedule the auto-link run. Try again.', 'ai-post-scheduler'));
+		}
 
-		return $this->public_state($state);
+		$latest = $this->get_raw_current();
+		return $this->public_state($latest ?: $state);
 	}
 
 	/**
@@ -653,7 +660,7 @@ class AIPS_Autolink_Run_Service {
 				$state['status'] = $status;
 				$this->save_current($state);
 				if ($status !== AIPS_Job_Record::STATUS_RUNNING) {
-					wp_clear_scheduled_hook('aips_autolink_run_tick', array($state['job_id']));
+					wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($state['job_id']));
 				}
 			}
 			return $state;
@@ -663,7 +670,7 @@ class AIPS_Autolink_Run_Service {
 		$finished = array(AIPS_Job_Record::STATUS_COMPLETED, AIPS_Job_Record::STATUS_CANCELLED, AIPS_Job_Record::STATUS_FAILED);
 		$state['status']      = in_array($status, $finished, true) ? $status : AIPS_Job_Record::STATUS_FAILED;
 		$state['finished_at'] = time();
-		wp_clear_scheduled_hook('aips_autolink_run_tick', array($state['job_id']));
+		wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($state['job_id']));
 		$this->save_current($state);
 		$this->archive($state);
 

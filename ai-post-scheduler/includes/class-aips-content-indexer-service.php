@@ -1211,14 +1211,16 @@ class AIPS_Content_Indexer_Service {
 	 * @return AIPS_Job_Slice_Result
 	 */
 	public function handle_job_slice(AIPS_Job_Context $context): AIPS_Job_Slice_Result {
+		$record = $context->get_job();
+		$cursor = max(0, $record->get_cursor_id());
+
 		if (!$this->embeddings_service->is_enabled()) {
-			return AIPS_Job_Slice_Result::failure(array(__('The vector embeddings system is disabled in settings.', 'ai-post-scheduler')));
+			$this->logger->log('Embeddings queue waiting: vector embeddings are disabled in settings.', 'info');
+			return AIPS_Job_Slice_Result::continue(0, $cursor, 0)->with_retry_delay(60);
 		}
 
 		$rate_limiter = $this->embeddings_service->get_rate_limiter();
 		$cooldown     = $rate_limiter->get_cooldown_status();
-		$record       = $context->get_job();
-		$cursor       = max(0, $record->get_cursor_id());
 
 		// If currently in cooldown, yield and reschedule after cooldown expiry.
 		if (!empty($cooldown['is_paused'])) {
@@ -1233,7 +1235,7 @@ class AIPS_Content_Indexer_Service {
 		if ($quota_pause && $rate_limiter->is_approaching_quota(0.90)) {
 			$stats = $rate_limiter->get_usage_stats();
 			$delay = max(3600, (int) ($stats['daily_reset_in'] ?? 3600) + 60);
-			$this->logger->info('Embeddings queue auto-paused: approaching API quota limit.');
+			$this->logger->log('Embeddings queue auto-paused: approaching API quota limit.', 'info');
 			return AIPS_Job_Slice_Result::continue(0, $cursor, 0)->with_retry_delay($delay);
 		}
 

@@ -102,6 +102,71 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertSame( 'aips_autolink_run_in_progress', $duplicate->get_error_code() );
 	}
 
+	public function test_start_run_keeps_early_slice_progress_when_tick_runs_during_schedule() {
+		$targets = $this->create_built_orphan_posts( 3 );
+		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );
+		$inbound->method( 'generate_for_target' )->willReturn(
+			array( 'suggestions' => array(), 'phrases' => array(), 'semantic' => 0, 'keyword' => 0 )
+		);
+
+		$immediate_manager = new class extends AIPS_Job_Manager {
+			public function schedule_tick( string $job_id ): bool {
+				$ok = parent::schedule_tick( $job_id );
+				if ( $ok ) {
+					$this->handle_tick( $job_id );
+				}
+				return $ok;
+			}
+		};
+
+		$service = new AIPS_Autolink_Run_Service( $inbound, $this->link_index, $this->links_repo, null, null, $this->job_repo, $immediate_manager );
+
+		$container = AIPS_Container::get_instance();
+		$prev_svc  = $container->has( AIPS_Autolink_Run_Service::class ) ? $container->make( AIPS_Autolink_Run_Service::class ) : null;
+		$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $service ) {
+			return $service;
+		} );
+
+		try {
+			$result = $service->start_run( AIPS_Autolink_Run_Service::SCOPE_ORPHANS, true );
+
+			$this->assertIsArray( $result );
+			$this->assertSame( count( $targets ), $result['processed'] );
+			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $result['status'] );
+
+			$stored = get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			$this->assertIsArray( $stored );
+			$this->assertSame( $result['job_id'], $stored['job_id'] );
+			$this->assertSame( count( $targets ), $stored['processed'] );
+			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $stored['status'] );
+		} finally {
+			if ( $prev_svc ) {
+				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
+					return $prev_svc;
+				} );
+			}
+		}
+	}
+
+	public function test_start_run_cancels_job_when_schedule_tick_fails() {
+		$this->create_built_orphan_posts( 2 );
+		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );
+		$failing_manager = new class extends AIPS_Job_Manager {
+			public function schedule_tick( string $job_id ): bool {
+				return false;
+			}
+		};
+
+		$service = new AIPS_Autolink_Run_Service( $inbound, $this->link_index, $this->links_repo, null, null, $this->job_repo, $failing_manager );
+		$result  = $service->start_run( AIPS_Autolink_Run_Service::SCOPE_ORPHANS, true );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'aips_autolink_schedule_failed', $result->get_error_code() );
+		$current = get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+		$this->assertTrue( empty( $current ) || empty( $current['job_id'] ) );
+		$this->assertCount( 0, $this->job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AUTOLINK_RUN ) );
+	}
+
 	public function test_start_delegates_to_start_run() {
 		$this->create_built_orphan_posts( 2 );
 		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );

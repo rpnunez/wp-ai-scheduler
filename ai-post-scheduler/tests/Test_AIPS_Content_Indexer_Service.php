@@ -944,4 +944,104 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$this->assertSame( 1, $result->get_processed_count() );
 		$this->assertSame( 2, $result->get_next_cursor() );
 	}
+
+	public function test_handle_job_slice_retries_when_embeddings_are_disabled() {
+		update_option( 'aips_embeddings_scope', 'all' );
+
+		$post_id = wp_insert_post( array(
+			'post_title'   => 'Alpha queued while disabled',
+			'post_content' => 'Alpha content',
+			'post_status'  => 'publish',
+			'post_type'    => 'post',
+		) );
+
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = $container->get_job_manager();
+
+		$mock_ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
+		$mock_ai_service->method( 'generate_embedding' )->willReturn( array( 1.0, 0.0 ) );
+
+		$enabled_config = AIPS_Config::get_instance();
+		$enabled_config->set_option( 'aips_embeddings_enabled', true );
+		$indexer = new AIPS_Content_Indexer_Service(
+			$this->embeddings_repo,
+			$this->relationships_repo,
+			new AIPS_Embeddings_Service( $mock_ai_service, new AIPS_Logger(), $enabled_config ),
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			$job_repo,
+			$job_manager
+		);
+
+		$prev_indexer = $container->has( AIPS_Content_Indexer_Service::class ) ? $container->make( AIPS_Content_Indexer_Service::class ) : null;
+		$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $indexer ) {
+			return $indexer;
+		} );
+
+		try {
+			$indexer->enqueue_posts_for_indexing( array( $post_id ) );
+			$open   = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+			$this->assertCount( 1, $open );
+			$job_id = $open[0]->get_job_id();
+
+			$disabled_config = AIPS_Config::get_instance();
+			$disabled_config->set_option( 'aips_embeddings_enabled', false );
+			$disabled_indexer = new AIPS_Content_Indexer_Service(
+				$this->embeddings_repo,
+				$this->relationships_repo,
+				new AIPS_Embeddings_Service( $mock_ai_service, new AIPS_Logger(), $disabled_config ),
+				null,
+				null,
+				$disabled_config,
+				null,
+				null,
+				null,
+				$job_repo,
+				$job_manager
+			);
+
+			$before = AIPS_DateTime::now()->timestamp();
+			$result = $disabled_indexer->handle_job_slice( new AIPS_Job_Context( $job_repo->find( $job_id ) ) );
+
+			$this->assertFalse( $result->is_failed() );
+			$this->assertFalse( $result->is_complete() );
+			$this->assertSame( 0, $result->get_processed_count() );
+			$this->assertSame( 60, $result->get_retry_delay() );
+
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $disabled_indexer ) {
+				return $disabled_indexer;
+			} );
+			$job_manager->handle_tick( $job_id );
+
+			$waiting = $job_repo->find( $job_id );
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $waiting->get_status() );
+			$this->assertGreaterThanOrEqual( $before + 60, $waiting->get_next_run_at() );
+			$this->assertNull( $this->embeddings_repo->get_by_post_id( $post_id ) );
+			$this->assertCount( 1, $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE ) );
+
+			$enabled_config->set_option( 'aips_embeddings_enabled', true );
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $indexer ) {
+				return $indexer;
+			} );
+			$job_manager->handle_tick( $job_id );
+
+			$done = $job_repo->find( $job_id );
+			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $done->get_status() );
+			$this->assertNotNull( $this->embeddings_repo->get_by_post_id( $post_id ) );
+		} finally {
+			AIPS_Config::get_instance()->set_option( 'aips_embeddings_enabled', true );
+			if ( $prev_indexer ) {
+				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
+					return $prev_indexer;
+				} );
+			}
+		}
+	}
 }
