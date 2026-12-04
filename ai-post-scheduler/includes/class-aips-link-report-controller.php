@@ -556,7 +556,6 @@ class AIPS_Link_Report_Controller {
 	 */
 	public function ajax_autolink_status() {
 		$this->verify_request();
-		$this->get_runs()->ensure_scheduled();
 
 		AIPS_Ajax_Response::success(array(
 			'autolink' => $this->get_autolink_payload(),

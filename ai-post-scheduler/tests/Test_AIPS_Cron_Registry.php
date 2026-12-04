@@ -109,7 +109,6 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 			'aips_retry_failed_author_slices_posts',
 			'aips_process_author_embeddings',
 			AIPS_Publish_Linking_Service::CRON_HOOK,
-			AIPS_Autolink_Run_Service::TICK_HOOK,
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK,
 			'aips_index_posts_batch',
 			'aips_process_pending_indexer_queue',
@@ -117,12 +116,16 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 			$this->assertContains( $expected, $hooks, "Single-event registry must declare {$expected}" );
 		}
 
-		// The link index scan tick is retired onto AIPS_Job_Manager (issue #2396):
-		// legacy (clear-only), never an actively dispatched single-event hook.
-		$this->assertNotContains( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $hooks );
-		$this->assertContains( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $this->registry->get_legacy_hooks() );
+		// The link index scan and auto-link run ticks are retired onto
+		// AIPS_Job_Manager (issue #2396): legacy (clear-only), never actively
+		// dispatched single-event hooks.
+		$legacy = $this->registry->get_legacy_hooks();
+		foreach ( array( AIPS_Link_Index_Service::SCAN_TICK_HOOK, AIPS_Autolink_Run_Service::TICK_HOOK ) as $retired ) {
+			$this->assertNotContains( $retired, $hooks, "{$retired} must not be a single-event hook" );
+			$this->assertContains( $retired, $legacy, "{$retired} must be a legacy hook" );
+		}
 
-		$this->assertContains( 'aips_bg_process_tick', $this->registry->get_legacy_hooks() );
+		$this->assertContains( 'aips_bg_process_tick', $legacy );
 	}
 
 	public function test_all_hooks_is_union_of_every_category() {

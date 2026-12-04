@@ -23,6 +23,7 @@ class AIPS_Job_Registry {
 
 	const TYPE_AUTHOR_TOPIC_SLICE       = 'author_topic_slice';
 	const TYPE_AUTHOR_TOPIC_EMBEDDINGS  = 'author_topic_embeddings';
+	const TYPE_AUTOLINK_RUN             = 'autolink_run';
 	const TYPE_BULK_BATCH_SLICE         = 'bulk_batch_slice';
 	const TYPE_BULK_POST_GENERATION     = 'bulk_post_generation';
 	const TYPE_BULK_POST_PUBLISH        = 'bulk_post_publish';
@@ -135,6 +136,15 @@ class AIPS_Job_Registry {
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 10,
 				'handler'           => 'AIPS_Relationships_Recompute_Service',
+			),
+			self::TYPE_AUTOLINK_RUN             => array(
+				'label'             => __( 'Auto-link Run', 'ai-post-scheduler' ),
+				'hook'              => self::DEFAULT_TICK_HOOK,
+				'group'             => self::GROUP_INDEXER,
+				'max_retries'       => 3,
+				'retry_backoff_sec' => 60,
+				'batch_size'        => 5,
+				'handler'           => 'AIPS_Autolink_Run_Service',
 			),
 		);
 
