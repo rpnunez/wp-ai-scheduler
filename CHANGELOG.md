@@ -4,6 +4,7 @@
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
 ### Added
+- **Post generation ceilings:** Added configurable hourly, daily, weekly, and 30-day limits for selected post types and statuses. Atomic in-flight reservations ensure overlapping scheduled runs cannot both consume the final available slot.
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).
   - Implemented a master-detail layout with human-friendly date titles, file sizes, timestamps without seconds, and active status in the sidebar.
