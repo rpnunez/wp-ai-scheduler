@@ -450,6 +450,7 @@ class AIPS_Settings_Registry {
 			array( 'aips_resilience_rate_limit_section', __( 'API Rate Limiting', 'ai-post-scheduler' ), 'settings-resilience', 20 ),
 			array( 'aips_resilience_batch_section', __( 'Batch Pacing & Resume Cooldown', 'ai-post-scheduler' ), 'settings-resilience', 30 ),
 			array( 'aips_resilience_circuit_breaker_section', __( 'Circuit Breaker Protection', 'ai-post-scheduler' ), 'settings-resilience', 40 ),
+			array( 'aips_resilience_generation_limits_section', __( 'Post Generation Limits & Ceilings', 'ai-post-scheduler' ), 'settings-resilience', 50 ),
 
 			// Content Strategy Tab
 			array( 'aips_content_strategy_section', __( 'Site Content Strategy', 'ai-post-scheduler' ), 'settings-content-strategy', 10 ),
@@ -2992,6 +2993,92 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Circuit Open Timeout (s)', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_disable_generation_limiter', 'type' => AIPS_Setting_Definition::TYPE_BOOL, 'default' => false,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Disable Post Generation Ceilings', 'ai-post-scheduler' ),
+				'description' => __( 'Turn off hourly, daily, weekly, and monthly post generation ceilings.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE, 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limiter_bypass_manual', 'type' => AIPS_Setting_Definition::TYPE_BOOL, 'default' => true,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Allow manual generation to bypass ceilings', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE, 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limiter_post_types', 'type' => AIPS_Setting_Definition::TYPE_ARRAY,
+				'default' => array('post', 'page'), 'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Counted Post Types', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'control_options' => array('options' => static function() {
+					$types = class_exists('AIPS_Utilities') ? AIPS_Utilities::get_selectable_post_types() : array();
+					$options = array();
+					foreach ($types as $key => $type) { $options[$key] = is_array($type) ? $type['label'] : $type; }
+					return $options ?: array('post' => __('Posts', 'ai-post-scheduler'), 'page' => __('Pages', 'ai-post-scheduler'));
+				}),
+				'sanitize_callback' => static function($value) {
+					$types = class_exists('AIPS_Utilities') ? AIPS_Utilities::get_selectable_post_types() : array('post' => 'post', 'page' => 'page');
+					$valid = array_keys($types);
+					$values = is_array($value) ? array_filter($value, 'is_scalar') : array();
+					$clean = array_values(array_intersect(array_map('sanitize_key', $values), $valid));
+					return $clean ?: $valid;
+				},
+			),
+			array(
+				'key' => 'aips_generation_limiter_post_statuses', 'type' => AIPS_Setting_Definition::TYPE_ARRAY,
+				'default' => array('publish', 'draft', 'pending', 'future', 'private'), 'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Counted Post Statuses', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'control_options' => array('options' => array('publish' => __('Published', 'ai-post-scheduler'), 'draft' => __('Draft', 'ai-post-scheduler'), 'pending' => __('Pending Review', 'ai-post-scheduler'), 'future' => __('Scheduled', 'ai-post-scheduler'), 'private' => __('Private', 'ai-post-scheduler'))),
+				'sanitize_callback' => static function($value) {
+					$valid = array('publish', 'draft', 'pending', 'future', 'private');
+					$values = is_array($value) ? array_filter($value, 'is_scalar') : $valid;
+					$clean = array_values(array_intersect(array_map('sanitize_key', $values), $valid));
+					return $clean ?: $valid;
+				},
+			),
+			array(
+				'key' => 'aips_generation_limit_hourly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 50,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per Hour', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no hourly ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limit_daily', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 200,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per Day', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no daily ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limit_weekly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 1000,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per Week', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no weekly ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limit_monthly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 3500,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per 30 Days', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no monthly ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limits_usage', 'type' => null, 'default' => null,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Current Usage', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_ACTION,
+				'render_callback' => static function() {
+					$limiter = AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class);
+					$usage = $limiter->get_usage();
+					$labels = array('hourly' => __('Past hour', 'ai-post-scheduler'), 'daily' => __('Past 24 hours', 'ai-post-scheduler'), 'weekly' => __('Past 7 days', 'ai-post-scheduler'), 'monthly' => __('Past 30 days', 'ai-post-scheduler'));
+					$html = '<div class="aips-generation-limits-usage">';
+					foreach ($usage as $period => $data) {
+						$limit = $data['limit'] > 0 ? (string) $data['limit'] : __('Unlimited', 'ai-post-scheduler');
+						$html .= sprintf('<p><strong>%1$s:</strong> %2$s / %3$s</p>', esc_html($labels[$period] ?? $period), esc_html((string) $data['count']), esc_html($limit));
+					}
+					return $html . '</div>';
+				},
 			),
 
 			// -----------------------------------------------------------------

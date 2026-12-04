@@ -353,6 +353,14 @@ final class AI_Post_Scheduler {
             return $container->make(AIPS_Logger::class);
         });
 
+        $container->singleton(AIPS_Post_Generation_Limiter::class, function( $container ) {
+            return new AIPS_Post_Generation_Limiter(
+                $container->make(AIPS_Config::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_Notifications_Repository_Interface::class)
+            );
+        });
+
         $container->singleton(AIPS_AI_Provider_Interface::class, function( $container ) {
             return AIPS_AI_Provider_Factory::create();
         });
@@ -856,6 +864,9 @@ final class AI_Post_Scheduler {
         // Silos: keep the link index and the "In this guide" cache in step with
         // pillar, cluster and settings changes (see AIPS_Silo_Service).
         AIPS_Container::get_instance()->make(AIPS_Silo_Service::class)->register_common_hooks();
+
+        // Enforce post generation ceilings in cron, AJAX, and admin contexts.
+        AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class)->init();
 
         // Generation-time linking: when an AIPS post goes live, link older
         // related posts to it in the background (see AIPS_Publish_Linking_Service).

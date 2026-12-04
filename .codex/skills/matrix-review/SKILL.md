@@ -1,3 +1,8 @@
+---
+name: matrix-review
+description: Perform a feature-agnostic, two-phase deep code review of any wp-ai-scheduler PR, branch, or subsystem by building a Tier A/B/C Mechanism Map and a concrete Boundary & Scenario Test Matrix (pausing for user approval), then tracing every scenario across call chains, retired-code parity, orphan references, and prior-fix falsification with unified diff fix patches.
+---
+
 # Matrix Review Skill
 
 Canonical skill definition: [`.agents/skills/matrix-review/SKILL.md`](../../../.agents/skills/matrix-review/SKILL.md)  

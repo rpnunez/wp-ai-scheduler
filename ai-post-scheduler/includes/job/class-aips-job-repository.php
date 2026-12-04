@@ -436,4 +436,40 @@ class AIPS_Job_Repository {
 
 		return $counts;
 	}
+
+	/**
+	 * Aggregate job count and items processed, optionally scoped to job types.
+	 *
+	 * Replaces the raw aggregate queries that previously lived in
+	 * AIPS_System_Totals_Repository, keeping all wp_aips_jobs SQL in this
+	 * repository.
+	 *
+	 * @param string[] $job_types Job types to include. Empty = every job type.
+	 * @return array{total:int, processed:int}
+	 */
+	public function get_totals( array $job_types = array() ): array {
+		$job_types = array_values( array_filter( array_map( 'strval', $job_types ), 'strlen' ) );
+
+		$where  = '';
+		$params = array();
+
+		if ( ! empty( $job_types ) ) {
+			$placeholders = implode( ',', array_fill( 0, count( $job_types ), '%s' ) );
+			$where        = " WHERE job_type IN ($placeholders)";
+			$params       = $job_types;
+		}
+
+		$sql = "SELECT COUNT(*) AS total, COALESCE(SUM(processed), 0) AS processed FROM {$this->table_name}{$where}";
+
+		if ( ! empty( $params ) ) {
+			$sql = $this->wpdb->prepare( $sql, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		$row = $this->wpdb->get_row( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return array(
+			'total'     => isset( $row['total'] ) ? (int) $row['total'] : 0,
+			'processed' => isset( $row['processed'] ) ? (int) $row['processed'] : 0,
+		);
+	}
 }
