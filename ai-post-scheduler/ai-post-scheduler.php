@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.8.0
+ * Version: 3.8.2
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -17,33 +17,9 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// Capture the request start time as early as possible so AIPS_Telemetry
-// can compute an accurate elapsed-time measurement.
-if (!defined('AIPS_REQUEST_START')) {
-    define('AIPS_REQUEST_START', microtime(true));
-}
-
-// Enable SAVEQUERIES as early as possible for telemetry-enabled requests so
-// slow/duplicate query analysis can inspect the collected query log.
-if (!defined('SAVEQUERIES') && function_exists('get_option') && get_option('aips_enable_telemetry', false)) {
-    define('SAVEQUERIES', true);
-}
-
-if (!defined('AIPS_TELEMETRY_SLOW_QUERY_MS')) {
-    define('AIPS_TELEMETRY_SLOW_QUERY_MS', 100);
-}
-
-if (!defined('AIPS_TELEMETRY_SLOW_REQUEST_MS')) {
-    define('AIPS_TELEMETRY_SLOW_REQUEST_MS', 1500);
-}
-
-if (!defined('AIPS_TELEMETRY_QUERY_SAMPLE_LIMIT')) {
-    define('AIPS_TELEMETRY_QUERY_SAMPLE_LIMIT', 10);
-}
-
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.8.0');
+    define('AIPS_VERSION', '3.8.2');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -377,6 +353,14 @@ final class AI_Post_Scheduler {
             return $container->make(AIPS_Logger::class);
         });
 
+        $container->singleton(AIPS_Post_Generation_Limiter::class, function( $container ) {
+            return new AIPS_Post_Generation_Limiter(
+                $container->make(AIPS_Config::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_Notifications_Repository_Interface::class)
+            );
+        });
+
         $container->singleton(AIPS_AI_Provider_Interface::class, function( $container ) {
             return AIPS_AI_Provider_Factory::create();
         });
@@ -543,10 +527,6 @@ final class AI_Post_Scheduler {
 
         $container->singleton(AIPS_Schedule_Repository_Interface::class, function( $container ) {
             return $container->make(AIPS_Schedule_Repository::class);
-        });
-
-        $container->singleton(AIPS_Telemetry_Repository::class, function( $container ) {
-            return AIPS_Telemetry_Repository::instance();
         });
 
         // Register AIPS_DB_Prune_Repository and AIPS_DB_Prune_Service
@@ -817,11 +797,6 @@ final class AI_Post_Scheduler {
         AIPS_Sources_Cron::instance();
         AIPS_Sources_Maintenance::instance();
 
-        // Boot request-level telemetry if the option is enabled.
-        if (AIPS_Config::get_instance()->get_option('aips_enable_telemetry')) {
-            AIPS_Telemetry::instance()->boot();
-        }
-
         // Register the Source Group taxonomy (not attached to any post type).
         register_taxonomy(
             'aips_source_group',
@@ -884,6 +859,9 @@ final class AI_Post_Scheduler {
         // Silos: keep the link index and the "In this guide" cache in step with
         // pillar, cluster and settings changes (see AIPS_Silo_Service).
         AIPS_Container::get_instance()->make(AIPS_Silo_Service::class)->register_common_hooks();
+
+        // Enforce post generation ceilings in cron, AJAX, and admin contexts.
+        AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class)->init();
 
         // Generation-time linking: when an AIPS post goes live, link older
         // related posts to it in the background (see AIPS_Publish_Linking_Service).

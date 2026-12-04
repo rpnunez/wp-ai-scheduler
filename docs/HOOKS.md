@@ -604,6 +604,9 @@ Skip semantic re-indexing (embeddings + relationships) for a post save. Auto-lin
 
 ### Sources reliability hooks
 
+- `aips_pre_generate_post`: filter called with the current `AIPS_Generation_Context` before post generation. Return a `WP_Error` to reject generation. The built-in generation limiter uses this hook and reserves quota until the pipeline finishes.
+- `aips_generation_rate_limit_exceeded`: action fired when an hourly, daily, weekly, or monthly ceiling is reached; receives period, limit, count, context, and optional post type.
+
 - `aips_fetch_sources`: earliest-due single-event fetch dispatcher. It replaces the legacy recurring event, preserving individual Source intervals. No event remains when no active Source has automatic fetching enabled.
 - `aips_fetch_sources_continue`: one single event after 60 seconds when overdue work remains or worker ownership is busy; every run rechecks due state. Default batch size is ten (`aips_sources_cron_max_per_run`), with a 20-second soft budget checked between Sources and an expiring 300-second owner lease shared with manual fetching.
 - `aips_sources_selection_diagnostic`: action with one associative payload: `reason` (`no_groups`, `no_active_sources`, `no_content`, `prompt_budget`), `group_ids`, `source_ids`, `omitted_source_ids`. Generation records diagnostics; previews return them without recording usage.
