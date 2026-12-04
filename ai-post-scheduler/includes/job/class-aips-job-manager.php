@@ -456,8 +456,9 @@ class AIPS_Job_Manager {
 				$message = isset( $errors['errors'] ) && is_array( $errors['errors'] )
 					? implode( '; ', $errors['errors'] )
 					: __( 'Job failed.', 'ai-post-scheduler' );
-				$this->repository->update(
+				$written = $this->repository->update_if_status(
 					$job_id,
+					AIPS_Job_Record::STATUS_RUNNING,
 					array(
 						'status'        => AIPS_Job_Record::STATUS_FAILED,
 						'error_message' => $message,
@@ -465,6 +466,10 @@ class AIPS_Job_Manager {
 						'finished_at'   => AIPS_DateTime::now()->timestamp(),
 					)
 				);
+				if ( ! $written ) {
+					$context->log( 'Slice failed after its status changed; leaving the job as it is.', 'warning' );
+					return;
+				}
 				// Terminal failure: ensure no stale tick remains scheduled for this job.
 				$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 				$context->log( 'Failed: ' . $message, 'error' );
@@ -477,14 +482,19 @@ class AIPS_Job_Manager {
 			}
 
 			if ( $slice_result->is_complete() ) {
-				$this->repository->update(
+				$written = $this->repository->update_if_status(
 					$job_id,
+					AIPS_Job_Record::STATUS_RUNNING,
 					array(
 						'status'      => AIPS_Job_Record::STATUS_COMPLETED,
 						'result'      => $slice_result->get_result_data(),
 						'finished_at' => AIPS_DateTime::now()->timestamp(),
 					)
 				);
+				if ( ! $written ) {
+					$context->log( 'Slice completed after its status changed; leaving the job as it is.', 'warning' );
+					return;
+				}
 				// Terminal completion: clear any lingering scheduled tick for this job.
 				$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 				$context->log( 'Completed successfully.' );
@@ -493,13 +503,19 @@ class AIPS_Job_Manager {
 
 			$delay     = $slice_result->get_retry_delay() > 0 ? $slice_result->get_retry_delay() : 5;
 			$next_tick = AIPS_DateTime::now()->timestamp() + $delay;
-			$this->repository->update(
+			$written   = $this->repository->update_if_status(
 				$job_id,
+				AIPS_Job_Record::STATUS_RUNNING,
 				array(
 					'status'      => AIPS_Job_Record::STATUS_PENDING,
 					'next_run_at' => $next_tick,
 				)
 			);
+			if ( ! $written ) {
+				// A stop or pause landed during the slice: do not schedule a continuation.
+				$context->log( 'Yield skipped; the job was stopped or paused during the slice.', 'warning' );
+				return;
+			}
 
 			$this->cron_backend->schedule_single(
 				$next_tick,

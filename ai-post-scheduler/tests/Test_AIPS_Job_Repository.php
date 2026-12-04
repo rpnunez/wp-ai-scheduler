@@ -392,6 +392,47 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 		$this->assertSame( 8, $totals['processed'] );
 	}
 
+	public function test_update_if_status_writes_only_while_the_status_still_matches() {
+		$job_id = wp_generate_uuid4();
+		$this->repository->insert(
+			array(
+				'job_id'   => $job_id,
+				'job_type' => 'test_slice',
+				'status'   => AIPS_Job_Record::STATUS_RUNNING,
+			)
+		);
+
+		// An admin stops the job while its slice runs, so the running guard matches no row.
+		$this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_CANCELLED ) );
+		$written = $this->repository->update_if_status(
+			$job_id,
+			AIPS_Job_Record::STATUS_RUNNING,
+			array( 'status' => AIPS_Job_Record::STATUS_COMPLETED )
+		);
+
+		$this->assertFalse( $written );
+		$this->assertTrue( $this->repository->find( $job_id )->is_cancelled() );
+
+		// A job that is still running takes the guarded write.
+		$running_id = wp_generate_uuid4();
+		$this->repository->insert(
+			array(
+				'job_id'   => $running_id,
+				'job_type' => 'test_slice',
+				'status'   => AIPS_Job_Record::STATUS_RUNNING,
+			)
+		);
+
+		$written = $this->repository->update_if_status(
+			$running_id,
+			AIPS_Job_Record::STATUS_RUNNING,
+			array( 'status' => AIPS_Job_Record::STATUS_COMPLETED )
+		);
+
+		$this->assertTrue( $written );
+		$this->assertTrue( $this->repository->find( $running_id )->is_completed() );
+	}
+
 	public function test_get_totals_scopes_to_requested_job_types() {
 		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'bulk_post_generation', 'processed' => 4 ) );
 		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'bulk_batch_slice', 'processed' => 6 ) );
