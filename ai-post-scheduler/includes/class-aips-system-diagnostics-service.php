@@ -24,14 +24,6 @@ class AIPS_System_Diagnostics_Service {
 	private $history_repository;
 
 	/**
-	 * Optional leftover store from callers that still inject a cleanup helper.
-	 * Unified jobs are cleaned via AIPS_Job_Manager::cleanup_finished_jobs().
-	 *
-	 * @var object|null
-	 */
-	private $bulk_batch_job_store;
-
-	/**
 	 * @var AIPS_Resilience_Service|null
 	 */
 	private $resilience_service;
@@ -58,7 +50,6 @@ class AIPS_System_Diagnostics_Service {
 
 	public function __construct(
 		$history_repository = null,
-		$bulk_batch_job_store = null,
 		$resilience_service = null,
 		$notifications_repository = null,
 		$date_time_db_repair = null,
@@ -70,8 +61,6 @@ class AIPS_System_Diagnostics_Service {
 		$this->history_repository = $history_repository ?: ($container->has(AIPS_History_Repository::class)
 			? $container->make(AIPS_History_Repository::class)
 			: new AIPS_History_Repository());
-
-		$this->bulk_batch_job_store = $bulk_batch_job_store;
 
 		$this->resilience_service = $resilience_service ?: ($container->has(AIPS_Resilience_Service::class)
 			? $container->make(AIPS_Resilience_Service::class)
@@ -429,13 +418,7 @@ class AIPS_System_Diagnostics_Service {
 	 * @return array
 	 */
 	public function cleanup_stale_jobs_cache() {
-		$deleted = 0;
-
-		if ($this->bulk_batch_job_store && method_exists($this->bulk_batch_job_store, 'cleanup_old_jobs')) {
-			$deleted = $this->bulk_batch_job_store->cleanup_old_jobs();
-		} else {
-			$deleted = AIPS_Container::get_instance()->get_job_manager()->cleanup_finished_jobs( 7 * DAY_IN_SECONDS );
-		}
+		$deleted = AIPS_Container::get_instance()->get_job_manager()->cleanup_finished_jobs( 7 * DAY_IN_SECONDS );
 
 		$cache_flushed = false;
 		if (class_exists('AIPS_Cache_Factory')) {

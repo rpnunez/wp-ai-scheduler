@@ -127,6 +127,13 @@ class AIPS_Link_Index_Service {
 	}
 
 	/**
+	 * @return AIPS_Job_Manager
+	 */
+	private function get_job_manager(): AIPS_Job_Manager {
+		return AIPS_Container::get_instance()->get_job_manager();
+	}
+
+	/**
 	 * @return AIPS_Link_Index_Repository
 	 */
 	public function get_repository(): AIPS_Link_Index_Repository {
@@ -367,12 +374,13 @@ class AIPS_Link_Index_Service {
 	/**
 	 * Start a background link scan.
 	 *
-	 * Scans run as a chain of single cron events (SCAN_TICK_HOOK): each tick
-	 * indexes one batch, saves its position in the job store and schedules
-	 * the next tick after the configured pause, so a scan can be paused,
-	 * resumed or cancelled at any batch boundary. Only MODE_ALL forces a
-	 * re-parse of unchanged posts; other modes skip content that has not
-	 * changed since it was last indexed.
+	 * The scan runs as a unified AIPS_Job_Manager job (type
+	 * {@see AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN}): the manager claims each
+	 * slice, calls {@see self::handle_job_slice()} to index one batch, and
+	 * schedules the next tick, so a scan can be paused, resumed or cancelled at
+	 * any batch boundary through the manager. Only MODE_ALL forces a re-parse of
+	 * unchanged posts; other modes skip content that has not changed since it
+	 * was last indexed.
 	 *
 	 * @param string $mode MODE_MISSING, MODE_RECENT or MODE_ALL.
 	 * @param int    $days Look-back window for MODE_RECENT (1 - 3650).
@@ -385,7 +393,7 @@ class AIPS_Link_Index_Service {
 		$days = min(3650, max(1, $days));
 
 		$current = $this->get_backfill_status();
-		if ($current && in_array($current['status'], array(AIPS_Job_Record::STATUS_RUNNING, 'processing', self::STATUS_PAUSED), true)) {
+		if ($current && in_array($current['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, self::STATUS_PAUSED), true)) {
 			return new WP_Error('aips_link_scan_in_progress', __('A link scan is already running or paused. Resume or cancel it first.', 'ai-post-scheduler'));
 		}
 
@@ -397,27 +405,22 @@ class AIPS_Link_Index_Service {
 			return new WP_Error('aips_link_index_nothing_to_index', $message);
 		}
 
-		$job_repo = $this->get_job_repo();
-		$job_id   = wp_generate_uuid4();
-		$job_repo->insert(
+		$job_id = $this->get_job_manager()->dispatch(
+			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
 			array(
-				'job_id'      => $job_id,
-				'job_type'    => self::BACKFILL_JOB_TYPE,
-				'group_name'  => AIPS_Job_Registry::GROUP_INDEXER,
-				'status'      => AIPS_Job_Record::STATUS_RUNNING,
-				'total'       => count( $post_ids ),
-				'payload'     => array(
-					'items'   => $post_ids,
-					'options' => array(
-						'mode' => $mode,
-						'days' => $days,
-					),
+				'items'   => array_values( $post_ids ),
+				'options' => array(
+					'mode' => $mode,
+					'days' => $days,
 				),
-				'next_run_at' => time(),
+			),
+			array(
+				'total' => count( $post_ids ),
+				'group' => AIPS_Job_Registry::GROUP_INDEXER,
 			)
 		);
+
 		$this->config->set_option(self::BACKFILL_JOB_OPTION, $job_id);
-		$this->schedule_tick($job_id, 0);
 
 		return array(
 			'job_id' => $job_id,
@@ -427,16 +430,11 @@ class AIPS_Link_Index_Service {
 	}
 
 	/**
-	 * Cron handler: index the next batch of a running scan.
+	 * Index one batch of a link_index_scan job.
 	 *
-	 * @param string $job_id Scan job ID.
-	 * @return void
-	 */
-	/**
-	 * One Job Manager slice for a link_index_scan job whose payload holds post IDs.
-	 *
-	 * The admin backfill still drives itself with SCAN_TICK_HOOK. This handler
-	 * makes the registered job type runnable when AIPS_Job_Manager dispatches it.
+	 * AIPS_Job_Manager claims the job, calls this handler for each slice, and
+	 * schedules the next tick. The payload holds the post IDs to scan under
+	 * 'items' and the scan options (mode/days) under 'options'.
 	 *
 	 * @param AIPS_Job_Context $context
 	 * @return AIPS_Job_Slice_Result
@@ -480,62 +478,14 @@ class AIPS_Link_Index_Service {
 		return AIPS_Job_Slice_Result::continue( $done, $next, 0 );
 	}
 
-	public function process_scan_tick($job_id): void {
-		$job_id = (string) $job_id;
-		if ($job_id === '' || $job_id !== (string) $this->config->get_option(self::BACKFILL_JOB_OPTION, '')) {
-			return;
-		}
-
-		$job_repo = $this->get_job_repo();
-		$job      = $job_repo->find($job_id);
-		if (!$job || !in_array($job->status, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			return;
-		}
-
-		$force   = (isset($job->options['mode']) ? $job->options['mode'] : '') === self::MODE_ALL;
-		$offset  = (int) $job->processed;
-		$batch   = array_slice((array) $job->items, $offset, $this->get_batch_size());
-		$started = microtime(true);
-		$done    = 0;
-
-		foreach ($batch as $post_id) {
-			try {
-				$this->index_post((int) $post_id, $force);
-			} catch (Throwable $e) {
-				(new AIPS_Logger())->log(sprintf('Link index scan: post %d failed: %s', (int) $post_id, $e->getMessage()), 'warning');
-			}
-			$done++;
-
-			if ((microtime(true) - $started) > self::TICK_TIME_BUDGET) {
-				break;
-			}
-		}
-
-		$processed = $offset + $done;
-
-		// Re-read the status: the user may have paused or cancelled mid-batch.
-		$latest = $job_repo->find($job_id);
-		$status = $latest ? $latest->status : AIPS_Job_Record::STATUS_RUNNING;
-
-		if ($processed >= (int) $job->total) {
-			$job_repo->update($job_id, array('status' => AIPS_Job_Record::STATUS_COMPLETED, 'processed' => $processed, 'finished_at' => time()));
-			return;
-		}
-
-		$job_repo->update($job_id, array('status' => $status, 'processed' => $processed));
-
-		if (in_array($status, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			$this->schedule_tick($job_id, $this->get_batch_delay());
-		}
-	}
-
 	/**
 	 * Pause the running scan after its current batch.
 	 *
 	 * @return bool True when a running scan was paused.
 	 */
 	public function pause_backfill(): bool {
-		return $this->transition(array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), self::STATUS_PAUSED);
+		$job_id = $this->get_current_job_id();
+		return '' !== $job_id && $this->get_job_manager()->pause($job_id);
 	}
 
 	/**
@@ -544,12 +494,8 @@ class AIPS_Link_Index_Service {
 	 * @return bool True when a paused scan was resumed.
 	 */
 	public function resume_backfill(): bool {
-		if (!$this->transition(array(self::STATUS_PAUSED), AIPS_Job_Record::STATUS_RUNNING)) {
-			return false;
-		}
-
-		$this->schedule_tick((string) $this->config->get_option(self::BACKFILL_JOB_OPTION, ''), 0);
-		return true;
+		$job_id = $this->get_current_job_id();
+		return '' !== $job_id && $this->get_job_manager()->resume($job_id);
 	}
 
 	/**
@@ -558,27 +504,17 @@ class AIPS_Link_Index_Service {
 	 * @return bool True when a scan was cancelled.
 	 */
 	public function cancel_backfill(): bool {
-		return $this->transition(
-			array(AIPS_Job_Record::STATUS_RUNNING, 'processing', self::STATUS_PAUSED),
-			self::STATUS_CANCELLED
-		);
+		$job_id = $this->get_current_job_id();
+		return '' !== $job_id && $this->get_job_manager()->cancel($job_id);
 	}
 
 	/**
-	 * Re-queue a running scan whose next tick went missing (e.g. cron events
-	 * were flushed). Safe to call on every status poll.
+	 * The job ID of the most recent scan, or '' when none has run.
 	 *
-	 * @return void
+	 * @return string
 	 */
-	public function ensure_scan_scheduled(): void {
-		$status = $this->get_backfill_status();
-		if (!$status || !in_array($status['status'], array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			return;
-		}
-
-		if (!wp_next_scheduled(self::SCAN_TICK_HOOK, array($status['job_id']))) {
-			$this->schedule_tick($status['job_id'], 0);
-		}
+	private function get_current_job_id(): string {
+		return (string) $this->config->get_option(self::BACKFILL_JOB_OPTION, '');
 	}
 
 	/**
@@ -614,55 +550,6 @@ class AIPS_Link_Index_Service {
 	 */
 	private function get_batch_size(): int {
 		return min(500, max(10, (int) $this->config->get_option('aips_link_index_batch_size', 50)));
-	}
-
-	/**
-	 * Seconds to wait between scan batches (setting, 0 - 600).
-	 *
-	 * @return int
-	 */
-	private function get_batch_delay(): int {
-		return min(600, max(0, (int) $this->config->get_option('aips_link_index_batch_delay', 20)));
-	}
-
-	/**
-	 * Schedule the next scan tick.
-	 *
-	 * @param string $job_id Scan job ID.
-	 * @param int    $delay  Seconds from now.
-	 * @return void
-	 */
-	private function schedule_tick(string $job_id, int $delay): void {
-		if ($job_id === '') {
-			return;
-		}
-
-		$args = array($job_id);
-		if (!wp_next_scheduled(self::SCAN_TICK_HOOK, $args)) {
-			wp_schedule_single_event(time() + max(0, $delay), self::SCAN_TICK_HOOK, $args);
-		}
-	}
-
-	/**
-	 * Move the current scan between statuses.
-	 *
-	 * @param string[] $from Allowed current statuses.
-	 * @param string   $to   New status.
-	 * @return bool
-	 */
-	private function transition(array $from, string $to): bool {
-		$status = $this->get_backfill_status();
-		if (!$status || !in_array($status['status'], $from, true)) {
-			return false;
-		}
-
-		$this->get_job_repo()->update($status['job_id'], array('status' => $to));
-
-		if (!in_array($to, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
-			wp_clear_scheduled_hook(self::SCAN_TICK_HOOK, array($status['job_id']));
-		}
-
-		return true;
 	}
 }
 

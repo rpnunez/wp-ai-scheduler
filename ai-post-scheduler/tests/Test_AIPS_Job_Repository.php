@@ -181,4 +181,43 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 		$this->assertNull( $this->repository->find( $id_finished1 ) );
 		$this->assertNotNull( $this->repository->find( $id_finished2 ) );
 	}
+
+	public function test_get_totals_on_empty_table_returns_zeroes() {
+		$totals = $this->repository->get_totals();
+
+		$this->assertSame( array( 'total' => 0, 'processed' => 0 ), $totals );
+	}
+
+	public function test_get_totals_without_types_counts_every_job() {
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'type_a', 'processed' => 3 ) );
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'type_b', 'processed' => 5 ) );
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'type_c', 'processed' => 0 ) );
+
+		$totals = $this->repository->get_totals();
+
+		$this->assertSame( 3, $totals['total'] );
+		$this->assertSame( 8, $totals['processed'] );
+	}
+
+	public function test_get_totals_scopes_to_requested_job_types() {
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'bulk_post_generation', 'processed' => 4 ) );
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'bulk_batch_slice', 'processed' => 6 ) );
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'link_index_scan', 'processed' => 100 ) );
+
+		$totals = $this->repository->get_totals( array( 'bulk_post_generation', 'bulk_batch_slice' ) );
+
+		$this->assertSame( 2, $totals['total'] );
+		$this->assertSame( 10, $totals['processed'] );
+	}
+
+	public function test_get_totals_ignores_empty_type_entries() {
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'type_a', 'processed' => 2 ) );
+		$this->repository->insert( array( 'job_id' => wp_generate_uuid4(), 'job_type' => 'type_b', 'processed' => 7 ) );
+
+		// Blank entries are filtered out, so this behaves like "all jobs".
+		$totals = $this->repository->get_totals( array( '', null ) );
+
+		$this->assertSame( 2, $totals['total'] );
+		$this->assertSame( 9, $totals['processed'] );
+	}
 }
