@@ -27,6 +27,9 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_jobs' );
 		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		$config = AIPS_Config::get_instance();
+		$config->set_option( 'aips_embeddings_enabled', true );
+		$config->set_option( 'aips_embeddings_scope', 'all' );
 
 		$this->embeddings_repo    = new AIPS_Embeddings_Repository();
 		$this->relationships_repo = new AIPS_Relationships_Repository();
@@ -42,10 +45,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 			return array( 0.7071, 0.7071 );
 		} );
 
-		$embeddings_service = new AIPS_Embeddings_Service(
-			$mock_ai_service,
-			new AIPS_Logger()
-		);
+		$embeddings_service = new AIPS_Embeddings_Service( $mock_ai_service, new AIPS_Logger(), $config );
 
 		$this->indexer_service = new AIPS_Content_Indexer_Service(
 			$this->embeddings_repo,
@@ -63,6 +63,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 		delete_option( 'aips_indexer_paused_until' );
 		delete_option( 'aips_indexer_pause_reason' );
+		delete_option( 'aips_embeddings_enabled' );
 		delete_option( 'aips_embeddings_scope' );
 		delete_option( 'aips_indexer_batch_size' );
 		parent::tearDown();
@@ -85,7 +86,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$record = $this->embeddings_repo->get_by_post_id( $post_id );
 		$this->assertNotNull( $record );
 		$this->assertEquals( 'post', $record->object_type );
-		$this->assertEquals( array( 1.0, 0.0 ), json_decode( $record->embedding, true ) );
+		$this->assertSame( array( 1.0, 0.0 ), $this->embeddings_repo->decode_embedding( $record->embedding, 'post', $post_id, $record->content_hash ) );
 	}
 
 	/**
@@ -104,6 +105,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$embeddings_repo->method( 'upsert' )->willReturn( false );
 
 		$embeddings_service = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
 		$embeddings_service->method( 'generate_embedding' )->willReturn( array( 1.0, 0.0 ) );
 
 		$history_container = new class {
@@ -160,6 +162,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$embeddings_repo->method( 'get_by_post_id' )->willReturn( null );
 
 		$embeddings_service = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
 		$embeddings_service->method( 'generate_embedding' )->willReturn(
 			new WP_Error( 'embedding_failed', 'Embedding request failed.' )
 		);
@@ -212,6 +215,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$embeddings_repo->method( 'upsert' )->willReturn( 1 );
 
 		$embeddings_service = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
 		$embeddings_service->method( 'generate_embedding' )->willReturn( array( 1.0, 0.0 ) );
 
 		$history_container = new class {
@@ -253,16 +257,37 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 			'post_type'    => 'post',
 		) );
 
-		$post = get_post( $post_id );
-		$this->indexer_service->on_post_save( $post_id, $post );
+		$container   = AIPS_Container::get_instance();
+		$prev_indexer  = $container->has( AIPS_Content_Indexer_Service::class ) ? $container->make( AIPS_Content_Indexer_Service::class ) : null;
+		$container->singleton( AIPS_Content_Indexer_Service::class, function() {
+			return $this->indexer_service;
+		} );
 
-		$this->assertNotNull( $this->embeddings_repo->get_by_post_id( $post_id ) );
+		try {
+			$post = get_post( $post_id );
+			$this->indexer_service->on_post_save( $post_id, $post );
+			$job_repo    = $container->get_job_repository();
+			$job_manager = $container->get_job_manager();
+			$open_jobs   = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+			$this->assertCount( 1, $open_jobs, 'Saving a post enqueues it for background indexing.' );
+			$job_id = $open_jobs[0]->get_job_id();
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$job_manager->handle_tick( $job_id );
 
-		// Simulate post moving to trash
-		$post->post_status = 'trash';
-		$this->indexer_service->on_post_save( $post_id, $post );
+			$this->assertNotNull( $this->embeddings_repo->get_by_post_id( $post_id ) );
 
-		$this->assertNull( $this->embeddings_repo->get_by_post_id( $post_id ) );
+			// Simulate post moving to trash.
+			$post->post_status = 'trash';
+			$this->indexer_service->on_post_save( $post_id, $post );
+
+			$this->assertNull( $this->embeddings_repo->get_by_post_id( $post_id ) );
+		} finally {
+			if ( $prev_indexer ) {
+				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
+					return $prev_indexer;
+				} );
+			}
+		}
 	}
 
 	/**

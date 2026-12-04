@@ -642,14 +642,9 @@ class AIPS_Autolink_Run_Service {
 			if ($status === 'processing') {
 				$status = AIPS_Job_Record::STATUS_RUNNING;
 			}
-			if ($status === AIPS_Job_Record::STATUS_PENDING) {
-				// Never written by this service; claim it as running so ticks proceed.
-				$this->job_repo->update($state['job_id'], array('status' => AIPS_Job_Record::STATUS_RUNNING));
-				$status = AIPS_Job_Record::STATUS_RUNNING;
-			}
 		}
 
-		if (in_array($status, array(AIPS_Job_Record::STATUS_RUNNING, AIPS_Link_Index_Service::STATUS_PAUSED), true)) {
+		if (in_array($status, array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, AIPS_Link_Index_Service::STATUS_PAUSED), true)) {
 			if ($state['status'] !== $status) {
 				$state['status'] = $status;
 				$this->save_current($state);
