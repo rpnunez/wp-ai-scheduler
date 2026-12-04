@@ -42,6 +42,9 @@
 		/** @type {?string} Sorted open-job IDs seen in the last Heartbeat tick. */
 		lastOpenKey: null,
 
+		/** @type {boolean} Refresh requested while a list query was in flight. */
+		refreshPending: false,
+
 		/** @type {?number} Debounce timer for the search box. */
 		searchTimer: null,
 
@@ -310,6 +313,11 @@
 			}).always(function () {
 				if (seq === self.requestSeq) {
 					self.$panel.removeClass('is-loading');
+
+					if (self.refreshPending) {
+						self.refreshPending = false;
+						self.fetch();
+					}
 				}
 			});
 
@@ -500,8 +508,12 @@
 			var changed = this.lastOpenKey !== null && this.lastOpenKey !== key;
 			this.lastOpenKey = key;
 
-			if (changed && !this.$panel.hasClass('is-loading')) {
-				this.fetch();
+			if (changed) {
+				if (this.$panel.hasClass('is-loading')) {
+					this.refreshPending = true;
+				} else {
+					this.fetch();
+				}
 			}
 		},
 
