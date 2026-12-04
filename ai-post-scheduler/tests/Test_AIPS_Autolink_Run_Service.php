@@ -376,10 +376,10 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 	}
 
 	public function test_handle_job_slice_rebuilds_missing_current_option_fallback() {
-		$this->create_built_orphan_posts( 2 );
 		$initiator_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->create_built_orphan_posts( 2 );
 		$seen_user_id = 0;
-		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );
+		$inbound      = $this->createMock( AIPS_Inbound_Links_Service::class );
 		$inbound->method( 'generate_for_target' )->willReturnCallback( function() use ( &$seen_user_id ) {
 			$seen_user_id = get_current_user_id();
 			return array( 'suggestions' => array(), 'phrases' => array(), 'semantic' => 0, 'keyword' => 0 );
@@ -396,10 +396,11 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 			wp_set_current_user( $initiator_id );
 			$started = $service->start_run( AIPS_Autolink_Run_Service::SCOPE_LOW, true );
 			$job_id  = $started['job_id'];
-			wp_set_current_user( 0 );
+			$this->assertSame( $initiator_id, (int) $this->job_repo->find( $job_id )->get_payload()['user_id'] );
 
 			// Remove CURRENT_OPTION to force handle_job_slice() fallback rebuild from job payload.
 			delete_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			wp_set_current_user( 0 );
 			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
 			$this->job_manager->handle_tick( $job_id );
 
@@ -412,6 +413,10 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $rebuilt['status'] );
 			$this->assertSame( 2, $rebuilt['processed'] );
 			$this->assertSame( $initiator_id, $seen_user_id );
+
+			$stored = get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			$this->assertIsArray( $stored );
+			$this->assertSame( $initiator_id, (int) $stored['user_id'] );
 
 			$history = $service->get_history();
 			$this->assertCount( 1, $history );
