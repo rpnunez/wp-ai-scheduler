@@ -122,7 +122,7 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-campaign-wizard', AIPS_Admin_Page_Context::HUB_AUTOMATIONS));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-templates', AIPS_Admin_Page_Context::HUB_STUDIO));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-voices', AIPS_Admin_Page_Context::HUB_STUDIO));
-		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-telemetry', AIPS_Admin_Page_Context::HUB_DIAGNOSTICS));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-status', AIPS_Admin_Page_Context::HUB_DIAGNOSTICS));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-logs', AIPS_Admin_Page_Context::HUB_DIAGNOSTICS));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-content-intelligence', AIPS_Admin_Page_Context::HUB_CONTENT));
 		$this->assertTrue(AIPS_Admin_Page_Context::is_child_page('aips-post-clusters', AIPS_Admin_Page_Context::HUB_CONTENT));

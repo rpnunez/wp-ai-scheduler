@@ -81,7 +81,6 @@ class AIPS_Admin_Menu_Helper {
 		'system_status'       => 'system-info',
 		'seeder'              => 'dev-tools',
 		'operations_insights' => 'operations-insights',
-		'telemetry'           => 'telemetry',
 		'dev_tools'           => 'dev-tools',
 		'background_processes' => 'background-processes',
 	);

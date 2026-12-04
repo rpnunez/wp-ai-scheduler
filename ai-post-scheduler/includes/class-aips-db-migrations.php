@@ -322,6 +322,24 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		// Telemetry / Cache Monitor removal is stamped as 3.8.1 so sites already
+		// on main's 3.8.0 still receive the DROP TABLE pass. The helper remains
+		// migrate_to_3_7_26() (idempotent IF EXISTS / delete_option / clear hook).
+		if ( version_compare( $from_version, '3.8.1', '<' ) && ! $this->migrate_to_3_7_26() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Telemetry and Cache Monitor removal failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_8_2() gives auto-link runs that 3.8.0 copied as bulk
+		// generation jobs their autolink_run type back (idempotent: it only
+		// touches bulk_post_generation rows whose strategy is autolink_run).
+		if ( version_compare( $from_version, '3.8.2', '<' ) && ! $this->migrate_to_3_8_2() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Auto-link run repair migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -1999,6 +2017,100 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
+	 * Migration for version 3.7.26.
+	 *
+	 * Removes the Telemetry and Cache Monitor subsystems:
+	 *   1. Drops the subsystem tables (aips_telemetry, aips_cache_index,
+	 *      aips_cache_events). They are also removed from get_schema() so the
+	 *      Layer-1 dbDelta apply no longer recreates them.
+	 *   2. Renames aips_telemetry_prune_interval to aips_db_prune_interval. That
+	 *      option drives the recurrence for aips_database_prune_cleanup (history
+	 *      logs, orphans — not telemetry alone), so its value is preserved to keep
+	 *      the remaining retention cron on the operator's chosen schedule, then the
+	 *      prune schedule is resynced so the running event picks up the new option.
+	 *   3. Deletes the orphaned Telemetry / Cache Monitor settings.
+	 *   4. Clears the aips_cache_monitor_maintenance cron hook.
+	 *
+	 * Every step is an idempotent IF EXISTS / delete_option / wp_clear_scheduled_hook
+	 * no-op once applied and on fresh installs. Returns false if a DROP TABLE
+	 * fails so run_upgrade() can leave the stored version unchanged and retry.
+	 *
+	 * @return bool True when every retired table is gone.
+	 */
+	private function migrate_to_3_7_26() {
+		global $wpdb;
+
+		// 1. Drop the subsystem tables.
+		foreach ( array( 'aips_telemetry', 'aips_cache_index', 'aips_cache_events' ) as $table ) {
+			$full_table = $wpdb->prefix . $table;
+			// Table name cannot be parameterised; it is built from the trusted
+			// prefix and a hard-coded literal, so interpolation is safe here.
+			$result = $wpdb->query( "DROP TABLE IF EXISTS `{$full_table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			if ( false === $result ) {
+				$this->logger->log( 'Migration 3.7.26: Failed to drop ' . $full_table . ': ' . $wpdb->last_error, 'error' );
+				return false;
+			}
+
+			$like          = $wpdb->esc_like( $full_table );
+			$still_present = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
+			if ( $full_table === $still_present ) {
+				$this->logger->log( 'Migration 3.7.26: ' . $full_table . ' still exists after DROP TABLE.', 'error' );
+				return false;
+			}
+		}
+
+		// 2. Preserve the prune-interval value under its new option name. The old
+		// option only needs copying when it was explicitly stored; a missing option
+		// leaves aips_db_prune_interval on its 'daily' default.
+		$sentinel          = '__aips_missing__';
+		$legacy_interval   = get_option( 'aips_telemetry_prune_interval', $sentinel );
+		$interval_migrated = false;
+		if ( $sentinel !== $legacy_interval ) {
+			if ( false === get_option( 'aips_db_prune_interval', false ) ) {
+				$copied = sanitize_key( (string) $legacy_interval );
+				if ( ! in_array( $copied, array( 'daily', 'twicedaily', 'weekly' ), true ) ) {
+					$copied = 'daily';
+				}
+				update_option( 'aips_db_prune_interval', $copied );
+				$interval_migrated = true;
+			}
+			delete_option( 'aips_telemetry_prune_interval' );
+		}
+
+		// 3. Delete the orphaned Telemetry / Cache Monitor settings.
+		$removed_options = array(
+			'aips_enable_telemetry',
+			'aips_telemetry_retention_value',
+			'aips_telemetry_retention_unit',
+			'aips_cache_monitor_enabled',
+			'aips_cache_monitor_index_enabled',
+			'aips_cache_monitor_metrics_enabled',
+			'aips_cache_monitor_event_retention_days',
+			'aips_cache_monitor_max_index_entries',
+			'aips_cache_monitor_preview_length',
+			'aips_cache_monitor_full_value_debug_only',
+			'aips_cache_monitor_live_refresh_enabled',
+			'aips_cache_monitor_live_refresh_interval',
+		);
+		foreach ( $removed_options as $option ) {
+			delete_option( $option );
+		}
+
+		// 4. Clear the Cache Monitor maintenance cron hook.
+		wp_clear_scheduled_hook( 'aips_cache_monitor_maintenance' );
+
+		// Resync the remaining database-prune cron so a running event adopts the
+		// renamed option. Guarded in case Settings is not loaded in this context.
+		if ( $interval_migrated && class_exists( 'AIPS_Settings' ) ) {
+			AIPS_Settings::sync_prune_cron_schedule();
+		}
+
+		$this->logger->log( 'Migration 3.7.26: Removed Telemetry and Cache Monitor subsystems (tables, options, cron) and renamed the prune-interval option.', 'info' );
+
+		return true;
+	}
+
+	/**
 	 * Migration for version 3.8.0 (Issue #2390).
 	 *
 	 * Copies uncompleted rows from wp_aips_bulk_batch_jobs and wp_aips_background_processes
@@ -2024,6 +2136,16 @@ class AIPS_DB_Migrations {
 
 		if ( ! empty( $active_rows ) ) {
 			foreach ( $active_rows as $row ) {
+				// Auto-link runs shared the legacy bulk table but are driven by
+				// AIPS_Autolink_Run_Service on its own tick hook, keyed by job_id.
+				// They must keep their type and ID, never become bulk generation.
+				if ( AIPS_Autolink_Run_Service::JOB_TYPE === $row->job_type ) {
+					if ( ! $this->copy_legacy_autolink_run( $jobs_table, $row ) ) {
+						return false;
+					}
+					continue;
+				}
+
 				$job_type = ( 'review_publish' === $row->job_type )
 					? 'bulk_post_publish'
 					: 'bulk_post_generation';
@@ -2198,6 +2320,150 @@ class AIPS_DB_Migrations {
 	 * @param string $job_id
 	 * @return void
 	 */
+	/**
+	 * Copy one in-flight legacy auto-link run onto wp_aips_jobs as an autolink_run job.
+	 *
+	 * The run's current-state option references the job by ID, so the ID is
+	 * kept. No aips_job_tick is scheduled: the run advances on
+	 * AIPS_Autolink_Run_Service::TICK_HOOK, which the service re-queues itself.
+	 *
+	 * @param string $jobs_table Prefixed jobs table.
+	 * @param object $row        Legacy aips_bulk_batch_jobs row.
+	 * @return bool
+	 */
+	private function copy_legacy_autolink_run( string $jobs_table, $row ): bool {
+		global $wpdb;
+
+		$job_id = (string) $row->job_id;
+		if ( strlen( $job_id ) > 36 ) {
+			// Cannot keep the ID the run state points at; the service retires the run.
+			$this->logger->log( sprintf( 'migrate_to_3_8_0: skipping auto-link run %s (ID too long)', $job_id ), 'info' );
+			return true;
+		}
+
+		$items   = json_decode( (string) $row->items_json, true );
+		$options = json_decode( (string) $row->options_json, true );
+		$items   = is_array( $items ) ? array_values( $items ) : array();
+		$status  = ( 'paused' === $row->status ) ? AIPS_Job_Record::STATUS_PAUSED : AIPS_Job_Record::STATUS_RUNNING;
+
+		$replaced = $wpdb->replace(
+			$jobs_table,
+			array(
+				'job_id'       => $job_id,
+				'job_type'     => AIPS_Autolink_Run_Service::JOB_TYPE,
+				'group_name'   => AIPS_Job_Registry::GROUP_INDEXER,
+				'status'       => $status,
+				'total'        => count( $items ),
+				'processed'    => (int) $row->processed,
+				'failed'       => 0,
+				'cursor_id'    => (int) $row->processed,
+				'payload_json' => wp_json_encode(
+					array(
+						'items' => $items,
+						'scope' => ( is_array( $options ) && isset( $options['scope'] ) ) ? (string) $options['scope'] : AIPS_Autolink_Run_Service::SCOPE_ORPHANS,
+					)
+				),
+				'max_retries'  => 0,
+				'created_at'   => (int) $row->created_at,
+				'updated_at'   => (int) $row->updated_at,
+			)
+		);
+
+		if ( false === $replaced ) {
+			$this->logger->log( sprintf( 'migrate_to_3_8_0: failed to copy auto-link run %s', $job_id ), 'error' );
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.2.
+	 *
+	 * Repairs auto-link runs that migrate_to_3_8_0() copied as
+	 * bulk_post_generation jobs before it knew about them. Those rows were
+	 * ticked by AIPS_Bulk_Generator_Service (failing every item as an unknown
+	 * strategy) while the auto-link run state still said "running", so the Link
+	 * Report showed a run that could not be paused, cancelled or replaced.
+	 *
+	 * Each hijacked row gets its autolink_run type and indexer group back, and
+	 * its stray aips_job_tick is cleared. The run the Link Report still tracks
+	 * is restored as paused at the progress the run itself recorded, so the
+	 * admin can resume or cancel it; any other copy is cancelled.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_2(): bool {
+		global $wpdb;
+
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $jobs_table ) ) !== $jobs_table ) {
+			return true;
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT job_id, payload_json FROM `{$jobs_table}` WHERE job_type = %s AND payload_json LIKE %s",
+				AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+				'%' . $wpdb->esc_like( AIPS_Autolink_Run_Service::JOB_TYPE ) . '%'
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			return true;
+		}
+
+		$current = get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION, array() );
+		$current = is_array( $current ) ? $current : array();
+		$now     = time();
+
+		foreach ( $rows as $row ) {
+			$payload  = json_decode( (string) $row->payload_json, true );
+			$payload  = is_array( $payload ) ? $payload : array();
+			$strategy = isset( $payload['strategy'] ) ? (string) $payload['strategy'] : ( isset( $payload['queue_job_type'] ) ? (string) $payload['queue_job_type'] : '' );
+			if ( AIPS_Autolink_Run_Service::JOB_TYPE !== $strategy ) {
+				continue;
+			}
+
+			$job_id = (string) $row->job_id;
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+
+			$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? array_values( $payload['items'] ) : array();
+			$is_current = isset( $current['job_id'], $current['status'] )
+				&& $current['job_id'] === $job_id
+				&& in_array( $current['status'], array( 'pending', 'running', 'processing', 'paused' ), true );
+			$processed  = $is_current ? min( count( $items ), max( 0, (int) ( $current['processed'] ?? 0 ) ) ) : 0;
+
+			$fields = array(
+				'job_type'      => AIPS_Autolink_Run_Service::JOB_TYPE,
+				'group_name'    => AIPS_Job_Registry::GROUP_INDEXER,
+				'status'        => $is_current ? AIPS_Job_Record::STATUS_PAUSED : AIPS_Job_Record::STATUS_CANCELLED,
+				'total'         => count( $items ),
+				'processed'     => $processed,
+				'failed'        => 0,
+				'cursor_id'     => $processed,
+				'payload_json'  => wp_json_encode(
+					array(
+						'items' => $items,
+						'scope' => isset( $payload['scope'] ) ? (string) $payload['scope'] : AIPS_Autolink_Run_Service::SCOPE_ORPHANS,
+					)
+				),
+				'error_message' => null,
+				'attempts'      => 0,
+				'max_retries'   => 0,
+				'finished_at'   => $is_current ? 0 : $now,
+				'updated_at'    => $now,
+			);
+
+			if ( false === $wpdb->update( $jobs_table, $fields, array( 'job_id' => $job_id ) ) ) {
+				$this->logger->log( sprintf( 'migrate_to_3_8_2: failed to repair auto-link run %s', $job_id ), 'error' );
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	private function schedule_migrated_job( string $job_id ): void {
 		if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
 			return;

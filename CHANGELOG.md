@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Removed
+- **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
+
 ### Added
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).
@@ -10,6 +13,7 @@
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
 
 ### Fixed
+- **Background Processes mobile layout:** Stack Processes and Recent runs table cells with translated field labels at widths up to 782px, allowing long text to wrap and keeping action buttons accessible on phones.
 - **Settings dropdowns after the Settings refactor:** restored choices to empty select and multiselect controls, retained saved values when dynamic choices disappear, and kept custom-rendered field descriptions in the shared renderer.
 - **Summarized Notification Digest Batching & Settings Persistence:**
   - Enabled the summarized digest by default in the settings registry and DevStackTips setup script, batching frequent transactional emails.
@@ -91,6 +95,7 @@
 - **Scheduling Backend Adapter (`AIPS_Cron_Backend_*`) — Slice 1:** Introduced `AIPS_Cron_Backend_Interface`, `AIPS_Cron_Backend_WP_Cron` (delegating to `AIPS_Cron_Manager`), `AIPS_Cron_Backend_ActionScheduler` (ActionScheduler adapter with argument normalization), and `AIPS_Cron_Backend_Resolver` (issue #2375). ActionScheduler groups are declared centrally in `AIPS_Cron_Registry`. Bound `AIPS_Cron_Backend_Interface::class` in `AIPS_Container`.
 
 ### Changed
+- **Atlas refactor skill:** open Atlas PR count is advisory (`scheduled` keeps an overridable soft cap). New `propose` mode writes Ask First designs to `.artifacts/atlas/`. Measurement covers templates, magic-number and duplicate-body signals, and `--json-out`. Scheduled runs no-op without targeted PHPUnit. Journal index: `.build/atlas/INDEX.md`. Operator handbook: `docs/ATLAS_REFACTOR.md`.
 - **Unified Conversational Generation with Implied Metadata Turn:** Simplified conversational post generation so that enabling `aips_conversational_generation` automatically implies the Combined Metadata Turn by default. Deprecated the redundant `aips_conversational_metadata_turn` setting field from the settings UI (preventing accidental high-cost separate-turn configurations), while keeping the option default to `true` and filterable via `aips_conversational_metadata_turn` for programmatic customization (issue #2405).
 - **Schedule Controller & Diagnostics Cron Cleanup:** Migrated `AIPS_Schedule_Controller` next-run and queue status lookups to `AIPS_Cron_Manager` and ActionScheduler visibility, updated `AIPS_System_Diagnostics_Logs_Provider` to query `AIPS_Cron_Manager`, and updated `AIPS_System_Diagnostics_Service::repair_legacy_review_notifications()` to clear legacy notifications via `AIPS_Cron_Manager::unschedule_all_for_hook()`.
 - **Pure-Cron Leaf Migration — Slice 2:** Migrated `AIPS_Sources_Cron`, `AIPS_Sources_Maintenance`, and `AIPS_Schedule_Processor` (due schedule singles and batch yields) from direct `wp_schedule_*`, `wp_clear_scheduled_hook`, and `wp_next_scheduled` calls to `AIPS_Cron_Manager` methods (issue #2372).
