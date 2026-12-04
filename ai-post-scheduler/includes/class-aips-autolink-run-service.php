@@ -275,7 +275,7 @@ class AIPS_Autolink_Run_Service {
 				'scope'       => $scope,
 				'apply'       => $apply,
 				'dry_run'     => !$apply,
-				'user_id'     => isset($payload['user_id']) ? (int) $payload['user_id'] : 0,
+				'user_id'     => isset($payload['user_id']) ? absint($payload['user_id']) : 0,
 				'started_at'  => $record->get_created_at() ?: time(),
 				'finished_at' => 0,
 				'status'      => AIPS_Job_Record::STATUS_RUNNING,
@@ -316,10 +316,7 @@ class AIPS_Autolink_Run_Service {
 			foreach ($slice as $target_id) {
 				if ($done > 0) {
 					$latest = $this->job_repo->find($job_id);
-					if ($latest && ($latest->is_paused() || $latest->is_cancelled())) {
-						break;
-					}
-					if ($context->should_yield() || (microtime(true) - $started) > self::TICK_TIME_BUDGET) {
+					if (!$latest || ($latest->is_paused() || $latest->is_cancelled()) || $context->should_yield() || (microtime(true) - $started) > self::TICK_TIME_BUDGET) {
 						break;
 					}
 				}
