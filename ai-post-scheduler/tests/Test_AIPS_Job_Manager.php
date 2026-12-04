@@ -250,6 +250,51 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 	}
 
+	public function test_retryable_failure_still_schedules_when_status_update_errors() {
+		$repository = new class() extends AIPS_Job_Repository {
+			public $fail_guarded_write = false;
+
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				if ( $this->fail_guarded_write ) {
+					return false;
+				}
+
+				return parent::update_if_status( $job_id, $expected_status, $fields );
+			}
+		};
+
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_write_error_job'] = array(
+					'label'             => 'Mock Write Error Job',
+					'hook'              => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'max_retries'       => 3,
+					'retry_backoff_sec' => 30,
+					'handler'           => function () {
+						throw new RuntimeException( 'Simulated failure' );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->repository = $repository;
+		$this->manager    = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id           = $this->manager->dispatch( 'mock_write_error_job' );
+
+		wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+
+		$repository->fail_guarded_write = true;
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $record->get_status() );
+		$this->assertSame( 0, $record->get_attempts() );
+		$this->assertIsInt( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
 	public function test_failing_slice_does_not_revive_a_job_cancelled_mid_slice() {
 		$manager_ref = null;
 		add_filter(

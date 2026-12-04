@@ -570,7 +570,12 @@ class AIPS_Job_Manager {
 				)
 			);
 
-			if ( ! $written ) {
+			if ( false === $written ) {
+				// Transient write failure: the row is still running and this tick
+				// already fired, so schedule the retry anyway. A later tick can
+				// reclaim the stale running claim.
+				$this->logger->log( sprintf( 'Job %s slice failed; retry state was not written, scheduling anyway: %s', $job_id, $error_msg ), 'error' );
+			} elseif ( $written < 1 ) {
 				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
 				return;
 			}

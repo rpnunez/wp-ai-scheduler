@@ -112,14 +112,15 @@ class AIPS_Job_Repository {
 	 * @param string $job_id          Job ID.
 	 * @param string $expected_status Status the row must still have.
 	 * @param array  $fields          Columns to set.
-	 * @return bool True when the row still had that status and was updated.
+	 * @return int|false Rows updated. 0 means the status guard matched no row;
+	 *                   false means a database error.
 	 */
-	public function update_if_status( string $job_id, string $expected_status, array $fields ): bool {
+	public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
 		if ( empty( $fields ) ) {
-			return false;
+			return 0;
 		}
 
-		$result = $this->write_fields(
+		return $this->write_fields(
 			$job_id,
 			$fields,
 			array(
@@ -127,8 +128,6 @@ class AIPS_Job_Repository {
 				'status' => $expected_status,
 			)
 		);
-
-		return is_int( $result ) && $result > 0;
 	}
 
 	/**

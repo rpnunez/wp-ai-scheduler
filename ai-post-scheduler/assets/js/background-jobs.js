@@ -513,7 +513,10 @@
 			});
 
 			var key = ids.sort().join('|');
-			var changed = this.lastOpenKey !== null && this.lastOpenKey !== key;
+			// First tick is also a change: lastOpenKey starts null, so a job that
+			// finished before Heartbeat arrived would otherwise stay stale until
+			// the open set changed again.
+			var changed = this.lastOpenKey !== key;
 			this.lastOpenKey = key;
 
 			if (changed) {

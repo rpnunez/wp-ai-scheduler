@@ -410,7 +410,7 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 			array( 'status' => AIPS_Job_Record::STATUS_COMPLETED )
 		);
 
-		$this->assertFalse( $written );
+		$this->assertSame( 0, $written );
 		$this->assertTrue( $this->repository->find( $job_id )->is_cancelled() );
 
 		// A job that is still running takes the guarded write.
@@ -429,7 +429,7 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 			array( 'status' => AIPS_Job_Record::STATUS_COMPLETED )
 		);
 
-		$this->assertTrue( $written );
+		$this->assertSame( 1, $written );
 		$this->assertTrue( $this->repository->find( $running_id )->is_completed() );
 	}
 
