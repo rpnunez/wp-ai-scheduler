@@ -188,7 +188,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	public function test_query_returns_rows_totals_and_status_counts() {
-		$failed = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_FAILED, array( 'error_message' => 'Timeout', 'created_at' => time() - 10 ) );
+		$failed = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, AIPS_Job_Record::STATUS_FAILED, array( 'error_message' => 'Timeout', 'created_at' => time() - 10 ) );
 		$this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_RUNNING, array( 'created_at' => time() - 20 ) );
 		$this->insert_job( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Record::STATUS_PAUSED, array( 'created_at' => time() - 30 ) );
 
@@ -392,7 +392,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 	public function test_retry_failed_job() {
 		$job_id = $this->insert_job(
-			AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION,
+			AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
 			AIPS_Job_Record::STATUS_FAILED,
 			array(
 				'attempts'      => 2,
@@ -409,8 +409,39 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$this->assertIsInt( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 	}
 
+	public function test_failed_schedule_job_is_not_retryable() {
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_FAILED, array( 'error_message' => '2 of 3 posts generated before error' ) );
+
+		$row = $this->controller->format_job( $this->repository->find( $job_id ) );
+		$this->assertTrue( $row['is_managed'] );
+		$this->assertFalse( $row['can_retry'] );
+		$this->assertNotSame( '', $row['retry_note'] );
+
+		$response = $this->call( 'aips_jobs_retry', array( 'job_id' => $job_id ) );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'aips_job_not_retryable', $response['data']['code'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_FAILED, $this->repository->find( $job_id )->get_status() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_non_retryable_types_are_filterable() {
+		$filter = function () {
+			return array();
+		};
+		add_filter( 'aips_jobs_non_retryable_types', $filter );
+
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_FAILED );
+		$row    = $this->controller->format_job( $this->repository->find( $job_id ) );
+
+		remove_filter( 'aips_jobs_non_retryable_types', $filter );
+
+		$this->assertTrue( $row['can_retry'] );
+		$this->assertSame( '', $row['retry_note'] );
+	}
+
 	public function test_retry_non_failed_job_is_refused() {
-		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_RUNNING );
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Record::STATUS_RUNNING );
 
 		$response = $this->call( 'aips_jobs_retry', array( 'job_id' => $job_id ) );
 

@@ -422,6 +422,7 @@
 				timing_text: timing,
 				timing_hidden: hidden(!timing),
 				retry_hidden: hidden(!job.can_retry),
+				retry_note_hidden: hidden(!job.retry_note),
 				cancel_hidden: hidden(!job.can_cancel),
 				readonly_hidden: hidden(job.is_managed)
 			});

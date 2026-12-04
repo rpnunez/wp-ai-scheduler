@@ -272,6 +272,7 @@ if (!defined('ABSPATH')) {
 		<dt><?php esc_html_e('Finished', 'ai-post-scheduler'); ?></dt><dd>{{finished_at_display}}</dd>
 	</dl>
 	<p class="aips-jobs-readonly-note" {{readonly_hidden}}>{{read_only_reason}}</p>
+	<p class="aips-jobs-readonly-note" {{retry_note_hidden}}>{{retry_note}}</p>
 	<div class="aips-jobs-detail-section" {{error_hidden}}>
 		<h3><?php esc_html_e('Error', 'ai-post-scheduler'); ?></h3>
 		<pre class="aips-jobs-pre">{{error_message}}</pre>

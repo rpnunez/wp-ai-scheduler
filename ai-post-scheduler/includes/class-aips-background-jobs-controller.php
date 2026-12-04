@@ -106,6 +106,37 @@ class AIPS_Background_Jobs_Controller {
 	}
 
 	/**
+	 * Registered job types that must not be retried from the Jobs panel.
+	 *
+	 * `schedule_post_generation` re-runs the whole schedule rather than resuming:
+	 * a manual ("Run now") run always starts fresh, so retrying one that created
+	 * some posts before failing creates them again; a cron run has already moved
+	 * the schedule's next_run, so a retry finds nothing due and does nothing.
+	 * Re-run the schedule from its own screen instead.
+	 *
+	 * Filterable via `aips_jobs_non_retryable_types`.
+	 *
+	 * @return string[]
+	 */
+	public static function get_non_retryable_types(): array {
+		$types = (array) apply_filters(
+			'aips_jobs_non_retryable_types',
+			array( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION )
+		);
+
+		return array_values( array_filter( array_map( 'sanitize_key', $types ) ) );
+	}
+
+	/**
+	 * Why a failed job of a non-retryable type has no Retry button.
+	 *
+	 * @return string
+	 */
+	public static function get_not_retryable_message(): string {
+		return __( 'Retry is not available for this job type: it would start the work over and can create duplicate posts. Run it again from the screen that started it (for a schedule, the Schedules screen).', 'ai-post-scheduler' );
+	}
+
+	/**
 	 * Localized label for every job status.
 	 *
 	 * @return array<string,string>
@@ -335,6 +366,10 @@ class AIPS_Background_Jobs_Controller {
 				: __( 'This job type is not managed by the job manager, so it cannot be controlled here.', 'ai-post-scheduler' );
 		}
 
+		$is_failed  = AIPS_Job_Record::STATUS_FAILED === $status;
+		$retryable  = $managed && ! in_array( $type, self::get_non_retryable_types(), true );
+		$retry_note = ( $is_failed && $managed && ! $retryable ) ? self::get_not_retryable_message() : '';
+
 		$row = array(
 			'job_id'           => $job->get_job_id(),
 			'short_id'         => substr( $job->get_job_id(), 0, 8 ),
@@ -357,7 +392,8 @@ class AIPS_Background_Jobs_Controller {
 			'is_managed'       => $managed,
 			'read_only_reason' => $read_only_reason,
 			'can_cancel'       => $managed && $is_open,
-			'can_retry'        => $managed && AIPS_Job_Record::STATUS_FAILED === $status,
+			'can_retry'        => $retryable && $is_failed,
+			'retry_note'       => $retry_note,
 		);
 
 		foreach ( array( 'created_at', 'started_at', 'next_run_at', 'finished_at', 'updated_at' ) as $field ) {
@@ -552,6 +588,10 @@ class AIPS_Background_Jobs_Controller {
 		$job = $this->find_managed_job( $job_id );
 		if ( is_wp_error( $job ) ) {
 			return $job;
+		}
+
+		if ( in_array( $job->get_job_type(), self::get_non_retryable_types(), true ) ) {
+			return new WP_Error( 'aips_job_not_retryable', self::get_not_retryable_message() );
 		}
 
 		if ( AIPS_Job_Record::STATUS_FAILED !== $job->get_status() ) {

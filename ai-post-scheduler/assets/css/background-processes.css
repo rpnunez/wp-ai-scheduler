@@ -181,6 +181,11 @@
 		color: var(--aips-gray-600);
 	}
 
+	/* Full-width message rows (Loading…, no jobs) have no column label. */
+	.aips-background-processes-page .aips-table tbody tr.aips-jobs-empty td::before {
+		display: none;
+	}
+
 	.aips-background-processes-page .aips-bg-actions .aips-btn {
 		min-height: 44px;
 		max-width: 100%;

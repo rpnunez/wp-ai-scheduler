@@ -7,7 +7,7 @@
 - **Background Jobs panel (issue #2455):**
   - Diagnostics → Background Processes now lists every background job (`wp_aips_jobs`) in one **Jobs** panel below the Processes table, replacing the two duplicate static "Recent runs" and "Background Jobs (Unified Infrastructure)" tables.
   - Status pills with counts (All, Open, Running, Pending, Paused, Failed, Completed, Stopped), job type and group filters, search by job ID prefix or error text, and pagination. Filters are kept in the URL.
-  - Per-job **Details** (full error, payload and result JSON), **Retry** for failed jobs and **Stop** for open jobs (same wording as the Processes table). Job types not managed by `AIPS_Job_Manager` (such as the Link Index Scan backfill) are read-only and refused server-side.
+  - Per-job **Details** (full error, payload and result JSON), **Retry** for failed jobs and **Stop** for open jobs (same wording as the Processes table). Failed schedule runs (`schedule_post_generation`) get no Retry button: re-running one starts the schedule over and can create duplicate posts (filter: `aips_jobs_non_retryable_types`). Job types not managed by `AIPS_Job_Manager` (such as the Link Index Scan backfill) are read-only and refused server-side.
   - **View jobs** link on each job-backed process row filters the panel to that process's jobs. Rows update over the existing Heartbeat; no extra polling.
   - New `AIPS_Background_Jobs_Controller` (`aips_jobs_query`, `aips_jobs_get`, `aips_jobs_cancel`, `aips_jobs_retry`); `AIPS_Job_Repository` filters accept multiple statuses/types, a `search` term, and filtered status counts.
 - **Diagnostics Logs Viewer:**
