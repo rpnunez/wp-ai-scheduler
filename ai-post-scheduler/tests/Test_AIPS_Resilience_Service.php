@@ -111,4 +111,18 @@ class Test_AIPS_Resilience_Service extends WP_UnitTestCase {
         $this->assertSame(3, $calls, 'Unknown/transient codes must keep retrying to max attempts.');
         $this->assertInstanceOf('WP_Error', $result);
     }
+
+    public function test_component_retry_scope_suppresses_nested_provider_retries() {
+        $calls = 0;
+        $result = AIPS_Resilience_Service::without_provider_retries(function () use (&$calls) {
+            return $this->service->execute_safely(function () use (&$calls) {
+                $calls++;
+                return new WP_Error('temporary_provider_failure', 'Try again later.');
+            }, 'text', 'prompt', array());
+        });
+
+        $this->assertSame(1, $calls);
+        $this->assertWPError($result);
+        $this->assertSame('temporary_provider_failure', $result->get_error_code());
+    }
 }

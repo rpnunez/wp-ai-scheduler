@@ -12,6 +12,39 @@ if (!defined('ABSPATH')) {
  * @package AI_Post_Scheduler
  */
 class AIPS_Settings_UI {
+
+	/** Render per-component inline generation retry controls. */
+	public function component_generation_retries_field_callback($values = null) {
+		$values = is_array($values) ? $values : AIPS_Config::get_instance()->get_component_generation_retries();
+		$fields = array(
+			'post_content' => __('Post Content', 'ai-post-scheduler'),
+			'post_title' => __('Post Title', 'ai-post-scheduler'),
+			'post_excerpt' => __('Post Excerpt', 'ai-post-scheduler'),
+			'post_slug' => __('Post Slug', 'ai-post-scheduler'),
+			'post_featured_image' => __('Featured Image', 'ai-post-scheduler'),
+			'post_images' => __('Post Content Images', 'ai-post-scheduler'),
+			'post_meta' => __('Combined Metadata Turn', 'ai-post-scheduler'),
+		);
+		$output = '<div class="aips-component-retries-grid">';
+		foreach ($fields as $key => $label) {
+			$output .= sprintf('<label for="aips_component_retry_%1$s"><span>%2$s</span><input type="number" id="aips_component_retry_%1$s" name="aips_component_generation_retries[%1$s]" value="%3$s" min="0" max="5" class="small-text"></label>', esc_attr($key), esc_html($label), esc_attr(isset($values[$key]) ? $values[$key] : 0));
+		}
+		$output .= '</div><p class="description">' . esc_html__('Maximum retries per component during post generation (0–5).', 'ai-post-scheduler') . '</p>';
+		return $output;
+	}
+
+	/** Sanitize configured component retry limits. */
+	public function sanitize_component_generation_retries($value) {
+		$defaults = AIPS_Config::get_instance()->get_default_options();
+		$default_map = isset($defaults['aips_component_generation_retries']) && is_array($defaults['aips_component_generation_retries']) ? $defaults['aips_component_generation_retries'] : array();
+		$value = is_array($value) ? $value : array();
+		$sanitized = array();
+		foreach ($default_map as $component => $default_limit) {
+			$raw = isset($value[$component]) && '' !== $value[$component] ? (int) $value[$component] : (int) $default_limit;
+			$sanitized[$component] = max(0, min(5, $raw));
+		}
+		return $sanitized;
+	}
 	/**
 	 * Magic fallback for retired field and section callbacks.
 	 *

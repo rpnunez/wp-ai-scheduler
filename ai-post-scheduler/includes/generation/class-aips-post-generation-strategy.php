@@ -249,6 +249,11 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		// Stage 2: Metadata (combined metadata turn + excerpt fallback + gated content image deficit recovery + slug telemetry).
 		$metadata_result                = $this->generator->run_metadata_stage($context, $content);
+		if (is_wp_error($metadata_result)) {
+			$this->last_error = $metadata_result;
+			$this->generator->close_conversation_session();
+			return AIPS_Generation_Result::from_wp_error($metadata_result, microtime(true) - $generation_start, (int) $history->get_id());
+		}
 		$title                          = $metadata_result['title'];
 		$slug                           = $metadata_result['slug'];
 		$excerpt                        = $metadata_result['excerpt'];
@@ -343,6 +348,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		// Featured image component.
 		$featured_image_success   = !$context->should_generate_featured_image();
+		$fi_result = null;
 		$featured_image_component = $this->registry->get('featured_image', $this->get_key());
 		if ($featured_image_component instanceof AIPS_Post_Component_Interface && $featured_image_component->is_enabled($context)) {
 			$fi_result = $featured_image_component->generate($context, null, array(
@@ -363,6 +369,14 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			);
 		}
 		$component_statuses['featured_image'] = (bool) $featured_image_success;
+		if (is_wp_error($fi_result)) {
+			$error_code = $fi_result->get_error_code();
+			if (in_array($error_code, array('aips_generation_rate_limit_exceeded', 'aips_generation_reservation_busy', 'circuit_breaker_open', 'rate_limit_exceeded'), true)) {
+				$this->last_error = $fi_result;
+				$this->generator->close_conversation_session();
+				return AIPS_Generation_Result::from_wp_error($fi_result, microtime(true) - $generation_start, (int) $history->get_id());
+			}
+		}
 
 		// Content images component.
 		if ($context->has_content_images()) {
@@ -385,8 +399,18 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			}
 
 			if (is_wp_error($post_images_result) || !is_array($post_images_result)) {
+				if (is_wp_error($post_images_result) && in_array($post_images_result->get_error_code(), array('aips_generation_rate_limit_exceeded', 'aips_generation_reservation_busy', 'circuit_breaker_open', 'rate_limit_exceeded'), true)) {
+					$this->last_error = $post_images_result;
+					$this->generator->close_conversation_session();
+					return AIPS_Generation_Result::from_wp_error($post_images_result, microtime(true) - $generation_start, (int) $history->get_id());
+				}
 				$component_statuses['post_images'] = false;
 			} else {
+				if (is_wp_error($post_images_result['error'] ?? null)) {
+					$this->last_error = $post_images_result['error'];
+					$this->generator->close_conversation_session();
+					return AIPS_Generation_Result::from_wp_error($post_images_result['error'], microtime(true) - $generation_start, (int) $history->get_id());
+				}
 				$content                           = isset($post_images_result['content']) ? (string) $post_images_result['content'] : $content;
 				$component_statuses['post_images'] = !empty($post_images_result['success']);
 				wp_update_post(array(
@@ -577,7 +601,11 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$slug                           = '';
 
 		if ($this->generator->is_metadata_turn_active()) {
-			$metadata_result                = $this->generator->run_metadata_stage($context, $content);
+			$metadata_result                = $this->generator->run_metadata_stage($context, $content, false);
+			if (is_wp_error($metadata_result)) {
+				$this->generator->close_conversation_session();
+				return $metadata_result;
+			}
 			$title                          = $metadata_result['title'];
 			$excerpt                        = $metadata_result['excerpt'];
 			$slug                           = isset($metadata_result['slug']) ? $metadata_result['slug'] : '';

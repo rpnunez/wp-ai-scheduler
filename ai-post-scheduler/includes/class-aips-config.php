@@ -394,6 +394,40 @@ class AIPS_Config {
             'jitter' => true,
         );
     }
+
+	/**
+	 * Get per-component inline retry limits, clamped to the supported range.
+	 *
+	 * @return array<string, int>
+	 */
+	public function get_component_generation_retries() {
+		$defaults = $this->get_default_options();
+		$default_map = isset($defaults['aips_component_generation_retries']) && is_array($defaults['aips_component_generation_retries'])
+			? $defaults['aips_component_generation_retries']
+			: array();
+		$stored = $this->get_option('aips_component_generation_retries');
+		$stored = is_array($stored) ? $stored : array();
+		$resolved = array();
+
+		foreach ($default_map as $component => $default_limit) {
+			$raw = array_key_exists($component, $stored) ? (int) $stored[$component] : (int) $default_limit;
+			$resolved[$component] = max(0, min(5, $raw));
+		}
+
+		return $resolved;
+	}
+
+	/**
+	 * Get a configured retry limit for one component.
+	 *
+	 * @param string $component Component key.
+	 * @return int
+	 */
+	public function get_component_retry_limit($component) {
+		$retries = $this->get_component_generation_retries();
+		$key = (string) $component;
+		return isset($retries[$key]) ? (int) $retries[$key] : 0;
+	}
     
     /**
      * Get rate limiting configuration.

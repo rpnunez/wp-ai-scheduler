@@ -71,6 +71,11 @@ class AIPS_Generator {
      */
     private $markdown_parser;
 
+	/** @var AIPS_Component_Retry_Runner|null */
+	private $retry_runner;
+	/** @var bool Whether inline retries are enabled for the active generation request. */
+	private $component_retries_enabled = true;
+
     /**
      * Constructor.
      *
@@ -112,6 +117,7 @@ class AIPS_Generator {
         $this->post_slug_prompt_builder = $this->prompt_builder->get_post_slug_builder();
         $this->post_excerpt_prompt_builder = $this->prompt_builder->get_post_excerpt_builder();
         $this->post_featured_image_prompt_builder = $this->prompt_builder->get_post_featured_image_builder();
+		$this->retry_runner = class_exists('AIPS_Component_Retry_Runner') ? new AIPS_Component_Retry_Runner() : null;
 
         if ( $markdown_parser ) {
             $this->markdown_parser = $markdown_parser;
@@ -203,7 +209,7 @@ class AIPS_Generator {
         // between the article and the follow-up that should refer to it.
         $records_turn = !isset($options['conversation_turn']) || $options['conversation_turn'] !== false;
 
-        if ($this->conversation !== null && $records_turn && !is_wp_error($result)) {
+		if ($this->conversation !== null && $records_turn && !is_wp_error($result) && '' !== trim((string) $result)) {
             $this->conversation->add_exchange($prompt, (string) $result);
         }
 
@@ -822,8 +828,7 @@ class AIPS_Generator {
 
         if (is_wp_error($result)) {
             $generation_success = false;
-            // Return a safe empty excerpt when excerpt generation fails
-            return '';
+            return $result;
         }
 
         $generation_success = true;
@@ -884,6 +889,21 @@ class AIPS_Generator {
      *                    'ai_variables' keys, or null to fall back.
      */
     private function generate_metadata_turn($context) {
+		if ($this->retry_runner && $this->component_retries_enabled && $this->use_metadata_turn()) {
+			$metadata_run = $this->run_component_with_retries(
+				'post_meta',
+				function () use ($context) { return $this->generate_metadata_turn_once($context); },
+				function ($result) { return is_array($result); }
+			);
+			if ($metadata_run['valid'] && is_array($metadata_run['result'])) { return $metadata_run['result']; }
+			if (is_wp_error($metadata_run['result']) && in_array($metadata_run['result']->get_error_code(), array('aips_generation_rate_limit_exceeded', 'aips_generation_reservation_busy', 'circuit_breaker_open', 'rate_limit_exceeded'), true)) { return $metadata_run['result']; }
+			return null;
+		}
+		return $this->generate_metadata_turn_once($context);
+	}
+
+	/** Perform one combined metadata request. */
+	private function generate_metadata_turn_once($context) {
         $image_prompt_template = '';
 
         if ($context->should_generate_featured_image() && $context->get_featured_image_source() === 'ai_prompt') {
@@ -962,7 +982,7 @@ class AIPS_Generator {
                 );
             }
 
-            return null;
+            return is_wp_error($result) ? $result : null;
         }
 
         $title   = isset($result['title']) ? trim((string) $result['title']) : '';
@@ -973,7 +993,7 @@ class AIPS_Generator {
         if ($title === '') {
             $this->logger->log('Combined metadata turn returned no title; falling back to separate requests.', 'warning');
 
-            return null;
+            return new WP_Error('metadata_title_empty', __('Combined metadata turn returned no title.', 'ai-post-scheduler'));
         }
 
         // The conversation must reflect what the model actually produced so any
@@ -1105,15 +1125,55 @@ class AIPS_Generator {
         return $this->strip_leading_title_block_from_content($content);
     }
 
+	/** Retry a post component request without retaining failed conversation turns. */
+	public function run_component_with_retries($component, callable $attempt, callable $valid, $reason = null) {
+		if (!$this->retry_runner || !$this->component_retries_enabled) {
+			$result = call_user_func($attempt);
+			return array('result' => $result, 'valid' => (bool) call_user_func($valid, $result), 'attempts' => 1, 'retries_used' => 0);
+		}
+		$snapshot = null;
+		return $this->retry_runner->execute(
+			$component,
+			function () use ($attempt, &$snapshot) {
+				$snapshot = $this->conversation !== null ? clone $this->conversation : null;
+				return call_user_func($attempt);
+			},
+			function ($candidate) use ($valid, &$snapshot) {
+				$is_valid = (bool) call_user_func($valid, $candidate);
+				if (!$is_valid && $this->conversation !== null && $snapshot !== null) {
+					$this->conversation = $snapshot;
+				}
+				return $is_valid;
+			},
+			$this->current_history,
+			$this->logger,
+			$reason
+		);
+	}
+
+	/** Return a failed generation result when component retry receives a hard gate rejection. */
+	private function generation_guard_error($error) {
+		if (!is_wp_error($error) || !in_array($error->get_error_code(), array('aips_generation_rate_limit_exceeded', 'aips_generation_reservation_busy', 'circuit_breaker_open', 'rate_limit_exceeded'), true)) {
+			return null;
+		}
+		return new WP_Error('aips_generation_component_rejected', $error->get_error_message(), array('cause_code' => $error->get_error_code()));
+	}
+
     /**
      * Execute the metadata resolution stage (combined turn + excerpt fallback + gated content image deficit recovery + slug telemetry).
      *
      * @param AIPS_Generation_Context $context Generation context.
      * @param string                  $content Generated post content.
-     * @return array
+     * @return array|WP_Error
      */
-    public function run_metadata_stage(AIPS_Generation_Context $context, string $content): array {
-        return $this->generate_and_resolve_metadata($context, $content);
+    public function run_metadata_stage(AIPS_Generation_Context $context, string $content, bool $enable_retries = true) {
+		$previous_retry_state = $this->component_retries_enabled;
+		$this->component_retries_enabled = $enable_retries;
+		try {
+			return $this->generate_and_resolve_metadata($context, $content);
+		} finally {
+			$this->component_retries_enabled = $previous_retry_state;
+		}
     }
 
     /**
@@ -1160,6 +1220,7 @@ class AIPS_Generator {
         }
 
         $excerpt = $this->generate_excerpt_from_context($title, $content, $context);
+        if (is_wp_error($excerpt)) { $excerpt = ''; }
         $slug    = '';
 
         if ($context->should_generate_slug()) {
@@ -1198,6 +1259,29 @@ class AIPS_Generator {
         string $content = '',
         ?string $precomputed_image_prompt = null
     ) {
+		if ($this->retry_runner && $context->should_generate_featured_image()) {
+			$source = $context->get_featured_image_source();
+			$retryable = ('ai_prompt' === $source && $this->ai_service->is_available())
+				|| ('unsplash' === $source && $this->image_service->has_unsplash_access_key());
+			if ($retryable) {
+				$image_service = $this->image_service;
+				$run = $this->run_component_with_retries(
+					'post_featured_image',
+					function () use ($context, $post_id, $title, &$component_success, $content, $precomputed_image_prompt, $image_service) {
+						$component_success = false;
+						$result = $this->set_featured_image_from_context($context, $post_id, $title, $component_success, $content, $precomputed_image_prompt);
+						return is_wp_error($result) ? $result : array('id' => $result, 'success' => $component_success);
+					},
+					function ($result) { return is_array($result) && !empty($result['success']) && !empty($result['id']); }
+				);
+				if (is_array($run['result'])) {
+					$component_success = !empty($run['result']['success']);
+					return $run['result']['id'];
+				}
+				$component_success = false;
+				return is_wp_error($run['result']) ? $run['result'] : null;
+			}
+		}
         return $this->set_featured_image_from_context(
             $context,
             $post_id,
@@ -1617,7 +1701,7 @@ class AIPS_Generator {
             );
         }
 
-        return $featured_image_id;
+		return is_wp_error($featured_image_result) ? $featured_image_result : $featured_image_id;
     }
 
     /**
@@ -1650,7 +1734,24 @@ class AIPS_Generator {
                 ? $precomputed_prompts[$order]
                 : (isset($precomputed_prompts[(string) $order]) ? $precomputed_prompts[(string) $order] : null);
 
-            $resolved = $this->resolve_post_image($img, $title, $context->get_topic(), $precomputed);
+            $retryable = ('ai_prompt' === $source && $this->ai_service->is_available())
+				|| ('unsplash' === $source && $this->image_service->has_unsplash_access_key());
+			if ($retryable && $this->retry_runner && $this->retry_runner->get_retry_limit('post_images') > 0) {
+				$image_run = $this->run_component_with_retries(
+					'post_images',
+					function () use ($img, $title, $context, $precomputed) { return $this->resolve_post_image($img, $title, $context->get_topic(), $precomputed); },
+					function ($result) { return is_array($result) && !empty($result['attachment_id']); },
+					function ($result) { return is_array($result) && !empty($result['error_code']) ? $result['error_code'] : 'content_image_failed'; }
+				);
+				$image_error = is_array($image_run['result']) && is_wp_error($image_run['result']['wp_error'] ?? null)
+					? $image_run['result']['wp_error']
+					: $image_run['result'];
+				$image_guard_error = $this->generation_guard_error($image_error);
+				if ($image_guard_error) { return array('error' => $image_guard_error); }
+				$resolved = is_array($image_run['result']) ? $image_run['result'] : array('attachment_id' => 0, 'image_url' => '', 'prompt' => '', 'error' => is_wp_error($image_run['result']) ? $image_run['result']->get_error_message() : 'Content image generation failed.');
+			} else {
+				$resolved = $this->resolve_post_image($img, $title, $context->get_topic(), $precomputed);
+			}
             $is_success = $resolved['attachment_id'] > 0;
             $all_succeeded = $all_succeeded && $is_success;
 
@@ -1736,6 +1837,8 @@ class AIPS_Generator {
 
         if (is_wp_error($result)) {
             $resolved['error'] = $result->get_error_message();
+            $resolved['error_code'] = $result->get_error_code();
+            $resolved['wp_error'] = $result;
             return $resolved;
         }
 
@@ -1925,10 +2028,28 @@ class AIPS_Generator {
 			$content_options['context'] = $content_context;
 		}
 
-		$content = $this->generate_content($content_prompt, $content_options, 'content');
 		$content_error = null;
+		if ($this->retry_runner) {
+			$content_run = $this->run_component_with_retries(
+				'post_content',
+				function () use ($content_prompt, $content_options, &$content_error) {
+					$result = $this->generate_content($content_prompt, $content_options, 'content');
+					if (is_wp_error($result)) { $content_error = $result; return $result; }
+					return $this->normalize_generated_content_for_wordpress($result);
+				},
+				function ($candidate) { return is_string($candidate) && '' !== trim($candidate) && !is_wp_error($candidate); }
+			);
+			$content = $content_run['result'];
+		} else {
+			$content = $this->generate_content($content_prompt, $content_options, 'content');
+		}
 
 		if (is_wp_error($content)) {
+			$guard_error = $this->generation_guard_error($content);
+			if ($guard_error) {
+				$this->end_conversation();
+				return $guard_error;
+			}
 			$content_error = $content;
 			$this->current_history->record_error($content->get_error_message(), array(
 				'component' => 'content',
@@ -2006,9 +2127,15 @@ class AIPS_Generator {
 	private function generate_and_resolve_metadata($context, $content) {
 		// A failed combined turn falls back to the established per-component requests.
 		$metadata = $this->use_metadata_turn() ? $this->generate_metadata_turn($context) : null;
+		if (is_wp_error($metadata)) {
+			$guard_error = $this->generation_guard_error($metadata);
+			return $guard_error ?: new WP_Error('aips_generation_metadata_rejected', $metadata->get_error_message(), array('cause_code' => $metadata->get_error_code()));
+		}
 
 		$title_result   = $this->resolve_generated_title($context, $content, $metadata);
+		if (is_wp_error($title_result)) { return $title_result; }
 		$excerpt_result = $this->resolve_generated_excerpt($title_result['title'], $content, $context, $metadata);
+		if (is_wp_error($excerpt_result)) { return $excerpt_result; }
 		$slug_result    = $this->resolve_generated_slug($title_result['title'], $content, $context, $metadata);
 
 		$resolved_image_prompt          = $metadata !== null ? $metadata['image_prompt'] : null;
@@ -2039,31 +2166,22 @@ class AIPS_Generator {
 			}
 
 			if (!empty($missing_indexes)) {
-				$recovered = array();
 				$builder   = $this->get_post_metadata_prompt_builder();
-
-				// When conversational generation is active, request missing prompts via a follow-up mini-turn.
-				if ($this->conversation !== null) {
-					$conv_prompt = $builder->build_conversational_recovery_prompt($missing_indexes, $configured_templates);
-					$recovered   = $this->execute_content_image_recovery($context, $missing_indexes, $conv_prompt, $this->conversation, 'conversational');
+				$recovery_run = $this->retry_runner
+					? $this->retry_runner->execute_deficit_recovery('post_images', $missing_indexes, function (array $still_missing, $attempt) use ($context, $builder, $configured_templates, $content, $title_result) {
+						if (1 === $attempt && $this->conversation !== null) {
+							$prompt = $builder->build_conversational_recovery_prompt($still_missing, $configured_templates);
+							return $this->execute_content_image_recovery($context, $still_missing, $prompt, $this->conversation, 'conversational');
+						}
+						$prompt = $builder->build_standalone_recovery_prompt($still_missing, $content, $title_result['title'], $configured_templates);
+						return $this->execute_content_image_recovery($context, $still_missing, $prompt, null, 'standalone');
+					}, $this->current_history, $this->logger)
+					: array('recovered' => array(), 'remaining' => $missing_indexes, 'retries_used' => 0);
+				if (is_wp_error($recovery_run['error'] ?? null)) {
+					$guard_error = $this->generation_guard_error($recovery_run['error']);
+					if ($guard_error) { return $guard_error; }
 				}
-
-				// Check which indexes remain unresolved.
-				$still_missing = array();
-				foreach ($missing_indexes as $idx) {
-					if (!isset($recovered[$idx])) {
-						$still_missing[] = $idx;
-					}
-				}
-
-				// Fall back to standalone prompt generation for unresolved indexes.
-				if (!empty($still_missing)) {
-					$standalone_prompt    = $builder->build_standalone_recovery_prompt($still_missing, $content, $title_result['title'], $configured_templates);
-					$standalone_recovered = $this->execute_content_image_recovery($context, $still_missing, $standalone_prompt, null, 'standalone');
-					foreach ($standalone_recovered as $k => $v) {
-						$recovered[$k] = $v;
-					}
-				}
+				$recovered = is_array($recovery_run['recovered']) ? $recovery_run['recovered'] : array();
 
 				foreach ($recovered as $idx => $prompt_str) {
 					$resolved_content_image_prompts[$idx] = $prompt_str;
@@ -2107,8 +2225,26 @@ class AIPS_Generator {
 			// The metadata turn already answered; do not spend another AI call if it left the slug blank.
 			$slug         = isset($metadata['slug']) ? sanitize_title((string) $metadata['slug']) : '';
 			$slug_success = ($slug !== '');
+			if ('' === $slug && $this->retry_runner && $this->retry_runner->get_retry_limit('post_slug') > 0) {
+				$slug_run = $this->run_component_with_retries(
+					'post_slug',
+					function () use ($context, $content, $title, &$slug_success) { $slug_success = false; return $this->generate_slug_from_context($context, $content, $title, array(), $slug_success); },
+					function ($candidate) use (&$slug_success) { return $slug_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); }
+				);
+				$slug = $slug_run['result'];
+				$slug_guard_error = $this->generation_guard_error($slug);
+				if ($slug_guard_error) { return $slug_guard_error; }
+				$slug_success = (bool) $slug_run['valid'];
+			}
 		} else {
-			$slug = $this->generate_slug_from_context($context, $content, $title, array(), $slug_success);
+			$slug_run = $this->run_component_with_retries(
+				'post_slug',
+				function () use ($context, $content, $title, &$slug_success) { $slug_success = false; return $this->generate_slug_from_context($context, $content, $title, array(), $slug_success); },
+				function ($candidate) use (&$slug_success) { return $slug_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); }
+			);
+			$slug = $slug_run['result'];
+			$slug_guard_error = $this->generation_guard_error($slug);
+			if ($slug_guard_error) { return $slug_guard_error; }
 			if (is_wp_error($slug)) {
 				$slug         = '';
 				$slug_success = false;
@@ -2175,7 +2311,7 @@ class AIPS_Generator {
 	 * @param string                    $stage           Recovery stage ('conversational' or 'standalone').
 	 * @return array<int,string> Recovered prompts indexed by integer placeholder index.
 	 */
-	private function execute_content_image_recovery($context, array $missing_indexes, string $prompt, ?AIPS_AI_Conversation $conversation = null, string $stage = 'conversational'): array {
+	private function execute_content_image_recovery($context, array $missing_indexes, string $prompt, ?AIPS_AI_Conversation $conversation = null, string $stage = 'conversational') {
 		if (empty($missing_indexes)) {
 			return array();
 		}
@@ -2216,7 +2352,7 @@ class AIPS_Generator {
 				);
 			}
 
-			return array();
+			return is_wp_error($result) ? $result : array();
 		}
 
 		if ($conversation !== null) {
@@ -2306,7 +2442,14 @@ class AIPS_Generator {
 			$title = $metadata['title'];
 		} else {
 			$ai_variables = $this->resolve_ai_variables_from_context($context, $content);
-			$title        = $this->generate_title_from_context($context, $content, $ai_variables);
+			$title_run = $this->run_component_with_retries(
+				'post_title',
+				function () use ($context, $content, $ai_variables) { return $this->generate_title_from_context($context, $content, $ai_variables); },
+				function ($candidate) { return !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate) && !(strpos($candidate, '{{') !== false && strpos($candidate, '}}') !== false); }
+			);
+			$title = $title_run['result'];
+			$title_guard_error = $this->generation_guard_error($title);
+			if ($title_guard_error) { return $title_guard_error; }
 		}
 
 		if ($this->current_history) {
@@ -2338,7 +2481,7 @@ class AIPS_Generator {
 			}
 		}
 
-		$title_success = !is_wp_error($title) && !$has_unresolved_placeholders;
+		$title_success = (!isset($title_run) || !empty($title_run['valid'])) && !is_wp_error($title) && is_string($title) && '' !== trim($title) && !$has_unresolved_placeholders;
 
 		if (!$title_success) {
 			$base_title = __('AIPS Generated Post', 'ai-post-scheduler');
@@ -2399,11 +2542,19 @@ class AIPS_Generator {
 						array('component' => 'excerpt')
 					);
 				}
-				$excerpt = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+				$excerpt_run = $this->run_component_with_retries('post_excerpt', function () use ($title, $content, $context, &$excerpt_success) { $excerpt_success = false; return $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success); }, function ($candidate) use (&$excerpt_success) { return $excerpt_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); });
+				$excerpt_guard_error = $this->generation_guard_error($excerpt_run['result']);
+				if ($excerpt_guard_error) { return $excerpt_guard_error; }
+				$excerpt = is_wp_error($excerpt_run['result']) ? '' : $excerpt_run['result'];
+				$excerpt_success = (bool) $excerpt_run['valid'];
 			}
 		} else {
 			$excerpt_success = false;
-			$excerpt         = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+			$excerpt_run = $this->run_component_with_retries('post_excerpt', function () use ($title, $content, $context, &$excerpt_success) { $excerpt_success = false; return $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success); }, function ($candidate) use (&$excerpt_success) { return $excerpt_success && !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate); });
+			$excerpt_guard_error = $this->generation_guard_error($excerpt_run['result']);
+			if ($excerpt_guard_error) { return $excerpt_guard_error; }
+			$excerpt = is_wp_error($excerpt_run['result']) ? '' : $excerpt_run['result'];
+			$excerpt_success = (bool) $excerpt_run['valid'];
 		}
 
 		return array(

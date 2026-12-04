@@ -154,6 +154,9 @@ class AIPS_Featured_Image_Post_Component extends AIPS_Abstract_Post_Component {
 			$content,
 			$precomputed_prompt
 		);
+		if (is_wp_error($attachment_id)) {
+			return $attachment_id;
+		}
 
 		return array(
 			'attachment_id' => $attachment_id ? absint($attachment_id) : 0,

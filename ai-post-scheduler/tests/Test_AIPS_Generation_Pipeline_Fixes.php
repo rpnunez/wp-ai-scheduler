@@ -72,6 +72,33 @@ class Test_AIPS_Generation_Pipeline_Fixes extends WP_UnitTestCase {
 		$this->assertTrue($result->is_failure());
 	}
 
+	public function test_generation_quota_rejection_stops_before_component_generation() {
+		$generation_count = wp_count_posts('post');
+		$before_posts = $generation_count && isset($generation_count->publish) ? (int) $generation_count->publish + (int) $generation_count->draft + (int) $generation_count->pending + (int) $generation_count->private : 0;
+		$limiter = new class() {
+			public function check_pre_generate($result, $context = null) { return new WP_Error('aips_generation_rate_limit_exceeded', 'Ceiling reached.'); }
+			public function release_generation_slot() {}
+		};
+		add_filter('aips_pre_generate_post', array($limiter, 'check_pre_generate'), 10, 2);
+
+		$context = $this->make_template_context();
+		$generator = $this->getMockBuilder(AIPS_Generator::class)->disableOriginalConstructor()->onlyMethods(array('set_history_container', 'open_conversation_session', 'run_content_stage', 'close_conversation_session'))->getMock();
+		$generator->expects($this->never())->method('run_content_stage');
+		$history = new class() { public function with_session($context) { return $this; } public function get_id() { return 0; } public function record() {} };
+		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
+		$history_service->method('create')->willReturn($history);
+		$registry = new AIPS_Generation_Component_Registry();
+		$strategy = new AIPS_Post_Generation_Strategy($registry, $generator, $this->createMock(AIPS_Post_Manager::class), $history_service, $this->createMock(AIPS_Logger_Interface::class));
+		$result = (new AIPS_Generation_Pipeline($strategy, $registry))->execute($context);
+
+		$this->assertTrue($result->is_failure());
+		$this->assertSame('aips_generation_rate_limit_exceeded', $strategy->get_last_error()->get_error_code());
+		$after_count = wp_count_posts('post');
+		$after_posts = $after_count && isset($after_count->publish) ? (int) $after_count->publish + (int) $after_count->draft + (int) $after_count->pending + (int) $after_count->private : 0;
+		$this->assertSame($before_posts, $after_posts, 'A quota rejection must stop before persisting a post.');
+		remove_filter('aips_pre_generate_post', array($limiter, 'check_pre_generate'), 10);
+	}
+
 	/**
 	 * The deprecated generate_excerpt() delegates to a non-deprecated public
 	 * primitive generate_excerpt_text() that the excerpt component calls directly.
