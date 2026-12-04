@@ -890,4 +890,58 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 			}
 		}
 	}
+
+	/**
+	 * Test handle_job_slice re-reads payload before completing when the loaded job is exhausted.
+	 */
+	public function test_handle_job_slice_rereads_payload_before_complete() {
+		update_option( 'aips_embeddings_scope', 'all' );
+		update_option( 'aips_indexer_batch_size', 1 );
+
+		$post1 = wp_insert_post( array( 'post_title' => 'Alpha 1', 'post_content' => 'Alpha 1', 'post_status' => 'publish', 'post_type' => 'post' ) );
+		$post2 = wp_insert_post( array( 'post_title' => 'Alpha 2', 'post_content' => 'Alpha 2', 'post_status' => 'publish', 'post_type' => 'post' ) );
+		$post3 = wp_insert_post( array( 'post_title' => 'Alpha 3', 'post_content' => 'Alpha 3', 'post_status' => 'publish', 'post_type' => 'post' ) );
+
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = $container->get_job_manager();
+
+		$mock_ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
+		$mock_ai_service->method( 'generate_embedding' )->willReturn( array( 1.0, 0.0 ) );
+
+		$indexer = new AIPS_Content_Indexer_Service(
+			$this->embeddings_repo,
+			$this->relationships_repo,
+			new AIPS_Embeddings_Service( $mock_ai_service, new AIPS_Logger() ),
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			$job_repo,
+			$job_manager
+		);
+
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_jobs' );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+
+		$indexer->enqueue_posts_for_indexing( array( $post1 ) );
+		$open   = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$job_id = $open[0]->get_job_id();
+		$job_repo->update( $job_id, array( 'cursor_id' => 1 ) );
+
+		$stale = $job_repo->find( $job_id );
+		$this->assertSame( 1, $stale->get_cursor_id() );
+		$this->assertCount( 1, $stale->get_payload()['items'] );
+
+		$indexer->enqueue_posts_for_indexing( array( $post2, $post3 ) );
+
+		$result = $indexer->handle_job_slice( new AIPS_Job_Context( $stale ) );
+
+		$this->assertFalse( $result->is_complete() );
+		$this->assertSame( 1, $result->get_processed_count() );
+		$this->assertSame( 2, $result->get_next_cursor() );
+	}
 }

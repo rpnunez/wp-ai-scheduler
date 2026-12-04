@@ -1241,7 +1241,12 @@ class AIPS_Content_Indexer_Service {
 		$items   = isset($payload['items']) && is_array($payload['items']) ? array_values($payload['items']) : array();
 
 		if ($cursor >= count($items)) {
-			return AIPS_Job_Slice_Result::complete();
+			$latest       = $this->get_job_repo()->find($context->get_job_id());
+			$latest_items = ($latest && isset($latest->get_payload()['items']) && is_array($latest->get_payload()['items'])) ? array_values($latest->get_payload()['items']) : $items;
+			if ($cursor >= count($latest_items)) {
+				return AIPS_Job_Slice_Result::complete();
+			}
+			$items = $latest_items;
 		}
 
 		$batch_size  = max(1, min(50, (int) $this->config->get_option('aips_indexer_batch_size', 10)));
