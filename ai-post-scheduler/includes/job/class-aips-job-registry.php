@@ -31,6 +31,8 @@ class AIPS_Job_Registry {
 	const TYPE_RELATIONSHIPS_RECOMPUTE  = 'relationships_recompute';
 	const TYPE_SCHEDULE_POST_GENERATION = 'schedule_post_generation';
 	const TYPE_SCHEDULE_BATCH_SLICE     = 'schedule_batch_slice';
+	const TYPE_AFFILIATE_LINKS_SCAN     = 'affiliate_links_scan';
+	const TYPE_AFFILIATE_URL_REPLACE    = 'affiliate_url_replace';
 
 	/**
 	 * Default job tick hook name.
@@ -135,6 +137,24 @@ class AIPS_Job_Registry {
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 10,
 				'handler'           => 'AIPS_Relationships_Recompute_Service',
+			),
+			self::TYPE_AFFILIATE_LINKS_SCAN     => array(
+				'label'             => __( 'Retroactive Affiliate Scan', 'ai-post-scheduler' ),
+				'hook'              => self::DEFAULT_TICK_HOOK,
+				'group'             => self::GROUP_DEFAULT,
+				'max_retries'       => 3,
+				'retry_backoff_sec' => 60,
+				'batch_size'        => 15,
+				'handler'           => 'AIPS_Affiliate_Scan_Process',
+			),
+			self::TYPE_AFFILIATE_URL_REPLACE    => array(
+				'label'             => __( 'Affiliate URL Replacement', 'ai-post-scheduler' ),
+				'hook'              => self::DEFAULT_TICK_HOOK,
+				'group'             => self::GROUP_DEFAULT,
+				'max_retries'       => 3,
+				'retry_backoff_sec' => 60,
+				'batch_size'        => 20,
+				'handler'           => 'AIPS_Affiliate_Url_Replace_Process',
 			),
 		);
 
