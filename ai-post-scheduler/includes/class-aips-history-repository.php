@@ -2420,7 +2420,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @return int Rows affected.
      */
     private function finish_bulk_status_update($updated) {
-        if ($updated === false || $updated < 1) {
+        if ($updated === false) {
+            return false;
+        }
+        if ($updated < 1) {
             return 0;
         }
 
