@@ -34,10 +34,10 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		parent::tearDown();
 	}
 
-	public function test_snapshots_cover_all_six_processes() {
+	public function test_snapshots_cover_all_eight_processes() {
 		$snapshots = $this->controller->get_snapshots();
 
-		$this->assertCount( 6, $snapshots );
+		$this->assertCount( 8, $snapshots );
 		$keys = wp_list_pluck( $snapshots, 'key' );
 
 		$this->assertContains( 'internal_links_indexing', $keys );
@@ -46,6 +46,54 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertContains( 'relationships_recompute', $keys );
 		$this->assertContains( 'author_topic_embeddings', $keys );
 		$this->assertContains( 'bulk_generation', $keys );
+		$this->assertContains( AIPS_Affiliate_Scan_Process::KEY, $keys );
+		$this->assertContains( AIPS_Affiliate_Url_Replace_Process::KEY, $keys );
+	}
+
+	public function test_affiliate_process_snapshots_cover_idle_running_paused_and_recent_runs() {
+		$scan_key     = AIPS_Affiliate_Scan_Process::KEY;
+		$replace_key  = AIPS_Affiliate_Url_Replace_Process::KEY;
+		$scan_type    = AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN;
+		$replace_type = AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE;
+
+		$idle_scan = $this->controller->get_snapshot( $scan_key );
+		$this->assertSame( 'idle', $idle_scan['status'] );
+		$this->assertFalse( $idle_scan['can_start'] );
+
+		$scan_job_id = $this->job_manager->dispatch( $scan_type, array(), array( 'total' => 12 ) );
+		$running     = $this->controller->get_snapshot( $scan_key );
+		$this->assertSame( 'running', $running['status'] );
+		$this->assertSame( 12, $running['total'] );
+		$this->assertSame( $scan_job_id, $running['run_id'] );
+		$this->assertFalse( $running['can_pause'] );
+		$this->assertFalse( $running['can_cancel'] );
+
+		$this->assertTrue( $this->job_manager->pause( $scan_job_id ) );
+		$paused = $this->controller->get_snapshot( $scan_key );
+		$this->assertSame( 'paused', $paused['status'] );
+
+		$replace_record = $this->job_manager->dispatch_sync(
+			$replace_type,
+			array( 'old_url' => 'https://example.com/old', 'new_url' => 'https://example.com/new' ),
+			array( 'total' => 4 )
+		);
+		$replace = $this->controller->get_snapshot( $replace_key );
+		$this->assertSame( 'idle', $replace['status'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $replace['last_status'] );
+		$this->assertSame( $replace_record->get_status(), $replace['last_status'] );
+		$this->assertGreaterThan( 0, $replace['last_finished_at'] );
+	}
+
+	public function test_affiliate_snapshots_are_available_in_summary_and_heartbeat() {
+		$summary = $this->controller->get_summary();
+		$keys    = wp_list_pluck( $summary, 'key' );
+		$this->assertContains( AIPS_Affiliate_Scan_Process::KEY, $keys );
+		$this->assertContains( AIPS_Affiliate_Url_Replace_Process::KEY, $keys );
+
+		$payload = $this->controller->get_heartbeat_payload();
+		$keys    = wp_list_pluck( $payload['processes'], 'key' );
+		$this->assertContains( AIPS_Affiliate_Scan_Process::KEY, $keys );
+		$this->assertContains( AIPS_Affiliate_Url_Replace_Process::KEY, $keys );
 	}
 
 	public function test_filter_active_and_status_labels() {

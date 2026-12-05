@@ -264,6 +264,20 @@ class AIPS_Background_Processes_Controller {
 			case AIPS_Relationships_Recompute_Service::KEY:
 				return $this->get_relationships_recompute_snapshot();
 
+			case AIPS_Affiliate_Scan_Process::KEY:
+				return $this->get_job_snapshot_by_key(
+					AIPS_Affiliate_Scan_Process::KEY,
+					AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+					__( 'Affiliate Links Scan', 'ai-post-scheduler' )
+				);
+
+			case AIPS_Affiliate_Url_Replace_Process::KEY:
+				return $this->get_job_snapshot_by_key(
+					AIPS_Affiliate_Url_Replace_Process::KEY,
+					AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+					__( 'Affiliate URL Replace', 'ai-post-scheduler' )
+				);
+
 			case 'link_index_scan':
 				return $this->get_link_index_scan_snapshot();
 
@@ -273,15 +287,63 @@ class AIPS_Background_Processes_Controller {
 			case 'bulk_generation':
 				return $this->get_bulk_generation_snapshot();
 
-			case AIPS_Affiliate_Scan_Process::KEY:
-				return $this->get_job_snapshot_by_key( AIPS_Affiliate_Scan_Process::KEY, AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN, __( 'Affiliate Links Scan', 'ai-post-scheduler' ) );
-
-			case AIPS_Affiliate_Url_Replace_Process::KEY:
-				return $this->get_job_snapshot_by_key( AIPS_Affiliate_Url_Replace_Process::KEY, AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE, __( 'Affiliate URL Replace', 'ai-post-scheduler' ) );
-
 			default:
 				return $this->make_snapshot( array( 'key' => $key, 'status' => self::STATUS_IDLE ) );
 		}
+	}
+
+	/**
+	 * Snapshot a registered job type that is managed outside this controller.
+	 *
+	 * @param string $key      Process key.
+	 * @param string $job_type Registered job type.
+	 * @param string $label    Display label.
+	 * @return array
+	 */
+	private function get_job_snapshot_by_key( string $key, string $job_type, string $label ): array {
+		$active_jobs = $this->job_repo->get_active_jobs( $job_type );
+		$job         = ! empty( $active_jobs ) ? $active_jobs[0] : null;
+
+		if ( ! $job ) {
+			$paused = $this->job_repo->query( array(
+				'job_type' => $job_type,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			), 1 );
+			$job = ! empty( $paused ) ? $paused[0] : null;
+		}
+
+		if ( $job ) {
+			return $this->make_snapshot( array(
+				'key'         => $key,
+				'label'       => $label,
+				'status'      => $job->is_paused() ? 'paused' : 'running',
+				'uses_ai'     => false,
+				'processed'   => $job->get_processed(),
+				'total'       => $job->get_total(),
+				'failed'      => $job->get_failed(),
+				'started_at'  => $job->get_created_at(),
+				'updated_at'  => $job->get_updated_at(),
+				'next_run_at' => $job->get_next_run_at(),
+				'run_id'      => $job->get_job_id(),
+				'can_start'   => false,
+				'can_pause'   => false,
+				'can_resume'  => false,
+				'can_cancel'  => false,
+			) );
+		}
+
+		$recent   = $this->job_repo->query( array( 'job_type' => $job_type ), 1 );
+		$last_job = ! empty( $recent ) ? $recent[0] : null;
+
+		return $this->make_snapshot( array(
+			'key'              => $key,
+			'label'            => $label,
+			'status'           => self::STATUS_IDLE,
+			'uses_ai'          => false,
+			'can_start'        => false,
+			'last_status'      => $last_job ? $last_job->get_status() : '',
+			'last_finished_at' => $last_job ? $last_job->get_finished_at() : 0,
+		) );
 	}
 
 	/**
