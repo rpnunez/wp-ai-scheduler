@@ -1490,3 +1490,16 @@ This refactoring resolves the "unexpected title prompts" issue by eliminating du
 * `AIPS_History` reduced from 2,360+ lines to 877 lines; `AIPS_History_Repository` reduced from 3,225+ lines to 2,773 lines.
 * Zero breaking changes to `AIPS_History_Repository_Interface` or `AIPS_History` public/static APIs.
 * Trade-off: Added two new autoloaded classes (`class-aips-history-error-repository.php` and `class-aips-history-modal-builder.php`). Further decomposition of `AIPS_History_Repository` analytics/stats methods remains a clean follow-up.
+
+
+## 2026-12-05 - Extract History Analytics Repository & History Renderer
+
+**Context:** Following the Matrix Review of the History subsystem, `AIPS_History_Repository` (2,773 lines) still mixed core CRUD/lifecycle persistence with 16 analytics/stats/trend/activity-feed queries, and `AIPS_History` (877 lines) still mixed 8 AJAX controller endpoints with HTML rendering and contiguous-item grouping.
+
+**Decision:**
+* Extracted `AIPS_History_Analytics_Repository` (`ai-post-scheduler/includes/class-aips-history-analytics-repository.php`) to own stats, trends, template/schedule aggregations, stress-test run queries, and activity feed queries. `AIPS_History_Repository` lazy-loads and delegates to this collaborator.
+* Extracted `AIPS_History_Renderer` (`ai-post-scheduler/includes/class-aips-history-renderer.php`) to own table row rendering, timeline rendering, pagination rendering, and contiguous-item grouping. `AIPS_History` lazy-loads and delegates to this collaborator.
+
+**Consequence:**
+* Clearer separation between controller (`AIPS_History`), renderer (`AIPS_History_Renderer`), modal builder (`AIPS_History_Modal_Builder`), core repository (`AIPS_History_Repository`), analytics repository (`AIPS_History_Analytics_Repository`), and error repository (`AIPS_History_Error_Repository`).
+* Zero breaking changes to any existing public/static APIs.
