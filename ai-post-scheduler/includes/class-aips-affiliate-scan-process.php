@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class AIPS_Affiliate_Scan_Process extends AIPS_Managed_Background_Process {
+class AIPS_Affiliate_Scan_Process {
 
 	const KEY = 'affiliate_links_scan';
 
@@ -33,12 +33,10 @@ class AIPS_Affiliate_Scan_Process extends AIPS_Managed_Background_Process {
 	private $wpdb;
 
 	public function __construct(
-		?AIPS_Background_Process_Repository $repository = null,
 		?AIPS_Affiliate_Links_Repository $repo = null,
 		?AIPS_Affiliate_Link_Suggestions_Repository $suggestions_repo = null
 	) {
 		global $wpdb;
-		parent::__construct($repository);
 		$this->repo             = $repo ?: new AIPS_Affiliate_Links_Repository();
 		$this->suggestions_repo = $suggestions_repo ?: new AIPS_Affiliate_Link_Suggestions_Repository();
 		$this->wpdb             = $wpdb;
@@ -60,21 +58,16 @@ class AIPS_Affiliate_Scan_Process extends AIPS_Managed_Background_Process {
 		return false;
 	}
 
-	protected function get_batch_size(): int {
-		return 15;
-	}
-
-	protected function get_delay(): int {
-		return 4;
-	}
-
-	protected function count_remaining(): int {
+	public function count_remaining(): int {
 		return (int) $this->wpdb->get_var(
 			"SELECT COUNT(ID) FROM {$this->wpdb->posts} WHERE post_status = 'publish' AND post_type = 'post'"
 		);
 	}
 
-	protected function process_slice(int $cursor, int $limit, array $options): array {
+	public function handle_job_slice(AIPS_Job_Context $context): AIPS_Job_Slice_Result {
+		$cursor = (int) $context->get_record()->get_cursor();
+		$limit  = max(1, $context->get_batch_size());
+
 		$posts = $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				"SELECT ID, post_title, post_content, post_date
@@ -90,12 +83,10 @@ class AIPS_Affiliate_Scan_Process extends AIPS_Managed_Background_Process {
 		);
 
 		if (empty($posts)) {
-			return array(
-				'processed' => 0,
-				'failed'    => 0,
-				'cursor'    => $cursor,
-				'done'      => true,
-				'message'   => __('Retroactive scan complete.', 'ai-post-scheduler'),
+			return AIPS_Job_Slice_Result::complete(
+				0,
+				0,
+				array('message' => __('Retroactive scan complete.', 'ai-post-scheduler'))
 			);
 		}
 
@@ -104,12 +95,10 @@ class AIPS_Affiliate_Scan_Process extends AIPS_Managed_Background_Process {
 		$all_offers  = $this->repo->get_all(true);
 
 		if (empty($all_offers)) {
-			return array(
-				'processed' => 0,
-				'failed'    => 0,
-				'cursor'    => $cursor,
-				'done'      => true,
-				'message'   => __('No enabled affiliate link mappings found to match against.', 'ai-post-scheduler'),
+			return AIPS_Job_Slice_Result::complete(
+				0,
+				0,
+				array('message' => __('No enabled affiliate link mappings found to match against.', 'ai-post-scheduler'))
 			);
 		}
 
@@ -168,14 +157,15 @@ class AIPS_Affiliate_Scan_Process extends AIPS_Managed_Background_Process {
 			}
 		}
 
-		$done = count($posts) < $limit;
-
-		return array(
-			'processed' => $processed,
-			'failed'    => 0,
-			'cursor'    => $new_cursor,
-			'done'      => $done,
-			'message'   => sprintf(__('Scanned %d posts; found %d new suggestions.', 'ai-post-scheduler'), count($posts), $processed),
+		$done   = count($posts) < $limit;
+		$result = new AIPS_Job_Slice_Result(
+			$processed,
+			0,
+			$new_cursor,
+			$done,
+			array('message' => sprintf(__('Scanned %d posts; found %d new suggestions.', 'ai-post-scheduler'), count($posts), $processed))
 		);
+
+		return $done ? $result : $result->with_retry_delay(4);
 	}
 }

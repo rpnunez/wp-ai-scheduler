@@ -365,12 +365,32 @@ class AIPS_Affiliate_Links_Controller {
 	public function ajax_scan_start() {
 		$this->verify_request();
 
-		$manager = AIPS_Background_Process_Manager::get_instance();
-		$started = $manager->start_process( 'affiliate_links_scan' );
-		if ( is_wp_error( $started ) ) {
-			AIPS_Ajax_Response::error( array( 'message' => $started->get_error_message() ) );
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = $container->get_job_manager();
+
+		$active_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN );
+		if ( ! empty( $active_jobs ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'A retroactive affiliate scan is already in progress or paused.', 'ai-post-scheduler' ) ) );
 		}
-		AIPS_Ajax_Response::success( array( 'message' => __( 'Retroactive affiliate scan started in the background.', 'ai-post-scheduler' ) ) );
+
+		$total = ( new AIPS_Affiliate_Scan_Process() )->count_remaining();
+
+		try {
+			$job_id = $job_manager->dispatch(
+				AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+				array(),
+				array( 'total' => $total )
+			);
+		} catch ( Throwable $e ) {
+			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );
+		}
+
+		AIPS_Ajax_Response::success( array(
+			'job_id'  => $job_id,
+			'total'   => $total,
+			'message' => __( 'Retroactive affiliate scan started in the background.', 'ai-post-scheduler' ),
+		) );
 	}
 
 	/**
@@ -386,17 +406,27 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Both Old URL and New URL are required.', 'ai-post-scheduler' ) ) );
 		}
 
-		$manager = AIPS_Background_Process_Manager::get_instance();
-		$started = $manager->start_process( 'affiliate_url_replace', array(
-			'old_url' => $old_url,
-			'new_url' => $new_url,
-		) );
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+		$total       = ( new AIPS_Affiliate_Url_Replace_Process() )->count_remaining( $old_url );
 
-		if ( is_wp_error( $started ) ) {
-			AIPS_Ajax_Response::error( array( 'message' => $started->get_error_message() ) );
+		try {
+			$job_id = $job_manager->dispatch(
+				AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+				array(
+					'old_url' => $old_url,
+					'new_url' => $new_url,
+				),
+				array( 'total' => $total )
+			);
+		} catch ( Throwable $e ) {
+			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );
 		}
 
-		AIPS_Ajax_Response::success( array( 'message' => __( 'Affiliate URL mass-update job started in the background.', 'ai-post-scheduler' ) ) );
+		AIPS_Ajax_Response::success( array(
+			'job_id'  => $job_id,
+			'total'   => $total,
+			'message' => __( 'Affiliate URL mass-update job started in the background.', 'ai-post-scheduler' ),
+		) );
 	}
 
 	// -------------------------------------------------------------------------

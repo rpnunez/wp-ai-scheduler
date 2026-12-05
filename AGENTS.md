@@ -5,7 +5,7 @@
 - Project: WordPress plugin for scheduling and generating AI-written posts through Meow Apps AI Engine.
 - Plugin app root: `ai-post-scheduler/`; run Composer, PHPUnit, and plugin scripts from that directory.
 - Bootstrap/version source: `ai-post-scheduler/ai-post-scheduler.php`.
-- Current plugin version: **3.7.20** (`Version:` header and `AIPS_VERSION`).
+- Current plugin version: **3.8.1** (`Version:` header and `AIPS_VERSION`).
 - Runtime targets: PHP 8.2+ and WordPress 5.8+.
 
 ## Key paths
@@ -14,7 +14,7 @@
 - Admin assets: `ai-post-scheduler/assets/`.
 - Tests: `ai-post-scheduler/tests/`.
 - Changelog: `ai-post-scheduler/CHANGELOG.md`.
-- Deeper docs: [README.md](README.md), [docs/DEVELOPMENT_GUIDELINES.md](docs/DEVELOPMENT_GUIDELINES.md), [docs/AI_AGENT_REFERENCE.md](docs/AI_AGENT_REFERENCE.md), [docs/FEATURE_LIST.md](docs/FEATURE_LIST.md), [docs/HOOKS.md](docs/HOOKS.md), [docs/MIGRATIONS.md](docs/MIGRATIONS.md), [docs/SETUP.md](docs/SETUP.md).
+- Deeper docs: [README.md](README.md), [docs/DEVELOPMENT_GUIDELINES.md](docs/DEVELOPMENT_GUIDELINES.md), [docs/AI_AGENT_REFERENCE.md](docs/AI_AGENT_REFERENCE.md), [docs/FEATURE_LIST.md](docs/FEATURE_LIST.md), [docs/HOOKS.md](docs/HOOKS.md), [docs/MIGRATIONS.md](docs/MIGRATIONS.md), [docs/SETUP.md](docs/SETUP.md), [docs/ATLAS_REFACTOR.md](docs/ATLAS_REFACTOR.md) (Atlas operator handbook; run procedure is `.agents/skills/atlas-refactor/SKILL.md`).
 
 ## Coding conventions
 - Use `AIPS_`-prefixed, underscore-separated PHP class names.
@@ -53,9 +53,13 @@
 - **The one way to run tests** is defined in `TESTING.md` ("Agent test protocol"); follow it exactly: `make test-session ARGS="tests/Test_A.php tests/Test_B.php"` (all files in ONE invocation; it stops the containers it started when done). Do not call `scripts/run-docker-test.sh` or `bash.exe -lc` directly, do not loop/chain runs with `&&`/`;`, do not pipe output through `grep`/`head`/`tail`, and do not run `./start-dev.sh` just to test (first-time provisioning only; `AIPS_SKIP_API_KEY_CHECK=1` if no key). Install dev dependencies once with `make composer-install`. Coverage: `make test-coverage` (HTML in `ai-post-scheduler/coverage/`; let it finish). `--fresh` resets the `wp_tests` database.
 - **Clean up after yourself.** If you started the Docker stack, stop it when finished (`make test-session` does this; otherwise `make stop`). If it was already running, leave it. Never use `make down`, `down -v`, `make clean`/`prune` to clean up. Delete scratch/coverage files you created, and state in your final response what you started and stopped.
 - `make test` runs PHPUnit inside the `web` container against a separate `wp_tests` database; it needs no host PHP. Host-side `composer test` / `make test-ci` are for CI parity only; set `AIPS_WP_TEST_SKIP_DB_CREATE=true` if DB creation is unavailable there.
-- Need data from a database (dev or production) to diagnose a bug? Do not hand-roll `docker exec` SQL or ask the user to paste queries into phpMyAdmin: write the queries to `.artifacts/sql-queries/*.sql` and follow `.claude/skills/sql-batch/SKILL.md` (`make sql-batch QUERIES=...`; read-only, secrets redacted, results in `.artifacts/sql-results/`).
+- Need data from a database (dev or production) to diagnose a bug? Do not hand-roll `docker exec` SQL or ask the user to paste queries into phpMyAdmin: write the queries to `.artifacts/sql-queries/*.sql` and follow `.agents/skills/sql-batch/SKILL.md` (`make sql-batch QUERIES=...`; read-only, secrets redacted, results in `.artifacts/sql-results/`).
 - Each `./start-dev.sh` run logs to `.artifacts/start-dev-*.log` (gitignored); check the newest one when the environment misbehaves. Never print or commit API keys from `.env`.
 
 ## Documentation ownership
 - Keep this file concise (about 40–60 lines) and high-level.
 - Put long subsystem inventories, cron hook lists, table catalogs, and workflow details in `docs/AI_AGENT_REFERENCE.md` or `docs/DEVELOPMENT_GUIDELINES.md`.
+
+## End-to-end feature delivery
+- For a request that explicitly invokes `$feature-to-pr`, follow `.agents/skills/feature-to-pr/SKILL.md` from branch setup through the final PR update. Ordinary coding requests do not automatically authorize the full PR workflow.
+- Keep project standards here and in `TESTING.md`; keep the delivery sequence in the skill. The user's explicit constraints for a task take precedence.

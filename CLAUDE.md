@@ -12,23 +12,29 @@ Project-scoped subagents live in `.claude/agents/` and are auto-delegated by Cla
 
 | Subagent | When to use |
 |---|---|
-| `qa-reviewer` | Test planning, bug hunting, edge-case analysis, implementation verification |
-| `ajax-controller-reviewer` | Reviewing nonce/capability/sanitization compliance in AJAX controllers |
-| `db-migration-reviewer` | Reviewing schema changes against `AIPS_DB_Manager`/`AIPS_DB_Migrations` patterns |
-| `batch-job-reviewer` | Reviewing bulk batch processor strategies, cron slicing, and job store state |
-| `l10n-reviewer` | Reviewing text domain usage, i18n string escaping, language stores, and templates |
+| `qa-reviewer` | Read-only acceptance-criteria, test-quality, edge-case, and verification review for PR Xray |
+| `ajax-controller-reviewer` | Reviewing complete AJAX action paths, authorization, typed input, responses, and denied paths |
+| `db-migration-reviewer` | Reviewing schema, migrations, persistence, queries, upgrade safety, and data preservation |
+| `background-job-reviewer` | Reviewing cron, batch, managed background processes, lifecycle state, idempotency, and cleanup |
+| `l10n-reviewer` | Reviewing translation APIs, placeholders, plurals, language stores, and output-context escaping |
 | `feature-slicer` | Breaking a feature request into independently testable, mergeable slices |
-| `generation-pipeline-reviewer` | Reviewing changes to generation context, prompt builders, or resilience flows |
-| `pr-triage` | Overlap detection, risk classification, and review readiness for pull requests |
+| `generation-pipeline-reviewer` | Reviewing generation semantics across contexts, prompts, providers, entry points, and recovery |
+| `bootstrap-dependency-reviewer` | Reviewing autoloading, boot contexts, container bindings, class moves, and optional dependencies |
+| `pr-portfolio-analyst` | Ranking multiple PRs by readiness, overlap, blockers, risk, and merge order |
+| `pr-xray-coordinator` | Resolving one PR's intent, commits, risk, reviewer routing, and coverage ownership |
+| `pr-xray-adjudicator` | Validating and consolidating PR Xray evidence and assigning the final verdict |
+| `pr-xray-report-assembler` | Writing PR Xray reports and creating a validated downloadable ZIP |
 
 Skills (step-by-step implementation guides) live in `.claude/skills/`:
-`ajax-controller-changes`, `db-changes`, `feature-slicing`, `generation-changes`, `pr-triage`, `admin-ui-changes`, `batch-job-changes`, `sql-batch` (read-only SQL diagnostics on dev/prod via `make sql-batch`).
+`ajax-controller-changes`, `db-changes`, `feature-slicing`, `generation-changes`, `pr-portfolio-triage`, `pr-xray`, `matrix-review`, `admin-ui-changes`, `batch-job-changes`, `sql-batch` (read-only SQL diagnostics on dev/prod via `make sql-batch`), `atlas-refactor` (scan / refactor / scheduled / propose; measured ranking; advisory Atlas PR count; scheduled requires targeted PHPUnit; handbook [`docs/ATLAS_REFACTOR.md`](docs/ATLAS_REFACTOR.md)).
 
 Saved multi-agent workflows live in `.claude/workflows/`:
 - `.claude/workflows/ajax-security-sweep.md` — fans out one agent per AJAX controller to audit security compliance.
 - `.claude/workflows/db-migration-audit.md` — audits table schemas, `$wpdb` repository isolation, and migrations.
 - `.claude/workflows/generation-pipeline-sweep.md` — sweeps generation contexts, prompt builders, logging, and retry backoff.
-- `.claude/workflows/full-plugin-pr-audit.md` — master pre-merge sweep fanning out domain reviewers across touched files.
+- `.claude/workflows/pr-portfolio-triage.md` — ranks and routes multiple open PRs without claiming deep-review approval.
+- `.claude/workflows/pr-xray.md` — deep single-PR review with routed domain reviewers, adjudication, and report packaging.
+- `.claude/workflows/matrix-review.md` — two-phase scenario-matrix and execution-traced deep code review with unified diff patches.
 
 ## Commands
 
@@ -139,11 +145,11 @@ The core content-generation flow uses context objects rather than ad hoc paramet
 
 ### Bulk/batch jobs
 
-`AIPS_Bulk_Batch_Processor` dispatches `aips_process_bulk_batch` single-event cron slices. Job types (`author_topic_post`, `planner_post`, `trending_topic_post`) are registered as strategies via `$processor->register(type, callable)` in `boot_cron()`. Job state lives in `AIPS_Bulk_Batch_Job_Store`.
+Background jobs (post generation, indexing, embeddings, recomputes, scans) are unified under `AIPS_Job_Manager` and defined in `AIPS_Job_Registry`.
 
 ### Background processes
 
-Long-running jobs (indexing, scans) are exposed through `AIPS_Background_Process_Interface` and registered in `AIPS_Background_Process_Manager` (filter `aips_background_processes`). Managed jobs extend `AIPS_Managed_Background_Process` (one `aips_bg_process_tick` cron slice at a time, runs stored in `aips_background_processes`, quota/cooldown waits, per-run AI budget); `AIPS_Embeddings_Background_Process` adds the embeddings quota/cooldown rules for AI-backed jobs (`AIPS_Internal_Links_Indexing_Process`, `AIPS_Author_Embeddings_Process`); `AIPS_Relationships_Recompute_Process` is the CPU-only example. Pipelines that schedule themselves get a thin adapter (`AIPS_Content_Indexer_Queue_Process`, `AIPS_Link_Index_Scan_Process`, `AIPS_Bulk_Generation_Process`, which pauses by unscheduling a bulk job's slices and restoring them on resume). The UI (admin bar pulse, Internal Links card, Diagnostics → Background Processes) is driven by `assets/js/background-processes.js` over the Heartbeat API; never poll separately. New heavy jobs should register here rather than schedule their own cron chain.
+Background jobs and processes are coordinated through `AIPS_Job_Manager` and `AIPS_Background_Processes_Controller`. Domain services (`AIPS_Author_Embeddings_Service`, `AIPS_Internal_Links_Indexing_Service`, `AIPS_Relationships_Recompute_Service`, `AIPS_Schedule_Generation_Service`, `AIPS_Bulk_Generator_Service`, `AIPS_Link_Index_Service`) act as job slice handlers. The UI (admin bar pulse, Internal Links card, Diagnostics → Background Processes) is driven by `assets/js/background-processes.js` over the Heartbeat API; never poll separately. New heavy background jobs should register in `AIPS_Job_Registry`.
 
 ### JavaScript module pattern
 

@@ -24,19 +24,9 @@ class AIPS_System_Diagnostics_Service {
 	private $history_repository;
 
 	/**
-	 * @var AIPS_Bulk_Batch_Job_Store|null
-	 */
-	private $bulk_batch_job_store;
-
-	/**
 	 * @var AIPS_Resilience_Service|null
 	 */
 	private $resilience_service;
-
-	/**
-	 * @var AIPS_Cache_Monitor_Service|null
-	 */
-	private $cache_monitor_service;
 
 	/**
 	 * @var AIPS_Notifications_Repository
@@ -60,9 +50,7 @@ class AIPS_System_Diagnostics_Service {
 
 	public function __construct(
 		$history_repository = null,
-		$bulk_batch_job_store = null,
 		$resilience_service = null,
-		$cache_monitor_service = null,
 		$notifications_repository = null,
 		$date_time_db_repair = null,
 		$db_prune_service = null,
@@ -74,21 +62,9 @@ class AIPS_System_Diagnostics_Service {
 			? $container->make(AIPS_History_Repository::class)
 			: new AIPS_History_Repository());
 
-		$this->bulk_batch_job_store = $bulk_batch_job_store ?: ($container->has(AIPS_Bulk_Batch_Job_Store::class)
-			? $container->make(AIPS_Bulk_Batch_Job_Store::class)
-			: (class_exists('AIPS_Bulk_Batch_Job_Store') ? new AIPS_Bulk_Batch_Job_Store() : null));
-
 		$this->resilience_service = $resilience_service ?: ($container->has(AIPS_Resilience_Service::class)
 			? $container->make(AIPS_Resilience_Service::class)
 			: (class_exists('AIPS_Resilience_Service') ? new AIPS_Resilience_Service() : null));
-
-		if ($cache_monitor_service) {
-			$this->cache_monitor_service = $cache_monitor_service;
-		} elseif (class_exists('AIPS_Cache_Monitor_Service') && class_exists('AIPS_Cache_Monitor_Repository') && class_exists('AIPS_Cache_Index')) {
-			$this->cache_monitor_service = new AIPS_Cache_Monitor_Service(new AIPS_Cache_Monitor_Repository(), new AIPS_Cache_Index());
-		} else {
-			$this->cache_monitor_service = null;
-		}
 
 		$this->notifications_repository = $notifications_repository ?: ($container->has(AIPS_Notifications_Repository::class)
 			? $container->make(AIPS_Notifications_Repository::class)
@@ -137,13 +113,6 @@ class AIPS_System_Diagnostics_Service {
 	 */
 	private function get_refresh_task_definitions() {
 		return array(
-			'cache_maintenance' => $this->build_refresh_task_definition(
-				__('Prune object cache', 'ai-post-scheduler'),
-				__('Prune Object Cache', 'ai-post-scheduler'),
-				'cleanup_repair',
-				'aips_status_cache_maintenance',
-				array($this, 'run_cache_maintenance')
-			),
 			'cleanup_notifications' => $this->build_refresh_task_definition(
 				__('Purge old notifications', 'ai-post-scheduler'),
 				__('Purge Old Notifications', 'ai-post-scheduler'),
@@ -214,20 +183,20 @@ class AIPS_System_Diagnostics_Service {
 				'aips_rebuild_caches',
 				array($this, 'rebuild_caches')
 			),
-			'prune_telemetry' => $this->build_refresh_task_definition(
-				__('Telemetry prune', 'ai-post-scheduler'),
-				__('Prune Old Telemetry', 'ai-post-scheduler'),
-				'cleanup_repair',
-				'aips_status_prune_telemetry',
-				array($this, 'prune_telemetry'),
-				true
-			),
 			'prune_history_logs' => $this->build_refresh_task_definition(
 				__('History log prune', 'ai-post-scheduler'),
 				__('Prune History Logs', 'ai-post-scheduler'),
 				'cleanup_repair',
 				'aips_status_prune_history_logs',
 				array($this, 'prune_history_logs'),
+				true
+			),
+			'prune_ai_errors' => $this->build_refresh_task_definition(
+				__('AI Error logs prune', 'ai-post-scheduler'),
+				__('Prune AI Error Logs', 'ai-post-scheduler'),
+				'cleanup_repair',
+				'aips_status_prune_ai_errors',
+				array($this, 'prune_ai_errors'),
 				true
 			),
 			'clean_orphaned_embeddings' => $this->build_refresh_task_definition(
@@ -277,10 +246,9 @@ class AIPS_System_Diagnostics_Service {
 			'cleanup_repair' => array(
 				'label' => __('System Maintenance', 'ai-post-scheduler'),
 				'steps' => array(
-					'prune_telemetry',
 					'prune_history_logs',
+					'prune_ai_errors',
 					'clean_orphaned_embeddings',
-					'cache_maintenance',
 					'clear_embeddings_cache',
 					'cleanup_notifications',
 					'notifications_hygiene',
@@ -363,13 +331,14 @@ class AIPS_System_Diagnostics_Service {
 	 */
 	public function reschedule_missed_cron() {
 		$cron_events    = AI_Post_Scheduler::get_cron_events();
+		$cron_manager   = AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class);
 		$rescheduled    = 0;
 		$base_timestamp = AIPS_DateTime::now()->timestamp() + MINUTE_IN_SECONDS;
 
 		foreach ($cron_events as $hook => $config) {
 			$schedule = isset($config['schedule']) ? $config['schedule'] : 'hourly';
-			wp_unschedule_hook($hook);
-			if (wp_schedule_event($base_timestamp, $schedule, $hook) !== false) {
+			$cron_manager->unschedule_all_for_hook($hook);
+			if ($cron_manager->schedule_recurring($hook, $schedule, $base_timestamp)) {
 				$rescheduled++;
 			}
 		}
@@ -386,13 +355,16 @@ class AIPS_System_Diagnostics_Service {
 	 * @return array
 	 */
 	public function retry_failed_slices() {
-		$scheduled = 0;
-		$now       = AIPS_DateTime::now()->timestamp();
+		$scheduled    = 0;
+		$now          = AIPS_DateTime::now()->timestamp();
+		$cron_manager = AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class);
 
-		if (wp_schedule_single_event($now, 'aips_retry_failed_author_slices_topics')) {
+		// dedupe=false: preserve WP-Cron's own 10-minute duplicate guard and the
+		// historic "count only when a new event was queued" semantics.
+		if ($cron_manager->schedule_single('aips_retry_failed_author_slices_topics', $now, array(), false)) {
 			$scheduled++;
 		}
-		if (wp_schedule_single_event($now, 'aips_retry_failed_author_slices_posts')) {
+		if ($cron_manager->schedule_single('aips_retry_failed_author_slices_posts', $now, array(), false)) {
 			$scheduled++;
 		}
 
@@ -446,11 +418,7 @@ class AIPS_System_Diagnostics_Service {
 	 * @return array
 	 */
 	public function cleanup_stale_jobs_cache() {
-		$deleted = 0;
-
-		if ($this->bulk_batch_job_store) {
-			$deleted = $this->bulk_batch_job_store->cleanup_old_jobs();
-		}
+		$deleted = AIPS_Container::get_instance()->get_job_manager()->cleanup_finished_jobs( 7 * DAY_IN_SECONDS );
 
 		$cache_flushed = false;
 		if (class_exists('AIPS_Cache_Factory')) {
@@ -545,33 +513,6 @@ class AIPS_System_Diagnostics_Service {
 	}
 
 	/**
-	 * Prune expired cache entries, orphaned index rows, and old cache events.
-	 *
-	 * @return array
-	 */
-	public function run_cache_maintenance() {
-		if (!$this->cache_monitor_service) {
-			return array(
-				'success' => false,
-				'message' => __('Cache monitor service is unavailable.', 'ai-post-scheduler'),
-			);
-		}
-
-		$result = $this->cache_monitor_service->run_maintenance();
-
-		return array(
-			'success' => true,
-			'message' => sprintf(
-				__('Cache maintenance complete: %1$d expired entries, %2$d orphaned index rows, %3$d old events pruned.', 'ai-post-scheduler'),
-				isset($result['pruned_index']) ? (int) $result['pruned_index'] : 0,
-				isset($result['pruned_orphans']) ? (int) $result['pruned_orphans'] : 0,
-				isset($result['pruned_events']) ? (int) $result['pruned_events'] : 0
-			),
-			'pruned'  => $result,
-		);
-	}
-
-	/**
 	 * Clear the embeddings vector cache.
 	 *
 	 * @return array
@@ -621,19 +562,16 @@ class AIPS_System_Diagnostics_Service {
 			$removed_options++;
 		}
 
-		$unscheduled_events = 0;
+		$container          = AIPS_Container::get_instance();
+		$cron_manager       = $container->has(AIPS_Cron_Manager::class) ? $container->make(AIPS_Cron_Manager::class) : new AIPS_Cron_Manager();
 		$legacy_hook        = 'aips_send_review_notifications';
-		$next_run           = wp_next_scheduled($legacy_hook);
-		while ($next_run) {
-			wp_unschedule_event($next_run, $legacy_hook);
-			$unscheduled_events++;
-			$next_run = wp_next_scheduled($legacy_hook);
-		}
+		$unscheduled_events = ( $cron_manager->next_scheduled($legacy_hook) !== false ) ? 1 : 0;
+		$cron_manager->unschedule_all_for_hook($legacy_hook);
 
-		$rollup_scheduled = (bool) wp_next_scheduled('aips_notification_rollups');
+		$rollup_scheduled = ($cron_manager->next_scheduled('aips_notification_rollups') !== false);
 		if (!$rollup_scheduled) {
-			wp_schedule_event(AIPS_DateTime::now()->timestamp(), 'daily', 'aips_notification_rollups');
-			$rollup_scheduled = (bool) wp_next_scheduled('aips_notification_rollups');
+			$cron_manager->schedule_recurring('aips_notification_rollups', 'daily', AIPS_DateTime::now()->timestamp());
+			$rollup_scheduled = ($cron_manager->next_scheduled('aips_notification_rollups') !== false);
 		}
 
 		$registry            = AIPS_Notifications::get_notification_type_registry();
@@ -795,38 +733,6 @@ class AIPS_System_Diagnostics_Service {
 	}
 
 	/**
-	 * Prune old telemetry records based on configured retention.
-	 *
-	 * @return array<string, mixed>
-	 */
-	public function prune_telemetry() {
-		$result    = $this->db_prune_service->prune_telemetry();
-		$deleted   = isset($result['deleted']) ? (int) $result['deleted'] : 0;
-		$optimized = !empty($result['optimized']);
-
-		return array(
-			'success'   => true,
-			'message'   => sprintf(
-				__('Telemetry prune complete: %1$d records deleted.%2$s', 'ai-post-scheduler'),
-				$deleted,
-				$optimized ? __(' Table optimized.', 'ai-post-scheduler') : ''
-			),
-			'deleted'   => $deleted,
-			'optimized' => $optimized,
-			'tables'    => array_filter(array($this->db_prune_service->get_table_status('aips_telemetry'))),
-		);
-	}
-
-	/**
-	 * Purge all telemetry records and truncate the table.
-	 *
-	 * @return array<string, mixed>
-	 */
-	public function purge_all_telemetry() {
-		return $this->db_prune_service->purge_all_telemetry();
-	}
-
-	/**
 	 * Prune old generation event logs.
 	 *
 	 * @return array<string, mixed>
@@ -840,6 +746,29 @@ class AIPS_System_Diagnostics_Service {
 			'success'   => true,
 			'message'   => sprintf(
 				__('History log prune complete: %1$d records deleted.%2$s', 'ai-post-scheduler'),
+				$deleted,
+				$optimized ? __(' Table optimized.', 'ai-post-scheduler') : ''
+			),
+			'deleted'   => $deleted,
+			'optimized' => $optimized,
+			'tables'    => array_filter(array($this->db_prune_service->get_table_status('aips_history_log'))),
+		);
+	}
+
+	/**
+	 * Prune old AI error logs.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function prune_ai_errors() {
+		$result    = $this->db_prune_service->prune_ai_error_logs();
+		$deleted   = isset($result['deleted']) ? (int) $result['deleted'] : 0;
+		$optimized = !empty($result['optimized']);
+
+		return array(
+			'success'   => true,
+			'message'   => sprintf(
+				__('AI Error logs prune complete: %1$d records deleted.%2$s', 'ai-post-scheduler'),
 				$deleted,
 				$optimized ? __(' Table optimized.', 'ai-post-scheduler') : ''
 			),

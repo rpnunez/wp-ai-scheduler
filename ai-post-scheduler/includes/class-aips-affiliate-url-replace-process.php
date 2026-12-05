@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class AIPS_Affiliate_Url_Replace_Process extends AIPS_Managed_Background_Process {
+class AIPS_Affiliate_Url_Replace_Process {
 
 	const KEY = 'affiliate_url_replace';
 
@@ -27,30 +27,12 @@ class AIPS_Affiliate_Url_Replace_Process extends AIPS_Managed_Background_Process
 	 */
 	private $wpdb;
 
-	/**
-	 * Transient options passed during start() before record creation.
-	 *
-	 * @var array
-	 */
-	private $current_options = array();
-
 	public function __construct(
-		?AIPS_Background_Process_Repository $repository = null,
 		?AIPS_Affiliate_Links_Repository $repo = null
 	) {
 		global $wpdb;
-		parent::__construct($repository);
 		$this->repo = $repo ?: new AIPS_Affiliate_Links_Repository();
 		$this->wpdb = $wpdb;
-	}
-
-	public function start(array $options = array()) {
-		$this->current_options = $options;
-		try {
-			return parent::start($options);
-		} finally {
-			$this->current_options = array();
-		}
 	}
 
 	public function get_key(): string {
@@ -69,17 +51,8 @@ class AIPS_Affiliate_Url_Replace_Process extends AIPS_Managed_Background_Process
 		return false;
 	}
 
-	protected function get_batch_size(): int {
-		return 20;
-	}
-
-	protected function get_delay(): int {
-		return 3;
-	}
-
-	protected function count_remaining(): int {
-		$options = !empty($this->current_options) ? $this->current_options : $this->repository->get_active_options(self::KEY);
-		$old_url = isset($options['old_url']) ? esc_url_raw($options['old_url']) : '';
+	public function count_remaining(string $old_url = ''): int {
+		$old_url = esc_url_raw($old_url);
 
 		if (empty($old_url)) {
 			return 0;
@@ -88,17 +61,17 @@ class AIPS_Affiliate_Url_Replace_Process extends AIPS_Managed_Background_Process
 		return $this->repo->count_posts_with_url($old_url);
 	}
 
-	protected function process_slice(int $cursor, int $limit, array $options): array {
-		$old_url = isset($options['old_url']) ? esc_url_raw($options['old_url']) : '';
-		$new_url = isset($options['new_url']) ? esc_url_raw($options['new_url']) : '';
+	public function handle_job_slice(AIPS_Job_Context $context): AIPS_Job_Slice_Result {
+		$payload = $context->get_record()->get_payload();
+		$old_url = isset($payload['old_url']) ? esc_url_raw($payload['old_url']) : '';
+		$new_url = isset($payload['new_url']) ? esc_url_raw($payload['new_url']) : '';
+		$cursor  = (int) $context->get_record()->get_cursor();
+		$limit   = max(1, $context->get_batch_size());
 
 		if (empty($old_url) || empty($new_url)) {
-			return array(
-				'processed' => 0,
-				'failed'    => 0,
-				'cursor'    => $cursor,
-				'done'      => true,
-				'message'   => __('Missing old or new URL in process parameters.', 'ai-post-scheduler'),
+			return AIPS_Job_Slice_Result::failure(
+				array(__('Missing old or new URL in process parameters.', 'ai-post-scheduler')),
+				$cursor
 			);
 		}
 
@@ -119,12 +92,10 @@ class AIPS_Affiliate_Url_Replace_Process extends AIPS_Managed_Background_Process
 		);
 
 		if (empty($posts)) {
-			return array(
-				'processed' => 0,
-				'failed'    => 0,
-				'cursor'    => $cursor,
-				'done'      => true,
-				'message'   => __('All matching posts have been updated.', 'ai-post-scheduler'),
+			return AIPS_Job_Slice_Result::complete(
+				0,
+				0,
+				array('message' => __('All matching posts have been updated.', 'ai-post-scheduler'))
 			);
 		}
 
@@ -192,19 +163,22 @@ class AIPS_Affiliate_Url_Replace_Process extends AIPS_Managed_Background_Process
 			}
 		}
 
-		$done = count($posts) < $limit;
-
-		return array(
-			'processed' => $processed,
-			'failed'    => $failed,
-			'cursor'    => $new_cursor,
-			'done'      => $done,
-			'message'   => sprintf(
-				__('Updated %d posts in this batch (%s → %s).', 'ai-post-scheduler'),
-				$processed,
-				$old_url,
-				$new_url
-			),
+		$done   = count($posts) < $limit;
+		$result = new AIPS_Job_Slice_Result(
+			$processed,
+			$failed,
+			$new_cursor,
+			$done,
+			array(
+				'message' => sprintf(
+					__('Updated %d posts in this batch (%s → %s).', 'ai-post-scheduler'),
+					$processed,
+					$old_url,
+					$new_url
+				),
+			)
 		);
+
+		return $done ? $result : $result->with_retry_delay(3);
 	}
 }

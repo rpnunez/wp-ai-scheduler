@@ -219,17 +219,39 @@ class Test_AIPS_Affiliate_Marketing_Links extends WP_UnitTestCase {
 			'post_status'  => 'publish',
 		) );
 
-		$process = new AIPS_Affiliate_Url_Replace_Process();
-		$snapshot = $process->start( array(
-			'old_url' => 'https://old-affiliate.com/deal',
-			'new_url' => 'https://new-affiliate.com/deal',
-		) );
+		$process     = new AIPS_Affiliate_Url_Replace_Process();
+		$total       = $process->count_remaining( 'https://old-affiliate.com/deal' );
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+		$job_repo    = AIPS_Container::get_instance()->get_job_repository();
 
-		$this->assertNotWPError( $snapshot );
-		$this->assertEquals( 'affiliate_url_replace', $snapshot['key'] );
-		$this->assertGreaterThanOrEqual( 1, $snapshot['total'] );
+		$this->assertGreaterThanOrEqual( 1, $total );
 
-		// Cancel process to clean up active run in repository
-		$process->cancel();
+		$job_id = $job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+			array(
+				'old_url' => 'https://old-affiliate.com/deal',
+				'new_url' => 'https://new-affiliate.com/deal',
+			),
+			array( 'total' => $total )
+		);
+
+		$this->assertNotEmpty( $job_id );
+
+		$record = $job_repo->find( $job_id );
+		$this->assertInstanceOf( AIPS_Job_Record::class, $record );
+		$this->assertEquals( AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE, $record->get_job_type() );
+		$this->assertGreaterThanOrEqual( 1, $record->get_total() );
+
+		// Exercise slice handler via AIPS_Job_Context
+		$slice_result = $process->handle_job_slice( new AIPS_Job_Context( $record ) );
+		$this->assertInstanceOf( AIPS_Job_Slice_Result::class, $slice_result );
+		$this->assertFalse( $slice_result->is_failed() );
+		$this->assertGreaterThanOrEqual( 1, $slice_result->get_processed_count() );
+
+		$updated_post = get_post( $post_id );
+		$this->assertStringContainsString( 'https://new-affiliate.com/deal', $updated_post->post_content );
+
+		// Cancel job to clean up active run in repository
+		$job_manager->cancel( $job_id );
 	}
 }
