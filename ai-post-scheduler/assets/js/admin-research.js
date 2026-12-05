@@ -691,10 +691,12 @@
                 success: function(response) {
                     if (response.success) {
                         AIPS.Utilities.showToast(response.data.message, 'success');
-                        $('.aips-tab-link[data-tab="trending"]').trigger('click');
-                        setTimeout(function() {
-                            $('#load-topics').trigger('click');
-                        }, 500);
+                        // Research sections are server-routed (?tab=...); open
+                        // Trending Topics, which loads its list on page init.
+                        var trendingUrl = new URL(window.location.href);
+                        trendingUrl.searchParams.set('tab', 'trending');
+                        trendingUrl.hash = '';
+                        window.location.assign(trendingUrl.toString());
                     } else {
                         AIPS.Utilities.showToast('Error: ' + response.data.message, 'error');
                     }
