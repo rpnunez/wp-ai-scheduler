@@ -27,8 +27,24 @@ class Test_AIPS_Planner_Testable extends AIPS_Planner {
 	/** @var object|null Mock template to return from get_template_by_id(). */
 	public $mock_template = null;
 
+	/** @var object|null Mock bulk generator service to return from make_bulk_generator_service(). */
+	public $mock_bulk_service = null;
+
+	/**
+	 * @param object|null $mock_bulk_service Optional stub returned from make_bulk_generator_service().
+	 *                                       Set before parent::__construct() so the parent picks it up.
+	 */
+	public function __construct( $mock_bulk_service = null ) {
+		$this->mock_bulk_service = $mock_bulk_service;
+		parent::__construct();
+	}
+
 	protected function make_generator() {
 		return $this->mock_generator ?: parent::make_generator();
+	}
+
+	protected function make_bulk_generator_service() {
+		return $this->mock_bulk_service ?: parent::make_bulk_generator_service();
 	}
 
 	protected function get_template_by_id( $template_id ) {
@@ -288,6 +304,75 @@ class Test_AIPS_Planner_Bulk_Generate_Now extends WP_UnitTestCase {
 		$this->assertTrue($response['success']);
 		$this->assertTrue($response['data']['queued']);
 		$this->assertArrayHasKey('message', $response['data']);
+	}
+
+	/**
+	 * When the synchronous hard limit is lower than the large-batch async threshold
+	 * (e.g. max_bulk = 2, threshold = 10, selected = 3), ajax_bulk_generate_now()
+	 * must return an error instead of HTTP 200 "0 posts generated" (H-15).
+	 */
+	public function test_synchronous_hard_limit_exceeded_returns_error_when_below_async_threshold() {
+		$this->set_admin_user();
+		$this->planner->mock_generator = $this->make_generator(true, 99);
+		$this->planner->mock_template  = $this->make_template();
+
+		add_filter('aips_large_batch_threshold', function () { return 10; });
+		add_filter('aips_bulk_run_now_limit', function () { return 2; });
+
+		try {
+			$this->set_valid_post(array(
+				'topics'      => array('T1', 'T2', 'T3'),
+				'template_id' => 1,
+			));
+
+			$response = $this->capture_json(array($this->planner, 'ajax_bulk_generate_now'));
+		} finally {
+			remove_all_filters('aips_large_batch_threshold');
+			remove_all_filters('aips_bulk_run_now_limit');
+		}
+
+		$this->assertFalse($response['success'], 'Hard-limited synchronous batch must return error, not HTTP 200 success');
+		$this->assertArrayHasKey('message', $response['data']);
+		$this->assertStringContainsString('3', $response['data']['message']);
+		$this->assertStringContainsString('2', $response['data']['message']);
+	}
+
+	/**
+	 * Guard for H-15: was_limited is also set in soft limit_mode AFTER posts are generated.
+	 * The hard-limit rejection branch must additionally require empty($result->post_ids), so a
+	 * soft-mode result (was_limited = true WITH generated post_ids) is reported as success and
+	 * its results are not discarded, rather than wrongly returning "Too many topics selected".
+	 */
+	public function test_was_limited_with_generated_posts_is_not_rejected() {
+		$soft_result = new AIPS_Bulk_Generation_Result(
+			2,              // success_count
+			0,              // failed_count
+			array(),        // errors
+			array(101, 102),// post_ids (generation happened)
+			true,           // was_limited (soft truncation)
+			2               // max_bulk
+		);
+
+		$stub = new class( $soft_result ) {
+			private $result;
+			public function __construct( $result ) { $this->result = $result; }
+			public function run( $items, $generate_fn, $options = array() ) { return $this->result; }
+		};
+
+		$planner = new Test_AIPS_Planner_Testable( $stub );
+		$planner->mock_generator = $this->make_generator(true, 99);
+		$planner->mock_template  = $this->make_template();
+
+		$this->set_admin_user();
+		$this->set_valid_post(array(
+			'topics'      => array('T1', 'T2'),
+			'template_id' => 1,
+		));
+
+		$response = $this->capture_json(array($planner, 'ajax_bulk_generate_now'));
+
+		$this->assertTrue($response['success'], 'was_limited with generated posts must not be rejected as a hard-limit error');
+		$this->assertSame(array(101, 102), $response['data']['post_ids'], 'Generated post IDs must be preserved, not discarded');
 	}
 
 	// -------------------------------------------------------------------------

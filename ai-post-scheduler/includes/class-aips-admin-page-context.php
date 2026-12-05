@@ -346,6 +346,11 @@ class AIPS_Admin_Page_Context {
 						'description' => __('Keyword rules that link a phrase to a chosen post everywhere it appears.', 'ai-post-scheduler'),
 						'short_description' => __('Always link a keyword to a post', 'ai-post-scheduler'),
 					),
+					'aips-monetized-posts' => array(
+						'label'       => __('Monetized Posts', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-money-alt',
+						'description' => __('Published and scheduled posts containing mapped affiliate links.', 'ai-post-scheduler'),
+					),
 					'aips-silos' => array(
 						'label'       => __('Silos', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-index-card',
@@ -407,6 +412,11 @@ class AIPS_Admin_Page_Context {
 						'label'       => __('Internal Linking', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-admin-links',
 						'description' => __('Link index, Link Report and automatic internal linking', 'ai-post-scheduler'),
+					),
+					'settings-monetization' => array(
+						'label'       => __('Monetization', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-money-alt',
+						'description' => __('Affiliate links & disclosures', 'ai-post-scheduler'),
 					),
 					'settings-feedback' => array(
 						'label'       => __('Feedback', 'ai-post-scheduler'),

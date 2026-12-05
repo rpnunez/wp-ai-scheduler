@@ -1,36 +1,15 @@
+---
+name: db-changes
+description: Implement or review database schema updates, table definitions, indexes, version bumps, repositories, and upgrade migrations in wp-ai-scheduler via AIPS_DB_Manager and AIPS_DB_Migrations.
+---
+
 # DB Changes Skill
 
-Use this skill when implementing schema/table/index changes in the AI Post Scheduler plugin.
+Canonical skill definition: [`.agents/skills/db-changes/SKILL.md`](../../../.agents/skills/db-changes/SKILL.md)
 
-## Scope
-- WordPress plugin DB schema and upgrade safety.
-- Tables managed by `AIPS_DB_Manager` and migrations managed by `AIPS_DB_Migrations`.
+Read and follow [`.agents/skills/db-changes/SKILL.md`](../../../.agents/skills/db-changes/SKILL.md) without duplicating or diverging from its workflow:
+1. Prefer additive `dbDelta`-safe updates in `AIPS_DB_Manager::get_schema()`, add idempotent upgrade logic in `AIPS_DB_Migrations::check_and_run()`, and bump both `Version:` and `AIPS_VERSION` in `ai-post-scheduler/ai-post-scheduler.php`.
+2. Isolate all `$wpdb` SQL inside `AIPS_*_Repository` classes (preserving atomic repeater sync and clone parity) and verify via `php -l` and `make test-session ARGS="..."` per `TESTING.md`.
 
-## Required workflow
-1. **Locate ownership**
-   - Confirm the table or schema lives in `ai-post-scheduler/includes/class-aips-db-manager.php`.
-   - Confirm migration touchpoints in `ai-post-scheduler/includes/class-aips-db-migrations.php`.
-2. **Design for backward compatibility**
-   - Prefer additive changes.
-   - Never drop/rename columns without a compatibility bridge.
-3. **Implement through DB manager/migrations only**
-   - Update `AIPS_DB_Manager::get_schema()`.
-   - Ensure `AIPS_DB_Manager::install_tables()` + `dbDelta` can apply the change.
-   - If needed, add/extend migration logic in `AIPS_DB_Migrations::check_and_run()` flows.
-4. **Repository boundary check**
-   - Keep SQL in repository classes under `ai-post-scheduler/includes/`.
-   - Avoid SQL in controllers and templates.
-5. **Validation**
-   - Run targeted tests first, then broader suite when practical.
-   - Confirm plugin activation/upgrade path remains safe.
-
-## Guardrails
-- Target PHP 8.2+ and WP 5.8+.
-- Keep WordPress style: tabs, `array()` syntax.
-- Add/keep `if (!defined('ABSPATH')) { exit; }` in new PHP files.
-
-## Useful files
-- `ai-post-scheduler/includes/class-aips-db-manager.php`
-- `ai-post-scheduler/includes/class-aips-db-migrations.php`
-- `ai-post-scheduler/tests/Test_AIPS_DB_Schema.php`
-- `ai-post-scheduler/tests/Test_AIPS_DB_Migrations.php`
+## Useful agents
+- `.codex/agents/db-migration-reviewer.toml` — post-implementation schema, migration, and repository review

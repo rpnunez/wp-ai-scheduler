@@ -1,9 +1,34 @@
 ## [Unreleased]
 
+### Added - Affiliate Marketing Links & Generation-Time Monetization
+- **Generation-Time AI Link Injection:**
+  - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.
+  - Added hybrid safety net in `AIPS_Post_Generation_Strategy` that inspects model content, automatically normalizes `rel="nofollow sponsored"` and `target="_blank"`, injects fallback CTA blocks if omitted by the model, and renders FTC disclosure banners (top or bottom).
+- **Multi-Factor Offer Matching & Pinned Overrides:**
+  - Enhanced `AIPS_Affiliate_Links_Repository` with multi-factor matching across tags, keywords, and category IDs, plus global fallback offers.
+  - Added optional pinned `affiliate_link_override_id` on Templates and Author personas (`AIPS_Template_Context` & `AIPS_Topic_Context`).
+- **Retroactive Suggestions Queue & Background Scan:**
+  - Added `aips_affiliate_link_suggestions` table and repository (`AIPS_Affiliate_Link_Suggestions_Repository`).
+  - Added `AIPS_Affiliate_Scan_Process` background job worker (`AIPS_Job_Manager`) to analyze existing published posts and stage inline link suggestions with review, single-click approve, and bulk actions.
+- **Mass URL Replacement & Link Index Synchronization:**
+  - Added `AIPS_Affiliate_Url_Replace_Process` to batch mass-update published posts and synchronize `aips_link_index` when an affiliate URL changes.
+  - Added in-modal URL change detector that prompts admin when editing an offer with published links.
+- **Content Hub: Monetized Posts List Table:**
+  - Added "Monetized Posts" sub-rail under Content Hub powered by `AIPS_Monetized_Posts_List_Table`, allowing filtering by offer, search, link details, and click metrics.
+- **Monetization Settings Tab:**
+  - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
+
+### Fixed
+- **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
+- **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
+- **Affiliate Links Mapping Modal Styling:**
+  - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
+
 ### Removed
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
 ### Added
+- **Post generation ceilings:** Added configurable hourly, daily, weekly, and 30-day limits for selected post types and statuses. Atomic in-flight reservations ensure overlapping scheduled runs cannot both consume the final available slot.
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).
   - Implemented a master-detail layout with human-friendly date titles, file sizes, timestamps without seconds, and active status in the sidebar.
@@ -13,8 +38,11 @@
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
 
 ### Fixed
-- **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
-- **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
+- **Background process polish (issue #2439, H-11/H-12/H-15):**
+  - Enforce a per-run AI call budget (`ai_budget` payload) in author topic embeddings and internal links indexing: a slice caps its work to the remaining budget and pauses the job once the budget is reached while items remain, clearing the exhausted budget on explicit resume. Budget consumption counts provider calls (successful items **and** genuine failures), not successes alone, so a run no longer overshoots its budget when items fail; rate-limit/exhaustion stalls never consume budget.
+  - Expose `can_rebuild_all` in the Relationships Recompute snapshot and the Background Processes controller so the "Rebuild all" button stays available when no posts are missing relationships but indexed posts exist.
+  - Harden the Planner's synchronous bulk-generate hard-limit rejection (`ajax_bulk_generate_now()`): the "Too many topics selected" error now also requires that no posts were generated, so a future soft limit mode cannot wrongly report a rejection and discard generated posts.
+- **Template settings persistence:** Template descriptions and affiliate link injection now persist through template creation and updates. Slug generation and its prompt are also forwarded through the template save service.
 - **Background Processes mobile layout:** Stack Processes and Recent runs table cells with translated field labels at widths up to 782px, allowing long text to wrap and keeping action buttons accessible on phones.
 - **Settings dropdowns after the Settings refactor:** restored choices to empty select and multiselect controls, retained saved values when dynamic choices disappear, and kept custom-rendered field descriptions in the shared renderer.
 - **Summarized Notification Digest Batching & Settings Persistence:**
@@ -106,12 +134,8 @@
 - **DevStackTips setup script v3** (`scripts/setup-devstacktips-content.php`): dry run by default, `apply` writes a JSON backup first, `rollback <file>` restores it. Seeds only objects that are missing and changes only v3-managed fields, so live edits are kept. Turns on AI slugs, per-template title prompts, featured and in-content AI images (no Unsplash), per-schedule article structures, template voices, source groups for every sourced template (two new groups with eight feeds), and score-based topic approval with a daily 1-post cadence for the original authors.
 - Added `scripts/export-aips-snapshot.php`, a read-only WP-CLI export of the AIPS configuration and 90-day stats, and `docs/devstacktips/SNAPSHOT_ANALYSIS_2026-11-08.md`.
 - Streamlined Classic and Block Editor AI Edit panels, clarified inserted candidate feedback, and aligned Insights and Internal Links panel controls.
-- Replaced the in-page rails on Automations, Studio, Research, Content, and Diagnostics with accessible WordPress admin flyout navigation; Studio now opens Templates directly and exposes Structure Sections as a dedicated route, while Settings retains its rail.
-- Unified the admin flyouts: every hub now shares one fixed-size two-column layout (Studio splits into Generation / Building Blocks, Research into Discovery / Planning, with short one-line descriptions), hover and active items share the primary tint, and items have roomier spacing. Flyout groups declare their column in `AIPS_Admin_Page_Context` instead of per-hub CSS.
-- Hub navigation follow-ups: inner tabs on Authors, Internal Links, and Taxonomy keep their hub route in the URL (reloads and form submits no longer fall back to the hub default); flyout keys and arrows follow the panel direction (back-arrow returns to the WordPress menu) and triggers expose `aria-controls`; a folded or hover WordPress submenu stays open while the flyout is in use; Automations and Diagnostics tab lists now derive from the hub registry; flyout groups use stable keys instead of translated labels.
 
 ### Performance
-- Admin hub navigation: the Pending Review badge count is cached per request (the flyout and the compact nav no longer each query it), and Studio counts only the active section instead of loading every Studio table on each view.
 - **AI Prompt Bloat Optimization & Input Token Reduction:**
   - Pruned redundant `content_format` and `post_slice` diversity blocks in `AIPS_Prompt_Builder_Post_Metadata::append_diversity_blocks()` during metadata follow-up turns on established conversations, saving ~300 input tokens per post.
   - Eliminated duplicate voice content instructions in `AIPS_Prompt_Builder::build_content_context()` when called for `AIPS_Generation_Context`, avoiding redundant injection across both prompt body and AI Engine context options.
