@@ -14,18 +14,18 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 ?>
 
 <!-- Sub Navigation View Switcher -->
-<div class="aips-subnav-bar" style="margin-bottom: 20px; display: flex; gap: 10px; align-items: center; justify-content: space-between;">
+<div class="aips-subnav-bar aips-afl-subnav-bar">
 	<div class="aips-btn-group" role="tablist">
 		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-primary" data-view="offers">
-			<span class="dashicons dashicons-money-alt" style="margin-right:4px;"></span><?php esc_html_e( 'Affiliate Offers', 'ai-post-scheduler' ); ?>
+			<span class="dashicons dashicons-money-alt aips-afl-icon-mr"></span><?php esc_html_e( 'Affiliate Offers', 'ai-post-scheduler' ); ?>
 		</button>
 		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="suggestions">
-			<span class="dashicons dashicons-lightbulb" style="margin-right:4px;"></span><?php esc_html_e( 'Retroactive Suggestions Queue', 'ai-post-scheduler' ); ?>
+			<span class="dashicons dashicons-lightbulb aips-afl-icon-mr"></span><?php esc_html_e( 'Retroactive Suggestions Queue', 'ai-post-scheduler' ); ?>
 		</button>
 	</div>
-	<div id="aips-afl-suggestions-top-actions" style="display:none;">
+	<div id="aips-afl-suggestions-top-actions" class="aips-is-hidden">
 		<button type="button" id="aips-afl-scan-posts-btn" class="aips-btn aips-btn-sm aips-btn-secondary">
-			<span class="dashicons dashicons-search" style="margin-right:4px;"></span><?php esc_html_e( 'Scan Published Posts', 'ai-post-scheduler' ); ?>
+			<span class="dashicons dashicons-search aips-afl-icon-mr"></span><?php esc_html_e( 'Scan Published Posts', 'ai-post-scheduler' ); ?>
 		</button>
 	</div>
 </div>
@@ -66,7 +66,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		</table>
 	</div>
 
-	<div id="aips-afl-empty-state" class="aips-empty-state" style="display:none;padding:48px 20px;">
+	<div id="aips-afl-empty-state" class="aips-empty-state aips-afl-empty-state aips-is-hidden">
 		<div class="dashicons dashicons-money-alt aips-empty-state-icon" aria-hidden="true"></div>
 		<h3 class="aips-empty-state-title"><?php esc_html_e( 'No Affiliate Mappings Yet', 'ai-post-scheduler' ); ?></h3>
 		<p class="aips-empty-state-description"><?php esc_html_e( 'Map post tags, categories, and keywords to affiliate links to automatically inject recommendations and CTAs into generated posts.', 'ai-post-scheduler' ); ?></p>
@@ -78,7 +78,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		</div>
 	</div>
 
-	<div id="aips-afl-search-empty-state" class="aips-empty-state" style="display:none;padding:48px 20px;">
+	<div id="aips-afl-search-empty-state" class="aips-empty-state aips-afl-empty-state aips-is-hidden">
 		<div class="dashicons dashicons-search aips-empty-state-icon" aria-hidden="true"></div>
 		<h3 class="aips-empty-state-title"><?php esc_html_e( 'No Mappings Found', 'ai-post-scheduler' ); ?></h3>
 		<p class="aips-empty-state-description"><?php esc_html_e( 'No affiliate mappings match your search term.', 'ai-post-scheduler' ); ?></p>
@@ -91,7 +91,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 	</div>
 
 	<!-- Pagination -->
-	<div class="aips-panel-footer" id="aips-afl-pagination" style="display:none;">
+	<div class="aips-panel-footer aips-is-hidden" id="aips-afl-pagination">
 		<div class="aips-pagination">
 			<button type="button" id="aips-afl-prev" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( '&laquo; Prev', 'ai-post-scheduler' ); ?></button>
 			<span id="aips-afl-page-info" class="aips-page-info"></span>
@@ -101,9 +101,9 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 </div>
 
 <!-- View 2: Suggestions Panel -->
-<div id="aips-afl-suggestions-view" class="aips-content-panel" style="display:none;">
+<div id="aips-afl-suggestions-view" class="aips-content-panel aips-is-hidden">
 	<div class="aips-filter-bar">
-		<div class="aips-filter-left" style="display:flex;gap:10px;align-items:center;">
+		<div class="aips-filter-left aips-afl-filter-left">
 			<label for="aips-sug-filter-status" class="screen-reader-text"><?php esc_html_e( 'Filter by status', 'ai-post-scheduler' ); ?></label>
 			<select id="aips-sug-filter-status" class="aips-form-select">
 				<option value="pending"><?php esc_html_e( 'Pending Review', 'ai-post-scheduler' ); ?></option>
@@ -112,7 +112,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 				<option value=""><?php esc_html_e( 'All Statuses', 'ai-post-scheduler' ); ?></option>
 			</select>
 
-			<div class="aips-bulk-actions" style="margin-left: 15px; display:inline-flex; gap:6px;">
+			<div class="aips-bulk-actions aips-afl-bulk-actions">
 				<select id="aips-sug-bulk-action" class="aips-form-select">
 					<option value=""><?php esc_html_e( 'Bulk Actions', 'ai-post-scheduler' ); ?></option>
 					<option value="apply"><?php esc_html_e( 'Approve & Inject', 'ai-post-scheduler' ); ?></option>
@@ -132,7 +132,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		<table class="aips-table" id="aips-sug-table">
 			<thead>
 				<tr>
-					<th style="width:36px;"><input type="checkbox" id="aips-sug-select-all" aria-label="<?php esc_attr_e( 'Select all', 'ai-post-scheduler' ); ?>"></th>
+					<th class="aips-afl-col-checkbox"><input type="checkbox" id="aips-sug-select-all" aria-label="<?php esc_attr_e( 'Select all', 'ai-post-scheduler' ); ?>"></th>
 					<th><?php esc_html_e( 'Post Title', 'ai-post-scheduler' ); ?></th>
 					<th><?php esc_html_e( 'Matched Offer', 'ai-post-scheduler' ); ?></th>
 					<th><?php esc_html_e( 'Anchor Text / Mode', 'ai-post-scheduler' ); ?></th>
@@ -152,14 +152,14 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		</table>
 	</div>
 
-	<div id="aips-sug-empty-state" class="aips-empty-state" style="display:none;padding:48px 20px;">
+	<div id="aips-sug-empty-state" class="aips-empty-state aips-afl-empty-state aips-is-hidden">
 		<div class="dashicons dashicons-yes-alt aips-empty-state-icon" aria-hidden="true"></div>
 		<h3 class="aips-empty-state-title"><?php esc_html_e( 'No Suggestions in Queue', 'ai-post-scheduler' ); ?></h3>
 		<p class="aips-empty-state-description"><?php esc_html_e( 'Click "Scan Published Posts" to analyze existing articles and stage affiliate link opportunities.', 'ai-post-scheduler' ); ?></p>
 	</div>
 
 	<!-- Suggestions Pagination -->
-	<div class="aips-panel-footer" id="aips-sug-pagination" style="display:none;">
+	<div class="aips-panel-footer aips-is-hidden" id="aips-sug-pagination">
 		<div class="aips-pagination">
 			<button type="button" id="aips-sug-prev" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( '&laquo; Prev', 'ai-post-scheduler' ); ?></button>
 			<span id="aips-sug-page-info" class="aips-page-info"></span>
@@ -169,7 +169,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 </div>
 
 <!-- Create / Edit Modal -->
-<div id="aips-afl-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-afl-modal-title">
+<div id="aips-afl-modal" class="aips-modal aips-is-hidden" role="dialog" aria-modal="true" aria-labelledby="aips-afl-modal-title">
 	<div class="aips-modal-overlay"></div>
 	<div class="aips-modal-content aips-modal-large">
 		<div class="aips-modal-header">
@@ -206,7 +206,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 
 			<div class="aips-form-group">
 				<label class="aips-form-label" for="aips-afl-categories"><?php esc_html_e( 'Target Categories', 'ai-post-scheduler' ); ?></label>
-				<select id="aips-afl-categories" class="aips-form-select" multiple size="4" style="height:auto; min-height:85px; width:100%;">
+				<select id="aips-afl-categories" class="aips-form-select aips-afl-categories-select" multiple size="4">
 					<?php foreach ( $aips_all_categories as $cat ) : ?>
 						<option value="<?php echo esc_attr( $cat->term_id ); ?>"><?php echo esc_html( $cat->name ); ?></option>
 					<?php endforeach; ?>
@@ -256,13 +256,13 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 				</select>
 			</div>
 
-			<div class="aips-form-group" id="aips-afl-heading-group" style="display:none;">
+			<div class="aips-form-group aips-is-hidden" id="aips-afl-heading-group">
 				<label class="aips-form-label" for="aips-afl-cta-heading"><?php esc_html_e( 'Heading Text to Match', 'ai-post-scheduler' ); ?></label>
 				<input type="text" id="aips-afl-cta-heading" class="aips-form-input" placeholder="<?php esc_attr_e( 'e.g. Getting Started', 'ai-post-scheduler' ); ?>">
 				<p class="aips-form-help"><?php esc_html_e( 'CTA will be inserted after the first heading that contains this text (case-insensitive).', 'ai-post-scheduler' ); ?></p>
 			</div>
 
-			<div class="aips-form-group" id="aips-afl-text-group" style="display:none;">
+			<div class="aips-form-group aips-is-hidden" id="aips-afl-text-group">
 				<label class="aips-form-label" for="aips-afl-cta-match-text"><?php esc_html_e( 'Text Snippet to Match', 'ai-post-scheduler' ); ?></label>
 				<input type="text" id="aips-afl-cta-match-text" class="aips-form-input" placeholder="<?php esc_attr_e( 'e.g. In conclusion', 'ai-post-scheduler' ); ?>">
 				<p class="aips-form-help"><?php esc_html_e( 'CTA will be inserted after each occurrence of this text (case-insensitive).', 'ai-post-scheduler' ); ?></p>
@@ -289,17 +289,17 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 </div>
 
 <!-- URL Change Replacement Confirmation Modal -->
-<div id="aips-afl-replace-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-afl-replace-title">
+<div id="aips-afl-replace-modal" class="aips-modal aips-is-hidden" role="dialog" aria-modal="true" aria-labelledby="aips-afl-replace-title">
 	<div class="aips-modal-overlay"></div>
-	<div class="aips-modal-content aips-modal-large" style="max-width:550px;">
+	<div class="aips-modal-content aips-modal-large aips-afl-replace-modal-content">
 		<div class="aips-modal-header">
 			<h2 id="aips-afl-replace-title" class="aips-modal-title"><?php esc_html_e( 'Update Existing Published Posts?', 'ai-post-scheduler' ); ?></h2>
 			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e( 'Close', 'ai-post-scheduler' ); ?>">&times;</button>
 		</div>
 		<div class="aips-modal-body">
-			<p id="aips-afl-replace-message" style="font-size:14px;line-height:1.6;"></p>
-			<div class="aips-notice aips-notice-info" style="margin:15px 0 0 0;padding:12px;background:#f0f6fc;border-left:4px solid #2271b1;">
-				<p style="margin:0;font-size:13px;"><?php esc_html_e( 'A background process will update published post content and the link index without interrupting site visitors.', 'ai-post-scheduler' ); ?></p>
+			<p id="aips-afl-replace-message" class="aips-afl-replace-message"></p>
+			<div class="aips-notice aips-notice-info aips-afl-replace-notice">
+				<p class="aips-afl-replace-notice-text"><?php esc_html_e( 'A background process will update published post content and the link index without interrupting site visitors.', 'ai-post-scheduler' ); ?></p>
 			</div>
 		</div>
 		<div class="aips-modal-footer">
@@ -360,7 +360,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 	});
 
 	function loadList() {
-		$('#aips-afl-tbody').html('<tr><td colspan="8"><span class="spinner is-active" style="float:none;margin:0 8px 0 0;vertical-align:middle;"></span><?php echo esc_js( __( 'Loading…', 'ai-post-scheduler' ) ); ?></td></tr>');
+		$('#aips-afl-tbody').html('<tr><td colspan="8"><span class="spinner is-active aips-afl-spinner"></span><?php echo esc_js( __( 'Loading…', 'ai-post-scheduler' ) ); ?></td></tr>');
 		aflRequest('aips_affiliate_links_list', { page: aflState.page, per_page: aflState.perPage, search: aflState.search }, function(res) {
 			if (!res.success) { return; }
 			var d = res.data;
@@ -411,7 +411,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 				: '<span class="aips-text-muted">—</span>';
 
 			var fallbackBadge = item.is_global_fallback == 1
-				? ' <span class="aips-badge aips-badge-info" style="font-size:10px;padding:2px 5px;background:#e7f3fe;color:#185abc;border-radius:3px;margin-left:4px;"><?php echo esc_js( __( 'Fallback', 'ai-post-scheduler' ) ); ?></span>'
+				? ' <span class="aips-badge aips-badge-info aips-afl-badge-sm"><?php echo esc_js( __( 'Fallback', 'ai-post-scheduler' ) ); ?></span>'
 				: '';
 
 			var keywordsSnippet = item.keywords ? item.keywords : '—';
@@ -424,9 +424,9 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 				+ '<td><code>' + $('<span>').text('#' + item.tag).html() + '</code>' + fallbackBadge + '</td>'
 				+ '<td><strong>' + $('<span>').text(item.label || item.tag).html() + '</strong></td>'
 				+ '<td><a href="' + $('<span>').text(AIPS.Utilities.sanitizeUrl(item.affiliate_url)).html() + '" target="_blank" rel="noopener">' + $('<span>').text(shortUrl).html() + '</a></td>'
-				+ '<td class="aips-text-muted" style="font-size:12px;">' + $('<span>').text(keywordsSnippet).html() + '</td>'
+				+ '<td class="aips-text-muted aips-afl-keywords-cell">' + $('<span>').text(keywordsSnippet).html() + '</td>'
 				+ '<td>' + (positionLabels[item.cta_position] || $('<span>').text(item.cta_position || '').html()) + '</td>'
-				+ '<td style="text-align:center;">' + aiIcon + '</td>'
+				+ '<td class="aips-afl-center-cell">' + aiIcon + '</td>'
 				+ '<td>' + enabledToggle + '</td>'
 				+ '<td>'
 					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-edit-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Edit', 'ai-post-scheduler' ) ); ?></button> '
@@ -611,7 +611,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 
 	// Suggestions Queue Logic
 	function loadSuggestions() {
-		$('#aips-sug-tbody').html('<tr><td colspan="7"><span class="spinner is-active" style="float:none;margin:0 8px 0 0;vertical-align:middle;"></span><?php echo esc_js( __( 'Loading suggestions…', 'ai-post-scheduler' ) ); ?></td></tr>');
+		$('#aips-sug-tbody').html('<tr><td colspan="7"><span class="spinner is-active aips-afl-spinner"></span><?php echo esc_js( __( 'Loading suggestions…', 'ai-post-scheduler' ) ); ?></td></tr>');
 		aflRequest('aips_affiliate_suggestions_list', {
 			page: sugState.page,
 			per_page: sugState.perPage,
@@ -645,9 +645,9 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 			var editUrl = 'post.php?post=' + sug.post_id + '&action=edit';
 
 			var statusBadges = {
-				pending: '<span class="aips-badge aips-badge-warning" style="background:#fef3d6;color:#8f6b00;padding:3px 6px;border-radius:3px;font-size:11px;"><?php echo esc_js( __( 'Pending', 'ai-post-scheduler' ) ); ?></span>',
-				applied: '<span class="aips-badge aips-badge-success" style="background:#e6f4ea;color:#137333;padding:3px 6px;border-radius:3px;font-size:11px;"><?php echo esc_js( __( 'Applied', 'ai-post-scheduler' ) ); ?></span>',
-				rejected: '<span class="aips-badge aips-badge-secondary" style="background:#f1f3f4;color:#5f6368;padding:3px 6px;border-radius:3px;font-size:11px;"><?php echo esc_js( __( 'Rejected', 'ai-post-scheduler' ) ); ?></span>'
+				pending: '<span class="aips-badge aips-badge-warning aips-afl-badge-sm"><?php echo esc_js( __( 'Pending', 'ai-post-scheduler' ) ); ?></span>',
+				applied: '<span class="aips-badge aips-badge-success aips-afl-badge-sm"><?php echo esc_js( __( 'Applied', 'ai-post-scheduler' ) ); ?></span>',
+				rejected: '<span class="aips-badge aips-badge-secondary aips-afl-badge-sm"><?php echo esc_js( __( 'Rejected', 'ai-post-scheduler' ) ); ?></span>'
 			};
 
 			var actionsHtml = '';
@@ -660,7 +660,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 
 			var targetUrl = sug.affiliate_url || sug.target_url || '';
 			var snippetText = sug.before_snippet || sug.after_snippet || sug.context_snippet || '';
-			var snippet = snippetText ? ('<code style="font-size:11px;display:block;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + $('<span>').text(snippetText).html() + '</code>') : '—';
+			var snippet = snippetText ? ('<code class="aips-afl-snippet-code">' + $('<span>').text(snippetText).html() + '</code>') : '—';
 			var shortUrl = targetUrl.length > 30 ? targetUrl.substring(0, 30) + '…' : targetUrl;
 
 			return '<tr data-id="' + sug.id + '">'
@@ -739,7 +739,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 	$(document).on('click', '#aips-afl-scan-posts-btn', function() {
 		var btn = $(this).prop('disabled', true).text('<?php echo esc_js( __( 'Starting Scan…', 'ai-post-scheduler' ) ); ?>');
 		aflRequest('aips_affiliate_scan_start', {}, function(res) {
-			btn.prop('disabled', false).html('<span class="dashicons dashicons-search" style="margin-right:4px;"></span><?php echo esc_js( __( 'Scan Published Posts', 'ai-post-scheduler' ) ); ?>');
+			btn.prop('disabled', false).html('<span class="dashicons dashicons-search aips-afl-icon-mr"></span><?php echo esc_js( __( 'Scan Published Posts', 'ai-post-scheduler' ) ); ?>');
 			if (res.success) {
 				alert('<?php echo esc_js( __( 'Retroactive affiliate scan started in the background! As matching posts are analyzed, suggestions will populate here.', 'ai-post-scheduler' ) ); ?>');
 				loadSuggestions();

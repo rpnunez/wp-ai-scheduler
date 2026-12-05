@@ -19,14 +19,14 @@ $monetized_table->prepare_items();
 ?>
 
 <div class="wrap aips-content-panel">
-	<div class="aips-panel-header" style="padding:16px 20px;border-bottom:1px solid #dcdcde;display:flex;justify-content:space-between;align-items:center;">
+	<div class="aips-panel-header aips-monetized-panel-header">
 		<div>
-			<h2 class="aips-heading-md" style="margin:0 0 4px 0;"><?php esc_html_e('Monetized Posts', 'ai-post-scheduler'); ?></h2>
-			<p class="aips-text-muted" style="margin:0;font-size:13px;"><?php esc_html_e('Filter and inspect posts containing active affiliate marketing links.', 'ai-post-scheduler'); ?></p>
+			<h2 class="aips-heading-md aips-monetized-panel-title"><?php esc_html_e('Monetized Posts', 'ai-post-scheduler'); ?></h2>
+			<p class="aips-text-muted aips-monetized-panel-desc"><?php esc_html_e('Filter and inspect posts containing active affiliate marketing links.', 'ai-post-scheduler'); ?></p>
 		</div>
 		<div>
 			<a href="<?php echo esc_url(admin_url('admin.php?page=aips-automations&tab=monetization')); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
-				<span class="dashicons dashicons-money-alt" style="margin-right:4px;"></span>
+				<span class="dashicons dashicons-money-alt aips-afl-icon-mr"></span>
 				<?php esc_html_e('Manage Affiliate Offers', 'ai-post-scheduler'); ?>
 			</a>
 		</div>
