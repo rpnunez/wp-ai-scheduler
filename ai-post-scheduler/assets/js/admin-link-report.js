@@ -337,7 +337,7 @@
 				}
 				AIPS.Utilities.showToast(response.data.message, 'success');
 				self.renderBackfill(response.data.backfill);
-				if (response.data.backfill && response.data.backfill.status === 'processing') {
+				if (response.data.backfill && self.isRunningStatus(response.data.backfill.status)) {
 					self.startPolling();
 				} else {
 					clearInterval(self.pollTimer);
@@ -398,7 +398,7 @@
 				self.renderSummary(response.data.summary);
 				self.renderBackfill(backfill);
 
-				if (!backfill || backfill.status !== 'processing') {
+				if (!backfill || !self.isRunningStatus(backfill.status)) {
 					clearInterval(self.pollTimer);
 					if (backfill && backfill.status === 'completed') {
 						AIPS.Utilities.showToast(l10n.rebuildDone, 'success');
@@ -541,6 +541,9 @@
 			$.post(ajaxurl, { action: action, nonce: l10n.nonce }).done(function(response) {
 				if (!response || !response.success) {
 					AIPS.Utilities.showToast((response && response.data && response.data.message) || l10n.autolinkError, 'error');
+					if (response && response.data && response.data.autolink) {
+						self.renderAutolink(response.data.autolink);
+					}
 					return;
 				}
 				AIPS.Utilities.showToast(response.data.message, 'success');
@@ -600,7 +603,7 @@
 			var l10n = aipsLinkReportL10n;
 			var current = autolink ? autolink.current : null;
 			var status = current ? current.status : '';
-			var running = status === 'processing';
+			var running = this.isRunningStatus(status);
 			var paused = status === 'paused';
 			var runs = (autolink && autolink.history) ? autolink.history.slice() : [];
 			var html = '';
@@ -629,8 +632,9 @@
 			}
 
 			$.each(runs, function(i, run) {
-				var labels = { processing: l10n.statusRunning, paused: l10n.statusPaused, completed: l10n.statusCompleted, cancelled: l10n.statusCancelled };
-				var classes = { processing: 'aips-badge-info', paused: 'aips-badge-warning', completed: 'aips-badge-success', cancelled: 'aips-badge-secondary' };
+				var labels = { running: l10n.statusRunning, processing: l10n.statusRunning, paused: l10n.statusPaused, completed: l10n.statusCompleted, cancelled: l10n.statusCancelled, failed: l10n.statusFailed };
+				var classes = { running: 'aips-badge-info', processing: 'aips-badge-info', paused: 'aips-badge-warning', completed: 'aips-badge-success', cancelled: 'aips-badge-secondary', failed: 'aips-badge-danger' };
+				var active = self.isRunningStatus(run.status) || run.status === 'paused';
 				var statusLabel = run.reverted ? l10n.statusUndone : (labels[run.status] || run.status);
 
 				html += AIPS.Templates.render('aips-tmpl-autolink-run-row', {
@@ -643,7 +647,7 @@
 					review: run.review,
 					status_label: statusLabel,
 					status_class: run.reverted ? 'aips-badge-secondary' : (classes[run.status] || 'aips-badge-secondary'),
-					undo_class: (run.applied > 0 && !run.reverted && run.status !== 'processing' && run.status !== 'paused') ? '' : 'aips-hidden'
+					undo_class: (run.applied > 0 && !run.reverted && !active) ? '' : 'aips-hidden'
 				});
 			});
 
@@ -655,10 +659,18 @@
 			}
 		},
 
+		/**
+		 * Whether a job status means "working now". Jobs say 'running' since
+		 * the aips_jobs move; 'processing' is the legacy name.
+		 */
+		isRunningStatus: function(status) {
+			return status === 'running' || status === 'processing';
+		},
+
 		renderBackfill: function(backfill) {
 			var l10n = aipsLinkReportL10n;
 			var status = backfill ? backfill.status : '';
-			var running = status === 'processing' || status === 'pending';
+			var running = this.isRunningStatus(status) || status === 'pending';
 			var paused = status === 'paused';
 
 			$('#aips-link-backfill-banner').toggleClass('aips-hidden', !running && !paused);
