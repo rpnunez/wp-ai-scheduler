@@ -369,6 +369,15 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			update_post_meta($post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values(array_unique($applied_offer_ids)));
 		}
 
+		// Generation-time Ad Configuration System injection.
+		if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_ad_slot_profile_id') && !empty($content)) {
+			$ad_profile_id = absint($context->get_ad_slot_profile_id());
+			if ($ad_profile_id > 0) {
+				$ad_service = new AIPS_Ad_Injection_Service();
+				$content    = $ad_service->inject_for_profile($content, $ad_profile_id);
+			}
+		}
+
 		// Stage 4 & 5: Custom Meta & Media components.
 		$source_snapshots = $this->generator->get_current_source_snapshots();
 		$meta_component   = $this->registry->get('post_meta', $this->get_key());
