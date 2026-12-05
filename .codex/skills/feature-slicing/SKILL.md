@@ -1,34 +1,16 @@
+---
+name: feature-slicing
+description: Decompose large wp-ai-scheduler features or refactors into small, vertical, independently testable and mergeable implementation slices across schema, repositories, services, AJAX controllers, and admin UI.
+---
+
 # Feature Slicing Skill
 
-Use this skill to break a feature into implementation slices that are independently testable and mergeable.
+Canonical skill definition: [`.agents/skills/feature-slicing/SKILL.md`](../../../.agents/skills/feature-slicing/SKILL.md)
 
-## Scope
-- Planning and decomposition for plugin features across DB, backend, AJAX, UI, and tests.
+Read and follow [`.agents/skills/feature-slicing/SKILL.md`](../../../.agents/skills/feature-slicing/SKILL.md) without duplicating or diverging from its workflow:
+1. Define user-visible outcomes and acceptance criteria first, then plan vertical, independently testable slices ordered along the dependency chain (schema/repository -> services -> AJAX/controllers -> admin UI -> observability).
+2. Set explicit `make test-session ARGS="..."` merge gates, risk labels, and rollback notes per slice, and verify no open PR overlaps before starting.
 
-## Required workflow
-1. **Define outcomes first**
-   - Write user-visible outcomes and technical acceptance criteria.
-2. **Slice by dependency chain**
-   - Suggested order:
-     1) schema/repository,
-     2) services/business logic,
-     3) AJAX/controller wiring,
-     4) admin UI,
-     5) telemetry/observability polish.
-3. **Keep slices vertical when possible**
-   - Each slice should include minimal code + tests needed for confidence.
-4. **Set merge gates per slice**
-   - Explicit tests to pass.
-   - Rollback/fallback notes for risky changes.
-5. **Cross-check overlap**
-   - Confirm no open PR already owns the same slice before starting.
-
-## Guardrails
-- Avoid giant PRs mixing unrelated concerns.
-- Keep SQL in repositories and routing in `AIPS_Ajax_Registry`.
-- Ensure each slice can be reviewed in isolation.
-
-## Useful references
-- `docs/DEV_HANDBOOK.md`
-- `docs/DEVELOPMENT_GUIDELINES.md`
-- `ai-post-scheduler/tests/`
+## Useful agents
+- `.codex/agents/feature-slicer.toml` — slice decomposition pass
+- `.codex/agents/pr-triage.toml` — open-PR overlap check before implementation
