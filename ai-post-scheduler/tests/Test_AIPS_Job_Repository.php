@@ -143,6 +143,199 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 		$this->assertCount( 2, $queried );
 	}
 
+	/**
+	 * Seed a fixed set of jobs for the filtering tests (issue #2455).
+	 *
+	 * @return array<string,string> Map of label => job_id.
+	 */
+	private function seed_filter_fixture(): array {
+		$base = time() - 1000;
+		$rows = array(
+			'a_pending'   => array( 'type_a', 'group_1', AIPS_Job_Record::STATUS_PENDING, null ),
+			'a_running'   => array( 'type_a', 'group_1', AIPS_Job_Record::STATUS_RUNNING, null ),
+			'a_paused'    => array( 'type_a', 'group_2', AIPS_Job_Record::STATUS_PAUSED, null ),
+			'b_failed'    => array( 'type_b', 'group_2', AIPS_Job_Record::STATUS_FAILED, 'Provider timeout after 30s' ),
+			'b_completed' => array( 'type_b', 'group_2', AIPS_Job_Record::STATUS_COMPLETED, null ),
+			'c_cancelled' => array( 'type_c', 'group_3', AIPS_Job_Record::STATUS_CANCELLED, 'Rate limit 100% used_up' ),
+		);
+
+		$ids = array();
+		$i   = 0;
+		foreach ( $rows as $label => $row ) {
+			$ids[ $label ] = wp_generate_uuid4();
+			$this->repository->insert(
+				array(
+					'job_id'        => $ids[ $label ],
+					'job_type'      => $row[0],
+					'group_name'    => $row[1],
+					'status'        => $row[2],
+					'error_message' => $row[3],
+					'created_at'    => $base + ( $i++ * 10 ),
+				)
+			);
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * @param AIPS_Job_Record[] $records
+	 * @return string[]
+	 */
+	private function ids_of( array $records ): array {
+		return array_map(
+			function ( $record ) {
+				return $record->get_job_id();
+			},
+			$records
+		);
+	}
+
+	public function test_query_accepts_status_array() {
+		$ids = $this->seed_filter_fixture();
+
+		$open = array( AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, AIPS_Job_Record::STATUS_PAUSED );
+
+		$this->assertSame( 3, $this->repository->count( array( 'status' => $open ) ) );
+		$this->assertEqualsCanonicalizing(
+			array( $ids['a_pending'], $ids['a_running'], $ids['a_paused'] ),
+			$this->ids_of( $this->repository->query( array( 'status' => $open ) ) )
+		);
+	}
+
+	public function test_query_accepts_job_type_array() {
+		$ids = $this->seed_filter_fixture();
+
+		$filters = array( 'job_type' => array( 'type_b', 'type_c' ) );
+
+		$this->assertSame( 3, $this->repository->count( $filters ) );
+		$this->assertEqualsCanonicalizing(
+			array( $ids['b_failed'], $ids['b_completed'], $ids['c_cancelled'] ),
+			$this->ids_of( $this->repository->query( $filters ) )
+		);
+	}
+
+	public function test_empty_filter_values_mean_no_filter() {
+		$this->seed_filter_fixture();
+
+		$this->assertSame( 6, $this->repository->count( array( 'status' => array() ) ) );
+		$this->assertSame( 6, $this->repository->count( array( 'status' => array( '', '' ) ) ) );
+		$this->assertSame( 6, $this->repository->count( array( 'job_type' => '', 'group_name' => '', 'search' => '   ' ) ) );
+	}
+
+	public function test_unknown_status_matches_nothing() {
+		$this->seed_filter_fixture();
+
+		// The repository never widens a non-empty filter: an unknown value matches no rows.
+		$this->assertSame( 0, $this->repository->count( array( 'status' => 'processing' ) ) );
+		$this->assertSame( array(), $this->repository->query( array( 'status' => array( 'bogus' ) ) ) );
+	}
+
+	public function test_combined_filters() {
+		$ids = $this->seed_filter_fixture();
+
+		$filters = array(
+			'job_type'   => 'type_a',
+			'group_name' => 'group_1',
+			'status'     => array( AIPS_Job_Record::STATUS_RUNNING, AIPS_Job_Record::STATUS_PAUSED ),
+		);
+
+		$this->assertSame( 1, $this->repository->count( $filters ) );
+		$this->assertSame( array( $ids['a_running'] ), $this->ids_of( $this->repository->query( $filters ) ) );
+	}
+
+	public function test_search_matches_job_id_prefix() {
+		$ids    = $this->seed_filter_fixture();
+		$prefix = substr( $ids['b_completed'], 0, 8 );
+
+		$results = $this->ids_of( $this->repository->query( array( 'search' => $prefix ) ) );
+
+		$this->assertContains( $ids['b_completed'], $results );
+		$this->assertSame( count( $results ), $this->repository->count( array( 'search' => $prefix ) ) );
+	}
+
+	public function test_search_does_not_match_job_id_middle() {
+		$ids    = $this->seed_filter_fixture();
+		$middle = substr( $ids['b_completed'], 9, 4 );
+
+		// Only a prefix of job_id counts; the middle must not match unless an error message contains it.
+		$this->assertNotContains(
+			$ids['b_completed'],
+			$this->ids_of( $this->repository->query( array( 'search' => $middle ) ) )
+		);
+	}
+
+	public function test_search_matches_error_message_substring_and_combines_with_filters() {
+		$ids = $this->seed_filter_fixture();
+
+		$this->assertSame(
+			array( $ids['b_failed'] ),
+			$this->ids_of( $this->repository->query( array( 'search' => 'timeout' ) ) )
+		);
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'timeout', 'status' => AIPS_Job_Record::STATUS_COMPLETED ) ) );
+	}
+
+	public function test_search_escapes_like_wildcards() {
+		$ids = $this->seed_filter_fixture();
+
+		// "100%" must match the literal text, and "%" alone must not match every row.
+		$this->assertSame(
+			array( $ids['c_cancelled'] ),
+			$this->ids_of( $this->repository->query( array( 'search' => '100%' ) ) )
+		);
+		$this->assertSame( 1, $this->repository->count( array( 'search' => '%' ) ) );
+		// Unescaped, "_" would match any single character (every row); escaped it is literal.
+		$this->assertSame( 1, $this->repository->count( array( 'search' => '_' ) ) );
+	}
+
+	public function test_query_pagination_is_newest_first_and_matches_count() {
+		$ids = $this->seed_filter_fixture();
+
+		$page_1 = $this->ids_of( $this->repository->query( array(), 4, 0 ) );
+		$page_2 = $this->ids_of( $this->repository->query( array(), 4, 4 ) );
+
+		$this->assertSame( array( $ids['c_cancelled'], $ids['b_completed'], $ids['b_failed'], $ids['a_paused'] ), $page_1 );
+		$this->assertSame( array( $ids['a_running'], $ids['a_pending'] ), $page_2 );
+		$this->assertSame( 6, $this->repository->count() );
+	}
+
+	public function test_get_status_counts_returns_every_requested_status() {
+		$this->seed_filter_fixture();
+
+		$all = array( 'pending', 'running', 'paused', 'failed', 'completed', 'cancelled' );
+
+		$this->assertSame(
+			array( 'pending' => 1, 'running' => 1, 'paused' => 1, 'failed' => 1, 'completed' => 1, 'cancelled' => 1 ),
+			$this->repository->get_status_counts( $all )
+		);
+	}
+
+	public function test_get_status_counts_default_arguments_are_unchanged() {
+		$this->seed_filter_fixture();
+
+		$this->assertSame(
+			array( 'pending' => 1, 'running' => 1, 'failed' => 1 ),
+			$this->repository->get_status_counts()
+		);
+	}
+
+	public function test_get_status_counts_applies_filters_but_ignores_status() {
+		$this->seed_filter_fixture();
+
+		$counts = $this->repository->get_status_counts(
+			array( 'pending', 'running', 'paused', 'failed' ),
+			array(
+				'job_type' => 'type_a',
+				'status'   => AIPS_Job_Record::STATUS_FAILED,
+			)
+		);
+
+		$this->assertSame( array( 'pending' => 1, 'running' => 1, 'paused' => 1, 'failed' => 0 ), $counts );
+
+		$by_search = $this->repository->get_status_counts( array( 'failed', 'cancelled' ), array( 'search' => 'timeout' ) );
+		$this->assertSame( array( 'failed' => 1, 'cancelled' => 0 ), $by_search );
+	}
+
 	public function test_prune_finished_jobs() {
 		$id_active    = wp_generate_uuid4();
 		$id_finished1 = wp_generate_uuid4();
@@ -197,6 +390,47 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 
 		$this->assertSame( 3, $totals['total'] );
 		$this->assertSame( 8, $totals['processed'] );
+	}
+
+	public function test_update_if_status_writes_only_while_the_status_still_matches() {
+		$job_id = wp_generate_uuid4();
+		$this->repository->insert(
+			array(
+				'job_id'   => $job_id,
+				'job_type' => 'test_slice',
+				'status'   => AIPS_Job_Record::STATUS_RUNNING,
+			)
+		);
+
+		// An admin stops the job while its slice runs, so the running guard matches no row.
+		$this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_CANCELLED ) );
+		$written = $this->repository->update_if_status(
+			$job_id,
+			AIPS_Job_Record::STATUS_RUNNING,
+			array( 'status' => AIPS_Job_Record::STATUS_COMPLETED )
+		);
+
+		$this->assertSame( 0, $written );
+		$this->assertTrue( $this->repository->find( $job_id )->is_cancelled() );
+
+		// A job that is still running takes the guarded write.
+		$running_id = wp_generate_uuid4();
+		$this->repository->insert(
+			array(
+				'job_id'   => $running_id,
+				'job_type' => 'test_slice',
+				'status'   => AIPS_Job_Record::STATUS_RUNNING,
+			)
+		);
+
+		$written = $this->repository->update_if_status(
+			$running_id,
+			AIPS_Job_Record::STATUS_RUNNING,
+			array( 'status' => AIPS_Job_Record::STATUS_COMPLETED )
+		);
+
+		$this->assertSame( 1, $written );
+		$this->assertTrue( $this->repository->find( $running_id )->is_completed() );
 	}
 
 	public function test_get_totals_scopes_to_requested_job_types() {

@@ -353,6 +353,12 @@ class AIPS_Ajax_Registry {
 		'aips_bg_cancel'    => 'AIPS_Background_Processes_Controller',
 		'aips_bg_pause_all' => 'AIPS_Background_Processes_Controller',
 
+		// Background Jobs Controller (Jobs panel on Diagnostics → Background Processes)
+		'aips_jobs_query'  => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_get'    => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_cancel' => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_retry'  => 'AIPS_Background_Jobs_Controller',
+
 		// Redirects Controller
 		'aips_redirects_list'         => 'AIPS_Redirects_Controller',
 		'aips_redirects_create'       => 'AIPS_Redirects_Controller',

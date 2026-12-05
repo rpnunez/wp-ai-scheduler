@@ -152,7 +152,7 @@ class AIPS_Diagnostics_Controller {
 		$tabs['background-processes'] = array(
 			'label'       => __('Background Processes', 'ai-post-scheduler'),
 			'icon'        => 'dashicons-update',
-			'description' => __('Indexing & other long-running jobs', 'ai-post-scheduler'),
+			'description' => __('Processes and the jobs they run', 'ai-post-scheduler'),
 		);
 
 		$tabs['stress-test'] = array(
@@ -340,13 +340,15 @@ class AIPS_Diagnostics_Controller {
 	 * @return void
 	 */
 	private function render_background_processes_tab() {
-		$controller   = AIPS_Container::get_instance()->make(AIPS_Background_Processes_Controller::class);
-		$bg_processes = $controller->get_snapshots();
-		$job_manager  = AIPS_Container::get_instance()->has(AIPS_Job_Manager::class)
-			? AIPS_Container::get_instance()->make(AIPS_Job_Manager::class)
-			: null;
-		$jobs         = $job_manager ? $job_manager->get_jobs(array(), 15) : array();
-		$bg_runs      = $controller->get_recent_runs(15);
+		$container       = AIPS_Container::get_instance();
+		$controller      = $container->make(AIPS_Background_Processes_Controller::class);
+		$jobs_controller = $container->make(AIPS_Background_Jobs_Controller::class);
+
+		$bg_processes           = $controller->get_snapshots();
+		$jobs_status_filters    = AIPS_Background_Jobs_Controller::get_status_filter_labels();
+		$jobs_type_options      = $jobs_controller->get_job_type_options();
+		$jobs_group_options     = $jobs_controller->get_group_options();
+		$jobs_process_directory = $jobs_controller->get_process_directory();
 
 		include AIPS_PLUGIN_DIR . 'templates/admin/background-processes.php';
 	}
