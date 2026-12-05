@@ -17,11 +17,24 @@ if (!defined('ABSPATH')) {
 $aria_label = isset($args['aria_label']) ? $args['aria_label'] : __('Section Navigation', 'ai-post-scheduler');
 $items      = isset($args['items']) && is_array($args['items']) ? $args['items'] : array();
 $nav_id     = isset($args['id']) ? $args['id'] : '';
+$current_group = '';
+$group_labels  = array(
+	'overview' => __('Overview', 'ai-post-scheduler'),
+	'observe'  => __('Observe', 'ai-post-scheduler'),
+	'repair'   => __('Repair', 'ai-post-scheduler'),
+	'lab'      => __('Lab', 'ai-post-scheduler'),
+);
 ?>
 <nav class="aips-rail-sidebar" aria-label="<?php echo esc_attr($aria_label); ?>"<?php echo $nav_id ? ' id="' . esc_attr($nav_id) . '"' : ''; ?>>
 	<ul class="aips-rail-nav">
 		<?php foreach ($items as $item) : ?>
 			<?php
+			$item_group = isset($item['group']) ? (string) $item['group'] : '';
+			if ($item_group && $item_group !== $current_group) {
+				$current_group = $item_group;
+				$group_label   = isset($group_labels[$item_group]) ? $group_labels[$item_group] : $item_group;
+				echo '<li class="aips-rail-group" aria-hidden="true"><span class="aips-rail-group-label">' . esc_html($group_label) . '</span></li>';
+			}
 			$item_key      = isset($item['key']) ? $item['key'] : '';
 			$item_label    = isset($item['label']) ? $item['label'] : '';
 			$item_icon     = isset($item['icon']) ? $item['icon'] : 'dashicons-admin-generic';

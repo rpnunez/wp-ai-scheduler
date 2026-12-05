@@ -387,17 +387,22 @@ class AIPS_Admin_Page_Context {
 				'label'       => __('Diagnostics', 'ai-post-scheduler'),
 				'icon'        => 'dashicons-admin-tools',
 				'description' => __('Review system health, generation operations, seeding utilities, and developer tools from one place.', 'ai-post-scheduler'),
-				'default_tab' => 'system-info',
+				'default_tab' => 'overview',
 				'sections'    => array(
+					'overview' => array(
+						'label'       => __('Overview', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-dashboard',
+						'description' => __('Status, next action, and support bundle', 'ai-post-scheduler'),
+					),
 					'system-info' => array(
 						'label'       => __('System Info', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-info',
 						'description' => __('Environment & server specifications', 'ai-post-scheduler'),
 					),
 					'health' => array(
-						'label'       => __('System Health & Tools', 'ai-post-scheduler'),
+						'label'       => __('Repair', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-admin-tools',
-						'description' => __('Maintenance, recovery & cache rebuild', 'ai-post-scheduler'),
+						'description' => __('Maintenance, recovery & database tools', 'ai-post-scheduler'),
 					),
 					'operations' => array(
 						'label'       => __('Operational Status', 'ai-post-scheduler'),
@@ -427,7 +432,7 @@ class AIPS_Admin_Page_Context {
 				),
 				'child_pages' => array(
 					'aips-operations-insights' => 'insights',
-					'aips-status'              => 'health',
+					'aips-status'              => 'overview',
 					'aips-dev-tools'           => 'dev-tools',
 					'aips-stress-test'         => 'stress-test',
 				),
