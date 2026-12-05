@@ -56,6 +56,41 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     const AI_ERROR_EXPORT_MAX_ROWS = 2000;
 
     /**
+     * Get the shared singleton instance.
+     *
+     * @return self
+     */
+    public static function instance(): self {
+        if ( self::$instance === null ) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    /**
+     * @var string The history table name (with prefix)
+     */
+    private $table_name;
+    private $table_name_log;
+	private $schedule_table;
+    
+    /**
+     * @var wpdb WordPress database abstraction object
+     */
+    private $wpdb;
+    
+    /**
+     * Initialize the repository.
+     */
+    public function __construct() {
+        global $wpdb;
+        $this->wpdb = $wpdb;
+        $this->table_name = $wpdb->prefix . 'aips_history';
+        $this->table_name_log = $wpdb->prefix . 'aips_history_log';
+        $this->schedule_table = $wpdb->prefix . 'aips_schedule';
+    }
+
+    /**
      * creation_method values that are events or configuration changes rather than
      * generation runs. They never own a generated post's components, so lookups by
      * post must skip them.
@@ -292,41 +327,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @var self|null Singleton instance.
      */
     private static $instance = null;
-
-    /**
-     * Get the shared singleton instance.
-     *
-     * @return self
-     */
-    public static function instance(): self {
-        if ( self::$instance === null ) {
-            self::$instance = new self();
-        }
-        return self::$instance;
-    }
-
-    /**
-     * @var string The history table name (with prefix)
-     */
-    private $table_name;
-    private $table_name_log;
-	private $schedule_table;
-    
-    /**
-     * @var wpdb WordPress database abstraction object
-     */
-    private $wpdb;
-    
-    /**
-     * Initialize the repository.
-     */
-    public function __construct() {
-        global $wpdb;
-        $this->wpdb = $wpdb;
-        $this->table_name = $wpdb->prefix . 'aips_history';
-        $this->table_name_log = $wpdb->prefix . 'aips_history_log';
-        $this->schedule_table = $wpdb->prefix . 'aips_schedule';
-    }
 
     /**
      * Count completed generations for a schedule.
