@@ -1753,6 +1753,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      */
     public function delete_by_status($status = '') {
         delete_transient('aips_history_stats');
+        $this->invalidate_cache_domain();
 
         if (empty($status)) {
             return false;

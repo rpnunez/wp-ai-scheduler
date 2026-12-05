@@ -568,6 +568,7 @@ class AIPS_History {
 
         AIPS_Ajax_Response::success(array(
             'items_html'      => $items_html,
+			'timeline_html'   => $this->render_timeline_html($history['items']),
             'pagination_html' => $pagination_html,
             'paged'           => $paged,
             'stats'           => $this->get_stats(),
