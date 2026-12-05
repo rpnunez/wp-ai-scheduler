@@ -378,6 +378,35 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			}
 		}
 
+		// Generation-time Unified Monetization Blocks injection (keyword-matched active blocks).
+		if (!empty($content)) {
+			$block_repo    = new AIPS_Monetization_Block_Repository();
+			$active_blocks = $block_repo->get_all(true);
+			if (!empty($active_blocks)) {
+				$block_service = new AIPS_Monetization_Block_Service($block_repo);
+				$content_lower = strtolower(wp_strip_all_tags($content));
+				foreach ($active_blocks as $m_block) {
+					if (!empty($m_block->keywords)) {
+						$kws     = array_filter(array_map('trim', explode(',', strtolower($m_block->keywords))));
+						$matched = false;
+						foreach ($kws as $kw) {
+							if ('' !== $kw && strpos($content_lower, $kw) !== false) {
+								$matched = true;
+								break;
+							}
+						}
+						if (!$matched) {
+							continue;
+						}
+					}
+					$rendered = $block_service->render_block($m_block);
+					if ('' !== $rendered) {
+						$content .= "\n" . $rendered;
+					}
+				}
+			}
+		}
+
 		// Stage 4 & 5: Custom Meta & Media components.
 		$source_snapshots = $this->generator->get_current_source_snapshots();
 		$meta_component   = $this->registry->get('post_meta', $this->get_key());
