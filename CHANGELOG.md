@@ -1,5 +1,27 @@
 ## [Unreleased]
 
+### Added - Affiliate Marketing Links & Generation-Time Monetization
+- **Generation-Time AI Link Injection:**
+  - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.
+  - Added hybrid safety net in `AIPS_Post_Generation_Strategy` that inspects model content, automatically normalizes `rel="nofollow sponsored"` and `target="_blank"`, injects fallback CTA blocks if omitted by the model, and renders FTC disclosure banners (top or bottom).
+- **Multi-Factor Offer Matching & Pinned Overrides:**
+  - Enhanced `AIPS_Affiliate_Links_Repository` with multi-factor matching across tags, keywords, and category IDs, plus global fallback offers.
+  - Added optional pinned `affiliate_link_override_id` on Templates and Author personas (`AIPS_Template_Context` & `AIPS_Topic_Context`).
+- **Retroactive Suggestions Queue & Background Scan:**
+  - Added `aips_affiliate_link_suggestions` table and repository (`AIPS_Affiliate_Link_Suggestions_Repository`).
+  - Added `AIPS_Affiliate_Scan_Process` background job worker (`AIPS_Job_Manager`) to analyze existing published posts and stage inline link suggestions with review, single-click approve, and bulk actions.
+- **Mass URL Replacement & Link Index Synchronization:**
+  - Added `AIPS_Affiliate_Url_Replace_Process` to batch mass-update published posts and synchronize `aips_link_index` when an affiliate URL changes.
+  - Added in-modal URL change detector that prompts admin when editing an offer with published links.
+- **Content Hub: Monetized Posts List Table:**
+  - Added "Monetized Posts" sub-rail under Content Hub powered by `AIPS_Monetized_Posts_List_Table`, allowing filtering by offer, search, link details, and click metrics.
+- **Monetization Settings Tab:**
+  - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
+
+### Fixed
+- **Affiliate Links Mapping Modal Styling:**
+  - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
+
 ### Removed
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
