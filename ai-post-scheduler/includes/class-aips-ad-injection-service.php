@@ -52,9 +52,9 @@ class AIPS_Ad_Injection_Service {
 			return $content;
 		}
 
-		// Condition 2: Allowed days of month.
+		// Condition 2: Allowed days of month (WordPress site timezone).
 		if ( ! empty( $profile->allowed_days_of_month ) ) {
-			$current_day = null !== $day ? (int) $day : (int) gmdate( 'j' );
+			$current_day = null !== $day ? (int) $day : (int) wp_date( 'j' );
 			$allowed     = array_filter( array_map( 'absint', explode( ',', $profile->allowed_days_of_month ) ) );
 			if ( ! empty( $allowed ) && ! in_array( $current_day, $allowed, true ) ) {
 				return $content;

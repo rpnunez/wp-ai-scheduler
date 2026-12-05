@@ -40,13 +40,17 @@ class AIPS_Monetization_Blocks_Controller {
 	public function ajax_save() {
 		$this->verify_request();
 
+		$raw_config     = isset( $_POST['config_json'] ) ? wp_unslash( $_POST['config_json'] ) : '{}';
+		$decoded_config = json_decode( $raw_config, true );
+		$safe_config    = is_array( $decoded_config ) ? wp_json_encode( $decoded_config ) : '{}';
+
 		$data = array(
 			'name'               => isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '',
 			'block_type'         => isset( $_POST['block_type'] ) ? sanitize_key( wp_unslash( $_POST['block_type'] ) ) : 'lead_gen',
 			'keywords'           => isset( $_POST['keywords'] ) ? sanitize_text_field( wp_unslash( $_POST['keywords'] ) ) : '',
 			'category_ids'       => isset( $_POST['category_ids'] ) && is_array( $_POST['category_ids'] ) ? array_map( 'absint', wp_unslash( $_POST['category_ids'] ) ) : array(),
 			'placement_position' => isset( $_POST['placement_position'] ) ? sanitize_key( wp_unslash( $_POST['placement_position'] ) ) : 'append',
-			'config_json'        => isset( $_POST['config_json'] ) ? wp_unslash( $_POST['config_json'] ) : '{}',
+			'config_json'        => $safe_config,
 			'is_active'          => isset( $_POST['is_active'] ) ? filter_var( wp_unslash( $_POST['is_active'] ), FILTER_VALIDATE_BOOLEAN ) : true,
 		);
 
