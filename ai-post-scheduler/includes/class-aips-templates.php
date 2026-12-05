@@ -69,10 +69,11 @@ class AIPS_Templates {
             'post_category' => isset($data['post_category']) ? $data['post_category'] : array(),
             'post_tags' => isset($data['post_tags']) ? sanitize_text_field($data['post_tags']) : '',
             'post_author' => isset($data['post_author']) ? absint($data['post_author']) : get_current_user_id(),
-            'include_sources' => isset($data['include_sources']) ? (int) $data['include_sources'] : 0,
-            'affiliate_links_enabled' => isset($data['affiliate_links_enabled']) ? (int) $data['affiliate_links_enabled'] : 0,
+            'include_sources' => isset($data['include_sources']) ? (filter_var($data['include_sources'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
-            'is_active' => isset($data['is_active']) ? 1 : 0,
+            'affiliate_links_enabled' => isset($data['affiliate_links_enabled']) ? (filter_var($data['affiliate_links_enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
+            'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
+            'is_active' => isset($data['is_active']) ? (filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
         );
         
         if (array_key_exists('campaign_id', $data)) {

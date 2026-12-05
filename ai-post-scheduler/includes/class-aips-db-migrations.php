@@ -340,6 +340,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.8.3', '<' ) && ! $this->migrate_to_3_8_3() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Affiliate marketing schema migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -1938,15 +1944,62 @@ class AIPS_DB_Migrations {
 		global $wpdb;
 		$table = $wpdb->prefix . 'aips_history_log';
 
-		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
-			return true;
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+			$has_index = $wpdb->get_row(
+				"SHOW INDEX FROM `{$table}` WHERE Key_name = 'history_type_ts'"
+			);
+			if ( ! $has_index ) {
+				$wpdb->query( "ALTER TABLE `{$table}` ADD KEY history_type_ts (history_type_id, timestamp)" );
+			}
 		}
 
-		$has_index = $wpdb->get_row(
-			"SHOW INDEX FROM `{$table}` WHERE Key_name = 'history_type_ts'"
-		);
-		if ( ! $has_index ) {
-			$wpdb->query( "ALTER TABLE `{$table}` ADD KEY history_type_ts (history_type_id, timestamp)" );
+		return true;
+	}
+
+	/**
+	 * Migration to 3.8.3:
+	 * Ensures multi-factor columns and index exist on `aips_affiliate_links`,
+	 * and `affiliate_link_override_id` exists on `aips_templates` and `aips_authors`.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_3(): bool {
+		global $wpdb;
+
+		$aff_table = $wpdb->prefix . 'aips_affiliate_links';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $aff_table ) ) === $aff_table ) {
+			$columns = array(
+				'keywords'           => 'text DEFAULT NULL',
+				'category_ids'       => 'text DEFAULT NULL',
+				'prompt_guidance'    => 'text DEFAULT NULL',
+				'is_global_fallback' => 'tinyint(1) NOT NULL DEFAULT 0',
+			);
+			foreach ( $columns as $column => $def ) {
+				$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$aff_table}` LIKE %s", $column ) );
+				if ( ! $exists ) {
+					$wpdb->query( "ALTER TABLE `{$aff_table}` ADD COLUMN `{$column}` {$def}" );
+				}
+			}
+			$has_fallback_idx = $wpdb->get_row(
+				"SHOW INDEX FROM `{$aff_table}` WHERE Key_name = 'is_global_fallback'"
+			);
+			if ( ! $has_fallback_idx ) {
+				$wpdb->query( "ALTER TABLE `{$aff_table}` ADD KEY is_global_fallback (is_global_fallback)" );
+			}
+		}
+
+		$tpl_table = $wpdb->prefix . 'aips_templates';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $tpl_table ) ) === $tpl_table ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$tpl_table}` LIKE %s", 'affiliate_link_override_id' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$tpl_table}` ADD COLUMN `affiliate_link_override_id` bigint(20) DEFAULT 0" );
+			}
+		}
+
+		$author_table = $wpdb->prefix . 'aips_authors';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $author_table ) ) === $author_table ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$author_table}` LIKE %s", 'affiliate_link_override_id' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$author_table}` ADD COLUMN `affiliate_link_override_id` bigint(20) DEFAULT 0" );
+			}
 		}
 
 		return true;

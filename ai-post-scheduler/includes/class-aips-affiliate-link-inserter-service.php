@@ -84,7 +84,7 @@ class AIPS_Affiliate_Link_Inserter_Service {
 
 		$updated = wp_update_post( array(
 			'ID'           => $post_id,
-			'post_content' => $content,
+			'post_content' => wp_slash( $content ),
 		) );
 
 		if ( ! is_wp_error( $updated ) && 0 !== $updated ) {
@@ -297,5 +297,81 @@ class AIPS_Affiliate_Link_Inserter_Service {
 	 */
 	private function record_injected_ids( $post_id, array $ids ) {
 		update_post_meta( $post_id, self::INJECTED_META_KEY, array_unique( $ids ) );
+	}
+
+	/**
+	 * Ensure rel="nofollow sponsored" and target="_blank" are present on target affiliate link in content.
+	 *
+	 * @param string $content Post content.
+	 * @param string $affiliate_url Affiliate URL.
+	 * @return string Modified content.
+	 */
+	public function normalize_affiliate_attributes( $content, $affiliate_url ) {
+		if ( empty( $content ) || empty( $affiliate_url ) ) {
+			return $content;
+		}
+
+		$variants = array_unique( array(
+			$affiliate_url,
+			esc_url_raw( $affiliate_url ),
+			esc_url( $affiliate_url ),
+			htmlspecialchars( $affiliate_url, ENT_QUOTES, 'UTF-8' ),
+		) );
+
+		foreach ( $variants as $variant ) {
+			$md_pattern = '/\[([^\]]+)\]\(' . preg_quote( $variant, '/' ) . '\)/i';
+			$content    = preg_replace_callback( $md_pattern, static function ( $mm ) use ( $affiliate_url ) {
+				return '<a href="' . esc_url( $affiliate_url ) . '">' . esc_html( $mm[1] ) . '</a>';
+			}, (string) $content );
+		}
+
+		$escaped_variants = implode( '|', array_map( static function ( $v ) { return preg_quote( $v, '/' ); }, $variants ) );
+		return preg_replace_callback(
+			'/<a\s+([^>]*?)href=(["\'])(' . $escaped_variants . ')\2([^>]*?)>/i',
+			function( $m ) {
+				$before = $m[1];
+				$url    = html_entity_decode( $m[3], ENT_QUOTES, 'UTF-8' );
+				$after  = $m[4];
+				$tag    = $before . ' ' . $after;
+
+				// Remove existing rel and target to re-add cleanly.
+				$tag = preg_replace( '/(?:^|\s)rel=(["\']).*?\1/i', '', $tag );
+				$tag = preg_replace( '/(?:^|\s)target=(["\']).*?\1/i', '', $tag );
+
+				$clean_tag = trim( (string) $tag );
+				$prefix    = ! empty( $clean_tag ) ? ' ' . $clean_tag : '';
+
+				return '<a' . $prefix . ' href="' . esc_url( $url ) . '" rel="nofollow sponsored noopener" target="_blank">';
+			},
+			$content
+		);
+	}
+
+	/**
+	 * Append or prepend FTC affiliate disclosure if enabled.
+	 *
+	 * @param string $content Post content.
+	 * @return string Modified content.
+	 */
+	public function apply_disclosure( $content ) {
+		$config = AIPS_Config::get_instance();
+		if ( ! $config->get_option( 'aips_affiliate_disclosure_enabled', false ) ) {
+			return $content;
+		}
+
+		$text = trim( (string) $config->get_option( 'aips_affiliate_disclosure_text', '' ) );
+		if ( empty( $text ) ) {
+			return $content;
+		}
+
+		$pos  = $config->get_option( 'aips_affiliate_disclosure_position', 'top' );
+		$html = '<div class="aips-affiliate-disclosure"><p><em>' . wp_kses_post( $text ) . '</em></p></div>';
+
+		// Avoid duplicate disclosure.
+		if ( strpos( $content, 'aips-affiliate-disclosure' ) !== false || strpos( $content, esc_html( $text ) ) !== false ) {
+			return $content;
+		}
+
+		return ( 'bottom' === $pos ) ? $content . "\n\n" . $html : $html . "\n\n" . $content;
 	}
 }

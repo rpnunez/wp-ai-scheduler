@@ -29,18 +29,31 @@ class AIPS_Affiliate_Links_Controller {
 	 */
 	private $logger;
 
-	public function __construct( $repo = null, $service = null, $logger = null ) {
-		$this->repo    = $repo    ?: new AIPS_Affiliate_Links_Repository();
-		$this->service = $service ?: new AIPS_Affiliate_Links_Service( $this->repo );
-		$this->logger  = $logger  ?: new AIPS_Logger();
+	/**
+	 * @var AIPS_Affiliate_Link_Suggestions_Repository
+	 */
+	private $suggestions_repo;
 
-		add_action( 'wp_ajax_aips_affiliate_links_list',          array( $this, 'ajax_list' ) );
-		add_action( 'wp_ajax_aips_affiliate_links_get',           array( $this, 'ajax_get' ) );
-		add_action( 'wp_ajax_aips_affiliate_links_create',        array( $this, 'ajax_create' ) );
-		add_action( 'wp_ajax_aips_affiliate_links_update',        array( $this, 'ajax_update' ) );
-		add_action( 'wp_ajax_aips_affiliate_links_delete',        array( $this, 'ajax_delete' ) );
-		add_action( 'wp_ajax_aips_affiliate_links_toggle',        array( $this, 'ajax_toggle' ) );
-		add_action( 'wp_ajax_aips_affiliate_links_inject_post',   array( $this, 'ajax_inject_post' ) );
+	public function __construct( $repo = null, $service = null, $logger = null, $suggestions_repo = null ) {
+		$this->repo             = $repo             ?: new AIPS_Affiliate_Links_Repository();
+		$this->service          = $service          ?: new AIPS_Affiliate_Links_Service( $this->repo );
+		$this->logger           = $logger           ?: new AIPS_Logger();
+		$this->suggestions_repo = $suggestions_repo ?: new AIPS_Affiliate_Link_Suggestions_Repository();
+
+		add_action( 'wp_ajax_aips_affiliate_links_list',                 array( $this, 'ajax_list' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_get',                  array( $this, 'ajax_get' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_create',               array( $this, 'ajax_create' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_update',               array( $this, 'ajax_update' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_delete',               array( $this, 'ajax_delete' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_toggle',               array( $this, 'ajax_toggle' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_inject_post',          array( $this, 'ajax_inject_post' ) );
+		add_action( 'wp_ajax_aips_affiliate_links_count_affected_posts',array( $this, 'ajax_count_affected_posts' ) );
+		add_action( 'wp_ajax_aips_affiliate_suggestions_list',          array( $this, 'ajax_suggestions_list' ) );
+		add_action( 'wp_ajax_aips_affiliate_suggestions_apply',         array( $this, 'ajax_suggestions_apply' ) );
+		add_action( 'wp_ajax_aips_affiliate_suggestions_reject',        array( $this, 'ajax_suggestions_reject' ) );
+		add_action( 'wp_ajax_aips_affiliate_suggestions_bulk',          array( $this, 'ajax_suggestions_bulk' ) );
+		add_action( 'wp_ajax_aips_affiliate_scan_start',                array( $this, 'ajax_scan_start' ) );
+		add_action( 'wp_ajax_aips_affiliate_url_replace_start',         array( $this, 'ajax_url_replace_start' ) );
 	}
 
 	/**
@@ -216,6 +229,234 @@ class AIPS_Affiliate_Links_Controller {
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Affiliate links injected.', 'ai-post-scheduler' ) ) );
 	}
 
+	/**
+	 * AJAX: Count posts affected by an affiliate URL.
+	 */
+	public function ajax_count_affected_posts() {
+		$this->verify_request();
+
+		$url   = isset( $_POST['url'] ) ? esc_url_raw( wp_unslash( $_POST['url'] ) ) : '';
+		$count = $this->repo->count_posts_with_url( $url );
+
+		AIPS_Ajax_Response::success( array(
+			'count' => $count,
+			'url'   => $url,
+		) );
+	}
+
+	/**
+	 * AJAX: List retroactive suggestions (paginated).
+	 */
+	public function ajax_suggestions_list() {
+		$this->verify_request();
+
+		$page     = max( 1, absint( isset( $_POST['page'] ) ? wp_unslash( $_POST['page'] ) : 1 ) );
+		$per_page = max( 1, min( 100, absint( isset( $_POST['per_page'] ) ? wp_unslash( $_POST['per_page'] ) : 20 ) ) );
+		$status   = isset( $_POST['status'] ) ? sanitize_key( wp_unslash( $_POST['status'] ) ) : 'pending';
+		$offer_id = absint( isset( $_POST['offer_id'] ) ? wp_unslash( $_POST['offer_id'] ) : 0 );
+
+		$items = $this->suggestions_repo->get_paginated( $per_page, $page, $status, $offer_id );
+		$total = $this->suggestions_repo->count( $status, $offer_id );
+
+		AIPS_Ajax_Response::success( array(
+			'items'       => $items,
+			'total'       => $total,
+			'total_pages' => (int) ceil( $total / $per_page ),
+			'page'        => $page,
+		) );
+	}
+
+	/**
+	 * AJAX: Apply a single suggestion.
+	 */
+	public function ajax_suggestions_apply() {
+		$this->verify_request();
+
+		$id         = absint( isset( $_POST['id'] ) ? wp_unslash( $_POST['id'] ) : ( isset( $_POST['suggestion_id'] ) ? wp_unslash( $_POST['suggestion_id'] ) : 0 ) );
+		$suggestion = $id ? $this->suggestions_repo->get_by_id( $id ) : null;
+
+		if ( ! $suggestion ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Suggestion not found.', 'ai-post-scheduler' ) ) );
+		}
+
+		if ( 'pending' !== $suggestion->status ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Only pending suggestions can be applied.', 'ai-post-scheduler' ) ) );
+		}
+
+		$post = get_post( $suggestion->post_id );
+		if ( ! $post ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Post not found.', 'ai-post-scheduler' ) ) );
+		}
+
+		if ( empty( $suggestion->after_snippet ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Suggestion has no replacement snippet.', 'ai-post-scheduler' ) ) );
+		}
+
+		$content = $post->post_content;
+		if ( ! empty( $suggestion->before_snippet ) && strpos( $content, $suggestion->before_snippet ) !== false ) {
+			$content = str_replace( $suggestion->before_snippet, $suggestion->after_snippet, $content );
+		} else {
+			// Strip prepended before_snippet if wp_kses_post altered entity matching, preventing paragraph duplication.
+			$cta_only = ( ! empty( $suggestion->before_snippet ) && 0 === strpos( $suggestion->after_snippet, $suggestion->before_snippet ) )
+				? ltrim( substr( $suggestion->after_snippet, strlen( $suggestion->before_snippet ) ) )
+				: $suggestion->after_snippet;
+			$content .= "\n" . $cta_only;
+		}
+
+		$updated = wp_update_post( array(
+			'ID'           => $post->ID,
+			'post_content' => wp_slash( $content ),
+		), true );
+
+		if ( is_wp_error( $updated ) || ! $updated ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to update post.', 'ai-post-scheduler' ) ) );
+		}
+
+		AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class )->index_post( (int) $post->ID, true );
+		$this->suggestions_repo->update_status( $id, 'applied' );
+
+		AIPS_Ajax_Response::success( array( 'message' => __( 'Affiliate link applied to post.', 'ai-post-scheduler' ) ) );
+	}
+
+	/**
+	 * AJAX: Reject a single suggestion.
+	 */
+	public function ajax_suggestions_reject() {
+		$this->verify_request();
+
+		$id = absint( isset( $_POST['id'] ) ? wp_unslash( $_POST['id'] ) : ( isset( $_POST['suggestion_id'] ) ? wp_unslash( $_POST['suggestion_id'] ) : 0 ) );
+		if ( ! $id ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid ID.', 'ai-post-scheduler' ) ) );
+		}
+
+		$this->suggestions_repo->update_status( $id, 'rejected' );
+		AIPS_Ajax_Response::success( array( 'message' => __( 'Suggestion rejected.', 'ai-post-scheduler' ) ) );
+	}
+
+	/**
+	 * AJAX: Bulk accept or reject suggestions.
+	 */
+	public function ajax_suggestions_bulk() {
+		$this->verify_request();
+
+		$action  = isset( $_POST['bulk_action'] ) ? sanitize_key( wp_unslash( $_POST['bulk_action'] ) ) : '';
+		$raw_ids = isset( $_POST['ids'] ) ? $_POST['ids'] : ( isset( $_POST['suggestion_ids'] ) ? $_POST['suggestion_ids'] : array() );
+		$ids     = array_map( 'absint', (array) wp_unslash( $raw_ids ) );
+
+		if ( empty( $ids ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'No suggestions selected.', 'ai-post-scheduler' ) ) );
+		}
+
+		$processed          = 0;
+		$link_index_service = AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class );
+		foreach ( $ids as $id ) {
+			if ( 'apply' === $action || 'accept' === $action ) {
+				$suggestion = $this->suggestions_repo->get_by_id( $id );
+				if ( $suggestion && 'pending' === $suggestion->status ) {
+					$post = get_post( $suggestion->post_id );
+					if ( $post && ! empty( $suggestion->after_snippet ) ) {
+						$content = $post->post_content;
+						if ( ! empty( $suggestion->before_snippet ) && strpos( $content, $suggestion->before_snippet ) !== false ) {
+							$content = str_replace( $suggestion->before_snippet, $suggestion->after_snippet, $content );
+						} else {
+							$cta_only = ( ! empty( $suggestion->before_snippet ) && 0 === strpos( $suggestion->after_snippet, $suggestion->before_snippet ) )
+								? ltrim( substr( $suggestion->after_snippet, strlen( $suggestion->before_snippet ) ) )
+								: $suggestion->after_snippet;
+							$content .= "\n" . $cta_only;
+						}
+						$updated = wp_update_post( array(
+							'ID'           => $post->ID,
+							'post_content' => wp_slash( $content ),
+						), true );
+						if ( ! is_wp_error( $updated ) && $updated ) {
+							$link_index_service->index_post( (int) $post->ID, true );
+							$this->suggestions_repo->update_status( $id, 'applied' );
+							$processed++;
+						}
+					}
+				}
+			} elseif ( 'reject' === $action ) {
+				$this->suggestions_repo->update_status( $id, 'rejected' );
+				$processed++;
+			}
+		}
+
+		AIPS_Ajax_Response::success( array(
+			'message'   => sprintf( __( 'Processed %d suggestions.', 'ai-post-scheduler' ), $processed ),
+			'processed' => $processed,
+		) );
+	}
+
+	/**
+	 * AJAX: Start background retroactive affiliate scan.
+	 */
+	public function ajax_scan_start() {
+		$this->verify_request();
+
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = $container->get_job_manager();
+
+		$active_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN );
+		if ( ! empty( $active_jobs ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'A retroactive affiliate scan is already in progress or paused.', 'ai-post-scheduler' ) ) );
+		}
+
+		$total = ( new AIPS_Affiliate_Scan_Process() )->count_remaining();
+
+		try {
+			$job_id = $job_manager->dispatch(
+				AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+				array(),
+				array( 'total' => $total )
+			);
+		} catch ( Throwable $e ) {
+			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );
+		}
+
+		AIPS_Ajax_Response::success( array(
+			'job_id'  => $job_id,
+			'total'   => $total,
+			'message' => __( 'Retroactive affiliate scan started in the background.', 'ai-post-scheduler' ),
+		) );
+	}
+
+	/**
+	 * AJAX: Start background affiliate URL replacement.
+	 */
+	public function ajax_url_replace_start() {
+		$this->verify_request();
+
+		$old_url = isset( $_POST['old_url'] ) ? esc_url_raw( wp_unslash( $_POST['old_url'] ) ) : '';
+		$new_url = isset( $_POST['new_url'] ) ? esc_url_raw( wp_unslash( $_POST['new_url'] ) ) : '';
+
+		if ( empty( $old_url ) || empty( $new_url ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Both Old URL and New URL are required.', 'ai-post-scheduler' ) ) );
+		}
+
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+		$total       = ( new AIPS_Affiliate_Url_Replace_Process() )->count_remaining( $old_url );
+
+		try {
+			$job_id = $job_manager->dispatch(
+				AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+				array(
+					'old_url' => $old_url,
+					'new_url' => $new_url,
+				),
+				array( 'total' => $total )
+			);
+		} catch ( Throwable $e ) {
+			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );
+		}
+
+		AIPS_Ajax_Response::success( array(
+			'job_id'  => $job_id,
+			'total'   => $total,
+			'message' => __( 'Affiliate URL mass-update job started in the background.', 'ai-post-scheduler' ),
+		) );
+	}
+
 	// -------------------------------------------------------------------------
 	// Helpers
 	// -------------------------------------------------------------------------
@@ -239,6 +480,12 @@ class AIPS_Affiliate_Links_Controller {
 	 * @return array
 	 */
 	private function extract_mapping_data() {
+		$raw_categories = isset( $_POST['category_ids'] ) ? wp_unslash( $_POST['category_ids'] ) : array();
+		if ( is_string( $raw_categories ) ) {
+			$raw_categories = array_filter( array_map( 'trim', explode( ',', $raw_categories ) ) );
+		}
+		$category_ids = is_array( $raw_categories ) ? array_map( 'absint', $raw_categories ) : array();
+
 		return array(
 			'tag'                => isset( $_POST['tag'] )                ? sanitize_text_field( wp_unslash( $_POST['tag'] ) )                : '',
 			'label'              => isset( $_POST['label'] )              ? sanitize_text_field( wp_unslash( $_POST['label'] ) )              : '',
@@ -250,6 +497,10 @@ class AIPS_Affiliate_Links_Controller {
 			'cta_match_text'     => isset( $_POST['cta_match_text'] )     ? sanitize_text_field( wp_unslash( $_POST['cta_match_text'] ) )     : '',
 			'cta_max_insertions' => isset( $_POST['cta_max_insertions'] ) ? max( 1, min( 20, absint( wp_unslash( $_POST['cta_max_insertions'] ) ) ) ) : 1,
 			'use_ai_injection'   => isset( $_POST['use_ai_injection'] )   ? filter_var( wp_unslash( $_POST['use_ai_injection'] ), FILTER_VALIDATE_BOOLEAN ) : false,
+			'keywords'           => isset( $_POST['keywords'] )           ? sanitize_text_field( wp_unslash( $_POST['keywords'] ) )           : '',
+			'category_ids'       => $category_ids,
+			'prompt_guidance'    => isset( $_POST['prompt_guidance'] )    ? sanitize_textarea_field( wp_unslash( $_POST['prompt_guidance'] ) ): '',
+			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? filter_var( wp_unslash( $_POST['is_global_fallback'] ), FILTER_VALIDATE_BOOLEAN ) : false,
 		);
 	}
 }
