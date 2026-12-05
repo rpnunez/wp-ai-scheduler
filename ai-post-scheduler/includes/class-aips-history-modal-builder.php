@@ -56,7 +56,7 @@ class AIPS_History_Modal_Builder {
      * @param array<int,array<string,mixed>> $display_logs Prepared display logs.
      * @return array<string,mixed>
      */
-    private function build_history_timeline_data($container, $history_item, $display_logs) {
+    public function build_history_timeline_data($container, $history_item, $display_logs) {
         $post_id = !empty($history_item->post_id) ? (int) $history_item->post_id : (!empty($container['post_id']) ? (int) $container['post_id'] : 0);
         $post = $post_id ? get_post($post_id) : null;
 
@@ -456,7 +456,7 @@ class AIPS_History_Modal_Builder {
      * @param array<int,array<string,mixed>>    $logs      Normalized logs.
      * @return array<string,string>
      */
-    private function analyze_history_modal_summary($container, $logs) {
+    public function analyze_history_modal_summary($container, $logs) {
         $text = strtolower(((string) $container['creation_method']) . ' ' . ((string) $container['template_name']));
         if (strpos($text, 'content_index') !== false || strpos($text, 'content index') !== false) {
             $what_happened = __('Content indexing', 'ai-post-scheduler');

@@ -812,4 +812,36 @@ class AIPS_History {
 	public function render_table_rows_html(array $items, string $status_filter = '', int $max_rows = 0): string {
 		return $this->renderer()->render_table_rows_html($items, $status_filter, $max_rows);
 	}
+	/**
+	 * Build history timeline data (delegated for backward compatibility).
+	 *
+	 * @param mixed $container    History container.
+	 * @param mixed $history_item History item.
+	 * @param mixed $display_logs Display logs.
+	 * @return mixed
+	 */
+	private function build_history_timeline_data($container, $history_item, $display_logs) {
+		return $this->modal_builder()->build_history_timeline_data($container, $history_item, $display_logs);
+	}
+
+	/**
+	 * Analyze history modal summary (delegated for backward compatibility).
+	 *
+	 * @param mixed $container History container.
+	 * @param mixed $logs      History logs.
+	 * @return mixed
+	 */
+	private function analyze_history_modal_summary($container, $logs) {
+		return $this->modal_builder()->analyze_history_modal_summary($container, $logs);
+	}
+
+	/**
+	 * Prepare items for display (delegated for backward compatibility).
+	 *
+	 * @param array $items History items.
+	 * @return mixed
+	 */
+	private function prepare_items_for_display(array &$items) {
+		return $this->renderer()->prepare_items_for_display($items);
+	}
 }

@@ -91,7 +91,7 @@ class AIPS_History_Renderer {
      * @param array $items Array of history item objects (passed by reference).
      * @return void
      */
-    private function prepare_items_for_display( array &$items ) {
+    public function prepare_items_for_display( array &$items ) {
         $date_format = get_option('date_format');
         $time_format = get_option('time_format');
         $format      = $date_format . ' ' . $time_format;
