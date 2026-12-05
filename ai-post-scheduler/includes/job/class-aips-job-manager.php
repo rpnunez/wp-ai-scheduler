@@ -261,6 +261,28 @@ class AIPS_Job_Manager {
 	}
 
 	/**
+	 * Ensure a pending job has a scheduled tick event, scheduling one if missing.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return bool True when a tick is already scheduled or was newly scheduled.
+	 */
+	public function ensure_scheduled( string $job_id ): bool {
+		$record = $this->repository->find( $job_id );
+		if ( ! $record || AIPS_Job_Record::STATUS_PENDING !== $record->get_status() ) {
+			return false;
+		}
+
+		$type_spec = $this->registry->get( $record->get_job_type() );
+		$hook      = $type_spec ? $type_spec->get_hook() : AIPS_Job_Registry::DEFAULT_TICK_HOOK;
+
+		if ( false !== $this->cron_backend->next_scheduled( $hook, array( $job_id ) ) ) {
+			return true;
+		}
+
+		return $this->schedule_tick( $job_id );
+	}
+
+	/**
 	 * Resume a paused job, scheduling its next tick.
 	 *
 	 * @param string $job_id

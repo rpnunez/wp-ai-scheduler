@@ -27,6 +27,12 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_jobs' );
 		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		wp_unschedule_hook( 'aips_process_pending_indexer_queue' );
+		delete_option( AIPS_Content_Indexer_Service::LEGACY_POST_QUEUE_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::LEGACY_TOPIC_QUEUE_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::CLEAR_EPOCH_POST_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::CLEAR_EPOCH_TOPIC_OPTION );
 		$config = AIPS_Config::get_instance();
 		$config->set_option( 'aips_embeddings_enabled', true );
 		$config->set_option( 'aips_embeddings_scope', 'all' );
@@ -61,11 +67,17 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_author_topics' );
 		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_jobs' );
 		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		wp_unschedule_hook( 'aips_process_pending_indexer_queue' );
 		delete_option( 'aips_indexer_paused_until' );
 		delete_option( 'aips_indexer_pause_reason' );
 		delete_option( 'aips_embeddings_enabled' );
 		delete_option( 'aips_embeddings_scope' );
 		delete_option( 'aips_indexer_batch_size' );
+		delete_option( AIPS_Content_Indexer_Service::LEGACY_POST_QUEUE_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::LEGACY_TOPIC_QUEUE_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::CLEAR_EPOCH_POST_OPTION );
+		delete_option( AIPS_Content_Indexer_Service::CLEAR_EPOCH_TOPIC_OPTION );
 		parent::tearDown();
 	}
 
@@ -286,6 +298,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
 					return $prev_indexer;
 				} );
+			} else {
+				$container->forget( AIPS_Content_Indexer_Service::class );
 			}
 		}
 	}
@@ -567,6 +581,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
 					return $prev_indexer;
 				} );
+			} else {
+				$container->forget( AIPS_Content_Indexer_Service::class );
 			}
 		}
 	}
@@ -719,6 +735,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $after_tick2->get_status() );
 			$this->assertSame( 2, $after_tick2->get_processed() );
 			$this->assertNotNull( $this->embeddings_repo->get_by_object( 'topic', $topic_id ), 'Topic behind cleared posts must still be indexed.' );
+			$this->assertNull( $this->embeddings_repo->get_by_post_id( $post1 ), 'In-flight post1 must not be persisted after clear_index(post).' );
 			$this->assertNull( $this->embeddings_repo->get_by_post_id( $post2 ), 'Cleared post2 must not be indexed.' );
 			$this->assertSame( 0, $indexer->get_queue_status()['pending_count'] );
 		} finally {
@@ -726,6 +743,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
 					return $prev_indexer;
 				} );
+			} else {
+				$container->forget( AIPS_Content_Indexer_Service::class );
 			}
 		}
 	}
@@ -887,6 +906,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
 					return $prev_indexer;
 				} );
+			} else {
+				$container->forget( AIPS_Content_Indexer_Service::class );
 			}
 		}
 	}
@@ -1041,7 +1062,193 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
 					return $prev_indexer;
 				} );
+			} else {
+				$container->forget( AIPS_Content_Indexer_Service::class );
 			}
 		}
+	}
+
+	public function test_clear_index_mid_slice_with_large_batch_stops_subsequent_posts_and_skips_relationships() {
+		update_option( 'aips_embeddings_scope', 'all' );
+		update_option( 'aips_indexer_batch_size', 10 );
+
+		$post1 = wp_insert_post( array( 'post_title' => 'Alpha Post 1', 'post_content' => 'Alpha content 1', 'post_status' => 'publish', 'post_type' => 'post' ) );
+		$post2 = wp_insert_post( array( 'post_title' => 'Alpha Post 2', 'post_content' => 'Alpha content 2', 'post_status' => 'publish', 'post_type' => 'post' ) );
+
+		$topics_repo = new AIPS_Author_Topics_Repository();
+		$topic_id    = $topics_repo->create( array(
+			'author_id'    => 1,
+			'topic_title'  => 'Alpha Topic',
+			'topic_prompt' => 'Alpha topic prompt',
+			'status'       => 'approved',
+		) );
+
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_mgr     = $container->get_job_manager();
+		$indexer_ref = null;
+		$calls       = 0;
+
+		$mock_ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
+		$mock_ai_service->method( 'generate_embedding' )->willReturnCallback( function() use ( &$calls, &$indexer_ref ) {
+			$calls++;
+			if ( 1 === $calls && $indexer_ref ) {
+				$indexer_ref->clear_index( 'post' );
+			}
+			return array( 1.0, 0.0 );
+		} );
+
+		$indexer = new AIPS_Content_Indexer_Service(
+			$this->embeddings_repo,
+			$this->relationships_repo,
+			new AIPS_Embeddings_Service( $mock_ai_service, new AIPS_Logger() ),
+			null,
+			null,
+			null,
+			$topics_repo,
+			null,
+			null,
+			$job_repo,
+			$job_mgr
+		);
+		$indexer_ref = $indexer;
+
+		$prev_indexer = $container->has( AIPS_Content_Indexer_Service::class ) ? $container->make( AIPS_Content_Indexer_Service::class ) : null;
+		$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $indexer ) {
+			return $indexer;
+		} );
+
+		try {
+			$indexer->enqueue_posts_for_indexing( array( $post1, $post2 ) );
+			$indexer->enqueue_topic_for_indexing( $topic_id );
+			$job_id = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE )[0]->get_job_id();
+
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$job_mgr->handle_tick( $job_id );
+
+			$done = $job_repo->find( $job_id );
+			$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $done->get_status() );
+			$this->assertSame( 2, $calls, 'post2 must be skipped via live tombstone refresh while topic still embeds.' );
+			$this->assertNull( $this->embeddings_repo->get_by_post_id( $post1 ) );
+			$this->assertNull( $this->embeddings_repo->get_by_post_id( $post2 ) );
+			$this->assertNotNull( $this->embeddings_repo->get_by_object( 'topic', $topic_id ) );
+		} finally {
+			if ( $prev_indexer ) {
+				$container->singleton( AIPS_Content_Indexer_Service::class, static function() use ( $prev_indexer ) {
+					return $prev_indexer;
+				} );
+			} else {
+				$container->forget( AIPS_Content_Indexer_Service::class );
+			}
+		}
+	}
+
+	public function test_legacy_queue_options_and_paused_flag_are_migrated_on_upgrade() {
+		$container = AIPS_Container::get_instance();
+		$job_repo  = $container->get_job_repository();
+
+		update_option( AIPS_Content_Indexer_Service::LEGACY_POST_QUEUE_OPTION, array( 101, 102 ), false );
+		update_option( AIPS_Content_Indexer_Service::LEGACY_TOPIC_QUEUE_OPTION, array( 301 ), false );
+		update_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION, 1, false );
+		wp_schedule_single_event( time() + 120, 'aips_process_pending_indexer_queue' );
+
+		$status = $this->indexer_service->get_queue_status();
+		$this->assertSame( 3, $status['pending_count'] );
+		$this->assertSame( 2, $status['pending_posts'] );
+		$this->assertSame( 1, $status['pending_topics'] );
+		$this->assertFalse( $status['is_running'] );
+		$this->assertTrue( $this->indexer_service->is_queue_paused() );
+
+		$this->assertNull( get_option( AIPS_Content_Indexer_Service::LEGACY_POST_QUEUE_OPTION, null ) );
+		$this->assertNull( get_option( AIPS_Content_Indexer_Service::LEGACY_TOPIC_QUEUE_OPTION, null ) );
+		$this->assertNull( get_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION, null ) );
+		$this->assertFalse( wp_next_scheduled( 'aips_process_pending_indexer_queue' ) );
+
+		$open = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$this->assertCount( 1, $open );
+		$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $open[0]->get_status() );
+	}
+
+	public function test_enqueue_reschedules_unscheduled_pending_queue_job() {
+		$container = AIPS_Container::get_instance();
+		$job_repo  = $container->get_job_repository();
+		$registry  = $container->get_job_registry();
+
+		$fail_first = true;
+		$backend    = $this->createMock( AIPS_Cron_Backend_Interface::class );
+		$backend->method( 'schedule_single' )->willReturnCallback( function( $ts, $hook, $args ) use ( &$fail_first ) {
+			if ( $fail_first ) {
+				$fail_first = false;
+				return false;
+			}
+			return wp_schedule_single_event( $ts, $hook, $args );
+		} );
+		$backend->method( 'next_scheduled' )->willReturnCallback( function( $hook, $args ) {
+			return wp_next_scheduled( $hook, $args );
+		} );
+
+		$manager = new AIPS_Job_Manager( $registry, $job_repo, null, null, $backend );
+		$indexer = new AIPS_Content_Indexer_Service(
+			$this->embeddings_repo,
+			$this->relationships_repo,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			$backend,
+			$job_repo,
+			$manager
+		);
+
+		$indexer->enqueue_post_for_indexing( 501 );
+		$open = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$this->assertCount( 1, $open );
+		$job_id = $open[0]->get_job_id();
+		$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+
+		// Subsequent enqueue must reschedule the stranded pending job.
+		$indexer->enqueue_post_for_indexing( 502 );
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+		$this->assertSame( 2, $job_repo->find( $job_id )->get_total() );
+	}
+
+	public function test_compare_and_swap_guards_concurrent_enqueue_and_selective_clear() {
+		$container = AIPS_Container::get_instance();
+		$job_repo  = $container->get_job_repository();
+
+		$this->indexer_service->enqueue_post_for_indexing( 701 );
+		$snapshot = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE )[0];
+		$job_id   = $snapshot->get_job_id();
+
+		// Simulate a concurrent topic enqueue modifying payload_json after $snapshot was read.
+		$this->indexer_service->enqueue_topic_for_indexing( 801 );
+
+		// Stale compare_and_cancel from a racing clear_index('post') must match 0 rows instead of cancelling the topic.
+		$cancelled = $job_repo->compare_and_cancel(
+			$job_id,
+			$snapshot->get_status(),
+			$snapshot->get_cursor_id(),
+			$snapshot->get_payload_json()
+		);
+		$this->assertSame( 0, $cancelled );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $job_repo->find( $job_id )->get_status() );
+
+		// Running clear_index('post') now preserves the concurrently appended topic.
+		$this->indexer_service->clear_index( 'post' );
+		$after = $job_repo->find( $job_id );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $after->get_status() );
+		$this->assertSame( array( array( 'type' => 'topic', 'id' => 801 ) ), $after->get_payload()['items'] );
+
+		// Verify container->forget() removes a temporary singleton binding when none existed prior.
+		$container->forget( 'test.temp_binding' );
+		$this->assertFalse( $container->has( 'test.temp_binding' ) );
+		$container->singleton( 'test.temp_binding', static function() {
+			return new stdClass();
+		} );
+		$this->assertTrue( $container->has( 'test.temp_binding' ) );
+		$container->forget( 'test.temp_binding' );
+		$this->assertFalse( $container->has( 'test.temp_binding' ) );
 	}
 }

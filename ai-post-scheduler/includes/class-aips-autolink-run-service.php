@@ -659,7 +659,7 @@ class AIPS_Autolink_Run_Service {
 			if ($state['status'] !== $status) {
 				$state['status'] = $status;
 				$this->save_current($state);
-				if ($status !== AIPS_Job_Record::STATUS_RUNNING) {
+				if ($status === AIPS_Link_Index_Service::STATUS_PAUSED) {
 					wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($state['job_id']));
 				}
 			}

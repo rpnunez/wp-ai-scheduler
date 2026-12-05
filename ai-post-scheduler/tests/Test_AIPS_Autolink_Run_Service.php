@@ -144,6 +144,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
 					return $prev_svc;
 				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
 			}
 		}
 	}
@@ -302,6 +304,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
 					return $prev_svc;
 				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
 			}
 		}
 	}
@@ -347,6 +351,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
 					return $prev_svc;
 				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
 			}
 		}
 	}
@@ -436,6 +442,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
 					return $prev_svc;
 				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
 			}
 		}
 	}
@@ -491,6 +499,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
 					return $prev_svc;
 				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
 			}
 		}
 	}
@@ -561,6 +571,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
 					return $prev_svc;
 				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
 			}
 		}
 	}
@@ -608,5 +620,53 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, $service->get_current()['finished_at'] );
 		$this->assertCount( 1, $service->get_history() );
 		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $this->job_repo->find( $job_id )->get_status(), 'Retiring the stale autolink run must not mutate the unrelated bulk job.' );
+	}
+
+	public function test_get_current_preserves_scheduled_retry_tick_when_job_transitions_to_pending() {
+		$this->create_built_orphan_posts( 2 );
+
+		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );
+		$inbound->method( 'generate_for_target' )->willThrowException( new RuntimeException( 'Transient slice failure' ) );
+
+		$service   = new AIPS_Autolink_Run_Service( $inbound, $this->link_index, $this->links_repo, null, null, $this->job_repo, $this->job_manager );
+		$container = AIPS_Container::get_instance();
+		$prev_svc  = $container->has( AIPS_Autolink_Run_Service::class ) ? $container->make( AIPS_Autolink_Run_Service::class ) : null;
+		$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $service ) {
+			return $service;
+		} );
+
+		try {
+			$started = $service->start_run( AIPS_Autolink_Run_Service::SCOPE_ORPHANS, true );
+			$job_id  = $started['job_id'];
+
+			// Simulate CURRENT_OPTION left as 'running' before a slice throws and handle_tick_failure() resets DB row to 'pending' + schedules retry.
+			$raw_state           = get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			$raw_state['status'] = AIPS_Job_Record::STATUS_RUNNING;
+			update_option( AIPS_Autolink_Run_Service::CURRENT_OPTION, $raw_state, false );
+
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$this->job_manager->handle_tick( $job_id );
+
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $this->job_repo->find( $job_id )->get_status() );
+			$retry_ts = wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$this->assertNotFalse( $retry_ts, 'handle_tick_failure() must schedule a backoff retry tick.' );
+
+			$polled = $service->get_current();
+			$this->assertIsArray( $polled );
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $polled['status'] );
+			$this->assertSame(
+				$retry_ts,
+				wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ),
+				'Polling get_current() must not clear the scheduled retry tick when syncing running -> pending.'
+			);
+		} finally {
+			if ( $prev_svc ) {
+				$container->singleton( AIPS_Autolink_Run_Service::class, static function() use ( $prev_svc ) {
+					return $prev_svc;
+				} );
+			} else {
+				$container->forget( AIPS_Autolink_Run_Service::class );
+			}
+		}
 	}
 }

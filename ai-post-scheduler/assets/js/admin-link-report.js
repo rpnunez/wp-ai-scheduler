@@ -670,14 +670,6 @@
 			}
 		},
 
-		/**
-		 * Whether a job status means "working now". Jobs say 'running' since
-		 * the aips_jobs move; 'processing' is the legacy name.
-		 */
-		isRunningStatus: function(status) {
-			return status === 'running' || status === 'processing';
-		},
-
 		renderBackfill: function(backfill) {
 			var l10n = aipsLinkReportL10n;
 			var status = backfill ? backfill.status : '';

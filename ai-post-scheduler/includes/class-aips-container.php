@@ -187,6 +187,21 @@ class AIPS_Container {
 	}
 
 	/**
+	 * Remove a specific binding and any cached singleton instance for it.
+	 *
+	 * @param string $id Class name or abstract identifier.
+	 * @return void
+	 */
+	public function forget(string $id): void {
+		unset(
+			$this->bindings[$id],
+			$this->singleton_bindings[$id],
+			$this->singletons[$id],
+			$this->resolving[$id]
+		);
+	}
+
+	/**
 	 * Clear all bindings and resolved singletons.
 	 *
 	 * Useful for testing or resetting the container state.

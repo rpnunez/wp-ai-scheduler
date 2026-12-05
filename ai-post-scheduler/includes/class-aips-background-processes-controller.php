@@ -268,6 +268,60 @@ class AIPS_Background_Processes_Controller {
 	}
 
 	/**
+	 * Snapshot a registered job type that is managed outside this controller.
+	 *
+	 * @param string $key      Process key.
+	 * @param string $job_type Registered job type.
+	 * @param string $label    Display label.
+	 * @return array
+	 */
+	private function get_job_snapshot_by_key( string $key, string $job_type, string $label ): array {
+		$active_jobs = $this->job_repo->get_active_jobs( $job_type );
+		$job         = ! empty( $active_jobs ) ? $active_jobs[0] : null;
+
+		if ( ! $job ) {
+			$paused = $this->job_repo->query( array(
+				'job_type' => $job_type,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			), 1 );
+			$job = ! empty( $paused ) ? $paused[0] : null;
+		}
+
+		if ( $job ) {
+			return $this->make_snapshot( array(
+				'key'         => $key,
+				'label'       => $label,
+				'status'      => $job->is_paused() ? 'paused' : 'running',
+				'uses_ai'     => false,
+				'processed'   => $job->get_processed(),
+				'total'       => $job->get_total(),
+				'failed'      => $job->get_failed(),
+				'started_at'  => $job->get_created_at(),
+				'updated_at'  => $job->get_updated_at(),
+				'next_run_at' => $job->get_next_run_at(),
+				'run_id'      => $job->get_job_id(),
+				'can_start'   => false,
+				'can_pause'   => false,
+				'can_resume'  => false,
+				'can_cancel'  => false,
+			) );
+		}
+
+		$recent   = $this->job_repo->query( array( 'job_type' => $job_type ), 1 );
+		$last_job = ! empty( $recent ) ? $recent[0] : null;
+
+		return $this->make_snapshot( array(
+			'key'              => $key,
+			'label'            => $label,
+			'status'           => self::STATUS_IDLE,
+			'uses_ai'          => false,
+			'can_start'        => false,
+			'last_status'      => $last_job ? $last_job->get_status() : '',
+			'last_finished_at' => $last_job ? $last_job->get_finished_at() : 0,
+		) );
+	}
+
+	/**
 	 * Snapshot for Author Topic Embeddings.
 	 *
 	 * @return array
@@ -560,6 +614,17 @@ class AIPS_Background_Processes_Controller {
 		$description = __( 'Indexes newly published and updated posts and topics in small slices. Pausing it keeps the queued items for later.', 'ai-post-scheduler' );
 		$uses_ai     = true;
 
+		if (
+			null !== get_option( AIPS_Content_Indexer_Service::LEGACY_POST_QUEUE_OPTION, null )
+			|| null !== get_option( AIPS_Content_Indexer_Service::LEGACY_TOPIC_QUEUE_OPTION, null )
+			|| null !== get_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION, null )
+		) {
+			$indexer = AIPS_Container::get_instance()->makeIfExists( AIPS_Content_Indexer_Service::class, AIPS_Content_Indexer_Service::class );
+			if ( $indexer instanceof AIPS_Content_Indexer_Service ) {
+				$indexer->maybe_migrate_legacy_queue();
+			}
+		}
+
 		$active_jobs = $this->job_repo->get_active_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
 		$job         = ! empty( $active_jobs ) ? $active_jobs[0] : null;
 
@@ -574,7 +639,20 @@ class AIPS_Background_Processes_Controller {
 		if ( $job ) {
 			$status  = $job->is_paused() ? 'paused' : 'running';
 			$message = '';
-			$pending = max( 0, $job->get_total() - $job->get_cursor_id() );
+			$payload = $job->get_payload();
+			$cursor  = max( 0, $job->get_cursor_id() );
+			$pending = 0;
+
+			if ( isset( $payload['items'] ) && is_array( $payload['items'] ) ) {
+				foreach ( array_slice( array_values( $payload['items'] ), $cursor ) as $item ) {
+					$item_type = ( is_array( $item ) && isset( $item['type'] ) ) ? (string) $item['type'] : 'post';
+					if ( 'cleared' !== $item_type ) {
+						$pending++;
+					}
+				}
+			} else {
+				$pending = max( 0, $job->get_total() - $cursor );
+			}
 
 			if ( 'paused' === $status ) {
 				$message = __( 'Paused by an administrator.', 'ai-post-scheduler' );
@@ -666,7 +744,6 @@ class AIPS_Background_Processes_Controller {
 	/**
 	 * Every process with its label and the `wp_aips_jobs` job types it owns.
 	 *
-	 * The Content Indexer Queue is not job-backed, so its `job_types` is empty.
 	 * Used by the Jobs panel to label job rows ("Part of …") and to build the
 	 * "View jobs" filter for each process row.
 	 *
@@ -680,11 +757,11 @@ class AIPS_Background_Processes_Controller {
 			),
 			'content_indexer_queue'                   => array(
 				'label'     => self::get_inline_process_label( 'content_indexer_queue' ),
-				'job_types' => array(),
+				'job_types' => array( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE ),
 			),
 			'link_index_scan'                         => array(
 				'label'     => self::get_inline_process_label( 'link_index_scan' ),
-				'job_types' => array( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ),
+				'job_types' => array( 'link_index_backfill', AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ),
 			),
 			AIPS_Relationships_Recompute_Service::KEY => array(
 				'label'     => $this->relationships_recompute_service->get_label(),
@@ -697,6 +774,14 @@ class AIPS_Background_Processes_Controller {
 			'bulk_generation'                         => array(
 				'label'     => self::get_inline_process_label( 'bulk_generation' ),
 				'job_types' => self::get_bulk_generation_job_types(),
+			),
+			AIPS_Affiliate_Scan_Process::KEY          => array(
+				'label'     => __( 'Affiliate Links Scan', 'ai-post-scheduler' ),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN ),
+			),
+			AIPS_Affiliate_Url_Replace_Process::KEY   => array(
+				'label'     => __( 'Affiliate URL Replace', 'ai-post-scheduler' ),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE ),
 			),
 		);
 	}
