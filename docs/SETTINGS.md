@@ -24,7 +24,7 @@ The tables below document registered option keys and defaults that operators com
 | `aips_indexer_error_pause_duration` | `integer` | `30` | Indexer / Scope | Duration for which indexing halts upon encountering remote rate limit errors. |
 | `aips_indexer_error_pause_unit` | `string` | `'minutes'` | Indexer / Scope | Time unit for auto-cooldown duration (`'minutes'`, `'hours'`, `'days'`). |
 | `aips_indexer_consecutive_error_threshold`| `integer` | `2` | Indexer / Scope | Number of consecutive remote rate limit errors before triggering cooldown. |
-| `aips_indexer_similarity_threshold` | `float` | `0.65` | Indexer / Scope | Minimum cosine similarity (0.40–0.95) for two posts to be considered related. |
+| `aips_indexer_similarity_threshold` | `float` | `0.65` | Indexer / Scope | Minimum cosine similarity (0.10–1.00) for two posts to be considered related. |
 | `aips_indexer_post_cluster_threshold` | `float` | `0.65` | Indexer / Clusters | Minimum similarity threshold for grouping connected posts into thematic clusters. |
 | `aips_enable_post_insights_ui` | `boolean` | `true` | Settings > General | Toggles AI Insights column, duplication badges, and editor panels on WP screens. |
 | `aips_indexer_topics_continuous_sync` | `boolean` | `true` | Indexer / Scope | Automatically indexes Author Topics into the vector store upon creation. |
