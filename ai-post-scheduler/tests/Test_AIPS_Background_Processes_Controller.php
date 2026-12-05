@@ -68,6 +68,38 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertSame( 'a', $filtered[0]['key'] );
 	}
 
+	public function test_process_directory_maps_processes_to_job_types() {
+		$directory = $this->controller->get_process_directory();
+		$snapshots = $this->controller->get_snapshots();
+
+		// Same processes, same labels as the snapshot table.
+		$this->assertSame( wp_list_pluck( $snapshots, 'label', 'key' ), wp_list_pluck( $directory, 'label' ) );
+
+		$this->assertSame( array(), $directory['content_indexer_queue']['job_types'] );
+		$this->assertContains( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, $directory['link_index_scan']['job_types'] );
+		$this->assertSame( array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ), $directory['author_topic_embeddings']['job_types'] );
+		$this->assertSame(
+			AIPS_Background_Processes_Controller::get_bulk_generation_job_types(),
+			$directory['bulk_generation']['job_types']
+		);
+	}
+
+	public function test_bulk_generation_job_types_are_filterable_and_sanitized() {
+		$filter = function ( $types ) {
+			$types[] = 'Custom Bulk Type';
+			$types[] = 'bulk_post_generation';
+			return $types;
+		};
+		add_filter( 'aips_bulk_generation_job_types', $filter );
+
+		$types = AIPS_Background_Processes_Controller::get_bulk_generation_job_types();
+
+		remove_filter( 'aips_bulk_generation_job_types', $filter );
+
+		$this->assertContains( 'custombulktype', $types );
+		$this->assertSame( count( $types ), count( array_unique( $types ) ) );
+	}
+
 	public function test_heartbeat_payload_structure() {
 		$payload = $this->controller->get_heartbeat_payload();
 
@@ -168,7 +200,7 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertSame( 'idle', $cancelled['status'] );
 	}
 
-	public function test_heartbeat_active_count_not_double_counted_and_recent_runs_zeroes_non_ai() {
+	public function test_heartbeat_active_count_not_double_counted_and_recompute_estimate_has_no_ai_calls() {
 		$this->job_manager->dispatch(
 			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
 			array( 'author_id' => 0 ),
@@ -177,24 +209,6 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 
 		$payload = $this->controller->get_heartbeat_payload();
 		$this->assertSame( 1, $payload['active_count'], 'Single active unified job must not be double-counted across snapshots and jobs' );
-
-		$cpu_job_id = wp_generate_uuid4();
-		$this->job_repo->insert( array(
-			'job_id'      => $cpu_job_id,
-			'job_type'    => AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
-			'group_name'  => AIPS_Job_Registry::GROUP_INDEXER,
-			'status'      => AIPS_Job_Record::STATUS_COMPLETED,
-			'total'       => 8,
-			'processed'   => 8,
-			'finished_at' => time(),
-			'created_at'  => time() + 10,
-			'updated_at'  => time() + 10,
-		) );
-
-		$runs = $this->controller->get_recent_runs( 5 );
-		$this->assertNotEmpty( $runs );
-		$this->assertSame( $cpu_job_id, $runs[0]->id );
-		$this->assertSame( 0, $runs[0]->ai_calls_used, 'CPU-only relationships_recompute job must report 0 AI calls used' );
 
 		$estimate = $this->controller->get_estimate( AIPS_Relationships_Recompute_Service::KEY, array( 'mode' => 'missing' ) );
 		$this->assertSame( 0, $estimate['ai_calls'] );

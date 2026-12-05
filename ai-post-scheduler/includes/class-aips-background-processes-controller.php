@@ -515,7 +515,7 @@ class AIPS_Background_Processes_Controller {
 	 */
 	private function get_link_index_scan_snapshot(): array {
 		$key         = 'link_index_scan';
-		$label       = __( 'Link Index Scan', 'ai-post-scheduler' );
+		$label       = self::get_inline_process_label( $key );
 		$description = __( 'Reads the links in published posts to build the Link Report. Parses post HTML only; no AI calls.', 'ai-post-scheduler' );
 		$uses_ai     = false;
 
@@ -573,7 +573,7 @@ class AIPS_Background_Processes_Controller {
 	 */
 	private function get_content_indexer_queue_snapshot(): array {
 		$key         = 'content_indexer_queue';
-		$label       = __( 'Content Indexer Queue', 'ai-post-scheduler' );
+		$label       = self::get_inline_process_label( $key );
 		$description = __( 'Indexes newly published and updated posts and topics in small slices. Pausing it keeps the queued items for later.', 'ai-post-scheduler' );
 		$uses_ai     = true;
 
@@ -623,6 +623,94 @@ class AIPS_Background_Processes_Controller {
 	}
 
 	/**
+	 * Job type slugs rolled up into the "Bulk Post Generation" process.
+	 *
+	 * Canonical unified job types plus legacy/strategy slugs; extensions may
+	 * customize the list via the `aips_bulk_generation_job_types` filter.
+	 *
+	 * @return string[]
+	 */
+	public static function get_bulk_generation_job_types(): array {
+		$default_types = array(
+			'bulk_post_generation',
+			'bulk_post_publish',
+			'author_topic_post',
+			'planner_post',
+			'trending_topic_post',
+			'review_publish',
+			'bulk_batch_slice',
+		);
+
+		return array_values(
+			array_unique(
+				array_filter(
+					array_map(
+						'sanitize_key',
+						(array) apply_filters( 'aips_bulk_generation_job_types', $default_types )
+					)
+				)
+			)
+		);
+	}
+
+	/**
+	 * Every process with its label and the `wp_aips_jobs` job types it owns.
+	 *
+	 * The Content Indexer Queue is not job-backed, so its `job_types` is empty.
+	 * Used by the Jobs panel to label job rows ("Part of …") and to build the
+	 * "View jobs" filter for each process row.
+	 *
+	 * @return array<string,array{label:string,job_types:string[]}> Keyed by process key.
+	 */
+	public function get_process_directory(): array {
+		return array(
+			AIPS_Internal_Links_Indexing_Service::KEY => array(
+				'label'     => $this->internal_links_indexing_service->get_label(),
+				'job_types' => array( AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING ),
+			),
+			'content_indexer_queue'                   => array(
+				'label'     => self::get_inline_process_label( 'content_indexer_queue' ),
+				'job_types' => array(),
+			),
+			'link_index_scan'                         => array(
+				'label'     => self::get_inline_process_label( 'link_index_scan' ),
+				'job_types' => array( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ),
+			),
+			AIPS_Relationships_Recompute_Service::KEY => array(
+				'label'     => $this->relationships_recompute_service->get_label(),
+				'job_types' => array( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE ),
+			),
+			AIPS_Author_Embeddings_Service::KEY       => array(
+				'label'     => $this->author_embeddings_service->get_label(),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ),
+			),
+			'bulk_generation'                         => array(
+				'label'     => self::get_inline_process_label( 'bulk_generation' ),
+				'job_types' => self::get_bulk_generation_job_types(),
+			),
+		);
+	}
+
+	/**
+	 * Labels of the processes that are not backed by a dedicated service class.
+	 *
+	 * @param string $key Process key.
+	 * @return string
+	 */
+	private static function get_inline_process_label( string $key ): string {
+		switch ( $key ) {
+			case 'link_index_scan':
+				return __( 'Link Index Scan', 'ai-post-scheduler' );
+			case 'content_indexer_queue':
+				return __( 'Content Indexer Queue', 'ai-post-scheduler' );
+			case 'bulk_generation':
+				return __( 'Bulk Post Generation', 'ai-post-scheduler' );
+			default:
+				return $key;
+		}
+	}
+
+	/**
 	 * Retrieve all currently open (`pending`, `running`, or `paused`) bulk generation jobs.
 	 *
 	 * Queries `AIPS_Job_Repository::get_open_jobs()` directly rather than scanning a fixed
@@ -638,25 +726,7 @@ class AIPS_Background_Processes_Controller {
 	 * @return AIPS_Job_Record[] Matching open bulk job records.
 	 */
 	private function get_open_bulk_generation_jobs(): array {
-		// Resolve and sanitize all job_type slugs that belong to the Bulk Post Generation card.
-		$default_types = array(
-			'bulk_post_generation',
-			'bulk_post_publish',
-			'author_topic_post',
-			'planner_post',
-			'trending_topic_post',
-			'review_publish',
-			'bulk_batch_slice',
-		);
-
-		$types = array_values(
-			array_filter(
-				array_map(
-					'sanitize_key',
-					(array) apply_filters( 'aips_bulk_generation_job_types', $default_types )
-				)
-			)
-		);
+		$types = self::get_bulk_generation_job_types();
 
 		// Filter all open jobs in wp_aips_jobs down to bulk generation/publish types.
 		$open = array();
@@ -687,7 +757,7 @@ class AIPS_Background_Processes_Controller {
 	private function get_bulk_generation_snapshot(): array {
 		// Static metadata describing the Bulk Post Generation card in the admin UI.
 		$key         = 'bulk_generation';
-		$label       = __( 'Bulk Post Generation', 'ai-post-scheduler' );
+		$label       = self::get_inline_process_label( $key );
 		$description = __( 'Large "generate all" runs from Author Topics, the Planner and Research, spread over many background slices. Each post generated uses AI. Start them from the screen that picks the topics.', 'ai-post-scheduler' );
 		$uses_ai     = true;
 
