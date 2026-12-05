@@ -235,7 +235,7 @@ class AIPS_Affiliate_Link_Inserter_Service {
 		$escaped  = preg_quote( $match_text, '/' );
 
 		$content = preg_replace_callback(
-			'/([^"]+>)|(' . $escaped . ')/i',
+			'/(<[^>]+>)|(' . $escaped . ')/i',
 			function ( $match ) use ( $rendered_cta, $max, &$inserted ) {
 				if ( ! empty( $match[1] ) ) {
 					return $match[0];
