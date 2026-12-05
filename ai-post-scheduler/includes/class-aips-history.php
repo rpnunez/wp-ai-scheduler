@@ -442,6 +442,10 @@ class AIPS_History {
 	public function format_duration_for_display($duration_seconds) {
 		return $this->modal_builder()->format_duration_for_display($duration_seconds);
 	}
+    /**
+     * Ajax get history logs.
+     * @return mixed
+     */
     public function ajax_get_history_logs() {
         if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
             AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
@@ -679,9 +683,23 @@ class AIPS_History {
 		return $this->renderer;
 	}
 
+	/**
+	 * Render pagination html.
+	 *
+	 * @param mixed $history Parameter.
+	 * @param mixed $status_filter Parameter.
+	 * @param mixed $search_query Parameter.
+	 * @return mixed
+	 */
 	public function render_pagination_html($history, $status_filter = '', $search_query = '') {
 		return $this->renderer()->render_pagination_html($history, $status_filter, $search_query);
 	}
+    /**
+     * Sanitize csv cell.
+     *
+     * @param mixed $value Parameter.
+     * @return mixed
+     */
     private function sanitize_csv_cell($value) {
         if (empty($value)) {
             return $value;
@@ -751,18 +769,46 @@ class AIPS_History {
 		return $this->renderer()->render_timeline_html($items);
 	}
 
+	/**
+	 * Get timeline group label.
+	 *
+	 * @param mixed $timestamp Parameter.
+	 * @param mixed $now_timestamp Parameter.
+	 * @return mixed
+	 */
 	public function get_timeline_group_label($timestamp, $now_timestamp = null) {
 		return $this->renderer()->get_timeline_group_label($timestamp, $now_timestamp);
 	}
 
+	/**
+	 * Group contiguous items.
+	 *
+	 * @param mixed $items Parameter.
+	 * @param mixed $max_rows Parameter.
+	 * @return mixed
+	 */
 	public function group_contiguous_items(array $items, int $max_rows = 0): array {
 		return $this->renderer()->group_contiguous_items($items, $max_rows);
 	}
 
+	/**
+	 * Should collapse.
+	 *
+	 * @param mixed $status_filter Parameter.
+	 * @return mixed
+	 */
 	public function should_collapse(string $status_filter): bool {
 		return $this->renderer()->should_collapse($status_filter);
 	}
 
+	/**
+	 * Render table rows html.
+	 *
+	 * @param mixed $items Parameter.
+	 * @param mixed $status_filter Parameter.
+	 * @param mixed $max_rows Parameter.
+	 * @return mixed
+	 */
 	public function render_table_rows_html(array $items, string $status_filter = '', int $max_rows = 0): string {
 		return $this->renderer()->render_table_rows_html($items, $status_filter, $max_rows);
 	}

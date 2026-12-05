@@ -446,29 +446,70 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 		return $this->analytics_repository;
 	}
 
+	/**
+	 * Get daily success failure trend.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
 	public function get_daily_success_failure_trend($days = 14) {
 		return $this->analytics_repository()->get_daily_success_failure_trend($days);
 	}
 
+	/**
+	 * Get average duration by flow.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
 	public function get_average_duration_by_flow($days = 14) {
 		return $this->analytics_repository()->get_average_duration_by_flow($days);
 	}
 
+	/**
+	 * Get retry counts by service.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
 	public function get_retry_counts_by_service($days = 14) {
 		return $this->analytics_repository()->get_retry_counts_by_service($days);
 	}
 
+	/**
+	 * Get top failure reasons.
+	 *
+	 * @param mixed $days Parameter.
+	 * @param mixed $limit Parameter.
+	 * @return mixed
+	 */
 	public function get_top_failure_reasons($days = 14, $limit = 8) {
 		return $this->analytics_repository()->get_top_failure_reasons($days, $limit);
 	}
 
+	/**
+	 * Get stress test runs.
+	 *
+	 * @param mixed $limit Parameter.
+	 * @return mixed
+	 */
 	public function get_stress_test_runs($limit = 20) {
 		return $this->analytics_repository()->get_stress_test_runs($limit);
 	}
 
+	/**
+	 * Get stress test run by id.
+	 *
+	 * @param mixed $history_id Parameter.
+	 * @return mixed
+	 */
 	public function get_stress_test_run_by_id($history_id) {
 		return $this->analytics_repository()->get_stress_test_run_by_id($history_id);
 	}
+    /**
+     * Get auxiliary creation methods.
+     * @return mixed
+     */
     private function get_auxiliary_creation_methods() {
         return array_merge(
             AIPS_History_Event_Recorder::lifecycle_creation_methods(),
@@ -1445,37 +1486,92 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 		return $this->analytics_repository()->get_estimated_generation_time($limit);
 	}
 
+	/**
+	 * Get stats.
+	 * @return mixed
+	 */
 	public function get_stats() {
 		return $this->analytics_repository()->get_stats();
 	}
 
+	/**
+	 * Get daily generation counts.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
 	public function get_daily_generation_counts($days = 14) {
 		return $this->analytics_repository()->get_daily_generation_counts($days);
 	}
 
+	/**
+	 * Get template stats.
+	 *
+	 * @param mixed $template_id Parameter.
+	 * @return mixed
+	 */
 	public function get_template_stats($template_id) {
 		return $this->analytics_repository()->get_template_stats($template_id);
 	}
 
+	/**
+	 * Get all template stats.
+	 * @return mixed
+	 */
 	public function get_all_template_stats() {
 		return $this->analytics_repository()->get_all_template_stats();
 	}
 
+	/**
+	 * Get schedule generated post counts.
+	 *
+	 * @param mixed $history_ids Parameter.
+	 * @return mixed
+	 */
 	public function get_schedule_generated_post_counts($history_ids) {
 		return $this->analytics_repository()->get_schedule_generated_post_counts($history_ids);
 	}
 
+	/**
+	 * Get recent schedule post logs.
+	 *
+	 * @param mixed $history_id Parameter.
+	 * @param mixed $limit Parameter.
+	 * @return mixed
+	 */
 	public function get_recent_schedule_post_logs($history_id, $limit = 10) {
 		return $this->analytics_repository()->get_recent_schedule_post_logs($history_id, $limit);
 	}
 
+	/**
+	 * Get author schedule logs by event types.
+	 *
+	 * @param mixed $author_id Parameter.
+	 * @param mixed $event_types Parameter.
+	 * @return mixed
+	 */
 	public function get_author_schedule_logs_by_event_types($author_id, $event_types = array(), $limit = 100) {
 		return $this->analytics_repository()->get_author_schedule_logs_by_event_types($author_id, $event_types, $limit);
 	}
 
+	/**
+	 * Get activity feed.
+	 *
+	 * @param mixed $limit Parameter.
+	 * @param mixed $offset Parameter.
+	 * @param mixed $filters Parameter.
+	 * @return mixed
+	 */
 	public function get_activity_feed($limit = 50, $offset = 0, $filters = array()) {
 		return $this->analytics_repository()->get_activity_feed($limit, $offset, $filters);
 	}
+    /**
+     * Get logs by history id.
+     *
+     * @param mixed $history_id Parameter.
+     * @param mixed $type_filter Parameter.
+     * @return mixed
+     */
     public function get_logs_by_history_id($history_id, $type_filter = array(), $limit = 0) {
         $limit = absint($limit);
         $limit_sql = $limit > 0 ? ' LIMIT ' . $limit : '';
@@ -2501,6 +2597,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 	public function get_ai_error_summary_stats($args = array()) {
 		return $this->error_repository()->get_ai_error_summary_stats($args);
 	}
+    /**
+     * Repository cache group.
+     * @return mixed
+     */
     protected function repository_cache_group(): string {
         return 'aips_history';
     }

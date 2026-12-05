@@ -56,6 +56,12 @@ class AIPS_History_Analytics_Repository {
 			(NOT {$is_chain} AND COALESCE({$prefix}last_activity, {$prefix}created_at) < '" . esc_sql($standard_cutoff) . "')
 		))";
 	}
+    /**
+     * Get daily success failure trend.
+     *
+     * @param mixed $days Parameter.
+     * @return mixed
+     */
     public function get_daily_success_failure_trend($days = 14) {
         $days = max(1, absint($days));
         $generation_cond = self::generation_run_condition();
@@ -66,6 +72,12 @@ class AIPS_History_Analytics_Repository {
         ), ARRAY_A);
     }
 
+    /**
+     * Get average duration by flow.
+     *
+     * @param mixed $days Parameter.
+     * @return mixed
+     */
     public function get_average_duration_by_flow($days = 14) {
         $days = max(1, absint($days));
         $generation_cond = self::generation_run_condition();
@@ -81,6 +93,12 @@ class AIPS_History_Analytics_Repository {
         ), ARRAY_A);
     }
 
+    /**
+     * Get retry counts by service.
+     *
+     * @param mixed $days Parameter.
+     * @return mixed
+     */
     public function get_retry_counts_by_service($days = 14) {
         $days = max(1, absint($days));
 
@@ -92,6 +110,13 @@ class AIPS_History_Analytics_Repository {
         ), ARRAY_A);
     }
 
+    /**
+     * Get top failure reasons.
+     *
+     * @param mixed $days Parameter.
+     * @param mixed $limit Parameter.
+     * @return mixed
+     */
     public function get_top_failure_reasons($days = 14, $limit = 8) {
         $days = max(1, absint($days));
         $limit = max(1, absint($limit));
@@ -240,6 +265,12 @@ class AIPS_History_Analytics_Repository {
      * @return string[]
      */
 
+    /**
+     * Get estimated generation time.
+     *
+     * @param mixed $limit Parameter.
+     * @return mixed
+     */
     public function get_estimated_generation_time($limit = 20) {
         $default_seconds = 30;
         $limit           = absint($limit);
@@ -280,6 +311,10 @@ class AIPS_History_Analytics_Repository {
         );
     }
 
+    /**
+     * Get stats.
+     * @return mixed
+     */
     public function get_stats() {
         $stats = $this->cache_read(
             'history.get_stats',

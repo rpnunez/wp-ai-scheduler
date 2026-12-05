@@ -27,6 +27,12 @@ class AIPS_History_Renderer {
      * @return string The sanitized value.
      */
 
+    /**
+     * Render timeline html.
+     *
+     * @param mixed $items Parameter.
+     * @return mixed
+     */
     public function render_timeline_html(array $items) {
         $timeline_items = array_slice($items, 0, self::TIMELINE_MAX_ITEMS);
         $now_timestamp = current_time('timestamp', true);

@@ -20,6 +20,13 @@ class AIPS_History_Modal_Builder {
 	public function __construct($history_repository) {
 		$this->history_repository = $history_repository;
 	}
+    /**
+     * Prepare history modal view data.
+     *
+     * @param mixed $history_item Parameter.
+     * @param mixed $format_dates Parameter.
+     * @return mixed
+     */
     public function prepare_history_modal_view_data($history_item, $format_dates = false) {
         $logs = $this->normalize_history_logs(isset($history_item->log) ? $history_item->log : array());
         $container = $this->build_history_modal_container($history_item, $format_dates);
@@ -765,6 +772,12 @@ class AIPS_History_Modal_Builder {
         return $cards;
     }
 
+    /**
+     * Build history suggested action.
+     *
+     * @param mixed $container Parameter.
+     * @return mixed
+     */
     private function build_history_suggested_action($container) {
         if ($container['status'] === 'failed') {
             return !empty($container['template_name'])
@@ -780,6 +793,13 @@ class AIPS_History_Modal_Builder {
         return '';
     }
 
+    /**
+     * Build history diagnostic text.
+     *
+     * @param mixed $container Parameter.
+     * @param mixed $analysis Parameter.
+     * @return mixed
+     */
     private function build_history_diagnostic_text($container, $analysis) {
         $lines = array(
             sprintf(__('History #%d', 'ai-post-scheduler'), (int) $container['id']),
@@ -1241,6 +1261,12 @@ class AIPS_History_Modal_Builder {
         );
     }
 
+    /**
+     * Format duration for display.
+     *
+     * @param mixed $duration_seconds Parameter.
+     * @return mixed
+     */
     public function format_duration_for_display($duration_seconds) {
         return $this->format_history_duration_label($duration_seconds);
     }
