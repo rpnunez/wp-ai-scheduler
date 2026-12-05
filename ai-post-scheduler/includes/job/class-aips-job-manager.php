@@ -171,10 +171,15 @@ class AIPS_Job_Manager {
 		$type_spec = $this->registry->get( $job_type );
 		$batch_size = isset( $options['batch_size'] ) ? max( 1, (int) $options['batch_size'] ) : ( $type_spec ? $type_spec->get_batch_size() : 10 );
 
+		// Re-index so a sparse/filtered caller array cannot leave a gap at cursor 0.
+		$items            = array_values( $items );
 		$options['total'] = count( $items );
-		$payload          = array(
-			'items'      => $items,
-			'batch_size' => $batch_size,
+		$payload          = array_merge(
+			$options,
+			array(
+				'items'      => $items,
+				'batch_size' => $batch_size,
+			)
 		);
 
 		return $this->dispatch( $job_type, $payload, $options );
@@ -389,8 +394,7 @@ class AIPS_Job_Manager {
 			return;
 		}
 
-		// Abort if paused, cancelled, or already completed
-		if ( $record->is_paused() || $record->is_cancelled() || $record->is_completed() ) {
+		if ( $record->is_paused() || $record->is_cancelled() || $record->is_completed() || $record->is_failed() ) {
 			return;
 		}
 
@@ -407,15 +411,10 @@ class AIPS_Job_Manager {
 			return;
 		}
 
-		$now = AIPS_DateTime::now()->timestamp();
-		$this->repository->update(
-			$job_id,
-			array(
-				'status'       => AIPS_Job_Record::STATUS_RUNNING,
-				'started_at'   => $record->get_started_at() > 0 ? $record->get_started_at() : $now,
-				'last_tick_at' => $now,
-			)
-		);
+		// Claim is the lock. A second overlapping tick updates zero rows and returns.
+		if ( ! $this->repository->claim( $job_id, $this->claim_stale_seconds() ) ) {
+			return;
+		}
 
 		$context = new AIPS_Job_Context( $record, $this->logger );
 
@@ -444,48 +443,115 @@ class AIPS_Job_Manager {
 				$job_id,
 				$slice_result->get_processed_count(),
 				$slice_result->get_failed_count(),
-				$slice_result->get_next_cursor()
+				$slice_result->should_update_cursor() ? $slice_result->get_next_cursor() : null
 			);
 
-			if ( $slice_result->is_complete() ) {
-				$this->repository->update(
+			$fresh_record = $this->repository->find( $job_id );
+			if ( $fresh_record && $fresh_record->is_cancelled() ) {
+				return;
+			}
+
+			if ( $slice_result->is_failed() ) {
+				$errors = $slice_result->get_result_data();
+				$message = isset( $errors['errors'] ) && is_array( $errors['errors'] )
+					? implode( '; ', $errors['errors'] )
+					: __( 'Job failed.', 'ai-post-scheduler' );
+				$written = $this->repository->update_if_status(
 					$job_id,
+					AIPS_Job_Record::STATUS_RUNNING,
+					array(
+						'status'        => AIPS_Job_Record::STATUS_FAILED,
+						'error_message' => $message,
+						'result'        => $slice_result->get_result_data(),
+						'finished_at'   => AIPS_DateTime::now()->timestamp(),
+					)
+				);
+				if ( false === $written ) {
+					$context->log( 'Slice failed but the failed status could not be written; scheduling a recovery tick.', 'error' );
+					$this->schedule_recovery_tick( $job_id, $type_spec );
+					return;
+				}
+				if ( $written < 1 ) {
+					$context->log( 'Slice failed after its status changed; leaving the job as it is.', 'warning' );
+					return;
+				}
+				// Terminal failure: ensure no stale tick remains scheduled for this job.
+				$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
+				$context->log( 'Failed: ' . $message, 'error' );
+				return;
+			}
+
+			// A pause during the slice wins over completion and over the next tick.
+			if ( $fresh_record && $fresh_record->is_paused() ) {
+				return;
+			}
+
+			if ( $slice_result->is_complete() ) {
+				$written = $this->repository->update_if_status(
+					$job_id,
+					AIPS_Job_Record::STATUS_RUNNING,
 					array(
 						'status'      => AIPS_Job_Record::STATUS_COMPLETED,
 						'result'      => $slice_result->get_result_data(),
 						'finished_at' => AIPS_DateTime::now()->timestamp(),
 					)
 				);
-				$context->log( 'Completed successfully.' );
-			} else {
-				// Re-read record to check whether it was paused/cancelled while running
-				$fresh_record = $this->repository->find( $job_id );
-				if ( $fresh_record && ! $fresh_record->is_active() ) {
+				if ( false === $written ) {
+					$context->log( 'Slice completed but the completed status could not be written; scheduling a recovery tick.', 'error' );
+					$this->schedule_recovery_tick( $job_id, $type_spec );
 					return;
 				}
-
-				// Schedule next continuation tick
-				$next_tick = AIPS_DateTime::now()->timestamp() + 5;
-				$this->repository->update(
-					$job_id,
-					array(
-						'status'      => AIPS_Job_Record::STATUS_PENDING,
-						'next_run_at' => $next_tick,
-					)
-				);
-
-				$this->cron_backend->schedule_single(
-					$next_tick,
-					$type_spec->get_hook(),
-					array( $job_id ),
-					$type_spec->get_group()
-				);
-
-				$context->log( sprintf( 'Yielded slice; next tick scheduled at %d', $next_tick ) );
+				if ( $written < 1 ) {
+					$context->log( 'Slice completed after its status changed; leaving the job as it is.', 'warning' );
+					return;
+				}
+				// Terminal completion: clear any lingering scheduled tick for this job.
+				$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
+				$context->log( 'Completed successfully.' );
+				return;
 			}
+
+			$delay     = $slice_result->get_retry_delay() > 0 ? $slice_result->get_retry_delay() : 5;
+			$next_tick = AIPS_DateTime::now()->timestamp() + $delay;
+			$written   = $this->repository->update_if_status(
+				$job_id,
+				AIPS_Job_Record::STATUS_RUNNING,
+				array(
+					'status'      => AIPS_Job_Record::STATUS_PENDING,
+					'next_run_at' => $next_tick,
+				)
+			);
+			if ( false === $written ) {
+				$context->log( 'Yield could not be written; scheduling a recovery tick.', 'error' );
+				$this->schedule_recovery_tick( $job_id, $type_spec, $next_tick );
+				return;
+			}
+			if ( $written < 1 ) {
+				// A stop or pause landed during the slice: do not schedule a continuation.
+				$context->log( 'Yield skipped; the job was stopped or paused during the slice.', 'warning' );
+				return;
+			}
+
+			$this->cron_backend->schedule_single(
+				$next_tick,
+				$type_spec->get_hook(),
+				array( $job_id ),
+				$type_spec->get_group()
+			);
+
+			$context->log( sprintf( 'Yielded slice; next tick scheduled at %d', $next_tick ) );
 		} catch ( Throwable $exception ) {
 			$this->handle_tick_failure( $job_id, $record, $type_spec, $exception );
 		}
+	}
+
+	/**
+	 * How long a running tick may stay silent before another runner may reclaim it.
+	 *
+	 * @return int
+	 */
+	private function claim_stale_seconds(): int {
+		return max( 30, (int) apply_filters( 'aips_job_claim_stale_seconds', 180 ) );
 	}
 
 	/**
@@ -501,12 +567,16 @@ class AIPS_Job_Manager {
 			'error'
 		);
 
+		// Each write is guarded by status = running (this tick's claim). If an admin
+		// stopped or paused the job while the slice ran, the guard matches no row and
+		// their decision wins: nothing is rescheduled or overwritten.
 		if ( $attempts < $max_retries ) {
 			$backoff   = $type_spec->get_retry_backoff_sec() * ( 2 ** ( $attempts - 1 ) );
 			$next_tick = AIPS_DateTime::now()->timestamp() + $backoff;
 
-			$this->repository->update(
+			$written = $this->repository->update_if_status(
 				$job_id,
+				AIPS_Job_Record::STATUS_RUNNING,
 				array(
 					'status'        => AIPS_Job_Record::STATUS_PENDING,
 					'attempts'      => $attempts,
@@ -515,6 +585,20 @@ class AIPS_Job_Manager {
 				)
 			);
 
+			if ( false === $written ) {
+				// Transient write failure: the row is still running under this tick's
+				// claim and this tick already fired. Schedule a tick late enough for
+				// claim() to treat that claim as stale; at the plain backoff it would
+				// find a fresh claim, exit, and leave the job stuck.
+				$this->logger->log( sprintf( 'Job %s slice failed; retry state was not written, scheduling a recovery tick: %s', $job_id, $error_msg ), 'error' );
+				$this->schedule_recovery_tick( $job_id, $type_spec, $next_tick );
+				return;
+			}
+			if ( $written < 1 ) {
+				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
+				return;
+			}
+
 			$this->cron_backend->schedule_single(
 				$next_tick,
 				$type_spec->get_hook(),
@@ -522,8 +606,9 @@ class AIPS_Job_Manager {
 				$type_spec->get_group()
 			);
 		} else {
-			$this->repository->update(
+			$written = $this->repository->update_if_status(
 				$job_id,
+				AIPS_Job_Record::STATUS_RUNNING,
 				array(
 					'status'        => AIPS_Job_Record::STATUS_FAILED,
 					'attempts'      => $attempts,
@@ -531,7 +616,44 @@ class AIPS_Job_Manager {
 					'finished_at'   => AIPS_DateTime::now()->timestamp(),
 				)
 			);
+
+			if ( false === $written ) {
+				$this->logger->log( sprintf( 'Job %s slice failed; failed status was not written, scheduling a recovery tick: %s', $job_id, $error_msg ), 'error' );
+				$this->schedule_recovery_tick( $job_id, $type_spec );
+				return;
+			}
+			if ( $written < 1 ) {
+				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
+				return;
+			}
+
+			$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 		}
+	}
+
+	/**
+	 * Schedule one more tick after a guarded status write failed with a database error.
+	 *
+	 * The row is still `running` under this tick's claim and its cron event has
+	 * already fired, so without another tick the job would stay running forever.
+	 * claim() only takes over a running row once its last tick is older than
+	 * claim_stale_seconds(), so the tick is scheduled after that point (and never
+	 * earlier than $earliest).
+	 *
+	 * @param string        $job_id    Job ID.
+	 * @param AIPS_Job_Type $type_spec Job type.
+	 * @param int           $earliest  Earliest timestamp for the tick (e.g. the planned backoff).
+	 * @return void
+	 */
+	private function schedule_recovery_tick( string $job_id, AIPS_Job_Type $type_spec, int $earliest = 0 ): void {
+		$next_tick = max( $earliest, AIPS_DateTime::now()->timestamp() + $this->claim_stale_seconds() + 5 );
+
+		$this->cron_backend->schedule_single(
+			$next_tick,
+			$type_spec->get_hook(),
+			array( $job_id ),
+			$type_spec->get_group()
+		);
 	}
 
 	/**

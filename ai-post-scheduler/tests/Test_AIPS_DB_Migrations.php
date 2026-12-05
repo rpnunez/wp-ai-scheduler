@@ -879,4 +879,332 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			add_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		}
 	}
+
+	/**
+	 * Invoke the private migrate_to_3_7_26() on a fresh instance.
+	 *
+	 * @return bool
+	 */
+	private function run_migrate_3_7_26() {
+		$migrations = new AIPS_DB_Migrations();
+		$method     = new ReflectionMethod( $migrations, 'migrate_to_3_7_26' );
+		$method->setAccessible( true );
+		return (bool) $method->invoke( $migrations );
+	}
+
+	/**
+	 * WordPress PHPUnit rewrites CREATE/DROP TABLE to TEMPORARY variants.
+	 * SHOW TABLES does not list those, and DROP TEMPORARY cannot remove a
+	 * real table. 3.7.26 assertions need the unfiltered statements.
+	 *
+	 * @return void
+	 */
+	private function disable_wp_table_rewrites() {
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+	}
+
+	/**
+	 * Restore the suite's CREATE/DROP TABLE rewrites.
+	 *
+	 * @return void
+	 */
+	private function enable_wp_table_rewrites() {
+		add_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		add_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+	}
+
+	/**
+	 * migrate_to_3_7_26() must drop the retired Telemetry / Cache Monitor tables,
+	 * copy the prune-interval option, and delete orphaned settings. A second run
+	 * is a no-op.
+	 */
+	public function test_migrate_to_3_7_26_drops_retired_tables_and_options() {
+		global $wpdb;
+
+		$tables = array(
+			$wpdb->prefix . 'aips_telemetry',
+			$wpdb->prefix . 'aips_cache_index',
+			$wpdb->prefix . 'aips_cache_events',
+		);
+
+		$this->disable_wp_table_rewrites();
+		try {
+			foreach ( $tables as $table ) {
+				$wpdb->query( "CREATE TABLE IF NOT EXISTS `{$table}` (id bigint(20) unsigned NOT NULL AUTO_INCREMENT, PRIMARY KEY (id))" );
+				$this->assertSame( $table, $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ), $table . ' must exist before the migration' );
+			}
+
+			update_option( 'aips_telemetry_prune_interval', 'weekly' );
+			delete_option( 'aips_db_prune_interval' );
+			update_option( 'aips_enable_telemetry', '1' );
+			update_option( 'aips_cache_monitor_enabled', '1' );
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'aips_cache_monitor_maintenance' );
+
+			$this->assertTrue( $this->run_migrate_3_7_26() );
+
+			foreach ( $tables as $table ) {
+				$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ), $table . ' must be dropped' );
+			}
+
+			$this->assertSame( 'weekly', get_option( 'aips_db_prune_interval' ) );
+			$this->assertFalse( get_option( 'aips_telemetry_prune_interval', false ) );
+			$this->assertFalse( get_option( 'aips_enable_telemetry', false ) );
+			$this->assertFalse( get_option( 'aips_cache_monitor_enabled', false ) );
+			$this->assertFalse( wp_next_scheduled( 'aips_cache_monitor_maintenance' ) );
+
+			$this->assertTrue( $this->run_migrate_3_7_26() );
+			$this->assertSame( 'weekly', get_option( 'aips_db_prune_interval' ), 'second run must leave the migrated interval in place' );
+		} finally {
+			foreach ( $tables as $table ) {
+				$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+			}
+			$this->enable_wp_table_rewrites();
+		}
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.7.24' );
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+
+		$table = $wpdb->prefix . 'aips_telemetry';
+		$this->disable_wp_table_rewrites();
+		try {
+			$wpdb->query( "CREATE TABLE IF NOT EXISTS `{$table}` (id bigint(20) unsigned NOT NULL AUTO_INCREMENT, PRIMARY KEY (id))" );
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.0' );
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ), 'sites already on 3.8.0 must still stamp 3.8.1' );
+			$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ), '3.8.0 installs must still drop retired telemetry tables' );
+		} finally {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+			$this->enable_wp_table_rewrites();
+		}
+	}
+
+	/**
+	 * When aips_db_prune_interval is already stored, the legacy telemetry
+	 * interval must not overwrite it.
+	 */
+	public function test_migrate_to_3_7_26_keeps_existing_db_prune_interval() {
+		update_option( 'aips_db_prune_interval', 'daily' );
+		update_option( 'aips_telemetry_prune_interval', 'weekly' );
+
+		$this->assertTrue( $this->run_migrate_3_7_26() );
+		$this->assertSame( 'daily', get_option( 'aips_db_prune_interval' ) );
+		$this->assertFalse( get_option( 'aips_telemetry_prune_interval', false ) );
+	}
+
+	/**
+	 * An invalid legacy prune interval must be stored as daily, not as raw junk.
+	 */
+	public function test_migrate_to_3_7_26_clamps_invalid_legacy_prune_interval() {
+		delete_option( 'aips_db_prune_interval' );
+		update_option( 'aips_telemetry_prune_interval', 'not-a-schedule' );
+
+		$this->assertTrue( $this->run_migrate_3_7_26() );
+		$this->assertSame( 'daily', get_option( 'aips_db_prune_interval' ) );
+		$this->assertFalse( get_option( 'aips_telemetry_prune_interval', false ) );
+	}
+
+	/**
+	 * A failed DROP TABLE must not stamp aips_db_version, so the next request retries.
+	 */
+	public function test_migrate_to_3_7_26_failed_drop_leaves_version_unstamped() {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_telemetry';
+		$this->disable_wp_table_rewrites();
+		try {
+			$wpdb->query( "CREATE TABLE IF NOT EXISTS `{$table}` (id bigint(20) unsigned NOT NULL AUTO_INCREMENT, PRIMARY KEY (id))" );
+			$this->assertSame( $table, $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) );
+		} finally {
+			$this->enable_wp_table_rewrites();
+		}
+
+		$block_drop = static function ( $query ) {
+			if ( is_string( $query ) && false !== stripos( $query, 'DROP TABLE' ) && false !== stripos( $query, 'aips_telemetry' ) ) {
+				return 'SELECT 1 WHERE 0';
+			}
+			return $query;
+		};
+		add_filter( 'query', $block_drop );
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.7.24' );
+		AIPS_DB_Migrations::check_and_run();
+
+		remove_filter( 'query', $block_drop );
+
+		$this->assertSame( '3.7.24', get_option( 'aips_db_version' ), 'failed DROP must leave the stored version unchanged' );
+		$this->assertSame( $table, $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ), 'blocked DROP must leave the table in place' );
+
+		$this->disable_wp_table_rewrites();
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+		$this->enable_wp_table_rewrites();
+	}
+
+	/**
+	 * New installs must not recreate the retired Telemetry / Cache Monitor tables.
+	 */
+	public function test_install_tables_does_not_create_retired_telemetry_or_cache_monitor_tables() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+
+		foreach ( array( 'aips_telemetry', 'aips_cache_index', 'aips_cache_events' ) as $table ) {
+			$full_table = $wpdb->prefix . $table;
+			$this->assertNull(
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ),
+				$full_table . ' must not be created on install'
+			);
+		}
+	}
+
+	/**
+	 * Invoke a private migration step.
+	 *
+	 * @param string $method Migration method name.
+	 * @return bool
+	 */
+	private function run_migration_step( string $method ): bool {
+		$reflection = new ReflectionMethod( AIPS_DB_Migrations::class, $method );
+		$reflection->setAccessible( true );
+		return (bool) $reflection->invoke( new AIPS_DB_Migrations() );
+	}
+
+	/**
+	 * migrate_to_3_8_0() must copy an in-flight legacy auto-link run as an
+	 * autolink_run job that keeps its ID, not as bulk post generation.
+	 */
+	public function test_migrate_to_3_8_0_keeps_legacy_autolink_runs_as_autolink_jobs() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$bulk_table = $wpdb->prefix . 'aips_bulk_batch_jobs';
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+		$job_id     = wp_generate_uuid4();
+
+		$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+		$wpdb->query( "DELETE FROM `{$bulk_table}`" );
+
+		try {
+			$wpdb->insert(
+				$bulk_table,
+				array(
+					'job_id'       => $job_id,
+					'job_type'     => AIPS_Autolink_Run_Service::JOB_TYPE,
+					'items_json'   => wp_json_encode( array( 5, 6, 7, 8 ) ),
+					'options_json' => wp_json_encode( array( 'scope' => 'low' ) ),
+					'status'       => 'processing',
+					'total'        => 4,
+					'processed'    => 2,
+					'created_at'   => time() - 600,
+					'updated_at'   => time() - 60,
+				)
+			);
+
+			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_0' ) );
+
+			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$jobs_table}` WHERE job_id = %s", $job_id ) );
+			$this->assertNotNull( $row, 'The run keeps its job ID so its state option still points at it.' );
+			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $row->job_type );
+			$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $row->group_name );
+			$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $row->status );
+			$this->assertSame( 2, (int) $row->processed );
+			$this->assertSame( array( 'items' => array( 5, 6, 7, 8 ), 'scope' => 'low' ), json_decode( $row->payload_json, true ) );
+			$this->assertFalse(
+				wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ),
+				'Auto-link runs tick on their own hook, never aips_job_tick.'
+			);
+		} finally {
+			$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+			$wpdb->query( "DELETE FROM `{$bulk_table}`" );
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		}
+	}
+
+	/**
+	 * migrate_to_3_8_2() must give auto-link runs that 3.8.0 copied as bulk
+	 * generation jobs their type back: the tracked run paused at its own
+	 * progress, other copies cancelled, real bulk jobs untouched.
+	 */
+	public function test_migrate_to_3_8_2_repairs_autolink_runs_copied_as_bulk_jobs() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+		$repo       = new AIPS_Job_Repository();
+		$current_id = wp_generate_uuid4();
+		$old_id     = wp_generate_uuid4();
+		$bulk_id    = wp_generate_uuid4();
+
+		$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+
+		$hijacked = function ( string $job_id, string $status ) use ( $repo ) {
+			$repo->insert(
+				array(
+					'job_id'     => $job_id,
+					'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+					'group_name' => AIPS_Job_Registry::GROUP_BULK_BATCH,
+					'status'     => $status,
+					'total'      => 5,
+					'processed'  => 4,
+					'failed'     => 3,
+					'cursor_id'  => 4,
+					'payload'    => array(
+						'scope'          => 'orphans',
+						'items'          => array( 1, 2, 3, 4, 5 ),
+						'strategy'       => 'autolink_run',
+						'queue_job_type' => 'autolink_run',
+					),
+				)
+			);
+		};
+
+		try {
+			$hijacked( $current_id, AIPS_Job_Record::STATUS_PENDING );
+			$hijacked( $old_id, AIPS_Job_Record::STATUS_COMPLETED );
+			$repo->insert(
+				array(
+					'job_id'     => $bulk_id,
+					'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+					'group_name' => AIPS_Job_Registry::GROUP_BULK_BATCH,
+					'status'     => AIPS_Job_Record::STATUS_PENDING,
+					'total'      => 1,
+					'payload'    => array( 'items' => array( 9 ), 'strategy' => 'author_topic_post' ),
+				)
+			);
+			wp_schedule_single_event( time() + 60, AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $current_id ) );
+			update_option(
+				AIPS_Autolink_Run_Service::CURRENT_OPTION,
+				array( 'job_id' => $current_id, 'status' => 'processing', 'processed' => 2 ),
+				false
+			);
+
+			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_2' ) );
+
+			$current = $repo->find( $current_id );
+			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $current->get_job_type() );
+			$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $current->get_group_name() );
+			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $current->get_status() );
+			$this->assertSame( 2, $current->get_processed(), 'Progress comes from the run state, not the bulk handler.' );
+			$this->assertSame( 0, $current->get_failed() );
+			$this->assertSame( array( 'items' => array( 1, 2, 3, 4, 5 ), 'scope' => 'orphans' ), $current->get_payload() );
+			$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $current_id ) ) );
+
+			$old = $repo->find( $old_id );
+			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $old->get_job_type() );
+			$this->assertSame( AIPS_Job_Record::STATUS_CANCELLED, $old->get_status() );
+
+			$bulk = $repo->find( $bulk_id );
+			$this->assertSame( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $bulk->get_job_type() );
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $bulk->get_status() );
+
+			// Idempotent: a second pass finds nothing left to repair.
+			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_2' ) );
+			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $repo->find( $current_id )->get_status() );
+		} finally {
+			$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+			delete_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		}
+	}
 }

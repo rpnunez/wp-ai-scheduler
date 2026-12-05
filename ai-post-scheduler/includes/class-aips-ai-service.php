@@ -19,7 +19,8 @@ if (!defined('ABSPATH')) {
  * Class AIPS_AI_Service
  *
  * Provides AI content generation capabilities through the active AI provider.
- * Handles error recovery, logging, and provides a consistent interface for AI operations.
+ * Handles error recovery and provides a consistent interface for AI operations.
+ * Session call auditing is delegated to AIPS_AI_Call_Log.
  */
 class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
@@ -44,9 +45,11 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     private $logger;
     
     /**
-     * @var array Array to store AI call logs for debugging
+     * Session audit log. Public getters on this service delegate here.
+     *
+     * @var AIPS_AI_Call_Log
      */
-    private $call_log;
+    private $calls;
     
     /**
      * @var AIPS_Config Configuration manager
@@ -81,8 +84,11 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      *                                                             Defaults to the
      *                                                             provider chosen by
      *                                                             AIPS_AI_Provider_Factory.
+     * @param AIPS_AI_Call_Log|null            $calls              Session call log.
+     *                                                             Defaults to a new log
+     *                                                             bound to this service's logger.
      */
-    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, $resilience_service = null, ?AIPS_AI_Provider_Interface $provider = null) {
+    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, $resilience_service = null, ?AIPS_AI_Provider_Interface $provider = null, ?AIPS_AI_Call_Log $calls = null) {
         if ($logger) {
             $this->logger = $logger;
         } else {
@@ -96,8 +102,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         $this->config = $config ?: AIPS_Config::get_instance();
         $this->resilience_service = $resilience_service ?: new AIPS_Resilience_Service($this->logger, $this->config);
         $this->provider = $provider ?: AIPS_AI_Provider_Factory::create();
-
-        $this->call_log = array();
+        $this->calls    = $calls ?: new AIPS_AI_Call_Log($this->logger);
     }
 
     /**
@@ -820,119 +825,26 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     }
     
     /**
-     * Error codes raised before any request reaches the provider. Calls ending
-     * with these are not counted as AI calls.
-     */
-    private const UNSENT_CALL_ERROR_CODES = array(
-        'ai_unavailable',
-        'embeddings_not_supported',
-        'circuit_breaker_open',
-        'rate_limit_exceeded',
-    );
-
-    /**
-     * Add a call to the lifetime per-provider AI call counter.
-     *
-     * @param string                          $type     Call type.
-     * @param WP_Error|Exception|string|null  $error    Error, if the call failed.
-     * @param AIPS_AI_Provider_Interface|null $provider Provider that served the call.
-     * @return void
-     */
-    private function count_call($type, $error, $provider = null) {
-        if ($error instanceof WP_Error && in_array($error->get_error_code(), self::UNSENT_CALL_ERROR_CODES, true)) {
-            return;
-        }
-
-        $provider = $provider instanceof AIPS_AI_Provider_Interface ? $provider : $this->provider;
-
-        AIPS_AI_Call_Counter::increment($provider->get_id(), $type, $error === null);
-    }
-
-    /**
      * Log an AI call for debugging and auditing.
      *
-     * Stores call information in memory and writes to the system logger.
+     * The active provider is used when $provider is omitted, matching the
+     * previous count_call() fallback. Recording, counter updates, and
+     * conversation redaction live on AIPS_AI_Call_Log.
      *
-     * @param string                         $type     The type of AI call ('text' or 'image').
-     * @param string                         $prompt   The prompt sent to AI.
-     * @param array                          $options  The options used for the call.
-     * @param WP_Error|Exception|string|null $error    Error object or message, if call failed.
-     * @param string|null                    $response The AI response, if successful.
+     * @param string                          $type     The type of AI call ('text', 'json', 'image', or 'embedding').
+     * @param string                          $prompt   The prompt sent to AI.
+     * @param array                           $options  The options used for the call.
+     * @param WP_Error|Exception|string|null  $error    Error object or message, if the call failed.
+     * @param string|null                     $response The AI response, if successful.
      * @param AIPS_AI_Provider_Interface|null $provider Provider that served the call. Defaults to the active provider.
+     * @return void
      */
     private function log_call($type, $prompt, $options, $error = null, $response = null, $provider = null) {
-        $this->count_call($type, $error, $provider);
-
-        $prompt_for_length   = (string) $prompt;
-        $response_for_length = (string) $response;
-
-        // A conversation transcript holds the full article text. Logging it
-        // verbatim on every call would balloon the log and the history record, so
-        // reduce it to a summary.
-        $options = $this->summarize_conversation_option($options);
-
-        // Normalize error to a string message if a WP_Error is provided.
-        if ($error instanceof WP_Error) {
-            $error_message = $error->get_error_message();
-        } elseif ($error instanceof Exception) {
-            $error_message = $error->getMessage();
-        } else {
-            $error_message = $error;
+        if (!($provider instanceof AIPS_AI_Provider_Interface)) {
+            $provider = $this->provider;
         }
 
-        $call_data = array(
-            'type' => $type,
-            'timestamp' => AIPS_DateTime::now()->toIso8601(),
-            'request' => array(
-                'prompt' => $prompt,
-                'options' => $options,
-            ),
-            'response' => array(
-                'success' => $error_message === null,
-                'content' => $response,
-                'error' => $error_message,
-            ),
-        );
-        
-        $this->call_log[] = $call_data;
-        
-        // Log to system logger
-        $level   = $error_message ? 'error' : 'info';
-        $message = $error_message ? "AI {$type} generation failed: {$error_message}" : "AI {$type} generation successful";
-        
-        $this->logger->log($message, $level, array(
-            'type' => $type,
-            'prompt_length' => strlen($prompt_for_length),
-            'prompt' => $prompt,
-            'response_length' => strlen($response_for_length),
-            'response' => $response,
-            'options' => $options,
-            'error_message' => $error_message,
-        ));
-    }
-    
-    /**
-     * Replace a conversation transcript in an options array with a summary.
-     *
-     * @param mixed $options Options array as supplied by the caller.
-     * @return array Options safe to serialize into logs and history records.
-     */
-    private function summarize_conversation_option($options) {
-        if (!is_array($options) || !isset($options['conversation'])) {
-            return is_array($options) ? $options : array();
-        }
-
-        $conversation = $options['conversation'];
-
-        if ($conversation instanceof AIPS_AI_Conversation) {
-            $options['conversation'] = sprintf(
-                '[conversation: %d exchanges, ~%d tokens]',
-                $conversation->count_exchanges(),
-                $conversation->estimated_tokens()
-            );
-        }
-
-        return $options;
+        $this->calls->record($type, $prompt, $options, $error, $response, $provider);
     }
 
     /**
@@ -943,49 +855,27 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return array Array of call log entries.
      */
     public function get_call_log() {
-        return $this->call_log;
+        return $this->calls->get_entries();
     }
-    
+
     /**
      * Clear the call log.
      *
      * Resets the in-memory call log. Useful when starting a new generation task.
+     *
+     * @return void
      */
     public function clear_call_log() {
-        $this->call_log = array();
+        $this->calls->clear();
     }
-    
+
     /**
      * Get statistics about AI calls in this session.
      *
      * @return array Statistics including total calls, successes, failures.
      */
     public function get_call_statistics() {
-        $total = count($this->call_log);
-        $successes = 0;
-        $failures = 0;
-        $types = array();
-        
-        foreach ($this->call_log as $call) {
-            if ($call['response']['success']) {
-                $successes++;
-            } else {
-                $failures++;
-            }
-            
-            $type = $call['type'];
-            if (!isset($types[$type])) {
-                $types[$type] = 0;
-            }
-            $types[$type]++;
-        }
-        
-        return array(
-            'total' => $total,
-            'successes' => $successes,
-            'failures' => $failures,
-            'by_type' => $types,
-        );
+        return $this->calls->get_statistics();
     }
     
     // Delegate methods to Resilience Service for backward compatibility and access
