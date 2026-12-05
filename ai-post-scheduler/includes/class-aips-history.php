@@ -14,10 +14,8 @@ class AIPS_History {
     /**
      * Maximum number of items shown in timeline sidebar.
      */
-    private const TIMELINE_MAX_ITEMS = 30;
 
     /** Upper bound for the History per-page Screen Option. */
-    private const MAX_PER_PAGE = 100;
     
     /**
      * @var AIPS_History_Repository Repository for database operations
