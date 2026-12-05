@@ -159,12 +159,12 @@ class AIPS_Templates_Controller {
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
             'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
-            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) ? 1 : 0,
+            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
                 : wp_json_encode(array()),
-            'is_active' => isset($_POST['is_active']) ? 1 : 0,
+            'is_active' => isset($_POST['is_active']) ? (filter_var(wp_unslash($_POST['is_active']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 1,
         );
 
         if ($data['include_sources'] && empty(array_filter(json_decode($data['source_group_ids'], true)))) {
@@ -400,6 +400,8 @@ class AIPS_Templates_Controller {
             'post_category' => $this->extract_post_categories( isset($_POST['post_category']) ? $_POST['post_category'] : null ),
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
+            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
         );
 
         if (empty(trim($data['prompt_template']))) {
@@ -479,7 +481,7 @@ class AIPS_Templates_Controller {
             'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'featured_image_source' => isset($_POST['featured_image_source']) ? sanitize_text_field(wp_unslash($_POST['featured_image_source'])) : 'ai_prompt',
             'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
-            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) ? 1 : 0,
+            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
@@ -499,7 +501,8 @@ class AIPS_Templates_Controller {
         $sample_topic = 'Example Topic';
 
         // Build content prompt
-        $content_prompt = $prompt_builder->get_post_content_builder()->build($template_data, $sample_topic, $voice);
+        $preview_context = new AIPS_Template_Context($template_data, $voice, $sample_topic);
+        $content_prompt  = $prompt_builder->get_post_content_builder()->build($preview_context);
 
         // Build title prompt
         $sample_content = '[Generated article content would appear here]';

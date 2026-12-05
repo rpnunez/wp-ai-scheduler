@@ -696,14 +696,14 @@ final class AI_Post_Scheduler {
         $container->singleton(AIPS_Affiliate_Links_Service::class, function( $container ) {
             return new AIPS_Affiliate_Links_Service(
                 $container->make(AIPS_Affiliate_Links_Repository::class),
-                $container->make(AIPS_Config::class)
+                $container->make(AIPS_Logger_Interface::class)
             );
         });
 
         $container->singleton(AIPS_Affiliate_Link_Inserter_Service::class, function( $container ) {
             return new AIPS_Affiliate_Link_Inserter_Service(
-                $container->make(AIPS_Affiliate_Links_Repository::class),
-                $container->make(AIPS_Config::class)
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class)
             );
         });
 
@@ -992,10 +992,15 @@ final class AI_Post_Scheduler {
         // Reconciler's save_post hook fires when cron creates or updates posts.
         new AIPS_Partial_Generation_State_Reconciler();
 
-        // Post-save affiliate link injection — fires after every generated post.
-        add_action('aips_post_generated', function($post_id) {
-            (new AIPS_Affiliate_Links_Service())->inject_for_post(absint($post_id));
-        }, 10, 1);
+        // Post-save affiliate link injection fallback only when generation-time
+        // handling did not already evaluate the context (and opt-in is not disabled).
+        add_action('aips_post_generated', function($post_id, $template_or_context = null, $history_id = 0, $context = null) {
+            if ($context instanceof AIPS_Generation_Context) {
+                return;
+            }
+            $service = AIPS_Container::get_instance()->makeIfExists(AIPS_Affiliate_Links_Service::class, AIPS_Affiliate_Links_Service::class);
+            $service->inject_for_post(absint($post_id));
+        }, 10, 4);
     }
 
     /**

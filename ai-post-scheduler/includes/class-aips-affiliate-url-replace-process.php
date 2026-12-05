@@ -76,17 +76,23 @@ class AIPS_Affiliate_Url_Replace_Process {
 		}
 
 		// Query batch of posts with ID > cursor containing old_url
-		$like = '%' . $this->wpdb->esc_like($old_url) . '%';
+		$old_esc  = esc_url($old_url);
+		$old_amp  = htmlspecialchars($old_url, ENT_QUOTES, 'UTF-8');
+		$like_raw = '%' . $this->wpdb->esc_like($old_url) . '%';
+		$like_esc = '%' . $this->wpdb->esc_like($old_esc) . '%';
+		$like_amp = '%' . $this->wpdb->esc_like($old_amp) . '%';
 		$posts = $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				"SELECT ID, post_content FROM {$this->wpdb->posts}
 				 WHERE ID > %d
 				   AND post_status IN ('publish', 'draft', 'future')
-				   AND post_content LIKE %s
+				   AND (post_content LIKE %s OR post_content LIKE %s OR post_content LIKE %s)
 				 ORDER BY ID ASC
 				 LIMIT %d",
 				$cursor,
-				$like,
+				$like_raw,
+				$like_esc,
+				$like_amp,
 				$limit
 			)
 		);
@@ -102,7 +108,10 @@ class AIPS_Affiliate_Url_Replace_Process {
 		$processed = 0;
 		$failed    = 0;
 		$new_cursor = $cursor;
-		$escaped_old = preg_quote($old_url, '/');
+		$old_variants = array_unique(array($old_url, $old_esc, $old_amp));
+		$old_pattern  = implode('|', array_map(static function($u) {
+			return preg_quote($u, '/');
+		}, $old_variants));
 		$link_index_table = $this->wpdb->prefix . 'aips_link_index';
 		$has_link_index   = ($this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $link_index_table)) === $link_index_table);
 
@@ -113,23 +122,26 @@ class AIPS_Affiliate_Url_Replace_Process {
 
 			// Replace <a ... href="old_url" ...> with new_url while keeping other attributes
 			$updated_content = preg_replace_callback(
-				'/<a\s+([^>]*?)href=(["\'])(' . $escaped_old . ')(["\'])([^>]*?)>/i',
+				'/<a\s+([^>]*?)href=(["\'])(' . $old_pattern . ')\2([^>]*?)>/i',
 				function($m) use ($new_url) {
 					$before = $m[1];
 					$quote  = $m[2];
-					$after  = $m[5];
-					return '<a ' . trim($before . ' ' . $after) . ' href=' . $quote . esc_url($new_url) . $quote . '>';
+					$after  = $m[4];
+					$attrs  = trim($before . ' ' . $after);
+					$prefix = '' !== $attrs ? ' ' . $attrs : '';
+					return '<a' . $prefix . ' href=' . $quote . esc_url($new_url) . $quote . '>';
 				},
 				$content
 			);
 
-			// Also replace markdown links [anchor](old_url) or raw URL instances
-			$url_variants = array_unique(array(
-				$old_url,
-				esc_url($old_url),
-				htmlspecialchars($old_url, ENT_QUOTES, 'UTF-8'),
-			));
-			$updated_content = str_replace($url_variants, $new_url, $updated_content);
+			// Replace markdown links [anchor](old_url) and standalone raw URLs without re-matching inside new_url
+			$updated_content = preg_replace_callback(
+				'/(?<![A-Za-z0-9\-._~:?#\[\]@!$&\'()*+,;=%])(' . $old_pattern . ')(?![A-Za-z0-9\-._~:?#\[\]@!$&\'()*+,;=%])/i',
+				function() use ($new_url) {
+					return $new_url;
+				},
+				$updated_content
+			);
 
 			if ($updated_content !== $content) {
 				$res = wp_update_post(array(

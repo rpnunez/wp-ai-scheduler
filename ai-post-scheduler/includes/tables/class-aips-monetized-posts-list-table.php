@@ -200,10 +200,11 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		$status_filter     = isset($_GET['post_status']) ? sanitize_key($_GET['post_status']) : '';
 		$search            = isset($_REQUEST['s']) ? trim(sanitize_text_field(wp_unslash($_REQUEST['s']))) : '';
 
+		$allowed_statuses = array('publish', 'draft', 'future');
 		$where = array("p.post_type = 'post'", "p.post_status IN ('publish', 'draft', 'future')");
 		$args  = array();
 
-		if (!empty($status_filter)) {
+		if (!empty($status_filter) && in_array($status_filter, $allowed_statuses, true)) {
 			$where[1] = "p.post_status = %s";
 			$args[]   = $status_filter;
 		}
@@ -223,15 +224,17 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			$target_offer = $this->affiliate_repo->get_by_id($selected_offer_id);
 			if ($target_offer && !empty($target_offer->affiliate_url)) {
 				$offer_map[$target_offer->affiliate_url] = $target_offer;
-				$url_conditions[] = "p.post_content LIKE %s";
+				$url_conditions[] = "(p.post_content LIKE %s OR p.post_content LIKE %s)";
 				$args[] = '%' . $this->wpdb->esc_like($target_offer->affiliate_url) . '%';
+				$args[] = '%' . $this->wpdb->esc_like(esc_url($target_offer->affiliate_url)) . '%';
 			}
 		} else {
 			foreach ($all_offers as $off) {
 				if (!empty($off->affiliate_url)) {
 					$offer_map[$off->affiliate_url] = $off;
-					$url_conditions[] = "p.post_content LIKE %s";
+					$url_conditions[] = "(p.post_content LIKE %s OR p.post_content LIKE %s)";
 					$args[] = '%' . $this->wpdb->esc_like($off->affiliate_url) . '%';
+					$args[] = '%' . $this->wpdb->esc_like(esc_url($off->affiliate_url)) . '%';
 				}
 			}
 		}
@@ -239,6 +242,11 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		if (empty($url_conditions)) {
 			$this->items       = array();
 			$this->total_items = 0;
+			$this->set_pagination_args(array(
+				'total_items' => 0,
+				'per_page'    => $per_page,
+				'total_pages' => 0,
+			));
 			return;
 		}
 
@@ -250,11 +258,19 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			? (int) $this->wpdb->get_var($this->wpdb->prepare($count_query, ...$args))
 			: (int) $this->wpdb->get_var($count_query);
 
+		$allowed_orderby = array(
+			'title' => 'p.post_title',
+			'date'  => 'p.post_date',
+		);
+		$orderby_key = isset($_GET['orderby']) ? sanitize_key($_GET['orderby']) : 'date';
+		$orderby_col = isset($allowed_orderby[$orderby_key]) ? $allowed_orderby[$orderby_key] : 'p.post_date';
+		$order_dir   = (isset($_GET['order']) && 'asc' === strtolower(sanitize_key($_GET['order']))) ? 'ASC' : 'DESC';
+
 		$query_args = $args;
 		$query = "SELECT p.ID, p.post_title, p.post_status, p.post_date, p.post_content
 		          FROM {$this->wpdb->posts} p
 		          WHERE {$where_sql}
-		          ORDER BY p.post_date DESC
+		          ORDER BY {$orderby_col} {$order_dir}
 		          LIMIT %d OFFSET %d";
 		$query_args[] = $per_page;
 		$query_args[] = $offset;
@@ -263,21 +279,20 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			$this->wpdb->prepare($query, ...$query_args)
 		);
 
-		$clicks_repo = AIPS_Container::get_instance()->make( AIPS_Link_Clicks_Repository::class );
-
 		foreach ($posts as $p) {
+			$p->id              = (int) $p->ID;
 			$p->detected_offers = array();
 			$p->detected_links  = array();
-			$p->total_clicks    = (int) array_sum( $clicks_repo->get_clicks_by_target( (int) $p->ID, 0 ) );
+			$p->total_clicks    = 0; // Outbound affiliate click table not yet implemented; avoid misattributing internal clicks.
 
 			// Extract <a> tags
 			if (preg_match_all('/<a\s+[^>]*?href=(["\'])(https?:\/\/[^"\']+)\1[^>]*?>(.*?)<\/a>/is', $p->post_content, $matches, PREG_SET_ORDER)) {
 				foreach ($matches as $m) {
-					$href   = $m[2];
+					$href   = html_entity_decode($m[2], ENT_QUOTES, 'UTF-8');
 					$anchor = wp_strip_all_tags($m[3]);
 
 					foreach ($offer_map as $aff_url => $offer_obj) {
-						if (strpos($href, $aff_url) !== false || $href === $aff_url) {
+						if ($href === $aff_url || strpos($href, $aff_url) === 0) {
 							if (!isset($p->detected_offers[$offer_obj->id])) {
 								$p->detected_offers[$offer_obj->id] = $offer_obj;
 							}

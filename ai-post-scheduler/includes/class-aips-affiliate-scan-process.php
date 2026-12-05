@@ -103,6 +103,7 @@ class AIPS_Affiliate_Scan_Process {
 		}
 
 		foreach ($posts as $post) {
+			$processed++;
 			$post_id    = (int) $post->ID;
 			$new_cursor = $post_id;
 			$content    = (string) $post->post_content;
@@ -137,7 +138,7 @@ class AIPS_Affiliate_Scan_Process {
 				$after_snippet  = $cta_html;
 
 				// Try to find a paragraph to insert after
-				if (preg_match('/<p>.*?<\/p>/i', $content, $m)) {
+				if (preg_match('/<p(?:\s[^>]*)?>.*?<\/p>/is', $content, $m)) {
 					$before_snippet = $m[0];
 					$after_snippet  = $m[0] . "\n" . $cta_html;
 				}
@@ -152,7 +153,6 @@ class AIPS_Affiliate_Scan_Process {
 					'after_snippet'     => $after_snippet,
 				));
 
-				$processed++;
 				break; // Max 1 suggestion per post per scan
 			}
 		}
@@ -163,7 +163,7 @@ class AIPS_Affiliate_Scan_Process {
 			0,
 			$new_cursor,
 			$done,
-			array('message' => sprintf(__('Scanned %d posts; found %d new suggestions.', 'ai-post-scheduler'), count($posts), $processed))
+			array('message' => sprintf(__('Scanned %d posts.', 'ai-post-scheduler'), $processed))
 		);
 
 		return $done ? $result : $result->with_retry_delay(4);

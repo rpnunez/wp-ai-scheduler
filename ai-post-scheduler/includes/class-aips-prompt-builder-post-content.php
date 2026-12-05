@@ -234,7 +234,7 @@ class AIPS_Prompt_Builder_Post_Content {
 	 * @return string Modified prompt.
 	 */
 	private function inject_affiliate_instructions($prompt, $context, $topic) {
-		$service = AIPS_Container::get_instance()->make( AIPS_Affiliate_Links_Service::class );
+		$service = AIPS_Container::get_instance()->makeIfExists( AIPS_Affiliate_Links_Service::class, AIPS_Affiliate_Links_Service::class );
 		$offers  = $service->resolve_offers_for_context($context, $topic);
 		if (empty($offers)) {
 			return $prompt;

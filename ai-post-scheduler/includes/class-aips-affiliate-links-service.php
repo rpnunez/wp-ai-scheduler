@@ -167,12 +167,11 @@ class AIPS_Affiliate_Links_Service {
 			$guidance = ! empty( $offer->prompt_guidance ) ? $offer->prompt_guidance : "Provide a natural endorsement for {$label}.";
 
 			$lines[] = sprintf( '- Recommended Resource: %s', esc_html( $label ) );
-			$lines[] = sprintf( '- Target URL: %s', esc_url( $url ) );
+			$lines[] = sprintf( '- Target URL: %s', esc_url_raw( $url ) );
 			$lines[] = sprintf( '- Guidance: %s', esc_html( $guidance ) );
 			$lines[] = sprintf(
-				'- Format Requirement: Embed using natural contextual anchor text (e.g. brand name or descriptive action phrase, NEVER generic "click here"). Format as: <a href="%s" rel="nofollow sponsored" target="_blank">{Contextual Anchor}</a> or Markdown [{Contextual Anchor}](%s).',
-				esc_url( $url ),
-				esc_url( $url )
+				'- Format Requirement: Embed using natural contextual anchor text (e.g. brand name or descriptive action phrase, NEVER generic "click here"). Output as HTML: <a href="%s" rel="nofollow sponsored noopener" target="_blank">{Contextual Anchor}</a> (keep all query parameters exact).',
+				esc_url_raw( $url )
 			);
 		}
 

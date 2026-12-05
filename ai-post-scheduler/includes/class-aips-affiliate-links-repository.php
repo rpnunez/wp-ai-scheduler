@@ -326,34 +326,43 @@ class AIPS_Affiliate_Links_Repository {
 		$cat_list        = array();
 
 		if ( ! empty( $category_id ) ) {
-			$cat_list = array_map( 'trim', explode( ',', (string) $category_id ) );
+			if ( is_array( $category_id ) ) {
+				$cat_list = array_filter( array_map( 'strval', array_map( 'absint', $category_id ) ) );
+			} else {
+				$decoded_input = json_decode( (string) $category_id, true );
+				if ( is_array( $decoded_input ) ) {
+					$cat_list = array_filter( array_map( 'strval', array_map( 'absint', $decoded_input ) ) );
+				} else {
+					$cat_list = array_filter( array_map( 'trim', explode( ',', (string) $category_id ) ) );
+				}
+			}
 		}
 
 		$matches = array();
 
 		foreach ( $all_enabled as $mapping ) {
-			$is_match = false;
+			$score = 0;
 
 			// 1. Tag matching.
 			if ( ! empty( $mapping->tag ) && ! empty( $normalized_tags ) ) {
 				if ( in_array( strtolower( trim( $mapping->tag ) ), $normalized_tags, true ) ) {
-					$is_match = true;
+					$score += 10;
 				}
 			}
 
 			// 2. Keyword matching against topic / title.
-			if ( ! $is_match && ! empty( $mapping->keywords ) && ! empty( $topic_lower ) ) {
+			if ( ! empty( $mapping->keywords ) && ! empty( $topic_lower ) ) {
 				$keywords = array_filter( array_map( 'trim', explode( ',', strtolower( $mapping->keywords ) ) ) );
 				foreach ( $keywords as $kw ) {
-					if ( '' !== $kw && strpos( $topic_lower, $kw ) !== false ) {
-						$is_match = true;
+					if ( '' !== $kw && preg_match( '/(?<![\p{L}\p{N}])' . preg_quote( $kw, '/' ) . '(?![\p{L}\p{N}])/u', $topic_lower ) ) {
+						$score += 5;
 						break;
 					}
 				}
 			}
 
 			// 3. Category matching.
-			if ( ! $is_match && ! empty( $mapping->category_ids ) && ! empty( $cat_list ) ) {
+			if ( ! empty( $mapping->category_ids ) && ! empty( $cat_list ) ) {
 				$decoded = json_decode( (string) $mapping->category_ids, true );
 				if ( is_array( $decoded ) ) {
 					$mapping_cats = array_map( 'strval', $decoded );
@@ -362,14 +371,19 @@ class AIPS_Affiliate_Links_Repository {
 				}
 				$string_cat_list = array_map( 'strval', $cat_list );
 				if ( ! empty( array_intersect( $mapping_cats, $string_cat_list ) ) ) {
-					$is_match = true;
+					$score += 3;
 				}
 			}
 
-			if ( $is_match ) {
+			if ( $score > 0 ) {
+				$mapping->_match_score = $score;
 				$matches[] = $mapping;
 			}
 		}
+
+		usort( $matches, static function ( $a, $b ) {
+			return ( $b->_match_score ?? 0 ) <=> ( $a->_match_score ?? 0 );
+		} );
 
 		return $matches;
 	}
@@ -391,26 +405,26 @@ class AIPS_Affiliate_Links_Repository {
 		$link_index_table = $this->wpdb->prefix . 'aips_link_index';
 		$count            = 0;
 
+		$like = '%' . $this->wpdb->esc_like( $url ) . '%';
 		if ( $this->wpdb->get_var( $this->wpdb->prepare( 'SHOW TABLES LIKE %s', $link_index_table ) ) === $link_index_table ) {
-			$count = (int) $this->wpdb->get_var(
+			return (int) $this->wpdb->get_var(
 				$this->wpdb->prepare(
-					"SELECT COUNT(DISTINCT source_post_id) FROM {$link_index_table} WHERE target_url = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					$url
-				)
-			);
-		}
-
-		if ( $count === 0 ) {
-			$like  = '%' . $this->wpdb->esc_like( $url ) . '%';
-			$count = (int) $this->wpdb->get_var(
-				$this->wpdb->prepare(
-					"SELECT COUNT(ID) FROM {$this->wpdb->posts} WHERE post_status IN ('publish', 'draft', 'future') AND post_content LIKE %s",
+					"SELECT COUNT(DISTINCT p.ID) FROM {$this->wpdb->posts} p
+					 LEFT JOIN {$link_index_table} li ON p.ID = li.source_post_id AND li.url_hash = %s AND li.target_url = %s
+					 WHERE p.post_status IN ('publish', 'draft', 'future') AND (li.id IS NOT NULL OR p.post_content LIKE %s)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					md5( $url ),
+					$url,
 					$like
 				)
 			);
 		}
 
-		return $count;
+		return (int) $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(ID) FROM {$this->wpdb->posts} WHERE post_status IN ('publish', 'draft', 'future') AND post_content LIKE %s",
+				$like
+			)
+		);
 	}
 
 	/**

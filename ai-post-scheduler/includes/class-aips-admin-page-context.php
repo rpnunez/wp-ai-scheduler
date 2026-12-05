@@ -296,6 +296,11 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-tag',
 						'description' => __('Keyword rules that link a phrase to a chosen post everywhere it appears.', 'ai-post-scheduler'),
 					),
+					'aips-monetized-posts' => array(
+						'label'       => __('Monetized Posts', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-money-alt',
+						'description' => __('Published and scheduled posts containing mapped affiliate links.', 'ai-post-scheduler'),
+					),
 					'aips-silos' => array(
 						'label'       => __('Silos', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-index-card',

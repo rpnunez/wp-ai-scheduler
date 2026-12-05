@@ -84,7 +84,7 @@ class AIPS_Affiliate_Link_Inserter_Service {
 
 		$updated = wp_update_post( array(
 			'ID'           => $post_id,
-			'post_content' => $content,
+			'post_content' => wp_slash( $content ),
 		) );
 
 		if ( ! is_wp_error( $updated ) && 0 !== $updated ) {
@@ -235,7 +235,7 @@ class AIPS_Affiliate_Link_Inserter_Service {
 		$escaped  = preg_quote( $match_text, '/' );
 
 		$content = preg_replace_callback(
-			'/([^"]+>)|(' . $escaped . ')/i',
+			'/(<[^>]+>)|(' . $escaped . ')/i',
 			function ( $match ) use ( $rendered_cta, $max, &$inserted ) {
 				if ( ! empty( $match[1] ) ) {
 					return $match[0];
@@ -311,18 +311,32 @@ class AIPS_Affiliate_Link_Inserter_Service {
 			return $content;
 		}
 
-		$escaped_url = preg_quote( $affiliate_url, '/' );
+		$variants = array_unique( array(
+			$affiliate_url,
+			esc_url_raw( $affiliate_url ),
+			esc_url( $affiliate_url ),
+			htmlspecialchars( $affiliate_url, ENT_QUOTES, 'UTF-8' ),
+		) );
+
+		foreach ( $variants as $variant ) {
+			$md_pattern = '/\[([^\]]+)\]\(' . preg_quote( $variant, '/' ) . '\)/i';
+			$content    = preg_replace_callback( $md_pattern, static function ( $mm ) use ( $affiliate_url ) {
+				return '<a href="' . esc_url( $affiliate_url ) . '">' . esc_html( $mm[1] ) . '</a>';
+			}, (string) $content );
+		}
+
+		$escaped_variants = implode( '|', array_map( static function ( $v ) { return preg_quote( $v, '/' ); }, $variants ) );
 		return preg_replace_callback(
-			'/<a\s+([^>]*?)href=(["\'])(' . $escaped_url . ')(["\'])([^>]*?)>/i',
+			'/<a\s+([^>]*?)href=(["\'])(' . $escaped_variants . ')\2([^>]*?)>/i',
 			function( $m ) {
 				$before = $m[1];
-				$url    = $m[3];
-				$after  = $m[5];
+				$url    = html_entity_decode( $m[3], ENT_QUOTES, 'UTF-8' );
+				$after  = $m[4];
 				$tag    = $before . ' ' . $after;
 
 				// Remove existing rel and target to re-add cleanly.
-				$tag = preg_replace( '/\s*rel=(["\']).*?\1/i', '', $tag );
-				$tag = preg_replace( '/\s*target=(["\']).*?\1/i', '', $tag );
+				$tag = preg_replace( '/(?:^|\s)rel=(["\']).*?\1/i', '', $tag );
+				$tag = preg_replace( '/(?:^|\s)target=(["\']).*?\1/i', '', $tag );
 
 				$clean_tag = trim( (string) $tag );
 				$prefix    = ! empty( $clean_tag ) ? ' ' . $clean_tag : '';

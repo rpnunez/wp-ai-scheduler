@@ -420,17 +420,17 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 			}
 
 			var shortUrl = item.affiliate_url.length > 35 ? item.affiliate_url.substring(0, 35) + '…' : item.affiliate_url;
-			return '<tr data-id="' + item.id + '">'
+			return '<tr data-id="' + Number(item.id) + '">'
 				+ '<td><code>' + $('<span>').text('#' + item.tag).html() + '</code>' + fallbackBadge + '</td>'
 				+ '<td><strong>' + $('<span>').text(item.label || item.tag).html() + '</strong></td>'
-				+ '<td><a href="' + $('<span>').text(item.affiliate_url).html() + '" target="_blank" rel="noopener">' + $('<span>').text(shortUrl).html() + '</a></td>'
+				+ '<td><a href="' + $('<span>').text(AIPS.Utilities.sanitizeUrl(item.affiliate_url)).html() + '" target="_blank" rel="noopener">' + $('<span>').text(shortUrl).html() + '</a></td>'
 				+ '<td class="aips-text-muted" style="font-size:12px;">' + $('<span>').text(keywordsSnippet).html() + '</td>'
-				+ '<td>' + (positionLabels[item.cta_position] || item.cta_position) + '</td>'
+				+ '<td>' + (positionLabels[item.cta_position] || $('<span>').text(item.cta_position || '').html()) + '</td>'
 				+ '<td style="text-align:center;">' + aiIcon + '</td>'
 				+ '<td>' + enabledToggle + '</td>'
 				+ '<td>'
-					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-edit-btn" data-id="' + item.id + '"><?php echo esc_js( __( 'Edit', 'ai-post-scheduler' ) ); ?></button> '
-					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-btn-danger aips-afl-delete-btn" data-id="' + item.id + '"><?php echo esc_js( __( 'Delete', 'ai-post-scheduler' ) ); ?></button>'
+					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-edit-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Edit', 'ai-post-scheduler' ) ); ?></button> '
+					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-btn-danger aips-afl-delete-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Delete', 'ai-post-scheduler' ) ); ?></button>'
 				+ '</td>'
 			+ '</tr>';
 		});
@@ -599,9 +599,13 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		aflRequest('aips_affiliate_url_replace_start', { old_url: payload.old_url, new_url: payload.new_url }, function(res) {
 			btn.prop('disabled', false).text('<?php echo esc_js( __( 'Yes, Update All Posts', 'ai-post-scheduler' ) ); ?>');
 			$('#aips-afl-replace-modal').hide();
-			executeSaveOffer(payload.data);
+			if (res && res.success) {
+				executeSaveOffer(payload.data);
+				alert('<?php echo esc_js( __( 'Background URL update process started! Check progress in Diagnostics -> Background Processes.', 'ai-post-scheduler' ) ); ?>');
+			} else {
+				alert((res && res.data && res.data.message) ? res.data.message : '<?php echo esc_js( __( 'Failed to start URL replacement.', 'ai-post-scheduler' ) ); ?>');
+			}
 			pendingSavePayload = null;
-			alert('<?php echo esc_js( __( 'Background URL update process started! Check progress in Automations.', 'ai-post-scheduler' ) ); ?>');
 		});
 	});
 

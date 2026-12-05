@@ -184,7 +184,7 @@ class AIPS_Affiliate_Links_Controller {
 		$this->verify_request();
 
 		$id      = absint( isset( $_POST['id'] ) ? wp_unslash( $_POST['id'] ) : 0 );
-		$enabled = isset( $_POST['enabled'] ) ? (bool) wp_unslash( $_POST['enabled'] ) : false;
+		$enabled = isset( $_POST['enabled'] ) ? filter_var( wp_unslash( $_POST['enabled'] ), FILTER_VALIDATE_BOOLEAN ) : false;
 
 		if ( ! $id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid ID.', 'ai-post-scheduler' ) ) );
@@ -266,31 +266,40 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Suggestion not found.', 'ai-post-scheduler' ) ) );
 		}
 
+		if ( 'pending' !== $suggestion->status ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Only pending suggestions can be applied.', 'ai-post-scheduler' ) ) );
+		}
+
 		$post = get_post( $suggestion->post_id );
 		if ( ! $post ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Post not found.', 'ai-post-scheduler' ) ) );
 		}
 
+		if ( empty( $suggestion->after_snippet ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Suggestion has no replacement snippet.', 'ai-post-scheduler' ) ) );
+		}
+
 		$content = $post->post_content;
-		if ( ! empty( $suggestion->before_snippet ) && ! empty( $suggestion->after_snippet ) ) {
-			if ( strpos( $content, $suggestion->before_snippet ) !== false ) {
-				$content = str_replace( $suggestion->before_snippet, $suggestion->after_snippet, $content );
-			} else {
-				// Fallback append if snippet not found
-				$content .= "\n" . $suggestion->after_snippet;
-			}
+		if ( ! empty( $suggestion->before_snippet ) && strpos( $content, $suggestion->before_snippet ) !== false ) {
+			$content = str_replace( $suggestion->before_snippet, $suggestion->after_snippet, $content );
+		} else {
+			// Strip prepended before_snippet if wp_kses_post altered entity matching, preventing paragraph duplication.
+			$cta_only = ( ! empty( $suggestion->before_snippet ) && 0 === strpos( $suggestion->after_snippet, $suggestion->before_snippet ) )
+				? ltrim( substr( $suggestion->after_snippet, strlen( $suggestion->before_snippet ) ) )
+				: $suggestion->after_snippet;
+			$content .= "\n" . $cta_only;
 		}
 
 		$updated = wp_update_post( array(
 			'ID'           => $post->ID,
-			'post_content' => $content,
-		) );
+			'post_content' => wp_slash( $content ),
+		), true );
 
 		if ( is_wp_error( $updated ) || ! $updated ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to update post.', 'ai-post-scheduler' ) ) );
 		}
 
-		AIPS_Link_Index_Service::get_instance()->index_post( (int) $post->ID, true );
+		AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class )->index_post( (int) $post->ID, true );
 		$this->suggestions_repo->update_status( $id, 'applied' );
 
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Affiliate link applied to post.', 'ai-post-scheduler' ) ) );
@@ -325,26 +334,32 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'No suggestions selected.', 'ai-post-scheduler' ) ) );
 		}
 
-		$processed = 0;
+		$processed          = 0;
+		$link_index_service = AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class );
 		foreach ( $ids as $id ) {
-			if ( 'accept' === $action ) {
+			if ( 'apply' === $action || 'accept' === $action ) {
 				$suggestion = $this->suggestions_repo->get_by_id( $id );
 				if ( $suggestion && 'pending' === $suggestion->status ) {
 					$post = get_post( $suggestion->post_id );
-					if ( $post ) {
+					if ( $post && ! empty( $suggestion->after_snippet ) ) {
 						$content = $post->post_content;
 						if ( ! empty( $suggestion->before_snippet ) && strpos( $content, $suggestion->before_snippet ) !== false ) {
 							$content = str_replace( $suggestion->before_snippet, $suggestion->after_snippet, $content );
 						} else {
-							$content .= "\n" . $suggestion->after_snippet;
+							$cta_only = ( ! empty( $suggestion->before_snippet ) && 0 === strpos( $suggestion->after_snippet, $suggestion->before_snippet ) )
+								? ltrim( substr( $suggestion->after_snippet, strlen( $suggestion->before_snippet ) ) )
+								: $suggestion->after_snippet;
+							$content .= "\n" . $cta_only;
 						}
-						wp_update_post( array(
+						$updated = wp_update_post( array(
 							'ID'           => $post->ID,
-							'post_content' => $content,
-						) );
-						AIPS_Link_Index_Service::get_instance()->index_post( (int) $post->ID, true );
-						$this->suggestions_repo->update_status( $id, 'applied' );
-						$processed++;
+							'post_content' => wp_slash( $content ),
+						), true );
+						if ( ! is_wp_error( $updated ) && $updated ) {
+							$link_index_service->index_post( (int) $post->ID, true );
+							$this->suggestions_repo->update_status( $id, 'applied' );
+							$processed++;
+						}
 					}
 				}
 			} elseif ( 'reject' === $action ) {
@@ -462,17 +477,17 @@ class AIPS_Affiliate_Links_Controller {
 			'tag'                => isset( $_POST['tag'] )                ? sanitize_text_field( wp_unslash( $_POST['tag'] ) )                : '',
 			'label'              => isset( $_POST['label'] )              ? sanitize_text_field( wp_unslash( $_POST['label'] ) )              : '',
 			'affiliate_url'      => isset( $_POST['affiliate_url'] )      ? esc_url_raw( wp_unslash( $_POST['affiliate_url'] ) )              : '',
-			'enabled'            => isset( $_POST['enabled'] )            ? (bool) wp_unslash( $_POST['enabled'] )                           : true,
+			'enabled'            => isset( $_POST['enabled'] )            ? filter_var( wp_unslash( $_POST['enabled'] ), FILTER_VALIDATE_BOOLEAN ) : true,
 			'cta_html'           => isset( $_POST['cta_html'] )           ? wp_kses_post( wp_unslash( $_POST['cta_html'] ) )                  : '',
 			'cta_position'       => isset( $_POST['cta_position'] )       ? sanitize_text_field( wp_unslash( $_POST['cta_position'] ) )       : 'append',
 			'cta_heading'        => isset( $_POST['cta_heading'] )        ? sanitize_text_field( wp_unslash( $_POST['cta_heading'] ) )        : '',
 			'cta_match_text'     => isset( $_POST['cta_match_text'] )     ? sanitize_text_field( wp_unslash( $_POST['cta_match_text'] ) )     : '',
 			'cta_max_insertions' => isset( $_POST['cta_max_insertions'] ) ? absint( wp_unslash( $_POST['cta_max_insertions'] ) )              : 1,
-			'use_ai_injection'   => isset( $_POST['use_ai_injection'] )   ? (bool) wp_unslash( $_POST['use_ai_injection'] )                  : false,
+			'use_ai_injection'   => isset( $_POST['use_ai_injection'] )   ? filter_var( wp_unslash( $_POST['use_ai_injection'] ), FILTER_VALIDATE_BOOLEAN ) : false,
 			'keywords'           => isset( $_POST['keywords'] )           ? sanitize_text_field( wp_unslash( $_POST['keywords'] ) )           : '',
 			'category_ids'       => $category_ids,
 			'prompt_guidance'    => isset( $_POST['prompt_guidance'] )    ? sanitize_textarea_field( wp_unslash( $_POST['prompt_guidance'] ) ): '',
-			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? (bool) wp_unslash( $_POST['is_global_fallback'] )               : false,
+			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? filter_var( wp_unslash( $_POST['is_global_fallback'] ), FILTER_VALIDATE_BOOLEAN ) : false,
 		);
 	}
 }

@@ -273,6 +273,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$initial_post_status  = ($pre_image_incomplete || $hold_for_post_images) ? 'draft' : $intended_post_status;
 
 		// Generation-time affiliate link injection & hybrid fallback guardrail.
+		$applied_offer_ids = array();
 		if ($context instanceof AIPS_Generation_Context && $context->get_affiliate_links_enabled() && !empty($content)) {
 			$aff_service = new AIPS_Affiliate_Links_Service();
 			$offers      = $aff_service->resolve_offers_for_context($context);
@@ -282,17 +283,30 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 				$has_affiliate_link = false;
 
 				foreach ($offers as $offer) {
-					$url = $offer->affiliate_url;
-					if (strpos($content, $url) !== false) {
+					$url      = (string) $offer->affiliate_url;
+					$variants = array_unique(array($url, esc_url_raw($url), esc_url($url), htmlspecialchars($url, ENT_QUOTES, 'UTF-8')));
+					$found    = false;
+					foreach ($variants as $v) {
+						if ('' !== $v && strpos($content, $v) !== false) {
+							$found = true;
+							break;
+						}
+					}
+					if ($found) {
 						// AI model successfully embedded the link; normalize rel/target attributes.
 						if ($enforce_sponsored) {
 							$content = $inserter->normalize_affiliate_attributes($content, $url);
 						}
-						$has_affiliate_link = true;
+						$has_affiliate_link  = true;
+						$applied_offer_ids[] = (int) $offer->id;
 					} else {
 						// Hybrid Fallback: AI model missed the link; inject CTA or in-content anchor.
-						$content = $inserter->inject_into_content($content, array($offer));
-						$has_affiliate_link = true;
+						$updated_content = $inserter->inject_into_content($content, array($offer));
+						if ($updated_content !== $content) {
+							$content             = $updated_content;
+							$has_affiliate_link  = true;
+							$applied_offer_ids[] = (int) $offer->id;
+						}
 					}
 				}
 
@@ -348,6 +362,10 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 				microtime(true) - $generation_start,
 				(int) $history->get_id()
 			);
+		}
+
+		if (!empty($applied_offer_ids)) {
+			update_post_meta($post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values(array_unique($applied_offer_ids)));
 		}
 
 		// Stage 4 & 5: Custom Meta & Media components.
