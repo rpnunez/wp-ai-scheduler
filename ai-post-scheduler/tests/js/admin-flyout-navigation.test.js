@@ -52,6 +52,21 @@ test('flyout includes hover intent, keyboard, responsive, and cleanup behavior',
 	assert.match(source, /isOpen: function\(\)/);
 });
 
+test('compact and touch layouts retain in-page hub navigation', function() {
+	assert.match(source, /if \(this\.isDisabled\(\)\) \{[\s\S]{0,180}ensureFallbackNav\(\);[\s\S]{0,30}return;/);
+	assert.match(source, /ensureFallbackNav: function\(\)[\s\S]*?\.aips-admin-hub-nav/);
+	assert.match(source, /AIPS\.Templates\.render\('aips-tmpl-admin-hub-nav-item'/);
+});
+
+test('restoring focus after Escape does not reopen the flyout', function() {
+	assert.match(source, /focusin\.aipsFlyout',[\s\S]*?hub && !self\.ignoreTriggerFocus/);
+	assert.match(source, /this\.ignoreTriggerFocus = true;\s*this\.\$trigger\.focus\(\);/);
+});
+
+test('flyout listeners use separate jQuery bindings', function() {
+	assert.doesNotMatch(source, /\)\s*\n\s*\.on\(/);
+});
+
 test('hub landing pages do not restore a remembered tab from localStorage', function() {
 	assert.doesNotMatch(adminSource, /localStorage\.getItem\('aips_active_tab_' \+ page\)/);
 	const settingsSource = fs.readFileSync(path.resolve(__dirname, '../../assets/js/admin-settings.js'), 'utf8');
@@ -93,6 +108,15 @@ test('no script depends on the removed hub rail', function() {
 	assert.doesNotMatch(adminSource, /aips-rail-item\.active\[data-tab\]/);
 	assert.doesNotMatch(research, /\.aips-tab-link\[data-tab="trending"\]/);
 	assert.match(research, /searchParams\.set\('tab', 'trending'\)/);
+});
+
+test('gap-generated topic success message survives the Trending Topics redirect', function() {
+	const research = fs.readFileSync(path.resolve(__dirname, '../../assets/js/admin-research.js'), 'utf8');
+	const assets = fs.readFileSync(path.resolve(__dirname, '../../includes/class-aips-admin-assets.php'), 'utf8');
+	assert.match(research, /sessionStorage\.setItem\(GAP_IDEAS_SUCCESS_TOAST_KEY, response\.data\.message\)/);
+	assert.match(research, /sessionStorage\.getItem\(GAP_IDEAS_SUCCESS_TOAST_KEY\)/);
+	assert.match(research, /searchParams\.get\('aips_research_notice'\)/);
+	assert.match(assets, /'gapIdeasGenerated'\s*=>\s*__\(/);
 });
 
 test('flyout exposes aria-controls and directional arrow keys', function() {

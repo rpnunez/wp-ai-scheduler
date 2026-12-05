@@ -13,6 +13,8 @@
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
 
 ### Fixed
+- **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
+- **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
 - **Background Processes mobile layout:** Stack Processes and Recent runs table cells with translated field labels at widths up to 782px, allowing long text to wrap and keeping action buttons accessible on phones.
 - **Settings dropdowns after the Settings refactor:** restored choices to empty select and multiselect controls, retained saved values when dynamic choices disappear, and kept custom-rendered field descriptions in the shared renderer.
 - **Summarized Notification Digest Batching & Settings Persistence:**

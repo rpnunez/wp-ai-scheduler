@@ -1567,6 +1567,7 @@ class AIPS_Admin_Assets {
               'generateSelected' => __('Generate', 'ai-post-scheduler'),
               'generateIdeas' => __('Generate Ideas', 'ai-post-scheduler'),
               'generatingIdeas' => __('Generating...', 'ai-post-scheduler'),
+              'gapIdeasGenerated' => __('New topic ideas were added to Trending Topics.', 'ai-post-scheduler'),
               'generatingPostsTitle' => __('Generating Posts', 'ai-post-scheduler'),
               'generatingPostsMessage' => __('Please wait while your posts are being generated. This may take a few minutes.', 'ai-post-scheduler'),
               'generateError' => __('Error generating selected topics.', 'ai-post-scheduler'),

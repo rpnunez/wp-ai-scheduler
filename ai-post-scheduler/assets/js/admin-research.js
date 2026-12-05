@@ -3,6 +3,7 @@
 
     window.AIPS = window.AIPS || {};
     var AIPS = window.AIPS;
+    var GAP_IDEAS_SUCCESS_TOAST_KEY = 'aipsResearchGapIdeasSuccessToast';
 
     Object.assign(AIPS, {
         /**
@@ -20,6 +21,26 @@
          */
         initResearch: function() {
             AIPS.bindResearchEvents();
+
+            // Restore the one-time success toast after the server-routed redirect.
+            var successMessage = '';
+            try {
+                successMessage = window.sessionStorage.getItem(GAP_IDEAS_SUCCESS_TOAST_KEY) || '';
+                window.sessionStorage.removeItem(GAP_IDEAS_SUCCESS_TOAST_KEY);
+            } catch (error) {
+                // The URL flag below provides a fallback when session storage is unavailable.
+            }
+
+            var currentUrl = new URL(window.location.href);
+            if (!successMessage && currentUrl.searchParams.get('aips_research_notice') === 'gap_ideas_generated') {
+                successMessage = aipsResearchL10n.gapIdeasGenerated || 'New topic ideas were added to Trending Topics.';
+                currentUrl.searchParams.delete('aips_research_notice');
+                window.history.replaceState({}, '', currentUrl.toString());
+            }
+
+            if (successMessage) {
+                AIPS.Utilities.showToast(successMessage, 'success');
+            }
 
             if ($('#load-topics').length) {
                 $('#load-topics').trigger('click');
@@ -690,12 +711,20 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        AIPS.Utilities.showToast(response.data.message, 'success');
                         // Research sections are server-routed (?tab=...); open
                         // Trending Topics, which loads its list on page init.
                         var trendingUrl = new URL(window.location.href);
                         trendingUrl.searchParams.set('tab', 'trending');
                         trendingUrl.hash = '';
+
+                        // Carry the response toast across the full-page navigation.
+                        try {
+                            window.sessionStorage.setItem(GAP_IDEAS_SUCCESS_TOAST_KEY, response.data.message);
+                        } catch (error) {
+                            // Preserve a translated success notice if session storage is blocked.
+                            trendingUrl.searchParams.set('aips_research_notice', 'gap_ideas_generated');
+                        }
+
                         window.location.assign(trendingUrl.toString());
                     } else {
                         AIPS.Utilities.showToast('Error: ' + response.data.message, 'error');
