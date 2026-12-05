@@ -56,6 +56,41 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     const AI_ERROR_EXPORT_MAX_ROWS = 2000;
 
     /**
+     * Get the shared singleton instance.
+     *
+     * @return self
+     */
+    public static function instance(): self {
+        if ( self::$instance === null ) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    /**
+     * @var string The history table name (with prefix)
+     */
+    private $table_name;
+    private $table_name_log;
+	private $schedule_table;
+    
+    /**
+     * @var wpdb WordPress database abstraction object
+     */
+    private $wpdb;
+    
+    /**
+     * Initialize the repository.
+     */
+    public function __construct() {
+        global $wpdb;
+        $this->wpdb = $wpdb;
+        $this->table_name = $wpdb->prefix . 'aips_history';
+        $this->table_name_log = $wpdb->prefix . 'aips_history_log';
+        $this->schedule_table = $wpdb->prefix . 'aips_schedule';
+    }
+
+    /**
      * creation_method values that are events or configuration changes rather than
      * generation runs. They never own a generated post's components, so lookups by
      * post must skip them.
@@ -294,41 +329,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     private static $instance = null;
 
     /**
-     * Get the shared singleton instance.
-     *
-     * @return self
-     */
-    public static function instance(): self {
-        if ( self::$instance === null ) {
-            self::$instance = new self();
-        }
-        return self::$instance;
-    }
-
-    /**
-     * @var string The history table name (with prefix)
-     */
-    private $table_name;
-    private $table_name_log;
-	private $schedule_table;
-    
-    /**
-     * @var wpdb WordPress database abstraction object
-     */
-    private $wpdb;
-    
-    /**
-     * Initialize the repository.
-     */
-    public function __construct() {
-        global $wpdb;
-        $this->wpdb = $wpdb;
-        $this->table_name = $wpdb->prefix . 'aips_history';
-        $this->table_name_log = $wpdb->prefix . 'aips_history_log';
-        $this->schedule_table = $wpdb->prefix . 'aips_schedule';
-    }
-
-    /**
      * Count completed generations for a schedule.
      *
      * @param int|object $schedule Schedule ID or schedule object.
@@ -431,188 +431,84 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         );
     }
 
-    public function get_daily_success_failure_trend($days = 14) {
-        $days = max(1, absint($days));
-        $generation_cond = self::generation_run_condition();
+	/**
+	 * @var AIPS_History_Analytics_Repository|null
+	 */
+	private $analytics_repository;
 
-        return $this->wpdb->get_results($this->wpdb->prepare(
-            "SELECT DATE(FROM_UNIXTIME(created_at)) AS metric_date, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS success_count, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failure_count FROM {$this->table_name} WHERE {$generation_cond} AND created_at >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL %d DAY)) GROUP BY metric_date ORDER BY metric_date ASC",
-            $days
-        ), ARRAY_A);
-    }
+	/**
+	 * @return AIPS_History_Analytics_Repository
+	 */
+	private function analytics_repository() {
+		if (null === $this->analytics_repository) {
+			$this->analytics_repository = new AIPS_History_Analytics_Repository($this->wpdb, $this->table_name, $this->table_name_log, $this);
+		}
+		return $this->analytics_repository;
+	}
 
-    public function get_average_duration_by_flow($days = 14) {
-        $days = max(1, absint($days));
-        $generation_cond = self::generation_run_condition();
+	/**
+	 * Get daily success failure trend.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
+	public function get_daily_success_failure_trend($days = 14) {
+		return $this->analytics_repository()->get_daily_success_failure_trend($days);
+	}
 
-        // completed_at / created_at are UNSIGNED BIGINT timestamps defaulting to 0.
-        // Incomplete rows keep completed_at = 0, and `completed_at IS NOT NULL` never
-        // filters them because the column is NOT NULL. A bare `completed_at - created_at`
-        // then underflows the unsigned type (MySQL error 1690). Guard on
-        // completed_at >= created_at so only genuinely finished rows are averaged.
-        return $this->wpdb->get_results($this->wpdb->prepare(
-            "SELECT COALESCE(NULLIF(creation_method, ''), 'unknown') AS flow_type, AVG(completed_at - created_at) AS avg_duration_seconds, COUNT(*) AS sample_count FROM {$this->table_name} WHERE {$generation_cond} AND completed_at >= created_at AND created_at >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL %d DAY)) GROUP BY flow_type ORDER BY avg_duration_seconds DESC",
-            $days
-        ), ARRAY_A);
-    }
+	/**
+	 * Get average duration by flow.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
+	public function get_average_duration_by_flow($days = 14) {
+		return $this->analytics_repository()->get_average_duration_by_flow($days);
+	}
 
-    public function get_retry_counts_by_service($days = 14) {
-        $days = max(1, absint($days));
+	/**
+	 * Get retry counts by service.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
+	public function get_retry_counts_by_service($days = 14) {
+		return $this->analytics_repository()->get_retry_counts_by_service($days);
+	}
 
-        return $this->wpdb->get_results($this->wpdb->prepare(
-            "SELECT COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(details, '$.context')), ''), 'unknown') AS service_key, COUNT(*) AS retry_count FROM {$this->table_name_log} WHERE history_type_id = %d AND JSON_UNQUOTE(JSON_EXTRACT(details, '$.log_subtype')) = %s AND timestamp >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL %d DAY)) GROUP BY service_key ORDER BY retry_count DESC",
-            AIPS_History_Type::LOG,
-            'retry',
-            $days
-        ), ARRAY_A);
-    }
+	/**
+	 * Get top failure reasons.
+	 *
+	 * @param mixed $days Parameter.
+	 * @param mixed $limit Parameter.
+	 * @return mixed
+	 */
+	public function get_top_failure_reasons($days = 14, $limit = 8) {
+		return $this->analytics_repository()->get_top_failure_reasons($days, $limit);
+	}
 
-    public function get_top_failure_reasons($days = 14, $limit = 8) {
-        $days = max(1, absint($days));
-        $limit = max(1, absint($limit));
-        $generation_cond = self::generation_run_condition();
+	/**
+	 * Get stress test runs.
+	 *
+	 * @param mixed $limit Parameter.
+	 * @return mixed
+	 */
+	public function get_stress_test_runs($limit = 20) {
+		return $this->analytics_repository()->get_stress_test_runs($limit);
+	}
 
-        return $this->wpdb->get_results($this->wpdb->prepare(
-            "SELECT COALESCE(NULLIF(TRIM(error_message), ''), 'Unknown failure') AS reason, COUNT(*) AS failure_count FROM {$this->table_name} WHERE {$generation_cond} AND status = 'failed' AND created_at >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL %d DAY)) GROUP BY reason ORDER BY failure_count DESC LIMIT %d",
-            $days,
-            $limit
-        ), ARRAY_A);
-    }
-
+	/**
+	 * Get stress test run by id.
+	 *
+	 * @param mixed $history_id Parameter.
+	 * @return mixed
+	 */
+	public function get_stress_test_run_by_id($history_id) {
+		return $this->analytics_repository()->get_stress_test_run_by_id($history_id);
+	}
     /**
-     * Fetch recent stress-test runs from history.
-     *
-     * @param int $limit Maximum rows to return.
-     * @return array<int, array<string, mixed>>
-     */
-    public function get_stress_test_runs($limit = 20) {
-        $limit = max(1, absint($limit));
-
-        $records = $this->wpdb->get_results($this->wpdb->prepare(
-            "SELECT h.id, h.uuid, h.status, h.created_at, hl.details
-             FROM {$this->table_name} h
-             LEFT JOIN {$this->table_name_log} hl ON h.id = hl.history_id AND hl.history_type_id = %d
-             WHERE h.creation_method = %s
-             ORDER BY h.created_at DESC
-             LIMIT %d",
-            AIPS_History_Type::SESSION_METADATA,
-            'stress_test',
-            $limit
-        ));
-
-        if (!is_array($records)) {
-            return array();
-        }
-
-        $runs = array();
-        foreach ($records as $row) {
-            $details = !empty($row->details) ? json_decode($row->details, true) : array();
-            $payload = isset($details['output']) && is_array($details['output'])
-                ? $details['output']
-                : (isset($details['context']) && is_array($details['context']) ? $details['context'] : $details);
-            $totals  = isset($payload['totals']) ? $payload['totals'] : array();
-            $env     = isset($payload['environment']) ? $payload['environment'] : array();
-
-            $formatted_date = '';
-            if (!empty($row->created_at)) {
-                if (is_numeric($row->created_at)) {
-                    $formatted_date = AIPS_DateTime::fromTimestamp((int) $row->created_at)->format('M j, Y H:i:s');
-                } else {
-                    $dt = AIPS_DateTime::fromMysqlOrNull((string) $row->created_at);
-                    $formatted_date = $dt ? $dt->format('M j, Y H:i:s') : (string) $row->created_at;
-                }
-            }
-
-            $runs[] = array(
-                'id'                 => (int) $row->id,
-                'uuid'               => $row->uuid,
-                'status'             => ucfirst((string) $row->status),
-                'raw_status'         => (string) $row->status,
-                'created_at'         => $row->created_at,
-                'formatted_date'     => $formatted_date,
-                'provider'           => isset($env['provider']) ? $env['provider'] : 'Unknown',
-                'model'              => isset($env['model']) ? $env['model'] : '',
-                'total_cases'        => isset($totals['cases']) ? (int) $totals['cases'] : 0,
-                'passed'             => isset($totals['passed']) ? (int) $totals['passed'] : 0,
-                'failed'             => isset($totals['failed']) ? (int) $totals['failed'] : 0,
-                'duration_ms'        => isset($totals['duration_ms']) ? (int) $totals['duration_ms'] : 0,
-                'duration_formatted' => isset($totals['duration_ms']) ? AIPS_Stress_Test_Service::format_duration_ms($totals['duration_ms']) : '0 ms',
-            );
-        }
-
-        return $runs;
-    }
-
-    /**
-     * Fetch one stress-test run by ID.
-     *
-     * @param int $history_id History row ID.
-     * @return array<string, mixed>|null
-     */
-    public function get_stress_test_run_by_id($history_id) {
-        $row = $this->wpdb->get_row($this->wpdb->prepare(
-            "SELECT h.id, h.uuid, h.status, h.created_at, hl.details
-             FROM {$this->table_name} h
-             LEFT JOIN {$this->table_name_log} hl ON h.id = hl.history_id AND hl.history_type_id = %d
-             WHERE h.id = %d AND h.creation_method = %s",
-            AIPS_History_Type::SESSION_METADATA,
-            absint($history_id),
-            'stress_test'
-        ));
-
-        if (!$row) {
-            return null;
-        }
-
-        $details = !empty($row->details) ? json_decode($row->details, true) : array();
-        $payload = isset($details['output']) && is_array($details['output'])
-            ? $details['output']
-            : (isset($details['context']) && is_array($details['context']) ? $details['context'] : $details);
-
-        $formatted_date = '';
-        if (!empty($row->created_at)) {
-            if (is_numeric($row->created_at)) {
-                $formatted_date = AIPS_DateTime::fromTimestamp((int) $row->created_at)->format('M j, Y H:i:s');
-            } else {
-                $dt = AIPS_DateTime::fromMysqlOrNull((string) $row->created_at);
-                $formatted_date = $dt ? $dt->format('M j, Y H:i:s') : (string) $row->created_at;
-            }
-        }
-
-        $totals = isset($payload['totals']) ? $payload['totals'] : array();
-        if (isset($totals['duration_ms'])) {
-            $totals['duration_formatted'] = AIPS_Stress_Test_Service::format_duration_ms($totals['duration_ms']);
-        }
-
-        $results = isset($payload['results']) ? $payload['results'] : array();
-        foreach ($results as &$r) {
-            if (isset($r['status'])) {
-                $r['raw_status'] = (string) $r['status'];
-                $r['status']     = ucfirst((string) $r['status']);
-            }
-            if (isset($r['duration_ms'])) {
-                $r['duration_formatted'] = AIPS_Stress_Test_Service::format_duration_ms($r['duration_ms']);
-            }
-        }
-        unset($r);
-
-        return array(
-            'id'             => (int) $row->id,
-            'uuid'           => $row->uuid,
-            'status'         => ucfirst((string) $row->status),
-            'raw_status'     => (string) $row->status,
-            'created_at'     => $row->created_at,
-            'formatted_date' => $formatted_date,
-            'environment'    => isset($payload['environment']) ? $payload['environment'] : array(),
-            'totals'         => $totals,
-            'results'        => $results,
-        );
-    }
-    
-        /**
-     * Return creation_method values used for internal lifecycle containers.
-     *
-     * @return string[]
+     * Get auxiliary creation methods.
+     * @return mixed
      */
     private function get_auxiliary_creation_methods() {
         return array_merge(
@@ -935,7 +831,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         }
         $event_domain_case_parts[] = "ELSE 'post_generation'";
         $event_domain_case_parts[] = 'END';
-        $event_domain_case_sql = implode("\n", $event_domain_case_parts);
+        $event_domain_case_sql = str_replace('%', '%%', implode("\n", $event_domain_case_parts));
         $event_label_case_sql = "CASE
                 WHEN h.generated_title IS NOT NULL AND h.generated_title <> '' THEN h.generated_title
                 WHEN h.topic_id IS NOT NULL THEN CONCAT('Topic #', h.topic_id)
@@ -1586,473 +1482,95 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      *     @type int $sample_size      Number of valid samples used for the estimate.
      * }
      */
-    public function get_estimated_generation_time($limit = 20) {
-        $default_seconds = 30;
-        $limit           = absint($limit);
+	public function get_estimated_generation_time($limit = 20) {
+		return $this->analytics_repository()->get_estimated_generation_time($limit);
+	}
 
-        // Retrieve the most recent recorded generation times.
-        $times = $this->wpdb->get_col(
-            $this->wpdb->prepare(
-                "SELECT meta_value FROM {$this->wpdb->postmeta}
-                 WHERE meta_key = %s
-                 ORDER BY meta_id DESC
-                 LIMIT %d",
-                AIPS_Post_Manager::META_POST_GENERATION_TOTAL_TIME,
-                $limit
-            )
-        );
+	/**
+	 * Get stats.
+	 * @return mixed
+	 */
+	public function get_stats() {
+		return $this->analytics_repository()->get_stats();
+	}
 
-        if (!empty($times)) {
-            $numeric_times = array_filter(array_map('floatval', $times), function($v) {
-                return $v > 0;
-            });
+	/**
+	 * Get daily generation counts.
+	 *
+	 * @param mixed $days Parameter.
+	 * @return mixed
+	 */
+	public function get_daily_generation_counts($days = 14) {
+		return $this->analytics_repository()->get_daily_generation_counts($days);
+	}
 
-            if (!empty($numeric_times)) {
-                $avg              = array_sum($numeric_times) / count($numeric_times);
-                $per_post_seconds = (int) ceil($avg);
-            } else {
-                $per_post_seconds = $default_seconds;
-            }
+	/**
+	 * Get template stats.
+	 *
+	 * @param mixed $template_id Parameter.
+	 * @return mixed
+	 */
+	public function get_template_stats($template_id) {
+		return $this->analytics_repository()->get_template_stats($template_id);
+	}
 
-            $sample_size = count($numeric_times);
-        } else {
-            $per_post_seconds = $default_seconds;
-            $sample_size      = 0;
-        }
+	/**
+	 * Get all template stats.
+	 * @return mixed
+	 */
+	public function get_all_template_stats() {
+		return $this->analytics_repository()->get_all_template_stats();
+	}
 
-        return array(
-            'per_post_seconds' => $per_post_seconds,
-            'sample_size'      => $sample_size,
-        );
-    }
+	/**
+	 * Get schedule generated post counts.
+	 *
+	 * @param mixed $history_ids Parameter.
+	 * @return mixed
+	 */
+	public function get_schedule_generated_post_counts($history_ids) {
+		return $this->analytics_repository()->get_schedule_generated_post_counts($history_ids);
+	}
 
-    public function get_stats() {
-        $stats = $this->cache_read(
-            'history.get_stats',
-            array(),
-            function() {
-                // Generation runs only: event containers, indexing and other background
-                // jobs would otherwise inflate the totals and the success rate.
-                $run_condition = self::generation_run_condition();
-                $results = $this->wpdb->get_row(
-                    "SELECT
-                        COUNT(*) as total,
-                        SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed,
-                        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
-                        SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processing,
-                        SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END) as partial
-                     FROM {$this->table_name}
-                     WHERE {$run_condition}"
-                );
+	/**
+	 * Get recent schedule post logs.
+	 *
+	 * @param mixed $history_id Parameter.
+	 * @param mixed $limit Parameter.
+	 * @return mixed
+	 */
+	public function get_recent_schedule_post_logs($history_id, $limit = 10) {
+		return $this->analytics_repository()->get_recent_schedule_post_logs($history_id, $limit);
+	}
 
-                // Background jobs (indexing, bulk slices, source fetches...) are not generation
-                // runs, so they are reported next to the run figures instead of inside them.
-                $job_results = $this->wpdb->get_row(
-                    "SELECT
-                        COUNT(*) as total,
-                        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
-                        SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processing
-                     FROM {$this->table_name}
-                     WHERE " . self::background_job_condition()
-                );
+	/**
+	 * Get author schedule logs by event types.
+	 *
+	 * @param mixed $author_id Parameter.
+	 * @param mixed $event_types Parameter.
+	 * @return mixed
+	 */
+	public function get_author_schedule_logs_by_event_types($author_id, $event_types = array(), $limit = 100) {
+		return $this->analytics_repository()->get_author_schedule_logs_by_event_types($author_id, $event_types, $limit);
+	}
 
-                $stats = array(
-                    'total'      => isset($results->total)      ? (int) $results->total      : 0,
-                    'completed'  => isset($results->completed)  ? (int) $results->completed  : 0,
-                    'failed'     => isset($results->failed)     ? (int) $results->failed     : 0,
-                    'processing' => isset($results->processing) ? (int) $results->processing : 0,
-                    'partial'    => isset($results->partial)    ? (int) $results->partial    : 0,
-                    'stalled'    => 0,
-                    'jobs'       => array(
-                        'total'      => isset($job_results->total)      ? (int) $job_results->total      : 0,
-                        'failed'     => isset($job_results->failed)     ? (int) $job_results->failed     : 0,
-                        'processing' => isset($job_results->processing) ? (int) $job_results->processing : 0,
-                        'stalled'    => 0,
-                    ),
-                );
-
-                // Only terminal outcomes count toward the rate; `processing`
-                // rows are still in flight and would deflate it.
-                $stats['resolved']     = AIPS_Outcome_Rate::resolved($stats['completed'], $stats['failed'], $stats['partial']);
-                $stats['success_rate'] = AIPS_Outcome_Rate::success_rate($stats['completed'], $stats['failed'], $stats['partial']);
-
-                $durations = $this->wpdb->get_col(
-                    "SELECT completed_at - created_at
-                     FROM {$this->table_name}
-                     WHERE completed_at > 0
-                       AND completed_at >= created_at
-                       AND {$run_condition}
-                     ORDER BY completed_at - created_at ASC"
-                );
-                $duration_count = count($durations);
-                $stats['median_duration'] = null;
-                if ($duration_count > 0) {
-                    $middle = intdiv($duration_count, 2);
-                    $stats['median_duration'] = $duration_count % 2
-                        ? (int) $durations[$middle]
-                        : (int) round(((int) $durations[$middle - 1] + (int) $durations[$middle]) / 2);
-                }
-
-                // Activity: runs started in the last 24h versus the 24h before that.
-                $activity = $this->wpdb->get_row(
-                    "SELECT
-                        SUM(CASE WHEN created_at >= UNIX_TIMESTAMP() - 86400 THEN 1 ELSE 0 END) as last_24h,
-                        SUM(CASE WHEN created_at < UNIX_TIMESTAMP() - 86400 AND created_at >= UNIX_TIMESTAMP() - 172800 THEN 1 ELSE 0 END) as prev_24h
-                     FROM {$this->table_name}
-                     WHERE created_at >= UNIX_TIMESTAMP() - 172800
-                       AND {$run_condition}"
-                );
-                $stats['runs_24h']      = isset($activity->last_24h) ? (int) $activity->last_24h : 0;
-                $stats['runs_prev_24h'] = isset($activity->prev_24h) ? (int) $activity->prev_24h : 0;
-
-                // Most common failure reason across generation runs in the last 7 days.
-                $top_failure = $this->wpdb->get_row(
-                    "SELECT COALESCE(NULLIF(TRIM(error_message), ''), 'Unknown failure') AS reason, COUNT(*) AS failure_count
-                     FROM {$this->table_name}
-                     WHERE status = 'failed'
-                       AND created_at >= UNIX_TIMESTAMP() - 604800
-                       AND {$run_condition}
-                     GROUP BY reason
-                     ORDER BY failure_count DESC
-                     LIMIT 1"
-                );
-                $stats['top_failure'] = $top_failure
-                    ? array('reason' => (string) $top_failure->reason, 'count' => (int) $top_failure->failure_count)
-                    : null;
-
-                return $stats;
-            }
-        );
-
-        // Whether an in-progress run is Stalled depends on the current time and no write
-        // marks the moment it goes idle, so the split is computed live, outside the cache.
-        if ($stats['processing'] > 0) {
-            $stalled = $this->count_stalled_rows(self::generation_run_condition('h'));
-
-            $stats['stalled']     = min($stalled, $stats['processing']);
-            $stats['processing'] -= $stats['stalled'];
-        }
-
-        if ($stats['jobs']['processing'] > 0) {
-            $job_stalled = $this->count_stalled_rows(self::background_job_condition('h'));
-
-            $stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
-            $stats['jobs']['processing'] -= $stats['jobs']['stalled'];
-        }
-
-        return $stats;
-    }
-
+	/**
+	 * Get activity feed.
+	 *
+	 * @param mixed $limit Parameter.
+	 * @param mixed $offset Parameter.
+	 * @param mixed $filters Parameter.
+	 * @return mixed
+	 */
+	public function get_activity_feed($limit = 50, $offset = 0, $filters = array()) {
+		return $this->analytics_repository()->get_activity_feed($limit, $offset, $filters);
+	}
     /**
-     * Count in-progress rows matching a condition that have gone idle past their threshold.
+     * Get logs by history id.
      *
-     * @param string $row_condition SQL condition on the `h` alias.
-     * @return int
-     */
-    private function count_stalled_rows($row_condition) {
-        list($stalled_sql, $stalled_args) = $this->stalled_condition('h');
-
-        return (int) $this->wpdb->get_var(
-            $this->wpdb->prepare(
-                "SELECT COUNT(*)
-                 FROM {$this->table_name} h
-                 WHERE {$stalled_sql}
-                   AND {$row_condition}",
-                $stalled_args
-            )
-        );
-    }
-
-    /**
-     * Get per-day generation counts for the last N days.
-     *
-     * Returns an array keyed by ISO date string (Y-m-d) where each value is an
-     * associative array with 'completed', 'failed', and 'total' counts.
-     * Days with no records are omitted; callers should fill gaps as needed.
-     *
-     * Applies the same row filter as get_stats(): generation runs only, so event
-     * containers, background jobs and empty-shell records are not counted.
-     *
-     * @param int $days Number of calendar days to look back (inclusive today). Default 14.
-     * @return array<string, array{completed: int, failed: int, total: int}>
-     */
-    public function get_daily_generation_counts( $days = 14 ) {
-        $days      = max( 1, absint( $days ) );
-        $start_day = AIPS_DateTime::now()->advance( '-' . ( $days - 1 ) . ' days' )->format( 'Y-m-d' );
-        $start     = AIPS_DateTime::fromDate( $start_day )->timestamp();
-
-        $run_condition = self::generation_run_condition();
-        $results = $this->wpdb->get_results(
-            $this->wpdb->prepare(
-                "SELECT
-                    DATE(FROM_UNIXTIME(created_at)) AS day,
-                    SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-                    SUM(CASE WHEN status = 'failed'    THEN 1 ELSE 0 END) AS failed,
-                    COUNT(*) AS total
-                 FROM {$this->table_name}
-                 WHERE created_at >= %d
-                   AND {$run_condition}
-                 GROUP BY DATE(FROM_UNIXTIME(created_at))
-                 ORDER BY day ASC",
-                $start
-            )
-        );
-
-        $data = array();
-        foreach ( $results as $row ) {
-            $data[ $row->day ] = array(
-                'completed' => (int) $row->completed,
-                'failed'    => (int) $row->failed,
-                'total'     => (int) $row->total,
-            );
-        }
-
-        return $data;
-    }
-
-    /**
-     * Get statistics for a specific template.
-     *
-     * @param int $template_id Template ID.
-     * @return int Number of completed posts for this template.
-     */
-    public function get_template_stats($template_id) {
-        $generation_cond = self::generation_run_condition();
-
-        return (int) $this->wpdb->get_var($this->wpdb->prepare(
-            "SELECT COUNT(*) FROM {$this->table_name} WHERE template_id = %d AND status IN ('completed', 'partial') AND {$generation_cond}",
-            $template_id
-        ));
-    }
-
-    /**
-     * Get statistics for all templates.
-     *
-     * @return array Associative array of template ID => count.
-     */
-    public function get_all_template_stats() {
-        $generation_cond = self::generation_run_condition();
-        $results = $this->wpdb->get_results("
-            SELECT template_id, COUNT(*) as count
-            FROM {$this->table_name}
-            WHERE status IN ('completed', 'partial')
-              AND {$generation_cond}
-            GROUP BY template_id
-        ");
-
-        $stats = array();
-        foreach ($results as $row) {
-            $stats[$row->template_id] = (int) $row->count;
-        }
-
-        return $stats;
-    }
-
-    /**
-     * Get generated-post counts for schedule history containers.
-     *
-     * Counts activity/error logs that represent a generated post event.
-     * The key is history_id (schedule_history_id on schedules table).
-     *
-     * @param array $history_ids History container IDs.
-     * @return array Associative array of history_id => generated count.
-     */
-    public function get_schedule_generated_post_counts($history_ids) {
-        $history_ids = array_map('absint', (array) $history_ids);
-        $history_ids = array_filter($history_ids);
-
-        if (empty($history_ids)) {
-            return array();
-        }
-
-        $id_placeholders = implode(',', array_fill(0, count($history_ids), '%d'));
-
-        // Events that represent a generated post for a schedule container.
-        $event_types = AIPS_History_Event_Type::expand(array(
-            AIPS_History_Event_Type::POST_PUBLISHED,
-            AIPS_History_Event_Type::POST_DRAFT,
-            AIPS_History_Event_Type::MANUAL_SCHEDULE_COMPLETED,
-        ));
-        $event_placeholders = implode(', ', array_fill(0, count($event_types), '%s'));
-
-        $sql = "
-            SELECT history_id, COUNT(*) AS count
-            FROM {$this->table_name_log}
-            WHERE history_id IN ({$id_placeholders})
-                AND history_type_id IN (%d, %d)
-                AND event_type IN ({$event_placeholders})
-            GROUP BY history_id
-        ";
-
-        $args = $history_ids;
-        $args[] = AIPS_History_Type::ACTIVITY;
-        $args[] = AIPS_History_Type::ERROR;
-        $args = array_merge($args, $event_types);
-
-        $results = $this->wpdb->get_results($this->wpdb->prepare($sql, $args));
-
-        $counts = array();
-        foreach ($results as $row) {
-            $counts[(int) $row->history_id] = (int) $row->count;
-        }
-
-        return $counts;
-    }
-
-    /**
-     * Get the most recent post-producing log rows for a schedule history container.
-     *
-     * Uses the same event filter as get_schedule_generated_post_counts(), so the
-     * rows returned here are the ones that make up a schedule's "posts generated"
-     * count. Each row's details JSON carries the post ID(s) under context/output.
-     *
-     * @param int $history_id Schedule history container ID.
-     * @param int $limit      Maximum rows to return.
-     * @return array Raw log rows, newest first.
-     */
-    public function get_recent_schedule_post_logs($history_id, $limit = 10) {
-        $history_id = absint($history_id);
-        $limit      = absint($limit);
-
-        if (!$history_id || $limit < 1) {
-            return array();
-        }
-
-        $event_types = AIPS_History_Event_Type::expand(array(
-            AIPS_History_Event_Type::POST_PUBLISHED,
-            AIPS_History_Event_Type::POST_DRAFT,
-            AIPS_History_Event_Type::MANUAL_SCHEDULE_COMPLETED,
-        ));
-        $event_placeholders = implode(', ', array_fill(0, count($event_types), '%s'));
-
-        $sql = "
-            SELECT *
-            FROM {$this->table_name_log}
-            WHERE history_id = %d
-                AND history_type_id IN (%d, %d)
-                AND event_type IN ({$event_placeholders})
-            ORDER BY timestamp DESC, id DESC
-            LIMIT %d
-        ";
-
-        $args   = array($history_id, AIPS_History_Type::ACTIVITY, AIPS_History_Type::ERROR);
-        $args   = array_merge($args, $event_types);
-        $args[] = $limit;
-
-        return $this->wpdb->get_results($this->wpdb->prepare($sql, $args));
-    }
-
-    /**
-     * Get author schedule logs filtered by event types.
-     *
-     * @param int   $author_id Author ID.
-     * @param array $event_types Event types to include.
-     * @param int   $limit Max rows to return.
-     * @return array Raw log rows from aips_history_log.
-     */
-    public function get_author_schedule_logs_by_event_types($author_id, $event_types = array(), $limit = 100) {
-        $author_id = absint($author_id);
-        $limit = absint($limit);
-        $event_types = array_filter(array_map('sanitize_key', (array) $event_types));
-
-        if (!$author_id || $limit < 1 || empty($event_types)) {
-            return array();
-        }
-
-        // Expand each requested event type to its canonical name plus every
-        // registered legacy alias, then match the indexed event_type column so
-        // both new canonical rows and historical rows surface.
-        $match_types = AIPS_History_Event_Type::expand($event_types);
-        $event_placeholders = implode(', ', array_fill(0, count($match_types), '%s'));
-
-        $args = array(
-            $author_id,
-            AIPS_History_Type::ACTIVITY,
-            AIPS_History_Type::ERROR,
-        );
-        $args = array_merge($args, $match_types);
-        $args[] = $limit;
-
-        $sql = "
-            SELECT hl.*
-            FROM {$this->table_name_log} hl
-            INNER JOIN {$this->table_name} h ON hl.history_id = h.id
-            WHERE h.author_id = %d
-                AND hl.history_type_id IN (%d, %d)
-                AND hl.event_type IN ({$event_placeholders})
-            ORDER BY hl.timestamp DESC
-            LIMIT %d
-        ";
-
-        return $this->wpdb->get_results($this->wpdb->prepare($sql, $args));
-    }
-    
-    /**
-     * Get activity feed (high-level events)
-     *
-     * Returns only ACTIVITY type entries for display in activity feed.
-     *
-     * @param int $limit Number of items to return
-     * @param int $offset Offset for pagination
-     * @param array $filters Optional filters (event_type, event_status, search)
-     * @return array Activity entries
-     */
-    public function get_activity_feed($limit = 50, $offset = 0, $filters = array()) {
-        $where_clauses = array("hl.history_type_id = %d");
-        $where_args = array(AIPS_History_Type::ACTIVITY);
-
-        // Event type filter — match the requested canonical name plus every
-        // registered legacy alias, using the indexed event_type column.
-        if (!empty($filters['event_type'])) {
-            $type_names = AIPS_History_Event_Type::expand(array($filters['event_type']));
-            $placeholders = implode(', ', array_fill(0, count($type_names), '%s'));
-            $where_clauses[] = "hl.event_type IN ({$placeholders})";
-            $where_args = array_merge($where_args, $type_names);
-        }
-
-        // Event status filter — match every stored synonym of the canonical
-        // status, using the indexed event_status column.
-        if (!empty($filters['event_status'])) {
-            $status_values = AIPS_History_Event_Status::synonyms_for($filters['event_status']);
-            if (empty($status_values)) {
-                $status_values = array((string) $filters['event_status']);
-            }
-            $placeholders = implode(', ', array_fill(0, count($status_values), '%s'));
-            $where_clauses[] = "hl.event_status IN ({$placeholders})";
-            $where_args = array_merge($where_args, $status_values);
-        }
-
-        // Search filter
-        if (!empty($filters['search'])) {
-            $search_term = '%' . $this->wpdb->esc_like($filters['search']) . '%';
-            $where_clauses[] = "hl.details LIKE %s";
-            $where_args[] = $search_term;
-        }
-
-        $where_sql = implode(' AND ', $where_clauses);
-        $where_args[] = $limit;
-        $where_args[] = $offset;
-
-        $sql = "SELECT hl.*, h.post_id, h.template_id
-                FROM {$this->table_name_log} hl
-                LEFT JOIN {$this->table_name} h ON hl.history_id = h.id
-                WHERE $where_sql
-                ORDER BY hl.timestamp DESC
-                LIMIT %d OFFSET %d";
-
-        if (empty($where_args)) {
-            return $this->wpdb->get_results($sql);
-        }
-
-        return $this->wpdb->get_results($this->wpdb->prepare($sql, $where_args));
-    }
-
-    /**
-     * Get all log entries for a specific history record, ordered by timestamp ascending.
-     *
-     * @param int   $history_id      The history record ID.
-     * @param array $type_filter     Optional array of AIPS_History_Type constants to filter by.
-     * @return array Array of log entry objects.
+     * @param mixed $history_id Parameter.
+     * @param mixed $type_filter Parameter.
+     * @return mixed
      */
     public function get_logs_by_history_id($history_id, $type_filter = array(), $limit = 0) {
         $limit = absint($limit);
@@ -2235,6 +1753,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      */
     public function delete_by_status($status = '') {
         delete_transient('aips_history_stats');
+        $this->invalidate_cache_domain();
 
         if (empty($status)) {
             return false;
@@ -2901,7 +2420,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @return int Rows affected.
      */
     private function finish_bulk_status_update($updated) {
-        if ($updated === false || $updated < 1) {
+        if ($updated === false) {
+            return false;
+        }
+        if ($updated < 1) {
             return 0;
         }
 
@@ -3037,77 +2559,27 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 	 * @param array $args Filter and pagination arguments.
 	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
 	 */
+	/**
+	 * @var AIPS_History_Error_Repository|null
+	 */
+	private $error_repository;
+
+	/**
+	 * @return AIPS_History_Error_Repository
+	 */
+	private function error_repository() {
+		if (null === $this->error_repository) {
+			$this->error_repository = new AIPS_History_Error_Repository($this->wpdb, $this->table_name, $this->table_name_log);
+		}
+		return $this->error_repository;
+	}
+
+	/**
+	 * @param array $args Filter and pagination arguments.
+	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
+	 */
 	public function get_ai_errors($args = array()) {
-		$defaults = array(
-			'date_from'   => 0,
-			'date_to'     => 0,
-			'component'   => '',
-			'category'    => '',
-			'error_scope' => 'ai_only', // 'ai_only' or 'all'
-			'search'      => '',
-			'page'        => 1,
-			'per_page'    => 20,
-			'for_export'  => false,
-		);
-		$args = wp_parse_args($args, $defaults);
-
-		$page         = max(1, (int) $args['page']);
-		$per_page_cap = !empty($args['for_export']) ? self::AI_ERROR_EXPORT_MAX_ROWS : self::AI_ERROR_LIST_MAX_PER_PAGE;
-		$per_page     = min($per_page_cap, max(1, (int) $args['per_page']));
-		$offset       = ($page - 1) * $per_page;
-
-		list($where_sql, $where_args, $join) = $this->build_ai_error_filter_sql($args);
-
-		$category = $this->normalize_ai_error_category(isset($args['category']) ? $args['category'] : '');
-		if ('' !== $category) {
-			return $this->get_ai_errors_for_category($where_sql, $where_args, $join, $category, $page, $per_page, $offset);
-		}
-
-		// Count query avoids joining the parent table unless search targets container title.
-		$count_sql = "SELECT COUNT(*) FROM {$this->table_name_log} hl {$join} WHERE {$where_sql}";
-		$total     = (int) $this->wpdb->get_var($this->wpdb->prepare($count_sql, $where_args));
-
-		$total_pages = $total > 0 ? (int) ceil($total / $per_page) : 1;
-
-		if ($total === 0) {
-			return array(
-				'items'       => array(),
-				'total'       => 0,
-				'total_pages' => 1,
-				'page'        => $page,
-				'per_page'    => $per_page,
-			);
-		}
-
-		// Phase 1 (Deferred Join): Retrieve only the IDs of the paginated rows.
-		// This avoids dragging large `details` longtext blobs into the sort buffer / temp tables.
-		$id_select_sql = "SELECT hl.id
-			FROM {$this->table_name_log} hl
-			{$join}
-			WHERE {$where_sql}
-			ORDER BY hl.timestamp DESC, hl.id DESC
-			LIMIT %d OFFSET %d";
-
-		$query_args  = array_merge($where_args, array($per_page, $offset));
-		$matched_ids = $this->wpdb->get_col($this->wpdb->prepare($id_select_sql, $query_args));
-
-		if (empty($matched_ids)) {
-			return array(
-				'items'       => array(),
-				'total'       => $total,
-				'total_pages' => $total_pages,
-				'page'        => $page,
-				'per_page'    => $per_page,
-			);
-		}
-
-		return array(
-			'items'       => $this->fetch_ai_error_items_by_ids($matched_ids),
-			'total'       => $total,
-			'total_pages' => $total_pages,
-			'page'        => $page,
-			'per_page'    => $per_page,
-		);
+		return $this->error_repository()->get_ai_errors($args);
 	}
 
 	/**
@@ -3117,474 +2589,21 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 	 * @return array|null
 	 */
 	public function get_ai_error_by_id($log_id) {
-		$sql = "SELECT
-				hl.id,
-				hl.history_id,
-				hl.history_type_id,
-				hl.event_type,
-				hl.event_status,
-				hl.timestamp,
-				hl.details,
-				h.uuid as container_uuid,
-				h.post_id,
-				h.post_type,
-				h.creation_method,
-				h.status as container_status,
-				h.generated_title,
-				h.template_id,
-				h.author_id,
-				h.topic_id,
-				h.created_at as container_created_at
-			FROM {$this->table_name_log} hl
-			INNER JOIN {$this->table_name} h ON hl.history_id = h.id
-			WHERE hl.id = %d";
-
-		$row = $this->wpdb->get_row($this->wpdb->prepare($sql, (int) $log_id));
-		if (!$row) {
-			return null;
-		}
-
-		return $this->format_ai_error_row($row, true);
+		return $this->error_repository()->get_ai_error_by_id($log_id);
 	}
 
 	/**
-	 * Format an AI error log row into a structured array.
+	 * Retrieve summary statistics for AI errors.
 	 *
-	 * @param object $row Database row object.
-	 * @param bool   $include_full_details Whether to include full prompt/raw payload.
-	 * @return array
-	 */
-	private function format_ai_error_row($row, $include_full_details = false) {
-		$details   = $this->decode_ai_error_details(isset($row->details) ? $row->details : '');
-		$component = $this->extract_ai_error_component($details);
-
-		$raw_error = '';
-		if (isset($details['context']['error']) && is_string($details['context']['error'])) {
-			$raw_error = $details['context']['error'];
-		} elseif (isset($details['message']) && is_string($details['message'])) {
-			$raw_error = preg_replace('/^AI generation failed for [^:]+:\s*/i', '', $details['message']);
-		}
-
-		$message = isset($details['message']) && is_string($details['message'])
-			? $details['message']
-			: $raw_error;
-
-		$formatted_date = '';
-		$relative_date  = '';
-		if (!empty($row->timestamp)) {
-			$dt             = AIPS_DateTime::fromTimestamp((int) $row->timestamp);
-			$formatted_date = $dt->format('M j, Y H:i:s');
-			$relative_date  = AIPS_DateTime::formatRelativeOrAbsolute((int) $row->timestamp, 'M j, Y H:i:s');
-		}
-
-		$post_title = !empty($row->generated_title)
-			? $row->generated_title
-			: (!empty($row->creation_method) ? ucfirst(str_replace('_', ' ', $row->creation_method)) : sprintf(__('Run #%d', 'ai-post-scheduler'), (int) $row->history_id));
-
-		$classification = AIPS_AI_Error_Classifier::classify($details);
-
-		$formatted = array(
-			'id'               => (int) $row->id,
-			'history_id'       => (int) $row->history_id,
-			'history_type_id'  => (int) $row->history_type_id,
-			'timestamp'        => (int) $row->timestamp,
-			'formatted_date'   => $formatted_date,
-			'relative_date'    => $relative_date,
-			'component'        => $component,
-			'component_label'  => $component ? ucfirst(str_replace('_', ' ', $component)) : __('General', 'ai-post-scheduler'),
-			'error_message'    => $raw_error ?: $message,
-			'message'          => $message,
-			'post_id'          => !empty($row->post_id) ? (int) $row->post_id : 0,
-			'post_title'       => $post_title,
-			'creation_method'  => !empty($row->creation_method) ? $row->creation_method : '',
-			'container_status' => !empty($row->container_status) ? $row->container_status : '',
-			'category'         => $classification['category'],
-			'category_label'   => $classification['label'],
-			'category_short'   => $classification['short_label'],
-			'category_badge'   => $classification['badge_class'],
-			'category_icon'    => $classification['icon'],
-			'category_severity'=> $classification['severity'],
-			'classification'   => $classification,
-		);
-
-		if ($include_full_details) {
-			$prompt = '';
-			if (isset($details['input']['prompt']) && is_string($details['input']['prompt'])) {
-				$prompt = $details['input']['prompt'];
-			} elseif (isset($details['input']['value']) && is_string($details['input']['value'])) {
-				$prompt = $details['input']['value'];
-			}
-
-			$options = isset($details['input']['options']) && is_array($details['input']['options'])
-				? $details['input']['options']
-				: array();
-
-			$formatted['prompt']            = $prompt;
-			$formatted['options']           = $options;
-			$formatted['context']           = isset($details['context']) ? $details['context'] : array();
-			$formatted['raw_details']       = $details;
-			$formatted['container_uuid']    = !empty($row->container_uuid) ? $row->container_uuid : '';
-			$formatted['container_created'] = !empty($row->container_created_at) ? (int) $row->container_created_at : 0;
-			$formatted['post_edit_url']     = !empty($row->post_id) ? get_edit_post_link((int) $row->post_id) : '';
-			$formatted['support_report']    = AIPS_AI_Error_Classifier::generate_support_report($formatted);
-		}
-
-		return $formatted;
-	}
-
-	/**
-	 * Retrieve aggregate statistics and category breakdown for AI errors.
-	 *
-	 * Each row is classified once with AIPS_AI_Error_Classifier, so a message
-	 * that matches two signatures is counted in the winning category only and
-	 * general is the classifier fallback rather than a remainder of overlapping sums.
-	 *
-	 * @param array $args Filter arguments (date_from, date_to, error_scope, search).
+	 * @param array $args Filter arguments.
 	 * @return array
 	 */
 	public function get_ai_error_summary_stats($args = array()) {
-		$defaults = array(
-			'date_from'   => 0,
-			'date_to'     => 0,
-			'error_scope' => 'ai_only',
-			'search'      => '',
-		);
-		$args = wp_parse_args($args, $defaults);
-
-		list($where_sql, $where_args, $join) = $this->build_ai_error_filter_sql($args);
-
-		$cat_meta = AIPS_AI_Error_Classifier::get_categories();
-		$counts   = array();
-		foreach ($cat_meta as $slug => $meta) {
-			$counts[$slug] = 0;
-		}
-
-		$components = array(
-			'content'        => 0,
-			'title'          => 0,
-			'excerpt'        => 0,
-			'featured_image' => 0,
-			'topics'         => 0,
-			'research'       => 0,
-			'taxonomy'       => 0,
-		);
-
-		$total   = 0;
-		$last_id = 0;
-		$batch   = 500;
-		do {
-			$sql = "SELECT hl.id, hl.details
-				FROM {$this->table_name_log} hl
-				{$join}
-				WHERE {$where_sql} AND hl.id > %d
-				ORDER BY hl.id ASC
-				LIMIT %d";
-			$query_args = array_merge($where_args, array($last_id, $batch));
-			$rows       = $this->wpdb->get_results($this->wpdb->prepare($sql, $query_args));
-			if (!is_array($rows) || empty($rows)) {
-				break;
-			}
-
-			foreach ($rows as $row) {
-				$last_id = (int) $row->id;
-				$total++;
-
-				$details        = $this->decode_ai_error_details($row->details);
-				$classification = AIPS_AI_Error_Classifier::classify($details);
-				$slug           = isset($counts[$classification['category']])
-					? $classification['category']
-					: AIPS_AI_Error_Classifier::CATEGORY_GENERAL;
-				$counts[$slug]++;
-
-				$component_key = strtolower($this->extract_ai_error_component($details));
-				if (isset($components[$component_key])) {
-					$components[$component_key]++;
-				}
-			}
-		} while (count($rows) === $batch);
-
-		$ordered_slugs = array(
-			AIPS_AI_Error_Classifier::CATEGORY_RATE_LIMIT,
-			AIPS_AI_Error_Classifier::CATEGORY_AUTH,
-			AIPS_AI_Error_Classifier::CATEGORY_CONTEXT_LENGTH,
-			AIPS_AI_Error_Classifier::CATEGORY_TIMEOUT,
-			AIPS_AI_Error_Classifier::CATEGORY_PROVIDER_DOWN,
-			AIPS_AI_Error_Classifier::CATEGORY_CONTENT_POLICY,
-			AIPS_AI_Error_Classifier::CATEGORY_JSON_PARSING,
-			AIPS_AI_Error_Classifier::CATEGORY_GENERAL,
-		);
-		foreach (array_keys($counts) as $slug) {
-			if (!in_array($slug, $ordered_slugs, true)) {
-				$ordered_slugs[] = $slug;
-			}
-		}
-
-		$categories = array();
-		foreach ($ordered_slugs as $slug) {
-			if (!isset($counts[$slug]) || !isset($cat_meta[$slug])) {
-				continue;
-			}
-			$cnt = $counts[$slug];
-			$categories[$slug] = array(
-				'slug'        => $slug,
-				'label'       => $cat_meta[$slug]['label'],
-				'short_label' => $cat_meta[$slug]['short_label'],
-				'badge_class' => $cat_meta[$slug]['badge_class'],
-				'icon'        => $cat_meta[$slug]['icon'],
-				'count'       => $cnt,
-				'percentage'  => $total > 0 ? round(($cnt / $total) * 100, 1) : 0,
-			);
-		}
-
-		$top_category = null;
-		$highest_cnt  = 0;
-		foreach ($categories as $cat) {
-			if ($cat['count'] > $highest_cnt) {
-				$highest_cnt  = $cat['count'];
-				$top_category = $cat;
-			}
-		}
-
-		$top_component    = null;
-		$highest_comp_cnt = 0;
-		foreach ($components as $comp_key => $comp_cnt) {
-			if ($comp_cnt > $highest_comp_cnt) {
-				$highest_comp_cnt = $comp_cnt;
-				$top_component    = array(
-					'key'        => $comp_key,
-					'label'      => ucfirst(str_replace('_', ' ', $comp_key)),
-					'count'      => $comp_cnt,
-					'percentage' => $total > 0 ? round(($comp_cnt / $total) * 100, 1) : 0,
-				);
-			}
-		}
-
-		return array(
-			'total_errors'  => $total,
-			'categories'    => $categories,
-			'top_category'  => $top_category,
-			'top_component' => $top_component,
-		);
+		return $this->error_repository()->get_ai_error_summary_stats($args);
 	}
-
-	/**
-	 * Build the shared date, scope, component, and search filter for AI error queries.
-	 *
-	 * Category is intentionally omitted. Callers classify rows with
-	 * AIPS_AI_Error_Classifier so one error cannot land in two categories.
-	 *
-	 * @param array $args Filter arguments.
-	 * @return array{0:string,1:array,2:string} WHERE SQL, prepare arguments, and optional history join.
-	 */
-	private function build_ai_error_filter_sql(array $args) {
-		$where_clauses = array('1=1');
-		$where_args    = array();
-
-		if (isset($args['error_scope']) && 'all' === $args['error_scope']) {
-			$where_clauses[] = 'hl.history_type_id = %d';
-			$where_args[]    = AIPS_History_Type::ERROR;
-		} else {
-			$where_clauses[] = 'hl.history_type_id = %d';
-			$where_args[]    = AIPS_History_Type::ERROR;
-			$where_clauses[] = 'hl.details LIKE %s';
-			$where_args[]    = '%AI generation failed%';
-		}
-
-		if (!empty($args['date_from'])) {
-			$where_clauses[] = 'hl.timestamp >= %d';
-			$where_args[]    = (int) $args['date_from'];
-		}
-		if (!empty($args['date_to'])) {
-			$where_clauses[] = 'hl.timestamp <= %d';
-			$where_args[]    = (int) $args['date_to'];
-		}
-
-		if (!empty($args['component'])) {
-			$where_clauses[] = 'hl.details LIKE %s';
-			$where_args[]    = '%"component":"' . $this->wpdb->esc_like(sanitize_key($args['component'])) . '"%';
-		}
-
-		$join = '';
-		if (!empty($args['search'])) {
-			$search_like     = '%' . $this->wpdb->esc_like(sanitize_text_field($args['search'])) . '%';
-			$where_clauses[] = '(hl.details LIKE %s OR h.generated_title LIKE %s)';
-			$where_args[]    = $search_like;
-			$where_args[]    = $search_like;
-			$join            = "INNER JOIN {$this->table_name} h ON hl.history_id = h.id";
-		}
-
-		return array(implode(' AND ', $where_clauses), $where_args, $join);
-	}
-
-	/**
-	 * Normalize a requested category slug to a known classifier category.
-	 *
-	 * @param mixed $category Raw category argument.
-	 * @return string Empty when the list should not be category-filtered.
-	 */
-	private function normalize_ai_error_category($category) {
-		$slug = sanitize_key((string) $category);
-		if ('' === $slug || 'all' === $slug) {
-			return '';
-		}
-
-		$known = AIPS_AI_Error_Classifier::get_categories();
-		return isset($known[$slug]) ? $slug : '';
-	}
-
-	/**
-	 * Page AI errors whose classifier category matches $category.
-	 *
-	 * @param string $where_sql  Prepared WHERE clause without category predicates.
-	 * @param array  $where_args Prepare arguments for $where_sql.
-	 * @param string $join       Optional history join SQL.
-	 * @param string $category   Classifier category slug.
-	 * @param int    $page       Requested page.
-	 * @param int    $per_page   Page size.
-	 * @param int    $offset     Row offset.
-	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
-	 */
-	private function get_ai_errors_for_category($where_sql, $where_args, $join, $category, $page, $per_page, $offset) {
-		$matched_ids = array();
-		$batch       = 500;
-		$scan_offset = 0;
-		$count       = 0;
-
-		do {
-			$sql = "SELECT hl.id, hl.details
-				FROM {$this->table_name_log} hl
-				{$join}
-				WHERE {$where_sql}
-				ORDER BY hl.timestamp DESC, hl.id DESC
-				LIMIT %d OFFSET %d";
-			$query_args = array_merge($where_args, array($batch, $scan_offset));
-			$rows       = $this->wpdb->get_results($this->wpdb->prepare($sql, $query_args));
-			if (!is_array($rows) || empty($rows)) {
-				break;
-			}
-
-			$count = count($rows);
-			$scan_offset += $count;
-			foreach ($rows as $row) {
-				$details        = $this->decode_ai_error_details($row->details);
-				$classification = AIPS_AI_Error_Classifier::classify($details);
-				if ($classification['category'] === $category) {
-					$matched_ids[] = (int) $row->id;
-				}
-			}
-		} while ($count === $batch);
-
-		$total       = count($matched_ids);
-		$total_pages = $total > 0 ? (int) ceil($total / $per_page) : 1;
-		if (0 === $total) {
-			return array(
-				'items'       => array(),
-				'total'       => 0,
-				'total_pages' => 1,
-				'page'        => $page,
-				'per_page'    => $per_page,
-			);
-		}
-
-		$page_ids = array_slice($matched_ids, $offset, $per_page);
-		return array(
-			'items'       => $this->fetch_ai_error_items_by_ids($page_ids),
-			'total'       => $total,
-			'total_pages' => $total_pages,
-			'page'        => $page,
-			'per_page'    => $per_page,
-		);
-	}
-
-	/**
-	 * Load formatted AI error rows for an ordered list of history-log IDs.
-	 *
-	 * @param array $ids History log IDs.
-	 * @return array
-	 */
-	private function fetch_ai_error_items_by_ids(array $ids) {
-		$ids = array_values(array_filter(array_map('intval', $ids)));
-		if (empty($ids)) {
-			return array();
-		}
-
-		$placeholders = implode(', ', array_fill(0, count($ids), '%d'));
-		$fetch_sql    = "SELECT
-				hl.id,
-				hl.history_id,
-				hl.history_type_id,
-				hl.event_type,
-				hl.event_status,
-				hl.timestamp,
-				hl.details,
-				h.uuid as container_uuid,
-				h.post_id,
-				h.post_type,
-				h.creation_method,
-				h.status as container_status,
-				h.generated_title,
-				h.template_id,
-				h.author_id,
-				h.topic_id,
-				h.created_at as container_created_at
-			FROM {$this->table_name_log} hl
-			LEFT JOIN {$this->table_name} h ON hl.history_id = h.id
-			WHERE hl.id IN ({$placeholders})
-			ORDER BY hl.timestamp DESC, hl.id DESC";
-
-		$rows  = $this->wpdb->get_results($this->wpdb->prepare($fetch_sql, $ids));
-		$items = array();
-		if (!empty($rows)) {
-			foreach ($rows as $row) {
-				$items[] = $this->format_ai_error_row($row, false);
-			}
-		}
-
-		return $items;
-	}
-
-	/**
-	 * Decode a history-log details payload into an array.
-	 *
-	 * @param mixed $details Raw details value.
-	 * @return array
-	 */
-	private function decode_ai_error_details($details) {
-		if (is_array($details)) {
-			return $details;
-		}
-		if (!is_string($details) || '' === $details) {
-			return array();
-		}
-
-		$decoded = json_decode($details, true);
-		return is_array($decoded) ? $decoded : array();
-	}
-
-	/**
-	 * Resolve the generation component recorded on an AI error payload.
-	 *
-	 * @param array $details Decoded log details.
-	 * @return string
-	 */
-	private function extract_ai_error_component(array $details) {
-		if (isset($details['context']['component']) && is_string($details['context']['component'])) {
-			return $details['context']['component'];
-		}
-		if (isset($details['input']['component']) && is_string($details['input']['component'])) {
-			return $details['input']['component'];
-		}
-		if (isset($details['message']) && is_string($details['message']) && preg_match('/AI generation failed for ([^:]+):/i', $details['message'], $m)) {
-			return trim($m[1]);
-		}
-
-		return '';
-	}
-
     /**
-     * Return the repository cache group for history reads.
-     *
-     * @return string
+     * Repository cache group.
+     * @return mixed
      */
     protected function repository_cache_group(): string {
         return 'aips_history';
