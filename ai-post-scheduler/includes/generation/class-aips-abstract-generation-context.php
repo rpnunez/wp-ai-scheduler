@@ -186,4 +186,11 @@ abstract class AIPS_Abstract_Generation_Context implements AIPS_Generation_Conte
 	public function get_affiliate_links_enabled() {
 		return false;
 	}
+
+	/**
+	 * {@inheritdoc}
+	 */
+	public function get_affiliate_link_override_id() {
+		return 0;
+	}
 }

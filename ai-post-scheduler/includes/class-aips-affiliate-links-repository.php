@@ -167,10 +167,14 @@ class AIPS_Affiliate_Links_Repository {
 				'cta_match_text'       => sanitize_text_field( $data['cta_match_text'] ?? '' ),
 				'cta_max_insertions'   => max( 1, absint( $data['cta_max_insertions'] ?? 1 ) ),
 				'use_ai_injection'     => isset( $data['use_ai_injection'] ) ? (int) (bool) $data['use_ai_injection'] : 0,
+				'keywords'             => sanitize_text_field( $data['keywords'] ?? '' ),
+				'category_ids'         => is_array( $data['category_ids'] ?? null ) ? (string) wp_json_encode( array_map( 'absint', $data['category_ids'] ) ) : sanitize_text_field( $data['category_ids'] ?? '' ),
+				'prompt_guidance'      => sanitize_textarea_field( $data['prompt_guidance'] ?? '' ),
+				'is_global_fallback'   => isset( $data['is_global_fallback'] ) ? (int) (bool) $data['is_global_fallback'] : 0,
 				'created_at'           => $now,
 				'updated_at'           => $now,
 			),
-			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%d' )
+			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d' )
 		);
 
 		return $result ? $this->wpdb->insert_id : false;
@@ -194,7 +198,14 @@ class AIPS_Affiliate_Links_Repository {
 			'cta_html'           => array( 'wp_kses_post', '%s' ),
 			'cta_heading'        => array( 'sanitize_text_field', '%s' ),
 			'cta_match_text'     => array( 'sanitize_text_field', '%s' ),
+			'keywords'           => array( 'sanitize_text_field', '%s' ),
+			'prompt_guidance'    => array( 'sanitize_textarea_field', '%s' ),
 		);
+
+		if ( array_key_exists( 'category_ids', $data ) ) {
+			$update['category_ids'] = is_array( $data['category_ids'] ) ? (string) wp_json_encode( array_map( 'absint', $data['category_ids'] ) ) : sanitize_text_field( $data['category_ids'] );
+			$format[]               = '%s';
+		}
 
 		foreach ( $map as $key => $def ) {
 			if ( array_key_exists( $key, $data ) ) {
@@ -206,6 +217,11 @@ class AIPS_Affiliate_Links_Repository {
 		if ( array_key_exists( 'enabled', $data ) ) {
 			$update['enabled'] = (int) (bool) $data['enabled'];
 			$format[]          = '%d';
+		}
+
+		if ( array_key_exists( 'is_global_fallback', $data ) ) {
+			$update['is_global_fallback'] = (int) (bool) $data['is_global_fallback'];
+			$format[]                     = '%d';
 		}
 
 		if ( array_key_exists( 'cta_position', $data ) ) {
@@ -273,6 +289,194 @@ class AIPS_Affiliate_Links_Repository {
 	 */
 	public function delete_all() {
 		return $this->wpdb->query( "DELETE FROM {$this->table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	}
+
+	/**
+	 * Get all enabled global fallback mappings.
+	 *
+	 * @return object[]
+	 */
+	public function get_enabled_fallbacks() {
+		return $this->wpdb->get_results(
+			"SELECT * FROM {$this->table} WHERE enabled = 1 AND is_global_fallback = 1 ORDER BY id ASC" // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		);
+	}
+
+	/**
+	 * Find enabled affiliate offers matching topic keywords, category, or tags.
+	 *
+	 * @param string          $topic        Post topic or title string.
+	 * @param int|string|null $category_id  Category ID or comma-separated category IDs.
+	 * @param array           $tags         Array of tag names or comma-separated tags.
+	 * @return object[] Array of matched affiliate offer rows.
+	 */
+	public function find_matching_offers( $topic = '', $category_id = null, array $tags = array() ) {
+		$all_enabled = $this->get_all( true );
+		if ( empty( $all_enabled ) ) {
+			return array();
+		}
+
+		if ( is_array( $topic ) ) {
+			$tags  = array_merge( $tags, $topic );
+			$topic = '';
+		}
+
+		$normalized_tags = array_map( 'strtolower', array_filter( array_map( 'trim', $tags ) ) );
+		$topic_lower     = strtolower( (string) $topic );
+		$cat_list        = array();
+
+		if ( ! empty( $category_id ) ) {
+			if ( is_array( $category_id ) ) {
+				$cat_list = array_filter( array_map( 'strval', array_map( 'absint', $category_id ) ) );
+			} else {
+				$decoded_input = json_decode( (string) $category_id, true );
+				if ( is_array( $decoded_input ) ) {
+					$cat_list = array_filter( array_map( 'strval', array_map( 'absint', $decoded_input ) ) );
+				} else {
+					$cat_list = array_filter( array_map( 'trim', explode( ',', (string) $category_id ) ) );
+				}
+			}
+		}
+
+		$matches = array();
+
+		foreach ( $all_enabled as $mapping ) {
+			$score = 0;
+
+			// 1. Tag matching.
+			if ( ! empty( $mapping->tag ) && ! empty( $normalized_tags ) ) {
+				if ( in_array( strtolower( trim( $mapping->tag ) ), $normalized_tags, true ) ) {
+					$score += 10;
+				}
+			}
+
+			// 2. Keyword matching against topic / title.
+			if ( ! empty( $mapping->keywords ) && ! empty( $topic_lower ) ) {
+				$keywords = array_filter( array_map( 'trim', explode( ',', strtolower( $mapping->keywords ) ) ) );
+				foreach ( $keywords as $kw ) {
+					if ( '' !== $kw && preg_match( '/(?<![\p{L}\p{N}])' . preg_quote( $kw, '/' ) . '(?![\p{L}\p{N}])/u', $topic_lower ) ) {
+						$score += 5;
+						break;
+					}
+				}
+			}
+
+			// 3. Category matching.
+			if ( ! empty( $mapping->category_ids ) && ! empty( $cat_list ) ) {
+				$decoded = json_decode( (string) $mapping->category_ids, true );
+				if ( is_array( $decoded ) ) {
+					$mapping_cats = array_map( 'strval', $decoded );
+				} else {
+					$mapping_cats = array_filter( array_map( 'trim', explode( ',', (string) $mapping->category_ids ) ) );
+				}
+				$string_cat_list = array_map( 'strval', $cat_list );
+				if ( ! empty( array_intersect( $mapping_cats, $string_cat_list ) ) ) {
+					$score += 3;
+				}
+			}
+
+			if ( $score > 0 ) {
+				$mapping->_match_score = $score;
+				$matches[] = $mapping;
+			}
+		}
+
+		usort( $matches, static function ( $a, $b ) {
+			return ( $b->_match_score ?? 0 ) <=> ( $a->_match_score ?? 0 );
+		} );
+
+		return $matches;
+	}
+
+	/**
+	 * Count posts that contain a specific URL.
+	 *
+	 * Checks both aips_link_index (if populated) and post_content.
+	 *
+	 * @param string $url Target affiliate URL.
+	 * @return int Number of matching posts.
+	 */
+	public function count_posts_with_url( $url ) {
+		$url = trim( (string) $url );
+		if ( empty( $url ) ) {
+			return 0;
+		}
+
+		$link_index_table = $this->wpdb->prefix . 'aips_link_index';
+		$count            = 0;
+
+		$like = '%' . $this->wpdb->esc_like( $url ) . '%';
+		if ( $this->wpdb->get_var( $this->wpdb->prepare( 'SHOW TABLES LIKE %s', $link_index_table ) ) === $link_index_table ) {
+			return (int) $this->wpdb->get_var(
+				$this->wpdb->prepare(
+					"SELECT COUNT(DISTINCT p.ID) FROM {$this->wpdb->posts} p
+					 LEFT JOIN {$link_index_table} li ON p.ID = li.source_post_id AND li.url_hash = %s AND li.target_url = %s
+					 WHERE p.post_status IN ('publish', 'draft', 'future') AND (li.id IS NOT NULL OR p.post_content LIKE %s)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					md5( $url ),
+					$url,
+					$like
+				)
+			);
+		}
+
+		return (int) $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(ID) FROM {$this->wpdb->posts} WHERE post_status IN ('publish', 'draft', 'future') AND post_content LIKE %s",
+				$like
+			)
+		);
+	}
+
+	/**
+	 * Get posts that contain a specific URL.
+	 *
+	 * @param string $url   Target affiliate URL.
+	 * @param int    $limit Maximum posts to return.
+	 * @param int    $offset Pagination offset.
+	 * @return object[] Array of post objects with ID, post_title, post_status, post_date.
+	 */
+	public function get_posts_with_url( $url, $limit = 50, $offset = 0 ) {
+		$url = trim( (string) $url );
+		if ( empty( $url ) ) {
+			return array();
+		}
+
+		$link_index_table = $this->wpdb->prefix . 'aips_link_index';
+
+		if ( $this->wpdb->get_var( $this->wpdb->prepare( 'SHOW TABLES LIKE %s', $link_index_table ) ) === $link_index_table ) {
+			$posts = $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT p.ID, p.post_title, p.post_status, p.post_date
+					 FROM {$this->wpdb->posts} p
+					 INNER JOIN {$link_index_table} li ON p.ID = li.source_post_id
+					 WHERE li.target_url = %s
+					 GROUP BY p.ID
+					 ORDER BY p.post_date DESC
+					 LIMIT %d OFFSET %d",
+					$url,
+					absint( $limit ),
+					absint( $offset )
+				)
+			);
+
+			if ( ! empty( $posts ) ) {
+				return $posts;
+			}
+		}
+
+		$like = '%' . $this->wpdb->esc_like( $url ) . '%';
+		return $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT ID, post_title, post_status, post_date
+				 FROM {$this->wpdb->posts}
+				 WHERE post_status IN ('publish', 'draft', 'future') AND post_content LIKE %s
+				 ORDER BY post_date DESC
+				 LIMIT %d OFFSET %d",
+				$like,
+				absint( $limit ),
+				absint( $offset )
+			)
+		);
 	}
 
 	/**
