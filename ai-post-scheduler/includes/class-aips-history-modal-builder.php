@@ -65,7 +65,7 @@ class AIPS_History_Modal_Builder {
         $creation_method = isset($history_item->creation_method) ? (string) $history_item->creation_method : '';
         $is_generation   = isset($history_item->record_kind) && AIPS_History_Record_Kind::is_valid($history_item->record_kind)
             ? ($history_item->record_kind === AIPS_History_Record_Kind::GENERATION)
-            : self::is_generation_method($creation_method);
+            : AIPS_History::is_generation_method($creation_method);
         $show_milestones = $post_id > 0 && $is_generation;
 
         $post_type = '';

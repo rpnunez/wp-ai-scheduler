@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_History_Renderer {
 
+	private const TIMELINE_MAX_ITEMS = 25;
+
 	/**
 	 * @param object $history History query result.
 	 * @param string $status_filter Active status filter.
@@ -202,7 +204,7 @@ class AIPS_History_Renderer {
                     'is_group'        => true,
                     'group_id'        => 'grp_' . $group_index . '_' . $first_item->id,
                     'method'          => $current_method,
-                    'label'           => self::get_creation_method_label( $current_method ),
+                    'label'           => AIPS_History::get_creation_method_label( $current_method ),
                     'count'           => $run_length,
                     'items'           => $slice,
                     'completed_count' => $completed,
@@ -277,5 +279,25 @@ class AIPS_History_Renderer {
         }
         return (string) ob_get_clean();
     }
-}
 
+	/**
+	 * Format a duration in seconds into a compact human-readable label.
+	 *
+	 * @param int|float|null $duration_seconds Duration in seconds.
+	 * @return string
+	 */
+	private function format_history_duration_label($duration_seconds) {
+		if (null === $duration_seconds || '' === $duration_seconds) {
+			return '';
+		}
+		$seconds = (int) round((float) $duration_seconds);
+		if ($seconds < 60) {
+			return sprintf(_n('%d second', '%d seconds', $seconds, 'ai-post-scheduler'), $seconds);
+		}
+		$minutes = (int) floor($seconds / 60);
+		$rem     = $seconds % 60;
+		return $rem > 0
+			? sprintf(__('%1$dm %2$ds', 'ai-post-scheduler'), $minutes, $rem)
+			: sprintf(_n('%d minute', '%d minutes', $minutes, 'ai-post-scheduler'), $minutes);
+	}
+}

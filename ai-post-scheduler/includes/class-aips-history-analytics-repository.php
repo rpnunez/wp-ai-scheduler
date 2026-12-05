@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
  * Repository for History analytics, statistics, trends, and activity feed queries.
  */
 class AIPS_History_Analytics_Repository {
+	use AIPS_Cacheable_Repository;
 
 	/** @var wpdb */
 	private $wpdb;
@@ -64,7 +65,7 @@ class AIPS_History_Analytics_Repository {
      */
     public function get_daily_success_failure_trend($days = 14) {
         $days = max(1, absint($days));
-        $generation_cond = self::generation_run_condition();
+        $generation_cond = AIPS_History_Repository::generation_run_condition();
 
         return $this->wpdb->get_results($this->wpdb->prepare(
             "SELECT DATE(FROM_UNIXTIME(created_at)) AS metric_date, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS success_count, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failure_count FROM {$this->table_name} WHERE {$generation_cond} AND created_at >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL %d DAY)) GROUP BY metric_date ORDER BY metric_date ASC",
@@ -80,7 +81,7 @@ class AIPS_History_Analytics_Repository {
      */
     public function get_average_duration_by_flow($days = 14) {
         $days = max(1, absint($days));
-        $generation_cond = self::generation_run_condition();
+        $generation_cond = AIPS_History_Repository::generation_run_condition();
 
         // completed_at / created_at are UNSIGNED BIGINT timestamps defaulting to 0.
         // Incomplete rows keep completed_at = 0, and `completed_at IS NOT NULL` never
@@ -120,7 +121,7 @@ class AIPS_History_Analytics_Repository {
     public function get_top_failure_reasons($days = 14, $limit = 8) {
         $days = max(1, absint($days));
         $limit = max(1, absint($limit));
-        $generation_cond = self::generation_run_condition();
+        $generation_cond = AIPS_History_Repository::generation_run_condition();
 
         return $this->wpdb->get_results($this->wpdb->prepare(
             "SELECT COALESCE(NULLIF(TRIM(error_message), ''), 'Unknown failure') AS reason, COUNT(*) AS failure_count FROM {$this->table_name} WHERE {$generation_cond} AND status = 'failed' AND created_at >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL %d DAY)) GROUP BY reason ORDER BY failure_count DESC LIMIT %d",
@@ -322,7 +323,7 @@ class AIPS_History_Analytics_Repository {
             function() {
                 // Generation runs only: event containers, indexing and other background
                 // jobs would otherwise inflate the totals and the success rate.
-                $run_condition = self::generation_run_condition();
+                $run_condition = AIPS_History_Repository::generation_run_condition();
                 $results = $this->wpdb->get_row(
                     "SELECT
                         COUNT(*) as total,
@@ -342,7 +343,7 @@ class AIPS_History_Analytics_Repository {
                         SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
                         SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processing
                      FROM {$this->table_name}
-                     WHERE " . self::background_job_condition()
+                     WHERE " . AIPS_History_Repository::background_job_condition()
                 );
 
                 $stats = array(
@@ -416,14 +417,14 @@ class AIPS_History_Analytics_Repository {
         // Whether an in-progress run is Stalled depends on the current time and no write
         // marks the moment it goes idle, so the split is computed live, outside the cache.
         if ($stats['processing'] > 0) {
-            $stalled = $this->count_stalled_rows(self::generation_run_condition('h'));
+            $stalled = $this->count_stalled_rows(AIPS_History_Repository::generation_run_condition('h'));
 
             $stats['stalled']     = min($stalled, $stats['processing']);
             $stats['processing'] -= $stats['stalled'];
         }
 
         if ($stats['jobs']['processing'] > 0) {
-            $job_stalled = $this->count_stalled_rows(self::background_job_condition('h'));
+            $job_stalled = $this->count_stalled_rows(AIPS_History_Repository::background_job_condition('h'));
 
             $stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
             $stats['jobs']['processing'] -= $stats['jobs']['stalled'];
@@ -470,7 +471,7 @@ class AIPS_History_Analytics_Repository {
         $start_day = AIPS_DateTime::now()->advance( '-' . ( $days - 1 ) . ' days' )->format( 'Y-m-d' );
         $start     = AIPS_DateTime::fromDate( $start_day )->timestamp();
 
-        $run_condition = self::generation_run_condition();
+        $run_condition = AIPS_History_Repository::generation_run_condition();
         $results = $this->wpdb->get_results(
             $this->wpdb->prepare(
                 "SELECT
@@ -506,7 +507,7 @@ class AIPS_History_Analytics_Repository {
      * @return int Number of completed posts for this template.
      */
     public function get_template_stats($template_id) {
-        $generation_cond = self::generation_run_condition();
+        $generation_cond = AIPS_History_Repository::generation_run_condition();
 
         return (int) $this->wpdb->get_var($this->wpdb->prepare(
             "SELECT COUNT(*) FROM {$this->table_name} WHERE template_id = %d AND status IN ('completed', 'partial') AND {$generation_cond}",
@@ -520,7 +521,7 @@ class AIPS_History_Analytics_Repository {
      * @return array Associative array of template ID => count.
      */
     public function get_all_template_stats() {
-        $generation_cond = self::generation_run_condition();
+        $generation_cond = AIPS_History_Repository::generation_run_condition();
         $results = $this->wpdb->get_results("
             SELECT template_id, COUNT(*) as count
             FROM {$this->table_name}
@@ -743,5 +744,26 @@ class AIPS_History_Analytics_Repository {
      * @param array $type_filter     Optional array of AIPS_History_Type constants to filter by.
      * @return array Array of log entry objects.
      */
-}
 
+	/**
+	 * Repository cache group.
+	 *
+	 * @return string
+	 */
+	protected function repository_cache_group(): string {
+		return 'history';
+	}
+
+	/**
+	 * Repository cache policies.
+	 *
+	 * @return array
+	 */
+	protected function repository_cache_policies(): array {
+		return array(
+			'stats' => array(
+				'ttl' => 60,
+			),
+		);
+	}
+}

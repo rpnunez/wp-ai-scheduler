@@ -844,4 +844,16 @@ class AIPS_History {
 	private function prepare_items_for_display(array &$items) {
 		return $this->renderer()->prepare_items_for_display($items);
 	}
+
+	/**
+	 * Extract trigger metadata for a history modal (delegated for backward compatibility).
+	 *
+	 * @param array  $logs         History logs.
+	 * @param object $history_item History item.
+	 * @param array  $container    Container data.
+	 * @return array
+	 */
+	private function extract_history_trigger_info($logs, $history_item, $container) {
+		return $this->modal_builder()->extract_history_trigger_info($logs, $history_item, $container);
+	}
 }
