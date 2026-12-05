@@ -213,7 +213,7 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 			array(1, 2, 3),
 			function (array $missing, $retry_attempt) use (&$seen_missing) {
 				$seen_missing[] = $missing;
-				if (1 === $retry_attempt) {
+				if (0 === $retry_attempt) {
 					return array(1 => 'Recovered 1', 3 => 'Recovered 3');
 				}
 				return array(2 => 'Recovered 2');
@@ -222,7 +222,8 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 		);
 
 		$this->assertSame(array(array(1, 2, 3), array(2)), $seen_missing);
-		$this->assertSame(2, $run['retries_used']);
+		// Initial pass (attempt 0) plus one retry.
+		$this->assertSame(1, $run['retries_used']);
 		$this->assertSame(array(), $run['remaining']);
 		$this->assertSame('Recovered 1', $run['recovered'][1]);
 		$this->assertSame('Recovered 2', $run['recovered'][2]);
@@ -234,20 +235,44 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 		AIPS_Config::get_instance()->flush_option_cache();
 
 		$runner = new AIPS_Component_Retry_Runner(function () {});
-		$called = false;
+		$attempts = array();
 
 		$run = $runner->execute_deficit_recovery(
 			'post_images',
 			array(1, 2),
-			function () use (&$called) {
-				$called = true;
-				return array(1 => 'Should not run');
+			function (array $missing, $attempt) use (&$attempts) {
+				$attempts[] = $attempt;
+				return array(1 => 'Recovered 1');
 			}
 		);
 
-		$this->assertFalse($called);
+		// A zero retry budget still runs the initial pass, but never retries.
+		$this->assertSame(array(0), $attempts);
 		$this->assertSame(0, $run['retries_used']);
-		$this->assertSame(array(1, 2), $run['remaining']);
+		$this->assertSame(array(2), $run['remaining']);
+	}
+
+	public function test_execute_deficit_recovery_gives_initial_pass_plus_retry_budget() {
+		update_option('aips_component_generation_retries', array('post_images' => 2));
+		AIPS_Config::get_instance()->flush_option_cache();
+
+		$runner   = new AIPS_Component_Retry_Runner(function () {});
+		$history  = new AIPS_Test_Conversational_History_Container();
+		$attempts = array();
+
+		$run = $runner->execute_deficit_recovery(
+			'post_images',
+			array(1),
+			function (array $missing, $attempt) use (&$attempts) {
+				$attempts[] = $attempt;
+				return array();
+			},
+			$history
+		);
+
+		$this->assertSame(array(0, 1, 2), $attempts);
+		$this->assertSame(2, $run['retries_used']);
+		$this->assertSame(array(1), $run['remaining']);
 	}
 
 	public function test_generator_retries_title_and_recovers_on_second_attempt() {
@@ -407,6 +432,45 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_title']);
 	}
 
+	public function test_generator_title_hard_gate_error_stops_run_before_excerpt() {
+		add_filter('aips_component_retry_delay_ms', '__return_zero');
+		update_option('aips_component_generation_retries', array(
+			'post_title' => 2,
+		));
+		AIPS_Config::get_instance()->flush_option_cache();
+
+		$ai_service = new AIPS_Test_Conversational_AI_Service(array(
+			'<p>Article body for testing title gate errors.</p>',
+			new WP_Error('ai_unavailable', 'AI provider is unavailable.'),
+			'Excerpt that must not be requested.',
+		));
+
+		$post_manager = new AIPS_Test_Conversational_Post_Manager();
+		$history_service = new AIPS_Test_Conversational_History_Service();
+		$generator = new AIPS_Generator(null, $ai_service, null, null, null, $post_manager, $history_service);
+
+		$template = (object) array(
+			'id'                      => 907,
+			'name'                    => 'Title Gate Template',
+			'prompt_template'         => 'Write about {{topic}}.',
+			'title_prompt'            => 'Generate title.',
+			'generate_featured_image' => false,
+			'generate_slug'           => 0,
+			'post_status'             => 'draft',
+			'post_type'               => 'post',
+			'post_category'           => '',
+			'post_tags'               => '',
+			'post_author'             => 1,
+		);
+
+		$result = $generator->generate_post(new AIPS_Template_Context($template, null, 'Gates'));
+
+		$this->assertWPError($result);
+		// 1 content call + 1 title call; no title retries and no excerpt call.
+		$this->assertCount(2, $ai_service->calls);
+		$this->assertSame(array(), $post_manager->created_post_data);
+	}
+
 	public function test_generator_non_retryable_error_in_excerpt_aborts_without_retrying() {
 		add_filter('aips_component_retry_delay_ms', '__return_zero');
 		update_option('aips_component_generation_retries', array(
@@ -460,7 +524,7 @@ class Test_AIPS_Component_Retry_Runner extends WP_UnitTestCase {
 		);
 
 		$this->assertSame(1, $calls);
-		$this->assertSame(1, $run['retries_used']);
+		$this->assertSame(0, $run['retries_used']);
 		$this->assertSame(array(1, 2), $run['remaining']);
 		$this->assertSame(array(), $run['recovered']);
 	}

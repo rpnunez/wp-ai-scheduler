@@ -2213,7 +2213,7 @@ class AIPS_Generator {
 				$builder   = $this->get_post_metadata_prompt_builder();
 				$recovery_run = $this->retry_runner
 					? $this->retry_runner->execute_deficit_recovery('post_images', $missing_indexes, function (array $still_missing, $attempt) use ($context, $builder, $configured_templates, $content, $title_result) {
-						if (1 === $attempt && $this->conversation !== null) {
+						if (0 === $attempt && $this->conversation !== null) {
 							$prompt = $builder->build_conversational_recovery_prompt($still_missing, $configured_templates);
 							return $this->execute_content_image_recovery($context, $still_missing, $prompt, $this->conversation, 'conversational');
 						}
@@ -2480,7 +2480,7 @@ class AIPS_Generator {
 	 * @param AIPS_Generation_Context $context  Generation context.
 	 * @param string                  $content  Generated post content.
 	 * @param array|null              $metadata Combined metadata response, when available.
-	 * @return array
+	 * @return array|WP_Error WP_Error when a generation guard (availability, circuit, quota) rejects the title request.
 	 */
 	private function resolve_generated_title($context, $content, $metadata) {
 		$title_run = null;
@@ -2495,6 +2495,10 @@ class AIPS_Generator {
 				function ($candidate) { return $this->is_usable_generated_title($candidate); }
 			);
 			$title = $title_run['result'];
+			$guard_error = $this->generation_guard_error($title);
+			if ($guard_error) {
+				return $guard_error;
+			}
 		}
 
 		if ($this->current_history) {

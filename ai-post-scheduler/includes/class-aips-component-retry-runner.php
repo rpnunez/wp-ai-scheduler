@@ -195,9 +195,10 @@ class AIPS_Component_Retry_Runner {
 	/**
 	 * Execute iterative deficit recovery for multi-item components (e.g. post_images).
 	 *
-	 * Invokes $recover_fn(array $missing_indexes, int $retry_attempt) up to the
-	 * component's retry budget, narrowing $missing_indexes after each pass until
-	 * all items are recovered or the budget is exhausted.
+	 * Invokes $recover_fn(array $missing_indexes, int $attempt) once as the initial
+	 * pass (attempt 0) and then up to the component's retry budget (attempts 1..N),
+	 * narrowing $missing_indexes after each pass until all items are recovered or
+	 * the budget is exhausted.
 	 *
 	 * @param string      $component       Component key (e.g. 'post_images').
 	 * @param int[]       $missing_indexes Missing 1-based placeholder indexes.
@@ -213,7 +214,7 @@ class AIPS_Component_Retry_Runner {
 		$max_retries  = $this->get_retry_limit($component);
 		$retries_used = 0;
 
-		if (empty($remaining) || $max_retries <= 0) {
+		if (empty($remaining)) {
 			return array(
 				'recovered'    => $recovered,
 				'remaining'    => $remaining,
@@ -221,24 +222,25 @@ class AIPS_Component_Retry_Runner {
 			);
 		}
 
-		while (!empty($remaining) && $retries_used < $max_retries) {
-			$retries_used++;
+		// Pass 0 is the initial recovery attempt; passes 1..N are retries (same contract as execute()).
+		for ($attempt = 0; !empty($remaining) && $attempt <= $max_retries; $attempt++) {
+			if ($attempt > 0) {
+				$retries_used = $attempt;
 
-			$this->record_retry_telemetry(
-				$component,
-				$retries_used,
-				$max_retries,
-				'prompt_deficit',
-				array('missing_indexes' => $remaining),
-				$history,
-				$logger
-			);
+				$this->record_retry_telemetry(
+					$component,
+					$retries_used,
+					$max_retries,
+					'prompt_deficit',
+					array('missing_indexes' => $remaining),
+					$history,
+					$logger
+				);
 
-			if ($retries_used > 1) {
 				$this->sleep_ms($this->compute_backoff_ms($component, $retries_used));
 			}
 
-			$pass_recovered = $this->run_attempt($recover_fn, $remaining, $retries_used);
+			$pass_recovered = $this->run_attempt($recover_fn, $remaining, $attempt);
 			if ($this->is_non_retryable_error($pass_recovered)) {
 				$error = is_array($pass_recovered) && isset($pass_recovered['wp_error']) ? $pass_recovered['wp_error'] : $pass_recovered;
 				break;
