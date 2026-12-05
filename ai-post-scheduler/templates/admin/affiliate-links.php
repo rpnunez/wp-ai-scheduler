@@ -82,8 +82,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 <!-- Create / Edit Modal -->
 <div id="aips-afl-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-afl-modal-title">
-	<div class="aips-modal-backdrop"></div>
-	<div class="aips-modal-dialog aips-modal-md">
+	<div class="aips-modal-overlay"></div>
+	<div class="aips-modal-content">
 		<div class="aips-modal-header">
 			<h2 id="aips-afl-modal-title" class="aips-modal-title"><?php esc_html_e( 'Affiliate Link Mapping', 'ai-post-scheduler' ); ?></h2>
 			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e( 'Close', 'ai-post-scheduler' ); ?>">&times;</button>
@@ -292,7 +292,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	$(document).on('click', '#aips-afl-add-btn, #aips-afl-empty-add-btn', function() { openModal(null); });
 
-	$(document).on('click', '.aips-modal-close, .aips-modal-backdrop', closeModal);
+	$(document).on('click', '.aips-modal-close, .aips-modal-overlay', closeModal);
 
 	$(document).on('click', '.aips-afl-edit-btn', function() {
 		var id = $(this).data('id');
