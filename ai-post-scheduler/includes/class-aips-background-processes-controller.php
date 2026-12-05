@@ -216,6 +216,8 @@ class AIPS_Background_Processes_Controller {
 			$this->get_snapshot( AIPS_Relationships_Recompute_Service::KEY ),
 			$this->get_snapshot( AIPS_Author_Embeddings_Service::KEY ),
 			$this->get_snapshot( 'bulk_generation' ),
+			$this->get_snapshot( AIPS_Affiliate_Scan_Process::KEY ),
+			$this->get_snapshot( AIPS_Affiliate_Url_Replace_Process::KEY ),
 		);
 	}
 
@@ -270,6 +272,12 @@ class AIPS_Background_Processes_Controller {
 
 			case 'bulk_generation':
 				return $this->get_bulk_generation_snapshot();
+
+			case AIPS_Affiliate_Scan_Process::KEY:
+				return $this->get_job_snapshot_by_key( AIPS_Affiliate_Scan_Process::KEY, AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN, __( 'Affiliate Links Scan', 'ai-post-scheduler' ) );
+
+			case AIPS_Affiliate_Url_Replace_Process::KEY:
+				return $this->get_job_snapshot_by_key( AIPS_Affiliate_Url_Replace_Process::KEY, AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE, __( 'Affiliate URL Replace', 'ai-post-scheduler' ) );
 
 			default:
 				return $this->make_snapshot( array( 'key' => $key, 'status' => self::STATUS_IDLE ) );
@@ -1307,6 +1315,44 @@ class AIPS_Background_Processes_Controller {
 		$response['aips_bg'] = $this->get_heartbeat_payload();
 
 		return $response;
+	}
+
+	/**
+	 * Recent background runs for the diagnostics tab.
+	 *
+	 * @param int $limit
+	 * @return object[]
+	 */
+	public function get_recent_runs( int $limit = 15 ): array {
+		$jobs         = $this->job_repo->query( array(), $limit );
+		$runs         = array();
+		$non_ai_types = array(
+			AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
+			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+			AIPS_Link_Index_Service::BACKFILL_JOB_TYPE,
+			AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH,
+			AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+			AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+			'review_publish',
+		);
+
+		foreach ( $jobs as $job ) {
+			$uses_ai = ! in_array( $job->get_job_type(), $non_ai_types, true );
+			$runs[]  = (object) array(
+				'id'            => $job->get_job_id(),
+				'process_key'   => $job->get_job_type(),
+				'status'        => $job->get_status(),
+				'started_at'    => $job->get_created_at(),
+				'finished_at'   => $job->get_finished_at(),
+				'processed'     => $job->get_processed(),
+				'total'         => $job->get_total(),
+				'failed'        => $job->get_failed(),
+				'ai_calls_used' => $uses_ai ? $job->get_processed() : 0,
+				'message'       => $job->get_error_message() ? $job->get_error_message() : '',
+			);
+		}
+
+		return $runs;
 	}
 
 	// -------------------------------------------------------------------------

@@ -355,6 +355,12 @@ class AIPS_Settings_Registry {
 				'description' => __( 'Link index & auto-linking', 'ai-post-scheduler' ),
 				'order'       => 40,
 			),
+			'settings-monetization'     => array(
+				'label'       => __( 'Monetization', 'ai-post-scheduler' ),
+				'icon'        => 'dashicons-money-alt',
+				'description' => __( 'Affiliate links & disclosures', 'ai-post-scheduler' ),
+				'order'       => 45,
+			),
 			'settings-feedback'         => array(
 				'label'       => __( 'Feedback & Topics', 'ai-post-scheduler' ),
 				'icon'        => 'dashicons-thumbs-up',
@@ -432,6 +438,10 @@ class AIPS_Settings_Registry {
 			array( 'aips_link_clicks_section', __( 'Link Click Tracking', 'ai-post-scheduler' ), 'settings-linking', 25 ),
 			array( 'aips_silo_section', __( 'Topic Silos & Silo Guide Insertion', 'ai-post-scheduler' ), 'settings-linking', 30 ),
 			array( 'aips_ai_autolink_section', __( 'Contextual Internal Auto-Linking Engine', 'ai-post-scheduler' ), 'settings-linking', 40 ),
+
+			// Monetization Tab
+			array( 'aips_monetization_rules_section', __( 'Affiliate Linking Rules & Caps', 'ai-post-scheduler' ), 'settings-monetization', 10 ),
+			array( 'aips_monetization_disclosure_section', __( 'FTC Affiliate Disclosure Notice', 'ai-post-scheduler' ), 'settings-monetization', 20 ),
 
 			// Feedback & Topics Tab
 			array( 'aips_authors_section', __( 'Author Persona Management & Topic Approval', 'ai-post-scheduler' ), 'settings-feedback', 10 ),
@@ -1956,6 +1966,78 @@ class AIPS_Settings_Registry {
 				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'control_options' => array( 'visual_parent' => 'aips_gsc' ),
 				'sanitize_callback' => 'absint',
+			),
+
+			// -----------------------------------------------------------------
+			// Tab: Monetization ('settings-monetization')
+			// -----------------------------------------------------------------
+			array(
+				'key'          => 'aips_affiliate_max_links_per_post',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 1,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_rules_section',
+				'label'        => __( 'Max Affiliate Links per Post', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum number of distinct affiliate links injected per generated article (Default: 1).', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array(
+					'min'  => 1,
+					'max'  => 10,
+					'step' => 1,
+				),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, min( 10, absint( $v ) ) );
+				},
+			),
+			array(
+				'key'          => 'aips_affiliate_enforce_sponsored_rel',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => true,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_rules_section',
+				'label'        => __( 'Automatically enforce rel="nofollow sponsored" and target="_blank"', 'ai-post-scheduler' ),
+				'description'  => __( 'Recommended for SEO compliance to prevent search engine penalties for commercial affiliate links.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_affiliate_disclosure_enabled',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_disclosure_section',
+				'label'        => __( 'Enable automated FTC affiliate disclosure banner', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_affiliate_disclosure_position',
+				'type'         => AIPS_Setting_Definition::TYPE_ENUM,
+				'default'      => 'top',
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_disclosure_section',
+				'label'        => __( 'Placement Position', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
+				'control_options' => array(
+					'options' => array(
+						'top'    => __( 'Top of Post (Recommended by FTC)', 'ai-post-scheduler' ),
+						'bottom' => __( 'Bottom of Post', 'ai-post-scheduler' ),
+					),
+				),
+				'sanitize_callback' => static function( $value ) {
+					$value = sanitize_key( (string) $value );
+					return in_array( $value, array( 'top', 'bottom' ), true ) ? $value : 'top';
+				},
+			),
+			array(
+				'key'          => 'aips_affiliate_disclosure_text',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '*Disclosure: This post contains affiliate links. If you make a purchase through these links, we may earn an affiliate commission at no extra cost to you.*',
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_disclosure_section',
+				'label'        => __( 'Disclosure Notice Text', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
+				'sanitize_callback' => 'wp_kses_post',
 			),
 
 			// -----------------------------------------------------------------

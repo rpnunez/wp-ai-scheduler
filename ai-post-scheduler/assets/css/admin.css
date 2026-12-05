@@ -11140,3 +11140,109 @@ a.aips-sched-recent-title:focus {
 		display: none;
 	}
 }
+
+/* Affiliate Links & Monetized Posts */
+.aips-afl-subnav-bar {
+    margin-bottom: var(--aips-space-5, 20px);
+    display: flex;
+    gap: var(--aips-space-2, 10px);
+    align-items: center;
+    justify-content: space-between;
+}
+
+.aips-afl-icon-mr {
+    margin-right: var(--aips-space-1, 4px);
+}
+
+.aips-afl-empty-state {
+    padding: 48px var(--aips-space-5, 20px);
+}
+
+.aips-afl-filter-left {
+    display: flex;
+    gap: var(--aips-space-2, 10px);
+    align-items: center;
+}
+
+.aips-afl-bulk-actions {
+    margin-left: 15px;
+    display: inline-flex;
+    gap: 6px;
+}
+
+.aips-afl-col-checkbox {
+    width: 36px;
+}
+
+.aips-afl-categories-select {
+    height: auto;
+    min-height: 85px;
+}
+
+.aips-afl-replace-modal-content {
+    max-width: 550px;
+}
+
+.aips-afl-replace-message {
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.aips-afl-replace-notice {
+    margin: 15px 0 0 0;
+    padding: 12px;
+    background: var(--aips-info-bg);
+    border-left: 4px solid var(--aips-info);
+}
+
+.aips-afl-replace-notice-text {
+    margin: 0;
+    font-size: 13px;
+}
+
+.aips-afl-spinner {
+    float: none;
+    margin: 0 auto;
+    display: block;
+}
+
+.aips-afl-badge-sm {
+    font-size: 10px;
+    padding: 2px 5px;
+}
+
+.aips-afl-keywords-cell {
+    font-size: 12px;
+}
+
+.aips-afl-center-cell {
+    text-align: center;
+}
+
+.aips-monetized-panel-header {
+    padding: var(--aips-space-4, 16px) var(--aips-space-5, 20px);
+    border-bottom: 1px solid var(--aips-gray-100);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.aips-monetized-panel-title {
+    margin: 0 0 var(--aips-space-1, 4px) 0;
+}
+
+.aips-monetized-panel-desc {
+    margin: 0;
+    font-size: 13px;
+}
+
+.aips-afl-snippet-code {
+    font-size: 11px;
+    display: block;
+    max-width: 250px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
