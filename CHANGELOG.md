@@ -28,6 +28,12 @@
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
 ### Added
+- **Background Jobs panel (issue #2455):**
+  - Diagnostics → Background Processes now lists every background job (`wp_aips_jobs`) in one **Jobs** panel below the Processes table, replacing the two duplicate static "Recent runs" and "Background Jobs (Unified Infrastructure)" tables.
+  - Status pills with counts (All, Open, Running, Pending, Paused, Failed, Completed, Stopped), job type and group filters, search by job ID prefix or error text, and pagination. Filters are kept in the URL.
+  - Per-job **Details** (full error, payload and result JSON), **Retry** for failed jobs and **Stop** for open jobs (same wording as the Processes table). Failed schedule runs (`schedule_post_generation`) get no Retry button: re-running one starts the schedule over and can create duplicate posts (filter: `aips_jobs_non_retryable_types`). Job types not managed by `AIPS_Job_Manager` (such as the Link Index Scan backfill) are read-only and refused server-side.
+  - **View jobs** link on each job-backed process row filters the panel to that process's jobs. Rows update over the existing Heartbeat; no extra polling.
+  - New `AIPS_Background_Jobs_Controller` (`aips_jobs_query`, `aips_jobs_get`, `aips_jobs_cancel`, `aips_jobs_retry`); `AIPS_Job_Repository` filters accept multiple statuses/types, a `search` term, and filtered status counts.
 - **Post generation ceilings:** Added configurable hourly, daily, weekly, and 30-day limits for selected post types and statuses. Atomic in-flight reservations ensure overlapping scheduled runs cannot both consume the final available slot.
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).
