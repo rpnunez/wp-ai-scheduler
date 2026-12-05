@@ -27,6 +27,7 @@ return array(
     'AIPS_Admin_Assets' => $baseDir . '/includes/class-aips-admin-assets.php',
     'AIPS_Admin_Bar' => $baseDir . '/includes/class-aips-admin-bar.php',
     'AIPS_Admin_Flow_Controller' => $baseDir . '/includes/class-aips-admin-flow-controller.php',
+    'AIPS_Admin_Flyout_Navigation' => $baseDir . '/includes/class-aips-admin-flyout-navigation.php',
     'AIPS_Admin_Menu' => $baseDir . '/includes/class-aips-admin-menu.php',
     'AIPS_Admin_Menu_Helper' => $baseDir . '/includes/class-aips-admin-menu-helper.php',
     'AIPS_Admin_Page_Context' => $baseDir . '/includes/class-aips-admin-page-context.php',

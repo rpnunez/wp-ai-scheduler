@@ -46,11 +46,8 @@
 				} catch (e) {}
 			}
 
-			if (!tabId) {
-				try {
-					tabId = localStorage.getItem('aips_active_tab_aips-settings') || '';
-				} catch (e) {}
-			}
+			// Ignore localStorage here. A hub click to page=aips-settings has no
+			// tab/hash and must stay on the server-rendered default (General).
 
 			if (tabId === 'engine' || tabId === 'settings-engine' || tabId === 'ai') {
 				tabId = 'settings-ai';
@@ -316,10 +313,6 @@
 						}
 					});
 				}
-
-				try {
-					localStorage.setItem('aips_active_tab_aips-settings', tabId);
-				} catch (err) {}
 
 				this.scrollToTop();
 			}

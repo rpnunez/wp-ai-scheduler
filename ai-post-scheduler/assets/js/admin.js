@@ -242,11 +242,9 @@
                 page = new URLSearchParams(window.location.search).get('page') || '';
             } catch (e) {}
 
-            if (!tabId && page) {
-                try {
-                    tabId = localStorage.getItem('aips_active_tab_' + page) || '';
-                } catch (e) {}
-            }
+            // Do not restore a remembered tab when the URL has no tab and no hash.
+            // Hub submenu clicks (Settings, Content, Studio, …) must keep the
+            // server-rendered default instead of jumping to the last visited section.
 
             if (tabId) {
                 // Handle aliases
@@ -260,9 +258,7 @@
                     tabId = 'aips-content-cannibalization';
                 }
 
-                var $tabLink = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                    return $(this).data('tab') === tabId || $(this).attr('data-tab') === tabId;
-                });
+                var $tabLink = AIPS.findTabLink(tabId);
                 if ($tabLink.length) {
                     $tabLink.trigger('click');
                 }
@@ -278,15 +274,39 @@
                         if (targetTab === 'engine' || targetTab === 'settings-engine' || targetTab === 'ai') {
                             targetTab = 'settings-ai';
                         }
-                        var $link = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                            return $(this).data('tab') === targetTab || $(this).attr('data-tab') === targetTab;
-                        });
+                        var $link = AIPS.findTabLink(targetTab);
                         if ($link.length && !$link.hasClass('active')) {
                             $link.trigger('click');
                         }
                     }
                 });
             }
+        },
+
+        /**
+         * Find the tab link for a tab ID taken from the URL hash or `tab` query arg.
+         *
+         * An exact `data-tab` match wins. Otherwise a `data-route-tab` match is
+         * used only when it is unique: several inner tabs can share one hub
+         * route (e.g. Authors List and Generation Queue both route to
+         * `authors`), and then the server-rendered default must stay selected.
+         *
+         * @param {string} tabId Tab ID or route key.
+         * @return {jQuery} Matching link, or an empty set.
+         */
+        findTabLink: function(tabId) {
+            var $links = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]');
+            var $byTab = $links.filter(function() {
+                return String($(this).attr('data-tab')) === tabId;
+            });
+            if ($byTab.length) {
+                return $byTab.first();
+            }
+
+            var $byRoute = $links.filter(function() {
+                return String($(this).attr('data-route-tab')) === tabId;
+            });
+            return $byRoute.length === 1 ? $byRoute : $();
         },
 
         /**
@@ -752,6 +772,7 @@
         switchAipsTab: function(e) {
             var $tabLink = $(e.currentTarget);
             var tabId = $tabLink.data('tab');
+            var routeTab = $tabLink.data('route-tab') || tabId;
 
             // Links without data-tab (for example Diagnostics top-level tabs)
             // are regular navigation links and should not be intercepted.
@@ -777,8 +798,8 @@
             }
 
             // Update active state only for the local tab nav
-            $tabNav.find('.aips-tab-link, .aips-rail-item').removeClass('active');
-            $tabLink.addClass('active');
+            $tabNav.find('.aips-tab-link, .aips-rail-item').removeClass('active').attr('aria-selected', 'false');
+            $tabLink.addClass('active').attr('aria-selected', 'true');
 
             // Check if within vertical rail layout
             var $railLayout = $tabNav.closest('.aips-rail-layout');
@@ -792,6 +813,8 @@
                     $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                     $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                 }
+
+                AIPS.syncPageHeaderFromRail($tabLink);
 
                 // Scroll page back to top when switching tabs in vertical rail layout or settings
                 try {
@@ -809,10 +832,10 @@
                 var $scopedTabs = $container.children('.aips-tab-content');
 
                 if ($scopedTabs.length) {
-                    $scopedTabs.hide().removeClass('active').attr('aria-hidden', 'true');
+                    $scopedTabs.hide().removeClass('active').addClass('aips-is-hidden').attr('aria-hidden', 'true');
                     var $targetTab = $container.children('#' + tabId + '-tab, #' + tabId);
                     if ($targetTab.length) {
-                        $targetTab.show().addClass('active').attr('aria-hidden', 'false');
+                        $targetTab.removeClass('aips-is-hidden').show().addClass('active').attr('aria-hidden', 'false');
                         // Ensure active inner tab within the newly revealed panel is visible
                         $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                         $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
@@ -822,10 +845,10 @@
                     if (!$scope.length) {
                         $scope = $(document);
                     }
-                    $scope.children('.aips-tab-content').hide().removeClass('active').attr('aria-hidden', 'true');
+                    $scope.children('.aips-tab-content').hide().removeClass('active').addClass('aips-is-hidden').attr('aria-hidden', 'true');
                     var $targetTab = $scope.find('#' + tabId + '-tab, #' + tabId).first();
                     if ($targetTab.length) {
-                        $targetTab.show().addClass('active').attr('aria-hidden', 'false');
+                        $targetTab.removeClass('aips-is-hidden').show().addClass('active').attr('aria-hidden', 'false');
                         $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                         $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                     }
@@ -836,7 +859,7 @@
             try {
                 if (window.history && window.history.replaceState) {
                     var currentUrl = new URL(window.location.href);
-                    currentUrl.searchParams.set('tab', tabId);
+                    currentUrl.searchParams.set('tab', routeTab);
                     currentUrl.hash = tabId;
                     window.history.replaceState(null, '', currentUrl.toString());
                 } else {
@@ -846,13 +869,6 @@
                 window.location.hash = tabId;
             }
 
-            try {
-                var pageName = new URLSearchParams(window.location.search).get('page') || '';
-                if (pageName) {
-                    localStorage.setItem('aips_active_tab_' + pageName, tabId);
-                }
-            } catch (err) {}
-
             // Keep form referer updated with active tab so server redirects preserve tab
             var $refererInputs = $('input[name="_wp_http_referer"]');
             if ($refererInputs.length) {
@@ -861,13 +877,13 @@
                     if (val) {
                         try {
                             var refUrl = new URL(val, window.location.origin);
-                            refUrl.searchParams.set('tab', tabId);
+                            refUrl.searchParams.set('tab', routeTab);
                             $(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
                         } catch (e) {
                             if (val.indexOf('tab=') > -1) {
-                                val = val.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(tabId));
+                                val = val.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(routeTab));
                             } else {
-                                val += (val.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(tabId);
+                                val += (val.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(routeTab);
                             }
                             $(this).val(val);
                         }
@@ -881,6 +897,43 @@
             // Notify other modules of the tab switch.
             // Passes tabId (string) as the first argument: $(document).on('aips:tabSwitch', function(e, tabId) { ... })
             $(document).trigger('aips:tabSwitch', [tabId]);
+        },
+
+        /**
+         * Keep the page header breadcrumb and subtitle aligned with the active rail item.
+         *
+         * @param {jQuery} $tabLink Active rail or tab link.
+         * @return {void}
+         */
+        syncPageHeaderFromRail: function($tabLink) {
+            var label = String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            var desc = String($tabLink.find('.aips-rail-desc').first().text() || '').trim();
+            var $header = $tabLink.closest('.aips-page-container').find('.aips-page-header').first();
+            if (!$header.length) {
+                return;
+            }
+
+            var $current = $header.find('.aips-title-breadcrumb-current').last();
+            if ($current.length && label) {
+                $current.text(label);
+            } else if (label) {
+                var $ctx = $header.find('.aips-page-context-label');
+                if ($ctx.length) {
+                    $ctx.text(label);
+                }
+            }
+
+            if (desc) {
+                var $desc = $header.find('.aips-page-description');
+                if ($desc.length) {
+                    $desc.text(desc);
+                } else {
+                    $header.find('.aips-page-title').after($('<p/>', {
+                        'class': 'aips-page-description',
+                        text: desc
+                    }));
+                }
+            }
         },
 
         /**
@@ -908,12 +961,6 @@
                 var $activeTab = $form.closest('.aips-tab-content');
                 if ($activeTab.length && $activeTab.attr('id')) {
                     tabId = $activeTab.attr('id').replace(/-tab$/, '');
-                }
-            }
-            if (!tabId) {
-                var $activeRail = $('.aips-rail-item.active[data-tab]');
-                if ($activeRail.length) {
-                    tabId = $activeRail.data('tab');
                 }
             }
             if (tabId) {
