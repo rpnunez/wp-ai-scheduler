@@ -18,6 +18,7 @@ class Test_AIPS_Admin_Flyout_Navigation extends WP_UnitTestCase {
 		parent::set_up();
 		$this->admin_id = self::factory()->user->create(array('role' => 'administrator'));
 		wp_set_current_user($this->admin_id);
+		AIPS_Admin_Flyout_Navigation::flush_cache();
 	}
 
 	public function tear_down() {
@@ -70,7 +71,9 @@ class Test_AIPS_Admin_Flyout_Navigation extends WP_UnitTestCase {
 				continue;
 			}
 			$columns = array();
-			foreach ($hub['flyout_groups'] as $group) {
+			foreach ($hub['flyout_groups'] as $group_key => $group) {
+				$this->assertMatchesRegularExpression('/^[a-z0-9-]+$/', (string) $group_key, $hub_key . ' flyout group keys must be stable slugs, not translated labels.');
+				$this->assertNotEmpty($group['label']);
 				$this->assertArrayHasKey('sections', $group);
 				$this->assertContains($group['column'], array(1, 2));
 				$columns[] = $group['column'];
@@ -181,6 +184,31 @@ class Test_AIPS_Admin_Flyout_Navigation extends WP_UnitTestCase {
 		wp_set_current_user($subscriber);
 
 		$this->assertSame(array(), AIPS_Admin_Flyout_Navigation::get_payload());
+	}
+
+	public function test_payload_groups_expose_stable_keys_and_translated_labels() {
+		$studio = AIPS_Admin_Flyout_Navigation::get_payload('aips-studio', 'voices')[1];
+
+		$this->assertSame(array('generation', 'building-blocks'), wp_list_pluck($studio['groups'], 'key'));
+		$this->assertSame(array('Generation', 'Building Blocks'), wp_list_pluck($studio['groups'], 'label'));
+	}
+
+	public function test_is_flyout_hub_matches_the_five_hubs_only() {
+		foreach (array('automations', 'studio', 'research', 'content', 'diagnostics') as $hub_key) {
+			$this->assertTrue(AIPS_Admin_Flyout_Navigation::is_flyout_hub($hub_key), $hub_key);
+		}
+		$this->assertFalse(AIPS_Admin_Flyout_Navigation::is_flyout_hub(AIPS_Admin_Page_Context::HUB_SETTINGS));
+		$this->assertFalse(AIPS_Admin_Flyout_Navigation::is_flyout_hub(''));
+	}
+
+	public function test_pending_review_count_is_queried_once_per_request() {
+		global $wpdb;
+
+		AIPS_Admin_Flyout_Navigation::get_payload('aips-generated-posts', 'aips-pending-review', true);
+		$before = $wpdb->num_queries;
+		AIPS_Admin_Flyout_Navigation::get_payload('aips-generated-posts', 'aips-pending-review', true);
+
+		$this->assertSame($before, $wpdb->num_queries, 'The second payload build must reuse the cached Pending Review count.');
 	}
 
 	/**

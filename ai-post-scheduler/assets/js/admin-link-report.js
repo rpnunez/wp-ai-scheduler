@@ -54,7 +54,6 @@
 		},
 
 		bindEvents: function() {
-			$(document).on('click', '.aips-rail-item[data-tab="aips-link-report"]', this.onTabShown.bind(this));
 			$(document).on('input', '#aips-link-report-search', this.onSearch.bind(this));
 			$(document).on('change', '#aips-link-report-post-type, #aips-link-report-view', this.onFilterChange.bind(this));
 			$(document).on('click', '#aips-link-report-table .aips-sort-link', this.onSort.bind(this));
@@ -81,12 +80,6 @@
 			$(document).on('click', '.aips-link-suggestion-apply', this.onSuggestionAction.bind(this, 'aips_link_report_apply_suggestion'));
 			$(document).on('click', '.aips-link-suggestion-revert', this.onSuggestionAction.bind(this, 'aips_link_report_revert_suggestion'));
 			$(document).on('click', '.aips-link-suggestion-dismiss', this.onSuggestionAction.bind(this, 'aips_link_report_dismiss_suggestion'));
-		},
-
-		onTabShown: function() {
-			if (!this.state.loaded) {
-				this.load();
-			}
 		},
 
 		onSearch: function(e) {

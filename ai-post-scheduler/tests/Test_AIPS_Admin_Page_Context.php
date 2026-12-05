@@ -209,6 +209,51 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Hub tab lists derive from the canonical registry in flyout order.
+	 */
+	public function test_get_hub_tabs_follows_flyout_order() {
+		$tabs = AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_AUTOMATIONS);
+
+		$this->assertSame(
+			array('schedules', 'campaigns', 'authors', 'sources', 'monetization', 'internal-links', 'taxonomy'),
+			array_keys($tabs)
+		);
+		$this->assertSame('Recurring generation schedules', $tabs['schedules']['description']);
+		$this->assertSame(array(), AIPS_Admin_Page_Context::get_hub_tabs('missing-hub'));
+	}
+
+	/**
+	 * Controller tab lists come from the registry, not a second copy of labels.
+	 */
+	public function test_controller_tabs_derive_from_registry() {
+		$automations = new AIPS_Automations_Controller();
+		$this->assertArrayNotHasKey('author-topics', $automations->get_tabs('schedules'));
+		$with_child = $automations->get_tabs('author-topics');
+		$this->assertSame(array('schedules', 'campaigns', 'authors', 'author-topics'), array_slice(array_keys($with_child), 0, 4));
+
+		$diagnostics = new AIPS_Diagnostics_Controller();
+		$tabs        = $diagnostics->get_tabs();
+		$this->assertSame('Logs', $tabs['logs']['label']);
+		foreach (array_keys($tabs) as $tab_key) {
+			$this->assertTrue(AIPS_Diagnostics_Controller::is_tab_available($tab_key), $tab_key);
+		}
+	}
+
+	/**
+	 * Studio stats are computed only for the requested sections.
+	 */
+	public function test_studio_stats_are_scoped_to_requested_sections() {
+		$controller = new AIPS_Studio_Controller();
+
+		$this->assertSame(array('voices'), array_keys($controller->get_studio_stats(array('voices'))));
+		$this->assertSame(array(), $controller->get_studio_stats(array('launchpad')));
+		$this->assertSame(
+			array('templates', 'voices', 'structures', 'structure-sections', 'post-slices'),
+			array_keys($controller->get_studio_stats())
+		);
+	}
+
+	/**
 	 * Studio root and legacy Launchpad requests resolve to Templates.
 	 */
 	public function test_studio_defaults_to_templates_without_launchpad() {

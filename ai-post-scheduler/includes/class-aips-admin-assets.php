@@ -266,6 +266,11 @@ class AIPS_Admin_Assets {
 	/**
 	 * Enqueue the lightweight flyout navigation on WordPress admin screens.
 	 *
+	 * Loads on every wp-admin screen (not only plugin pages) on purpose: the
+	 * plugin's submenu is visible everywhere, so its hub links must open the
+	 * flyout everywhere. Off plugin pages the payload skips live badge queries,
+	 * leaving only static stylesheets, two small scripts, and a localized array.
+	 *
 	 * @param string $hook Current admin page hook.
 	 * @param string $page Current sanitized page slug.
 	 * @return void
@@ -306,19 +311,7 @@ class AIPS_Admin_Assets {
 		);
 
 		$context     = AIPS_Admin_Page_Context::resolve();
-		$current_hub = '';
-		foreach (array(
-			AIPS_Admin_Page_Context::HUB_AUTOMATIONS,
-			AIPS_Admin_Page_Context::HUB_STUDIO,
-			AIPS_Admin_Page_Context::HUB_RESEARCH,
-			AIPS_Admin_Page_Context::HUB_CONTENT,
-			AIPS_Admin_Page_Context::HUB_DIAGNOSTICS,
-		) as $hub_key) {
-			if ($context->hub_key === $hub_key) {
-				$current_hub = $hub_key;
-				break;
-			}
-		}
+		$current_hub = AIPS_Admin_Flyout_Navigation::is_flyout_hub($context->hub_key) ? $context->hub_key : '';
 
 		wp_localize_script('aips-admin-flyout-navigation', 'aipsAdminFlyouts', array(
 			'hubs'                       => AIPS_Admin_Flyout_Navigation::get_payload(null, null, $this->is_plugin_admin_page($hook, $page)),

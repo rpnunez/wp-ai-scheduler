@@ -17,7 +17,7 @@ class AIPS_Onboarding_Wizard_Test extends WP_UnitTestCase {
 		$this->assertEquals('system_status', AIPS_Admin_Menu_Helper::get_slug('system_status'));
 		$status_url = AIPS_Admin_Menu_Helper::get_page_url('system_status');
 		$this->assertStringContainsString('page=aips-diagnostics', $status_url);
-		$this->assertStringContainsString('tab=status', $status_url);
+		$this->assertStringContainsString('tab=system-info', $status_url);
 	}
 
 	public function test_admin_menu_helper_builds_onboarding_url() {

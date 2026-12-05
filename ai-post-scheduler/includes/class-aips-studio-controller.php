@@ -95,7 +95,7 @@ class AIPS_Studio_Controller {
 		}
 
 		$active_section    = self::get_active_section_key();
-		$stats             = $this->get_studio_stats();
+		$stats             = $this->get_studio_stats(array($active_section));
 		$page_context      = $this->get_page_context($active_section, $stats);
 		$studio_controller = $this;
 
@@ -130,42 +130,6 @@ class AIPS_Studio_Controller {
 				'summary_items' => $summary_items,
 				'actions'       => $tab_actions,
 			)
-		);
-	}
-
-	/**
-	 * Get Studio sections with localized labels, icons, and descriptions.
-	 *
-	 * @param string $active_section Active section key.
-	 * @return array<string, array{label:string, icon:string, description:string}>
-	 */
-	public function get_tabs($active_section = '') {
-		return array(
-			'templates' => array(
-				'label'       => __('Templates', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-media-document',
-				'description' => __('AI post generation templates', 'ai-post-scheduler'),
-			),
-			'voices' => array(
-				'label'       => __('Voices', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-megaphone',
-				'description' => __('Brand voice personas & rules', 'ai-post-scheduler'),
-			),
-			'structures' => array(
-				'label'       => __('Article Structures', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-editor-ol',
-				'description' => __('Article frameworks & outlines', 'ai-post-scheduler'),
-			),
-			'structure-sections' => array(
-				'label'       => __('Structure Sections', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-editor-ul',
-				'description' => __('Reusable article structure sections', 'ai-post-scheduler'),
-			),
-			'post-slices' => array(
-				'label'       => __('Post Slices', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-layout',
-				'description' => __('Modular content blocks & CTAs', 'ai-post-scheduler'),
-			),
 		);
 	}
 
@@ -234,93 +198,71 @@ class AIPS_Studio_Controller {
 	}
 
 	/**
-	 * Get aggregated statistics for each Studio section.
+	 * Get aggregated statistics for Studio sections.
 	 *
+	 * Only the requested sections are queried; the page header shows the
+	 * active section's counts, so loading every Studio table is wasted work.
+	 *
+	 * @param array<int, string>|null $section_keys Sections to count. Null counts all sections.
 	 * @return array<string, array{total:int, active:int}>
 	 */
-	public function get_studio_stats(): array {
-		// 1. Templates
-		$template_repo = AIPS_Template_Repository::instance();
-		$all_templates = $template_repo->get_all();
-		$active_templates = 0;
-		if (is_array($all_templates)) {
-			foreach ($all_templates as $t) {
-				if (!empty($t->active)) {
-					$active_templates++;
-				}
-			}
+	public function get_studio_stats($section_keys = null): array {
+		if (null === $section_keys) {
+			$section_keys = array_keys(self::get_sections());
 		}
 
-		// 2. Voices
-		$voice_repo = AIPS_Voices_Repository::instance();
-		$all_voices = $voice_repo->get_all();
-		$active_voices = 0;
-		if (is_array($all_voices)) {
-			foreach ($all_voices as $v) {
-				if (!empty($v->is_active)) {
-					$active_voices++;
+		$stats = array();
+		foreach ((array) $section_keys as $section_key) {
+			$rows = $this->get_section_rows($section_key);
+			if (null === $rows) {
+				continue;
+			}
+
+			$flag   = 'templates' === $section_key ? 'active' : 'is_active';
+			$active = 0;
+			foreach ($rows as $row) {
+				if (!empty($row->$flag)) {
+					$active++;
 				}
 			}
+
+			$stats[$section_key] = array(
+				'total'  => count($rows),
+				'active' => $active,
+			);
 		}
 
-		// 3. Article Structures
-		$struct_repo = AIPS_Article_Structure_Repository::instance();
-		$all_structs = $struct_repo->get_all();
-		$active_structs = 0;
-		if (is_array($all_structs)) {
-			foreach ($all_structs as $s) {
-				if (!empty($s->is_active)) {
-					$active_structs++;
-				}
-			}
+		return $stats;
+	}
+
+	/**
+	 * Load the rows counted for one Studio section.
+	 *
+	 * @param string $section_key Section key.
+	 * @return array<int, object>|null Rows, or null for an unknown section.
+	 */
+	private function get_section_rows($section_key) {
+		switch ($section_key) {
+			case 'templates':
+				$rows = AIPS_Template_Repository::instance()->get_all();
+				break;
+			case 'voices':
+				$rows = AIPS_Voices_Repository::instance()->get_all();
+				break;
+			case 'structures':
+				$rows = AIPS_Article_Structure_Repository::instance()->get_all();
+				break;
+			case 'structure-sections':
+				$rows = (new AIPS_Prompt_Section_Repository())->get_all(false);
+				break;
+			case 'post-slices':
+				$rows = AIPS_Post_Slices_Repository::instance()->get_all();
+				break;
+			default:
+				return null;
 		}
 
-		// 4. Structure Sections
-		$section_repo = new AIPS_Prompt_Section_Repository();
-		$all_sections = $section_repo->get_all(false);
-		$active_sections = 0;
-		if (is_array($all_sections)) {
-			foreach ($all_sections as $section) {
-				if (!empty($section->is_active)) {
-					$active_sections++;
-				}
-			}
-		}
-
-		// 5. Post Slices
-		$slice_repo = AIPS_Post_Slices_Repository::instance();
-		$all_slices = $slice_repo->get_all();
-		$active_slices = 0;
-		if (is_array($all_slices)) {
-			foreach ($all_slices as $sl) {
-				if (!empty($sl->is_active)) {
-					$active_slices++;
-				}
-			}
-		}
-
-		return array(
-			'templates' => array(
-				'total'  => is_array($all_templates) ? count($all_templates) : 0,
-				'active' => $active_templates,
-			),
-			'voices' => array(
-				'total'  => is_array($all_voices) ? count($all_voices) : 0,
-				'active' => $active_voices,
-			),
-			'structures' => array(
-				'total'  => is_array($all_structs) ? count($all_structs) : 0,
-				'active' => $active_structs,
-			),
-			'structure-sections' => array(
-				'total'  => is_array($all_sections) ? count($all_sections) : 0,
-				'active' => $active_sections,
-			),
-			'post-slices' => array(
-				'total'  => is_array($all_slices) ? count($all_slices) : 0,
-				'active' => $active_slices,
-			),
-		);
+		return is_array($rows) ? $rows : array();
 	}
 
 	/**

@@ -59,6 +59,7 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'AIPS_Admin_Assets' => __DIR__ . '/../..' . '/includes/class-aips-admin-assets.php',
         'AIPS_Admin_Bar' => __DIR__ . '/../..' . '/includes/class-aips-admin-bar.php',
         'AIPS_Admin_Flow_Controller' => __DIR__ . '/../..' . '/includes/class-aips-admin-flow-controller.php',
+        'AIPS_Admin_Flyout_Navigation' => __DIR__ . '/../..' . '/includes/class-aips-admin-flyout-navigation.php',
         'AIPS_Admin_Menu' => __DIR__ . '/../..' . '/includes/class-aips-admin-menu.php',
         'AIPS_Admin_Menu_Helper' => __DIR__ . '/../..' . '/includes/class-aips-admin-menu-helper.php',
         'AIPS_Admin_Page_Context' => __DIR__ . '/../..' . '/includes/class-aips-admin-page-context.php',

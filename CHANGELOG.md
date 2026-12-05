@@ -106,8 +106,10 @@
 - Streamlined Classic and Block Editor AI Edit panels, clarified inserted candidate feedback, and aligned Insights and Internal Links panel controls.
 - Replaced the in-page rails on Automations, Studio, Research, Content, and Diagnostics with accessible WordPress admin flyout navigation; Studio now opens Templates directly and exposes Structure Sections as a dedicated route, while Settings retains its rail.
 - Unified the admin flyouts: every hub now shares one fixed-size two-column layout (Studio splits into Generation / Building Blocks, Research into Discovery / Planning, with short one-line descriptions), hover and active items share the primary tint, and items have roomier spacing. Flyout groups declare their column in `AIPS_Admin_Page_Context` instead of per-hub CSS.
+- Hub navigation follow-ups: inner tabs on Authors, Internal Links, and Taxonomy keep their hub route in the URL (reloads and form submits no longer fall back to the hub default); flyout keys and arrows follow the panel direction (back-arrow returns to the WordPress menu) and triggers expose `aria-controls`; a folded or hover WordPress submenu stays open while the flyout is in use; Automations and Diagnostics tab lists now derive from the hub registry; flyout groups use stable keys instead of translated labels.
 
 ### Performance
+- Admin hub navigation: the Pending Review badge count is cached per request (the flyout and the compact nav no longer each query it), and Studio counts only the active section instead of loading every Studio table on each view.
 - **AI Prompt Bloat Optimization & Input Token Reduction:**
   - Pruned redundant `content_format` and `post_slice` diversity blocks in `AIPS_Prompt_Builder_Post_Metadata::append_diversity_blocks()` during metadata follow-up turns on established conversations, saving ~300 input tokens per post.
   - Eliminated duplicate voice content instructions in `AIPS_Prompt_Builder::build_content_context()` when called for `AIPS_Generation_Context`, avoiding redundant injection across both prompt body and AI Engine context options.

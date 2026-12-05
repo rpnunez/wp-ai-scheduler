@@ -134,9 +134,9 @@ class AIPS_Admin_Page_Context {
 				'description' => __('Orchestrate generation schedules, goal-based campaigns, authors, data sources, monetization, and SEO linking.', 'ai-post-scheduler'),
 				'default_tab' => 'schedules',
 				'flyout_groups' => array(
-					__('Pipelines', 'ai-post-scheduler')    => array('column' => 1, 'sections' => array('schedules', 'campaigns')),
-					__('Inputs', 'ai-post-scheduler')       => array('column' => 1, 'sections' => array('authors', 'sources')),
-					__('Optimization', 'ai-post-scheduler') => array('column' => 2, 'sections' => array('monetization', 'internal-links', 'taxonomy')),
+					'pipelines' => array('label' => __('Pipelines', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('schedules', 'campaigns')),
+					'inputs' => array('label' => __('Inputs', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('authors', 'sources')),
+					'optimization' => array('label' => __('Optimization', 'ai-post-scheduler'), 'column' => 2, 'sections' => array('monetization', 'internal-links', 'taxonomy')),
 				),
 				'sections'    => array(
 					'schedules' => array(
@@ -213,8 +213,8 @@ class AIPS_Admin_Page_Context {
 				'description' => __('Craft templates, define brand voices, build article structures, and configure modular post slices.', 'ai-post-scheduler'),
 				'default_tab' => 'templates',
 				'flyout_groups' => array(
-					__('Generation', 'ai-post-scheduler')      => array('column' => 1, 'sections' => array('templates', 'voices')),
-					__('Building Blocks', 'ai-post-scheduler') => array('column' => 2, 'sections' => array('structures', 'structure-sections', 'post-slices')),
+					'generation' => array('label' => __('Generation', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('templates', 'voices')),
+					'building-blocks' => array('label' => __('Building Blocks', 'ai-post-scheduler'), 'column' => 2, 'sections' => array('structures', 'structure-sections', 'post-slices')),
 				),
 				'sections'    => array(
 					'templates' => array(
@@ -262,8 +262,8 @@ class AIPS_Admin_Page_Context {
 				'description' => __('Discover trending topics in your niche using AI-powered research, perform content gap audits, and plan keyword strategy.', 'ai-post-scheduler'),
 				'default_tab' => 'trending',
 				'flyout_groups' => array(
-					__('Discovery', 'ai-post-scheduler') => array('column' => 1, 'sections' => array('trending', 'gap-analysis')),
-					__('Planning', 'ai-post-scheduler')  => array('column' => 2, 'sections' => array('planner')),
+					'discovery' => array('label' => __('Discovery', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('trending', 'gap-analysis')),
+					'planning' => array('label' => __('Planning', 'ai-post-scheduler'), 'column' => 2, 'sections' => array('planner')),
 				),
 				'sections'    => array(
 					'trending' => array(
@@ -294,9 +294,9 @@ class AIPS_Admin_Page_Context {
 				'description' => __('Browse generated posts, review human-in-the-loop drafts, resume partial generations, and manage semantic embeddings.', 'ai-post-scheduler'),
 				'default_tab' => 'aips-generated-posts',
 				'flyout_groups' => array(
-					__('Articles', 'ai-post-scheduler')      => array('column' => 1, 'sections' => array('aips-generated-posts', 'aips-partial-generations', 'aips-pending-review')),
-					__('Structure', 'ai-post-scheduler')     => array('column' => 1, 'sections' => array('aips-silos', 'aips-content-clusters', 'aips-content-cannibalization')),
-					__('Index & Links', 'ai-post-scheduler') => array('column' => 2, 'sections' => array('aips-content-indexer', 'aips-link-report', 'aips-broken-links', 'aips-link-rules', 'aips-redirects')),
+					'articles' => array('label' => __('Articles', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('aips-generated-posts', 'aips-partial-generations', 'aips-pending-review')),
+					'structure' => array('label' => __('Structure', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('aips-silos', 'aips-content-clusters', 'aips-content-cannibalization')),
+					'index-links' => array('label' => __('Index & Links', 'ai-post-scheduler'), 'column' => 2, 'sections' => array('aips-content-indexer', 'aips-link-report', 'aips-broken-links', 'aips-link-rules', 'aips-redirects')),
 				),
 				'sections'    => array(
 					'aips-generated-posts' => array(
@@ -453,8 +453,8 @@ class AIPS_Admin_Page_Context {
 				'description' => __('Review system health, generation operations, seeding utilities, and developer tools from one place.', 'ai-post-scheduler'),
 				'default_tab' => 'system-info',
 				'flyout_groups' => array(
-					__('System', 'ai-post-scheduler')              => array('column' => 1, 'sections' => array('system-info', 'health', 'operations', 'ai-errors', 'insights', 'logs')),
-					__('Tools & Performance', 'ai-post-scheduler') => array('column' => 2, 'sections' => array('background-processes','stress-test', 'dev-tools')),
+					'system' => array('label' => __('System', 'ai-post-scheduler'), 'column' => 1, 'sections' => array('system-info', 'health', 'operations', 'ai-errors', 'insights', 'logs')),
+					'tools-performance' => array('label' => __('Tools & Performance', 'ai-post-scheduler'), 'column' => 2, 'sections' => array('background-processes', 'stress-test', 'dev-tools')),
 				),
 				'sections'    => array(
 					'system-info' => array(
@@ -512,6 +512,47 @@ class AIPS_Admin_Page_Context {
 				),
 			),
 		);
+	}
+
+	/**
+	 * Get a hub's navigable sections as tab metadata, in navigation order.
+	 *
+	 * Hubs with flyout groups use the flyout order and omit contextual child
+	 * views (e.g. Author's Topics); other hubs list every section.
+	 *
+	 * @param string $hub_key Hub key (e.g. self::HUB_DIAGNOSTICS).
+	 * @return array<string, array{label:string, icon:string, description:string}>
+	 */
+	public static function get_hub_tabs($hub_key) {
+		$hubs = self::get_canonical_hubs();
+		if (empty($hubs[$hub_key]['sections'])) {
+			return array();
+		}
+
+		$hub  = $hubs[$hub_key];
+		$keys = array();
+		if (!empty($hub['flyout_groups'])) {
+			foreach ($hub['flyout_groups'] as $group) {
+				$keys = array_merge($keys, isset($group['sections']) ? (array) $group['sections'] : array());
+			}
+		} else {
+			$keys = array_keys($hub['sections']);
+		}
+
+		$tabs = array();
+		foreach ($keys as $key) {
+			if (empty($hub['sections'][$key])) {
+				continue;
+			}
+			$section    = $hub['sections'][$key];
+			$tabs[$key] = array(
+				'label'       => $section['label'],
+				'icon'        => isset($section['icon']) ? $section['icon'] : 'dashicons-admin-generic',
+				'description' => isset($section['short_description']) ? $section['short_description'] : (isset($section['description']) ? $section['description'] : ''),
+			);
+		}
+
+		return $tabs;
 	}
 
 	/**

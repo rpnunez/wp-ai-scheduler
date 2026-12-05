@@ -28,6 +28,35 @@ class AIPS_Admin_Flyout_Navigation {
 	);
 
 	/**
+	 * Per-request cache of the Pending Review draft count.
+	 *
+	 * The payload is built once for the localized flyout script and again for
+	 * the compact in-page nav, so the count query must not run twice.
+	 *
+	 * @var int|null
+	 */
+	private static $pending_review_count = null;
+
+	/**
+	 * Whether a hub key uses flyout navigation.
+	 *
+	 * @param string $hub_key Hub key.
+	 * @return bool
+	 */
+	public static function is_flyout_hub($hub_key) {
+		return in_array((string) $hub_key, self::HUBS, true);
+	}
+
+	/**
+	 * Clear per-request caches. Intended for tests.
+	 *
+	 * @return void
+	 */
+	public static function flush_cache() {
+		self::$pending_review_count = null;
+	}
+
+	/**
 	 * Build the flyout payload for the current request.
 	 *
 	 * @param string|null $page_slug      Optional page slug override.
@@ -53,7 +82,8 @@ class AIPS_Admin_Flyout_Navigation {
 			$groups = array();
 			$active = self::get_active_section($hub_key, $context);
 
-			foreach ($hub['flyout_groups'] as $group_label => $group_definition) {
+			foreach ($hub['flyout_groups'] as $group_key => $group_definition) {
+				$group_label  = isset($group_definition['label']) ? (string) $group_definition['label'] : '';
 				$section_keys = isset($group_definition['sections']) ? (array) $group_definition['sections'] : array();
 				$column       = (isset($group_definition['column']) && 2 === (int) $group_definition['column']) ? 2 : 1;
 				$items        = array();
@@ -84,6 +114,7 @@ class AIPS_Admin_Flyout_Navigation {
 
 				if (!empty($items)) {
 					$groups[] = array(
+						'key'    => (string) $group_key,
 						'label'  => $group_label,
 						'column' => $column,
 						'items'  => $items,
@@ -184,13 +215,20 @@ class AIPS_Admin_Flyout_Navigation {
 	 * @return int
 	 */
 	private static function get_pending_review_count() {
-		try {
-			if (!class_exists('AIPS_Post_Review_Repository')) {
-				return 0;
-			}
-			return max(0, (int) (new AIPS_Post_Review_Repository())->get_draft_count());
-		} catch (Throwable $e) {
-			return 0;
+		if (null !== self::$pending_review_count) {
+			return self::$pending_review_count;
 		}
+
+		$count = 0;
+		try {
+			if (class_exists('AIPS_Post_Review_Repository')) {
+				$count = max(0, (int) (new AIPS_Post_Review_Repository())->get_draft_count());
+			}
+		} catch (Throwable $e) {
+			$count = 0;
+		}
+
+		self::$pending_review_count = $count;
+		return $count;
 	}
 }

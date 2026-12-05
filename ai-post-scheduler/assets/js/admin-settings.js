@@ -312,10 +312,6 @@
 					});
 				}
 
-				try {
-					localStorage.setItem('aips_active_tab_aips-settings', tabId);
-				} catch (err) {}
-
 				this.scrollToTop();
 			}
 		},

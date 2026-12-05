@@ -258,10 +258,7 @@
                     tabId = 'aips-content-cannibalization';
                 }
 
-                var $tabLink = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                    var $el = $(this);
-                    return $el.data('tab') === tabId || $el.attr('data-tab') === tabId || $el.data('route-tab') === tabId || $el.attr('data-route-tab') === tabId;
-                });
+                var $tabLink = AIPS.findTabLink(tabId);
                 if ($tabLink.length) {
                     $tabLink.trigger('click');
                 }
@@ -277,16 +274,39 @@
                         if (targetTab === 'engine' || targetTab === 'settings-engine' || targetTab === 'ai') {
                             targetTab = 'settings-ai';
                         }
-                        var $link = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                            var $el = $(this);
-                            return $el.data('tab') === targetTab || $el.attr('data-tab') === targetTab || $el.data('route-tab') === targetTab || $el.attr('data-route-tab') === targetTab;
-                        });
+                        var $link = AIPS.findTabLink(targetTab);
                         if ($link.length && !$link.hasClass('active')) {
                             $link.trigger('click');
                         }
                     }
                 });
             }
+        },
+
+        /**
+         * Find the tab link for a tab ID taken from the URL hash or `tab` query arg.
+         *
+         * An exact `data-tab` match wins. Otherwise a `data-route-tab` match is
+         * used only when it is unique: several inner tabs can share one hub
+         * route (e.g. Authors List and Generation Queue both route to
+         * `authors`), and then the server-rendered default must stay selected.
+         *
+         * @param {string} tabId Tab ID or route key.
+         * @return {jQuery} Matching link, or an empty set.
+         */
+        findTabLink: function(tabId) {
+            var $links = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]');
+            var $byTab = $links.filter(function() {
+                return String($(this).attr('data-tab')) === tabId;
+            });
+            if ($byTab.length) {
+                return $byTab.first();
+            }
+
+            var $byRoute = $links.filter(function() {
+                return String($(this).attr('data-route-tab')) === tabId;
+            });
+            return $byRoute.length === 1 ? $byRoute : $();
         },
 
         /**
@@ -752,7 +772,7 @@
         switchAipsTab: function(e) {
             var $tabLink = $(e.currentTarget);
             var tabId = $tabLink.data('tab');
-			var routeTab = $tabLink.data('route-tab') || tabId;
+            var routeTab = $tabLink.data('route-tab') || tabId;
 
             // Links without data-tab (for example Diagnostics top-level tabs)
             // are regular navigation links and should not be intercepted.
@@ -839,7 +859,7 @@
             try {
                 if (window.history && window.history.replaceState) {
                     var currentUrl = new URL(window.location.href);
-					currentUrl.searchParams.set('tab', routeTab);
+                    currentUrl.searchParams.set('tab', routeTab);
                     currentUrl.hash = tabId;
                     window.history.replaceState(null, '', currentUrl.toString());
                 } else {
@@ -848,13 +868,6 @@
             } catch (err) {
                 window.location.hash = tabId;
             }
-
-            try {
-                var pageName = new URLSearchParams(window.location.search).get('page') || '';
-                if (pageName) {
-					localStorage.setItem('aips_active_tab_' + pageName, routeTab);
-                }
-            } catch (err) {}
 
             // Keep form referer updated with active tab so server redirects preserve tab
             var $refererInputs = $('input[name="_wp_http_referer"]');
@@ -868,9 +881,9 @@
                             $(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
                         } catch (e) {
                             if (val.indexOf('tab=') > -1) {
-								val = val.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(routeTab));
+                                val = val.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(routeTab));
                             } else {
-								val += (val.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(routeTab);
+                                val += (val.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(routeTab);
                             }
                             $(this).val(val);
                         }
@@ -948,12 +961,6 @@
                 var $activeTab = $form.closest('.aips-tab-content');
                 if ($activeTab.length && $activeTab.attr('id')) {
                     tabId = $activeTab.attr('id').replace(/-tab$/, '');
-                }
-            }
-            if (!tabId) {
-                var $activeRail = $('.aips-rail-item.active[data-tab]');
-                if ($activeRail.length) {
-                    tabId = $activeRail.data('tab');
                 }
             }
             if (tabId) {

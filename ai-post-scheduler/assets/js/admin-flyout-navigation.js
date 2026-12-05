@@ -9,10 +9,12 @@
 	window.AIPS = window.AIPS || {};
 	var AIPS = window.AIPS;
 	var config = window.aipsAdminFlyouts || {};
+	var PANEL_ID = 'aips-admin-flyout-panel';
 
 	AIPS.AdminFlyoutNavigation = {
 		$panel: $(),
 		$trigger: $(),
+		$heldMenu: $(),
 		openTimer: null,
 		closeTimer: null,
 		currentHub: null,
@@ -32,6 +34,10 @@
 				window.matchMedia('(max-width: ' + breakpoint + 'px)').matches ||
 				window.matchMedia('(hover: none) and (pointer: coarse)').matches
 			));
+		},
+
+		isRtl: function() {
+			return $('body').hasClass('rtl');
 		},
 
 		isOpen: function() {
@@ -80,7 +86,7 @@
 			var self = this;
 			$('#toplevel_page_ai-post-scheduler .wp-submenu a').each(function() {
 				if (self.getHubForLink(this)) {
-					$(this).attr({ 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+					$(this).attr({ 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': PANEL_ID });
 				}
 			});
 		},
@@ -106,7 +112,8 @@
 					}
 				})
 				.on('keydown.aipsFlyout', selector, function(event) {
-					if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+					// Only the arrow pointing toward the panel opens it.
+					if (event.key === (self.isRtl() ? 'ArrowLeft' : 'ArrowRight')) {
 						var hub = self.getHubForLink(this);
 						if (hub) {
 							event.preventDefault();
@@ -117,6 +124,7 @@
 				})
 				.on('focusin.aipsFlyout mouseenter.aipsFlyout', '.aips-admin-flyout', function() {
 					self.cancelClose();
+					self.holdMenu();
 				})
 				.on('focusout.aipsFlyout mouseleave.aipsFlyout', '.aips-admin-flyout', function() {
 					self.scheduleClose();
@@ -147,7 +155,7 @@
 			this.close(false);
 			$(document).off('.aipsFlyout');
 			$(window).off('.aipsFlyout');
-			$('#toplevel_page_ai-post-scheduler .wp-submenu a').removeAttr('aria-haspopup aria-expanded');
+			$('#toplevel_page_ai-post-scheduler .wp-submenu a').removeAttr('aria-haspopup aria-expanded aria-controls');
 		},
 
 		getHubForLink: function(link) {
@@ -297,6 +305,7 @@
 
 			this.$panel.remove();
 			$('body').append(AIPS.Templates.renderRaw('aips-tmpl-admin-flyout', {
+				id: PANEL_ID,
 				label: AIPS.Templates.escape(hub.label + ' ' + (config.navigationLabel || 'navigation')),
 				hub: AIPS.Templates.escape(hub.slug),
 				columns: columnsHtml
@@ -311,7 +320,7 @@
 			var rect = this.$trigger[0].getBoundingClientRect();
 			var panelWidth = this.$panel.outerWidth();
 			var panelHeight = this.$panel.outerHeight();
-			var rtl = $('body').hasClass('rtl');
+			var rtl = this.isRtl();
 			var left = rtl ? rect.left - panelWidth : rect.right;
 			var top = rect.top - 8;
 			var edge = 8;
@@ -325,9 +334,26 @@
 			var $items = this.$panel.find('[role="menuitem"]');
 			var index = $items.index($item);
 			var next = index;
-			if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+			var forwardKey = this.isRtl() ? 'ArrowLeft' : 'ArrowRight';
+			var backKey = this.isRtl() ? 'ArrowRight' : 'ArrowLeft';
+			var $columns = this.$panel.find('.aips-admin-flyout-column');
+			var columnIndex = $columns.index($item.closest('.aips-admin-flyout-column'));
+
+			if (event.key === forwardKey || event.key === backKey) {
+				event.preventDefault();
+				var step = event.key === forwardKey ? 1 : -1;
+				if (step < 0 && columnIndex <= 0) {
+					// Backing out of the first column returns to the WordPress menu.
+					this.close(true);
+					return;
+				}
+				$columns.eq(columnIndex + step).find('[role="menuitem"]').first().focus();
+				return;
+			}
+
+			if (event.key === 'ArrowDown') {
 				next = (index + 1) % $items.length;
-			} else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+			} else if (event.key === 'ArrowUp') {
 				next = (index - 1 + $items.length) % $items.length;
 			} else if (event.key === 'Home') {
 				next = 0;
@@ -340,12 +366,36 @@
 			$items.eq(next).focus();
 		},
 
+		/**
+		 * Keep a hover-flyout WordPress submenu (folded menu, or a non-current
+		 * menu) visible while the pointer or focus is inside our panel, which
+		 * lives outside #adminmenu and would otherwise let WordPress close it.
+		 */
+		holdMenu: function() {
+			if (!this.$trigger.length) {
+				return;
+			}
+			var $menu = this.$trigger.closest('li.menu-top');
+			if ($menu.length && $menu.children('.wp-submenu').css('position') === 'absolute') {
+				$menu.addClass('opensub');
+				this.$heldMenu = $menu;
+			}
+		},
+
+		releaseMenu: function() {
+			if (this.$heldMenu.length && !this.$heldMenu.is(':hover')) {
+				this.$heldMenu.removeClass('opensub');
+			}
+			this.$heldMenu = $();
+		},
+
 		close: function(restoreFocus) {
 			window.clearTimeout(this.openTimer);
 			this.cancelClose();
 			if (this.$panel.length) {
 				this.$panel.prop('hidden', true);
 			}
+			this.releaseMenu();
 			this.$trigger.attr('aria-expanded', 'false');
 			if (restoreFocus && this.$trigger.length) {
 				var self = this;
