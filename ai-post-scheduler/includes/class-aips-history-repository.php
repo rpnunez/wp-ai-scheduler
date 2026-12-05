@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * History Repository
  *
@@ -790,7 +790,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         }
         $event_domain_case_parts[] = "ELSE 'post_generation'";
         $event_domain_case_parts[] = 'END';
-        $event_domain_case_sql = implode("\n", $event_domain_case_parts);
+        $event_domain_case_sql = str_replace('%', '%%', implode("\n", $event_domain_case_parts));
         $event_label_case_sql = "CASE
                 WHEN h.generated_title IS NOT NULL AND h.generated_title <> '' THEN h.generated_title
                 WHEN h.topic_id IS NOT NULL THEN CONCAT('Topic #', h.topic_id)
@@ -1343,7 +1343,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         // details blob. The canonical source of truth remains details.input;
         // these columns are a best-effort denormalized projection of it. Guard
         // on column existence so a database that has not yet applied the 3.5.0
-        // schema (e.g. a failed/retrying upgrade) still records the log entry â€”
+        // schema (e.g. a failed/retrying upgrade) still records the log entry —
         // the backfill migration populates the columns once the schema catches up.
         if ($this->history_log_has_event_columns()) {
             list($event_type, $event_status) = $this->extract_event_identity($details);

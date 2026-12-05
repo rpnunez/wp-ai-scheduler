@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 if (!defined('ABSPATH')) {
 	exit;
 }
@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
  * for the History details modal.
  */
 class AIPS_History_Modal_Builder {
+
+	private const MAX_PER_PAGE = 100;
 
 	/** @var AIPS_History_Repository_Interface */
 	private $history_repository;
@@ -100,7 +102,7 @@ class AIPS_History_Modal_Builder {
         $excerpt_clean = trim(preg_replace('/\s+/', ' ', (string) $excerpt_raw));
         $excerpt_30 = mb_substr($excerpt_clean, 0, 30);
         if (mb_strlen($excerpt_clean) > 30) {
-            $excerpt_30 .= 'â€¦';
+            $excerpt_30 .= '…';
         }
 
         $post_images_count = 0;
@@ -605,7 +607,7 @@ class AIPS_History_Modal_Builder {
                 'class'      => 'aips-ai-edit-btn aips-history-header-ai-edit',
                 'post_id'    => (int) $container['post_id'],
                 'history_id' => !empty($container['history_id']) ? (int) $container['history_id'] : (!empty($container['id']) ? (int) $container['id'] : 0),
-                'title'      => __('AI Edit â€” Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'),
+                'title'      => __('AI Edit — Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'),
             );
         }
 

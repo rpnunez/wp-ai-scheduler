@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 if (!defined('ABSPATH')) {
 	exit;
 }
@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
 class AIPS_History_Error_Repository {
 
 	const AI_ERROR_LIST_MAX_PER_PAGE = 100;
-	const AI_ERROR_EXPORT_MAX_ROWS   = 5000;
+	const AI_ERROR_EXPORT_MAX_ROWS   = 2000;
 
 	/** @var wpdb */
 	private $wpdb;

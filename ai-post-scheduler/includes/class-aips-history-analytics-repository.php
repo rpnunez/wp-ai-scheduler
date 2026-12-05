@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 if (!defined('ABSPATH')) {
 	exit;
 }
@@ -655,7 +655,7 @@ class AIPS_History_Analytics_Repository {
         $where_clauses = array("hl.history_type_id = %d");
         $where_args = array(AIPS_History_Type::ACTIVITY);
 
-        // Event type filter â€” match the requested canonical name plus every
+        // Event type filter — match the requested canonical name plus every
         // registered legacy alias, using the indexed event_type column.
         if (!empty($filters['event_type'])) {
             $type_names = AIPS_History_Event_Type::expand(array($filters['event_type']));
@@ -664,7 +664,7 @@ class AIPS_History_Analytics_Repository {
             $where_args = array_merge($where_args, $type_names);
         }
 
-        // Event status filter â€” match every stored synonym of the canonical
+        // Event status filter — match every stored synonym of the canonical
         // status, using the indexed event_status column.
         if (!empty($filters['event_status'])) {
             $status_values = AIPS_History_Event_Status::synonyms_for($filters['event_status']);

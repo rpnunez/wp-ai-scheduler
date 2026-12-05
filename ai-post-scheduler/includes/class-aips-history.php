@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -397,7 +397,7 @@ class AIPS_History {
 	 */
 	private function modal_builder() {
 		if (null === $this->modal_builder) {
-			$this->modal_builder = new AIPS_History_Modal_Builder($this->history_repository);
+			$this->modal_builder = new AIPS_History_Modal_Builder($this->repository);
 		}
 		return $this->modal_builder;
 	}
