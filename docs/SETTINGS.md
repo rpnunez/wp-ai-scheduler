@@ -2,7 +2,7 @@
 
 This document catalogs plugin option keys and defaults. For setup guidance, see the [development setup guide](SETUP.md).
 
-The tables below document all canonical options registered and maintained by AI Post Scheduler.
+The tables below document registered option keys and defaults that operators commonly configure. They are not an exhaustive dump of every key in `AIPS_Settings_Registry`; treat the registry as the source of truth for unlisted options.
 
 ### 1. Vector Embeddings, Indexer & Background Queue
 
@@ -52,16 +52,24 @@ The tables below document all canonical options registered and maintained by AI 
 | :--- | :--- | :--- | :--- | :--- |
 | `aips_default_post_status` | `string` | `'draft'` | Settings > General | Default WordPress post status (`draft`, `pending`, `publish`) for generated content. |
 | `aips_default_post_author` | `integer` | `1` | Settings > General | Default WordPress user ID assigned as author to generated posts. |
-| `aips_default_post_category` | `integer` | `1` | Settings > General | Default WordPress category ID assigned to newly generated posts. |
+| `aips_default_category` | `integer` | `0` | Settings > General | Default WordPress category ID assigned to newly generated posts (`0` means none selected). |
+| `aips_bulk_publish_async_threshold` | `integer` | `30` | Settings > General | On Pending Review, publishing this many drafts or more runs in the background (clamped 2–500). |
+| `aips_max_post_images_limit` | `integer` | `5` | Settings > General | Maximum number of images inserted into generated content (0–20). |
+| `aips_allowed_image_sources` | `array` | `['ai_prompt', 'unsplash', 'media_library']` | Settings > General | Enabled sources for content image insertion. |
 | `aips_enable_post_review` | `boolean` | `true` | Settings > General | Toggles the dedicated post-generation review and inspection queue. |
 
 ### 4. AI Generation, Providers & Token Budgets
 
 | Option Key | Type | Default | UI Location | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `aips_ai_provider` | `string` | `'meow'` | Settings > AI | Content generation AI provider (`'meow'`, `'wp_ai_connector'`, `'mock'`). |
-| `aips_ai_engine_model` | `string` | `""` | Settings > AI | Specific LLM model name used for content generation. |
-| `aips_ai_engine_environment` | `string` | `""` | Settings > AI | Meow Apps AI Engine environment ID for text generation. |
+| `aips_ai_provider` | `string` | `""` | Settings > AI | Content generation AI provider. Empty means auto-detect. Registered ids are `'meow'` and `'wp_ai_client'`; other values fall through to auto-detect. |
+| `aips_ai_model` | `string` | `""` | Settings > AI | Specific LLM model name used for content generation. |
+| `aips_ai_env_id` | `string` | `""` | Settings > AI | Optional AI environment ID (for example a Meow Apps AI Engine environment). |
+| `aips_wp_ai_connectors` | `ui` | n/a | Settings > AI | Composite WordPress AI connector control (not a stored option). Backed by the three keys below. |
+| `aips_wp_ai_connector_mode` | `string` | `'all'` | Settings > AI | Connector selection mode (`'all'` or `'selected'`). |
+| `aips_wp_ai_connector_ids` | `array` | `[]` | Settings > AI | Ordered connector ids used when mode is `'selected'`. |
+| `aips_wp_ai_connector_failover` | `boolean` | `true` | Settings > AI | Try the next allowed connector after a connector-specific failure. |
+| `aips_prevent_scheduled_ai_generation` | `boolean` | `false` | Settings > AI | Temporarily pauses background generation schedules without changing other configuration. |
 | `aips_token_budget_title` | `integer` | `100` | Settings > AI | Max token allocation for article title generation. |
 | `aips_token_budget_content` | `integer` | `4000` | Settings > AI | Max token allocation for article body generation. |
 | `aips_token_budget_excerpt` | `integer` | `200` | Settings > AI | Max token allocation for post excerpt generation. |
