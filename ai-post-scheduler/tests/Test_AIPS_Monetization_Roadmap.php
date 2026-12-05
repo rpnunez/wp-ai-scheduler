@@ -89,4 +89,22 @@ class Test_AIPS_Monetization_Roadmap extends WP_UnitTestCase {
 		$this->assertSame( 0.5, $metrics['epc'] );
 		$this->assertSame( 10.0, $metrics['rpm'] );
 	}
+
+	public function test_affiliate_links_service_formats_v2_prompt_instructions() {
+		$service = new AIPS_Affiliate_Links_Service();
+		$offer   = (object) array(
+			'label'             => 'Cool Product',
+			'tag'               => 'cool-product',
+			'affiliate_url'     => 'http://domain.com/cool-product?code=RN3005',
+			'prompt_guidance'   => 'Mention the summer deal.',
+			'promo_code'        => 'RN3005',
+			'preferred_anchors' => 'cool product, best tool',
+			'cloak_slug'        => '',
+		);
+
+		$instructions = $service->format_prompt_instructions( array( $offer ) );
+		$this->assertStringContainsString( 'http://domain.com/cool-product?code=RN3005', $instructions );
+		$this->assertStringContainsString( 'Promo Code: RN3005', $instructions );
+		$this->assertStringContainsString( 'Preferred Anchor Phrases: cool product, best tool', $instructions );
+	}
 }

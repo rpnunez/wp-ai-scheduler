@@ -171,10 +171,14 @@ class AIPS_Affiliate_Links_Repository {
 				'category_ids'         => is_array( $data['category_ids'] ?? null ) ? (string) wp_json_encode( array_map( 'absint', $data['category_ids'] ) ) : sanitize_text_field( $data['category_ids'] ?? '' ),
 				'prompt_guidance'      => sanitize_textarea_field( $data['prompt_guidance'] ?? '' ),
 				'is_global_fallback'   => isset( $data['is_global_fallback'] ) ? (int) (bool) $data['is_global_fallback'] : 0,
+				'promo_code'           => sanitize_text_field( $data['promo_code'] ?? '' ),
+				'preferred_anchors'    => sanitize_text_field( $data['preferred_anchors'] ?? '' ),
+				'injection_mode'       => sanitize_key( $data['injection_mode'] ?? 'hybrid' ),
+				'cloak_slug'           => sanitize_title( $data['cloak_slug'] ?? '' ),
 				'created_at'           => $now,
 				'updated_at'           => $now,
 			),
-			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d' )
+			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d' )
 		);
 
 		return $result ? $this->wpdb->insert_id : false;
@@ -222,6 +226,13 @@ class AIPS_Affiliate_Links_Repository {
 		if ( array_key_exists( 'is_global_fallback', $data ) ) {
 			$update['is_global_fallback'] = (int) (bool) $data['is_global_fallback'];
 			$format[]                     = '%d';
+		}
+
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $v2_field ) {
+			if ( array_key_exists( $v2_field, $data ) ) {
+				$update[ $v2_field ] = 'cloak_slug' === $v2_field ? sanitize_title( $data[ $v2_field ] ) : sanitize_text_field( $data[ $v2_field ] );
+				$format[]            = '%s';
+			}
 		}
 
 		if ( array_key_exists( 'cta_position', $data ) ) {

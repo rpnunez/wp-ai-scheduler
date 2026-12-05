@@ -293,7 +293,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 						}
 					}
 					if ($found) {
-						// AI model successfully embedded the link; normalize rel/target attributes.
+						// AI model successfully embedded the link; normalize rel/target attributes and restore query params.
+						$content = $inserter->verify_and_restore_query_params($content, $url);
 						if ($enforce_sponsored) {
 							$content = $inserter->normalize_affiliate_attributes($content, $url);
 						}

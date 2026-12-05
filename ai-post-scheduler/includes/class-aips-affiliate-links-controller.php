@@ -488,6 +488,10 @@ class AIPS_Affiliate_Links_Controller {
 			'category_ids'       => $category_ids,
 			'prompt_guidance'    => isset( $_POST['prompt_guidance'] )    ? sanitize_textarea_field( wp_unslash( $_POST['prompt_guidance'] ) ): '',
 			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? filter_var( wp_unslash( $_POST['is_global_fallback'] ), FILTER_VALIDATE_BOOLEAN ) : false,
+			'promo_code'         => isset( $_POST['promo_code'] )         ? sanitize_text_field( wp_unslash( $_POST['promo_code'] ) )         : '',
+			'preferred_anchors'  => isset( $_POST['preferred_anchors'] )  ? sanitize_text_field( wp_unslash( $_POST['preferred_anchors'] ) )  : '',
+			'injection_mode'     => isset( $_POST['injection_mode'] )     ? sanitize_key( wp_unslash( $_POST['injection_mode'] ) )            : 'hybrid',
+			'cloak_slug'         => isset( $_POST['cloak_slug'] )         ? sanitize_title( wp_unslash( $_POST['cloak_slug'] ) )              : '',
 		);
 	}
 }
