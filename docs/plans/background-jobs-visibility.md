@@ -49,8 +49,8 @@ Why not a separate tab: it's the same data at two levels of detail. Splitting it
 |---|---|---|
 | **Start** | **No** | A job is always created by something that knows its inputs: a process Start, topic selection on Author Topics / Planner / Research, or a schedule firing. A "Start" on a row has nothing to start. Starting stays on process rows and feature screens. |
 | **Retry** (failed) | **Yes, with one exception** | This is the real gap: nothing in the UI can retry a failed job today. For registered types it maps to `AIPS_Job_Manager::retry()`. **Do not offer Retry for `schedule_post_generation`:** a failed schedule job is not a resume. A manual ("Run now") run always starts at index 0, so retrying one that created posts before failing would create duplicates; a cron run has already moved `next_run`, so a retry finds nothing due and completes without work. The Jobs panel hides the button, the details modal points admins to the Schedules screen, and `aips_jobs_retry` refuses the type (`aips_jobs_non_retryable_types`). |
-| **Cancel** (pending/running/paused) | **Yes** | Needed for jobs that have no process row (schedule and author-topic jobs). Also useful for stopping **one** bulk batch without stopping all of them, which is what the process-level Stop does. |
-| **Pause / Resume** | **Not in v1** | For single-flight types it duplicates the process button. For the rest, Cancel covers the "stop this" need. Each extra per-row button adds paused states the process card has to reconcile and the admin has to understand. If a real need shows up, it's cheap to add later, because the AJAX layer below is built so one more action is a few lines. |
+| **Stop** (pending/running/paused; action `aips_jobs_cancel`) | **Yes** | Needed for jobs that have no process row (schedule and author-topic jobs). Also useful for stopping **one** bulk batch without stopping all of them, which is what the process-level Stop does. |
+| **Pause / Resume** | **Not in v1** | For single-flight types it duplicates the process button. For the rest, Stop covers the "stop this" need. Each extra per-row button adds paused states the process card has to reconcile and the admin has to understand. If a real need shows up, it's cheap to add later, because the AJAX layer below is built so one more action is a few lines. |
 | **Details** | **Yes** | Opens a modal with the error message, payload/result JSON, attempts and all timestamps. |
 
 **Safety gate (required):** per-job actions are only offered for job types that `AIPS_Job_Registry::has()` knows. Unregistered or legacy rows are **read-only**. Use the process-specific copy ("Managed by Link Index Scan") only when the type maps to that process (including `link_index_backfill`). Any other unknown type gets a generic unmanaged-type explanation, not the Link Index Scan label. The reason for the backfill gate: `Job_Manager::retry()`/`resume()` would set status `pending` and schedule `aips_job_tick`. But the scan's own tick only proceeds when the status is `running`, so the scan would stall. The controller must refuse the action server-side, not just hide the button.
@@ -88,14 +88,14 @@ New `AIPS_Background_Jobs_Controller` (`includes/class-aips-background-jobs-cont
 ### Slice 3: UI
 
 - `templates/admin/background-processes.php`: delete the "Recent runs" and "Unified Infrastructure" panels. Add a **Jobs** panel with:
-  - Status pills with counts: All · Open · Running · Pending · Paused · Failed · Completed · Cancelled.
+  - Status pills with counts: All · Open · Running · Pending · Paused · Failed · Completed · Stopped.
   - Type `<select>` (registry labels) and Group `<select>`; a search box (debounced at 300 ms).
-  - Columns: Job (short id with a copy button, type label, "Part of …"), Status chip, Progress bar (`processed / total`, failed count), Attempts, Created / Next run / Finished, Actions (Details, Cancel, Retry).
+  - Columns: Job (short id with a copy button, type label, "Part of …"), Status chip, Progress bar (`processed / total`, failed count), Attempts, Created / Next run / Finished, Actions (Details, Stop, Retry). The visible label is **Stop** / **Stopped**, matching the Processes table; internal names keep `cancel`.
   - Pagination footer ("1–25 of 312", Prev/Next).
   - `<script type="text/html">` row/empty/modal templates for `AIPS.Templates.render()` (escaped). No string concatenation.
 - New `assets/js/background-jobs.js` (`AIPS.BackgroundJobs`, standard module pattern), enqueued only on this tab:
   - Fetches page 1 on load. Mirrors filters into the URL with `history.replaceState`, so "View jobs" links and reloads keep their state.
-  - Cancel asks for confirmation through `AIPS.Utilities.confirm()`; results show via `AIPS.Utilities.showToast()`; then the current page is re-fetched (no `location.reload()`).
+  - Stop asks for confirmation through `AIPS.Utilities.confirm()`; results show via `AIPS.Utilities.showToast()`; then the current page is re-fetched (no `location.reload()`).
   - **Refresh without new polling:** the Heartbeat payload already carries `jobs` (open jobs' `to_array()`). On `heartbeat-tick`, patch progress in place for visible rows by `job_id`, and re-fetch the current page once whenever the set of open jobs (ID + status) changes. *As built:* the re-fetch returns fresh pill counts, so the planned `aips_bg_jobs` flag and Heartbeat `status_counts` were not needed and the Heartbeat payload is unchanged.
 - `background-processes.js` / template: add the "View jobs" link to job-backed process rows. It sets the Jobs filter and scrolls to the panel.
 - CSS for pills, the progress bar (reuse `.aips-bg-progress-bar`) and the JSON `<pre>` in the modal. Use existing `aips-btn`, `aips-table` and `.aips-modal` structures.
@@ -121,6 +121,6 @@ make test-session ARGS="tests/Test_AIPS_Job_Repository.php tests/Test_AIPS_Backg
 cd ai-post-scheduler && composer lint:repository-boundary
 ```
 
-Manual check: seed jobs in every status (including a failed `schedule_post_generation` and a `link_index_backfill` row). Then on the page, check that the pills, filters, search and paging work; that Cancel and Retry work and that the process cards follow on the next Heartbeat tick; that the backfill row shows no actions; and that "View jobs" from Bulk Post Generation filters correctly.
+Manual check: seed jobs in every status (including a failed `schedule_post_generation` and a `link_index_backfill` row). Then on the page, check that the pills, filters, search and paging work; that Stop and Retry work and that the process cards follow on the next Heartbeat tick; that the backfill row shows no actions; and that "View jobs" from Bulk Post Generation filters correctly.
 
 Suggested reviewers per slice: `db-migration-reviewer` (slice 1), `ajax-controller-reviewer` (slice 2), `background-job-reviewer` (slices 2–3), `l10n-reviewer` (slice 3).

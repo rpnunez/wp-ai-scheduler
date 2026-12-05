@@ -293,6 +293,16 @@
 			var process = (L10n.processes || {})[this.filters.process];
 			if (process && !(process.job_types || []).length) {
 				// A process with no job rows must show an empty list, never every job.
+				// The bumped seq makes any in-flight request skip its own cleanup, so
+				// clear its loading state here and replace its counts and paging.
+				var zero = {};
+				$.each(L10n.statusFilters || {}, function (key) {
+					zero[key] = 0;
+				});
+
+				this.$panel.removeClass('is-loading');
+				this.refreshPending = false;
+				this.render({ jobs: [], total: 0, page: 1, total_pages: 1, per_page: this.pageInfo.per_page, status_counts: zero });
 				this.renderMessage(L10n.noProcessJobs || 'This process has no jobs to list.');
 				return $.Deferred().resolve().promise();
 			}

@@ -466,7 +466,12 @@ class AIPS_Job_Manager {
 						'finished_at'   => AIPS_DateTime::now()->timestamp(),
 					)
 				);
-				if ( ! $written ) {
+				if ( false === $written ) {
+					$context->log( 'Slice failed but the failed status could not be written; scheduling a recovery tick.', 'error' );
+					$this->schedule_recovery_tick( $job_id, $type_spec );
+					return;
+				}
+				if ( $written < 1 ) {
 					$context->log( 'Slice failed after its status changed; leaving the job as it is.', 'warning' );
 					return;
 				}
@@ -491,7 +496,12 @@ class AIPS_Job_Manager {
 						'finished_at' => AIPS_DateTime::now()->timestamp(),
 					)
 				);
-				if ( ! $written ) {
+				if ( false === $written ) {
+					$context->log( 'Slice completed but the completed status could not be written; scheduling a recovery tick.', 'error' );
+					$this->schedule_recovery_tick( $job_id, $type_spec );
+					return;
+				}
+				if ( $written < 1 ) {
 					$context->log( 'Slice completed after its status changed; leaving the job as it is.', 'warning' );
 					return;
 				}
@@ -511,7 +521,12 @@ class AIPS_Job_Manager {
 					'next_run_at' => $next_tick,
 				)
 			);
-			if ( ! $written ) {
+			if ( false === $written ) {
+				$context->log( 'Yield could not be written; scheduling a recovery tick.', 'error' );
+				$this->schedule_recovery_tick( $job_id, $type_spec, $next_tick );
+				return;
+			}
+			if ( $written < 1 ) {
 				// A stop or pause landed during the slice: do not schedule a continuation.
 				$context->log( 'Yield skipped; the job was stopped or paused during the slice.', 'warning' );
 				return;
@@ -571,11 +586,15 @@ class AIPS_Job_Manager {
 			);
 
 			if ( false === $written ) {
-				// Transient write failure: the row is still running and this tick
-				// already fired, so schedule the retry anyway. A later tick can
-				// reclaim the stale running claim.
-				$this->logger->log( sprintf( 'Job %s slice failed; retry state was not written, scheduling anyway: %s', $job_id, $error_msg ), 'error' );
-			} elseif ( $written < 1 ) {
+				// Transient write failure: the row is still running under this tick's
+				// claim and this tick already fired. Schedule a tick late enough for
+				// claim() to treat that claim as stale; at the plain backoff it would
+				// find a fresh claim, exit, and leave the job stuck.
+				$this->logger->log( sprintf( 'Job %s slice failed; retry state was not written, scheduling a recovery tick: %s', $job_id, $error_msg ), 'error' );
+				$this->schedule_recovery_tick( $job_id, $type_spec, $next_tick );
+				return;
+			}
+			if ( $written < 1 ) {
 				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
 				return;
 			}
@@ -598,13 +617,43 @@ class AIPS_Job_Manager {
 				)
 			);
 
-			if ( ! $written ) {
+			if ( false === $written ) {
+				$this->logger->log( sprintf( 'Job %s slice failed; failed status was not written, scheduling a recovery tick: %s', $job_id, $error_msg ), 'error' );
+				$this->schedule_recovery_tick( $job_id, $type_spec );
+				return;
+			}
+			if ( $written < 1 ) {
 				$this->logger->log( sprintf( 'Job %s slice failed after its status changed; leaving it as is: %s', $job_id, $error_msg ), 'warning' );
 				return;
 			}
 
 			$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 		}
+	}
+
+	/**
+	 * Schedule one more tick after a guarded status write failed with a database error.
+	 *
+	 * The row is still `running` under this tick's claim and its cron event has
+	 * already fired, so without another tick the job would stay running forever.
+	 * claim() only takes over a running row once its last tick is older than
+	 * claim_stale_seconds(), so the tick is scheduled after that point (and never
+	 * earlier than $earliest).
+	 *
+	 * @param string        $job_id    Job ID.
+	 * @param AIPS_Job_Type $type_spec Job type.
+	 * @param int           $earliest  Earliest timestamp for the tick (e.g. the planned backoff).
+	 * @return void
+	 */
+	private function schedule_recovery_tick( string $job_id, AIPS_Job_Type $type_spec, int $earliest = 0 ): void {
+		$next_tick = max( $earliest, AIPS_DateTime::now()->timestamp() + $this->claim_stale_seconds() + 5 );
+
+		$this->cron_backend->schedule_single(
+			$next_tick,
+			$type_spec->get_hook(),
+			array( $job_id ),
+			$type_spec->get_group()
+		);
 	}
 
 	/**

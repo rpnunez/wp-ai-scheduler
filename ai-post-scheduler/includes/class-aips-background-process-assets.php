@@ -137,6 +137,7 @@ class AIPS_Background_Process_Assets {
 			'range'          => __('%1$s–%2$s of %3$s', 'ai-post-scheduler'),
 			'noJobs'         => __('No jobs yet. Jobs appear here when a background process or bulk run starts.', 'ai-post-scheduler'),
 			'noMatches'      => __('No jobs match these filters.', 'ai-post-scheduler'),
+			'noProcessJobs'  => __('This process has no jobs to list.', 'ai-post-scheduler'),
 			'loadFailed'     => __('Could not load jobs. Please try again.', 'ai-post-scheduler'),
 			'requestFailed'  => __('Request failed. Please try again.', 'ai-post-scheduler'),
 			'cancelHeading'  => __('Stop job', 'ai-post-scheduler'),

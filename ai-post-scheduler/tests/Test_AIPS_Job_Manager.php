@@ -287,12 +287,63 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 
 		$repository->fail_guarded_write = true;
+		$before = time();
 		$this->manager->handle_tick( $job_id );
 
 		$record = $this->manager->get_job( $job_id );
 		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $record->get_status() );
 		$this->assertSame( 0, $record->get_attempts() );
-		$this->assertIsInt( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+
+		// The 30 s backoff would fire while the claim is still fresh; the recovery
+		// tick must land after the stale-claim threshold so claim() can take over.
+		$next = $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+		$this->assertIsInt( $next );
+		$this->assertGreaterThan( $before + 180, $next );
+	}
+
+	public function test_completed_slice_schedules_recovery_tick_when_status_update_errors() {
+		$repository = new class() extends AIPS_Job_Repository {
+			public $fail_guarded_write = false;
+
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				if ( $this->fail_guarded_write ) {
+					return false;
+				}
+
+				return parent::update_if_status( $job_id, $expected_status, $fields );
+			}
+		};
+
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_complete_write_error_job'] = array(
+					'label'   => 'Mock Complete Write Error Job',
+					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'handler' => function () {
+						return AIPS_Job_Slice_Result::complete( 1, 0 );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->repository = $repository;
+		$this->manager    = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id           = $this->manager->dispatch( 'mock_complete_write_error_job' );
+
+		wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+
+		$repository->fail_guarded_write = true;
+		$before = time();
+		$this->manager->handle_tick( $job_id );
+
+		// The completed status was not written, so the job is still running; a
+		// recovery tick must exist, or nothing would ever finish it.
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $this->manager->get_job( $job_id )->get_status() );
+		$next = $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+		$this->assertIsInt( $next );
+		$this->assertGreaterThan( $before + 180, $next );
 	}
 
 	public function test_failing_slice_does_not_revive_a_job_cancelled_mid_slice() {
