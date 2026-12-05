@@ -247,6 +247,20 @@ class AIPS_Background_Processes_Controller {
 			case AIPS_Relationships_Recompute_Service::KEY:
 				return $this->get_relationships_recompute_snapshot();
 
+			case AIPS_Affiliate_Scan_Process::KEY:
+				return $this->get_job_snapshot_by_key(
+					AIPS_Affiliate_Scan_Process::KEY,
+					AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+					__( 'Affiliate Links Scan', 'ai-post-scheduler' )
+				);
+
+			case AIPS_Affiliate_Url_Replace_Process::KEY:
+				return $this->get_job_snapshot_by_key(
+					AIPS_Affiliate_Url_Replace_Process::KEY,
+					AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+					__( 'Affiliate URL Replace', 'ai-post-scheduler' )
+				);
+
 			case 'link_index_scan':
 				return $this->get_link_index_scan_snapshot();
 
@@ -255,12 +269,6 @@ class AIPS_Background_Processes_Controller {
 
 			case 'bulk_generation':
 				return $this->get_bulk_generation_snapshot();
-
-			case AIPS_Affiliate_Scan_Process::KEY:
-				return $this->get_job_snapshot_by_key( AIPS_Affiliate_Scan_Process::KEY, AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN, __( 'Affiliate Links Scan', 'ai-post-scheduler' ) );
-
-			case AIPS_Affiliate_Url_Replace_Process::KEY:
-				return $this->get_job_snapshot_by_key( AIPS_Affiliate_Url_Replace_Process::KEY, AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE, __( 'Affiliate URL Replace', 'ai-post-scheduler' ) );
 
 			default:
 				return $this->make_snapshot( array( 'key' => $key, 'status' => self::STATUS_IDLE ) );
