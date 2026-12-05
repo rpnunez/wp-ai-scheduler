@@ -46,6 +46,19 @@ abstract class AIPS_Abstract_Post_Component implements AIPS_Post_Component_Inter
 	}
 
 	/**
+	 * Run an AI Edit / regenerate attempt through the component retry budget.
+	 *
+	 * @param string   $component Component key.
+	 * @param callable $attempt   Attempt callable.
+	 * @param callable $is_valid  Validity callback.
+	 * @return mixed Final attempt result.
+	 */
+	protected function invoke_with_component_retries($component, callable $attempt, callable $is_valid) {
+		$run = $this->get_generator()->run_component_with_retries($component, $attempt, $is_valid);
+		return $run['result'];
+	}
+
+	/**
 	 * {@inheritdoc}
 	 */
 	public function get_strategy_key(): string {

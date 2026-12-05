@@ -184,7 +184,15 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 
 		$ai_options['_aips_sources_selection'] = $builder->get_sources_selection();
 
-		$result = $generator->generate_content($prompt, $ai_options);
+		$result = $this->invoke_with_component_retries(
+			'post_content',
+			function () use ($generator, $prompt, $ai_options) {
+				return $generator->generate_content($prompt, $ai_options);
+			},
+			function ($candidate) {
+				return !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate);
+			}
+		);
 		if (is_wp_error($result)) {
 			return $result;
 		}

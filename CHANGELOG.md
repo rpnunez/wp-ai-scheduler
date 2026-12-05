@@ -4,6 +4,7 @@
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
 ### Added
+- **Component generation retries:** Added bounded, configurable inline retries for post content, title, excerpt, slug, metadata, and generated images. Component attempts bypass nested provider retry loops while retaining circuit-breaker and rate-limit checks; quota and circuit-breaker rejections stop retries.
 - **Post generation ceilings:** Added configurable hourly, daily, weekly, and 30-day limits for selected post types and statuses. Atomic in-flight reservations ensure overlapping scheduled runs cannot both consume the final available slot.
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).
@@ -14,6 +15,7 @@
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
 
 ### Fixed
+- **Component generation retries:** Optional excerpt/slug guard errors no longer abort a successful content run; failed metadata turns fall back in preview; placeholder metadata titles spend the title retry budget; slug retries coerce `WP_Error` to a title-derived slug; featured-image metrics record one snapshot per run; preview skips content-image deficit recovery; permanent provider/capability codes do not consume the component retry budget; AI Edit regenerate honors the same retry limits.
 - **Background process polish (issue #2439, H-11/H-12/H-15):**
   - Enforce a per-run AI call budget (`ai_budget` payload) in author topic embeddings and internal links indexing: a slice caps its work to the remaining budget and pauses the job once the budget is reached while items remain, clearing the exhausted budget on explicit resume. Budget consumption counts provider calls (successful items **and** genuine failures), not successes alone, so a run no longer overshoots its budget when items fail; rate-limit/exhaustion stalls never consume budget.
   - Expose `can_rebuild_all` in the Relationships Recompute snapshot and the Background Processes controller so the "Rebuild all" button stays available when no posts are missing relationships but indexed posts exist.

@@ -148,13 +148,31 @@ class AIPS_Title_Post_Component extends AIPS_Abstract_Post_Component {
 
 		if ($session !== null) {
 			$generator->set_conversation($session);
-			$result = $generator->generate_title_for_context($context, '', array(), $ai_options);
+			$result = $this->invoke_with_component_retries(
+				'post_title',
+				function () use ($generator, $context, $ai_options) {
+					return $generator->generate_title_for_context($context, '', array(), $ai_options);
+				},
+				function ($candidate) {
+					return !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate)
+						&& !(strpos($candidate, '{{') !== false && strpos($candidate, '}}') !== false);
+				}
+			);
 			$generator->set_conversation(null);
 		} else {
 			$post_content = isset($options['current_content']) && is_string($options['current_content']) && '' !== trim($options['current_content'])
 				? $options['current_content']
 				: ($post_id ? (string) get_post_field('post_content', $post_id) : '');
-			$result = $generator->generate_title_for_context($context, $post_content, array(), $ai_options);
+			$result = $this->invoke_with_component_retries(
+				'post_title',
+				function () use ($generator, $context, $post_content, $ai_options) {
+					return $generator->generate_title_for_context($context, $post_content, array(), $ai_options);
+				},
+				function ($candidate) {
+					return !is_wp_error($candidate) && is_string($candidate) && '' !== trim($candidate)
+						&& !(strpos($candidate, '{{') !== false && strpos($candidate, '}}') !== false);
+				}
+			);
 		}
 
 		if (is_wp_error($result)) {

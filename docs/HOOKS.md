@@ -604,6 +604,8 @@ Skip semantic re-indexing (embeddings + relationships) for a post save. Auto-lin
 
 ### Sources reliability hooks
 
+- `aips_component_retry_delay_ms`: filter the bounded component retry delay in milliseconds. Receives delay, component key, and retry attempt; return a nonnegative delay (0 disables the wait for that retry).
+
 - `aips_pre_generate_post`: filter called with the current `AIPS_Generation_Context` before post generation. Return a `WP_Error` to reject generation. The built-in generation limiter uses this hook and reserves quota until the pipeline finishes.
 - `aips_generation_rate_limit_exceeded`: action fired when an hourly, daily, weekly, or monthly ceiling is reached; receives period, limit, count, context, and optional post type.
 

@@ -19,6 +19,25 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_Resilience_Service {
 
+	/** @var int Component retry scopes suppress nested provider retry loops. */
+	private static $provider_retry_suppression_depth = 0;
+
+	/**
+	 * Run one provider attempt without the resilience service's internal retry loop.
+	 * Circuit breaker and rate limit checks remain active in execute_safely().
+	 *
+	 * @param callable $callback Component attempt.
+	 * @return mixed Callback result.
+	 */
+	public static function without_provider_retries(callable $callback) {
+		self::$provider_retry_suppression_depth++;
+		try {
+			return call_user_func($callback);
+		} finally {
+			self::$provider_retry_suppression_depth--;
+		}
+	}
+
     /**
      * Error codes that represent permanent "user error" conditions (4xx equivalent).
      * Retrying these wastes tokens and time — the loop exits immediately on a match.
@@ -305,7 +324,9 @@ class AIPS_Resilience_Service {
         }
 
         // Execute with retry logic
-        $result = $this->execute_with_retry($function, $type, $prompt, $options);
+        $result = self::$provider_retry_suppression_depth > 0
+			? call_user_func($function)
+			: $this->execute_with_retry($function, $type, $prompt, $options);
 
         // Mutate circuit-breaker state exactly once per execute_safely() call.
         // Self-generated resilience errors (circuit already open / rate-limited) and

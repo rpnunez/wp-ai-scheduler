@@ -11140,3 +11140,20 @@ a.aips-sched-recent-title:focus {
 		display: none;
 	}
 }
+.aips-component-retries-grid {
+	display: grid;
+	gap: var(--aips-space-2);
+	max-width: var(--aips-container-sm);
+}
+
+.aips-component-retries-grid label {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--aips-space-3);
+	padding: var(--aips-space-2) var(--aips-space-3);
+	border: 1px solid var(--aips-gray-200);
+	border-radius: var(--aips-radius-base);
+	background: var(--aips-white);
+	font-weight: var(--aips-font-semibold);
+}
