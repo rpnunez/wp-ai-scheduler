@@ -20,19 +20,10 @@ if (!defined('ABSPATH')) {
  *
  * Provides AI content generation capabilities through the active AI provider.
  * Handles error recovery and provides a consistent interface for AI operations.
- * Session call auditing is delegated to AIPS_AI_Call_Log.
+ * Session call auditing is delegated to AIPS_AI_Call_Log, and request option
+ * normalization / token budgeting is delegated to AIPS_AI_Request_Options_Builder.
  */
 class AIPS_AI_Service implements AIPS_AI_Service_Interface {
-
-	/**
-	 * Minimum provider output allowance for short-form requests.
-	 *
-	 * Reasoning-capable models may count hidden reasoning tokens against
-	 * max_tokens before emitting the title or excerpt. The administrator's
-	 * per-type setting remains the desired visible-output budget; this floor
-	 * supplies transport headroom and is still bounded by the global hard cap.
-	 */
-	private const SHORT_FORM_MIN_TOKENS = 1200;
 
     /**
      * @var AIPS_AI_Provider_Interface Active AI transport provider
@@ -62,33 +53,30 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     private $resilience_service;
 
     /**
-     * Optional canonical query option keys forwarded to providers.
+     * Request options builder.
+     *
+     * @var AIPS_AI_Request_Options_Builder
      */
-    private const OPTIONAL_QUERY_OPTION_KEYS = array(
-        'context',
-        'instructions',
-        'messages',
-        'env_id',
-        'embeddings_env_id',
-        'max_results',
-        'api_key',
-    );
+    private $options_builder;
     
     /**
      * Initialize the AI Service.
      *
-     * @param AIPS_Logger_Interface|null       $logger             Logger.
-     * @param mixed                            $config             Config manager.
-     * @param mixed                            $resilience_service Resilience service.
-     * @param AIPS_AI_Provider_Interface|null  $provider           AI transport provider.
-     *                                                             Defaults to the
-     *                                                             provider chosen by
-     *                                                             AIPS_AI_Provider_Factory.
-     * @param AIPS_AI_Call_Log|null            $calls              Session call log.
-     *                                                             Defaults to a new log
-     *                                                             bound to this service's logger.
+     * @param AIPS_Logger_Interface|null           $logger             Logger.
+     * @param mixed                                $config             Config manager.
+     * @param mixed                                $resilience_service Resilience service.
+     * @param AIPS_AI_Provider_Interface|null      $provider           AI transport provider.
+     *                                                                 Defaults to the
+     *                                                                 provider chosen by
+     *                                                                 AIPS_AI_Provider_Factory.
+     * @param AIPS_AI_Call_Log|null                $calls              Session call log.
+     *                                                                 Defaults to a new log
+     *                                                                 bound to this service's logger.
+     * @param AIPS_AI_Request_Options_Builder|null $options_builder    Request options builder.
+     *                                                                 Defaults to a new builder
+     *                                                                 bound to this service's config.
      */
-    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, $resilience_service = null, ?AIPS_AI_Provider_Interface $provider = null, ?AIPS_AI_Call_Log $calls = null) {
+    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, $resilience_service = null, ?AIPS_AI_Provider_Interface $provider = null, ?AIPS_AI_Call_Log $calls = null, ?AIPS_AI_Request_Options_Builder $options_builder = null) {
         if ($logger) {
             $this->logger = $logger;
         } else {
@@ -103,6 +91,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         $this->resilience_service = $resilience_service ?: new AIPS_Resilience_Service($this->logger, $this->config);
         $this->provider = $provider ?: AIPS_AI_Provider_Factory::create();
         $this->calls    = $calls ?: new AIPS_AI_Call_Log($this->logger);
+        $this->options_builder = $options_builder ?: new AIPS_AI_Request_Options_Builder($this->config);
     }
 
     /**
@@ -174,27 +163,27 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // CB state (record_failure / record_success) is managed by execute_safely — do NOT
         // call those methods inside this closure.
         $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params, $on_submission) {
+            $outcome = array();
             try {
-                $on_submission();
-                $result = $this->provider->generate_text($prompt, $params);
+                $result = $this->invoke_generation('generate_text', $prompt, $params, $on_submission, $outcome);
 
                 $this->logger->log('Received response from provider text generation', 'debug', array(
                     'response' => $result,
                 ));
 
                 if ($result && !empty($result)) {
-                    $this->log_call('text', $prompt, $options, null, $result);
+                    $this->log_call('text', $prompt, $options, null, $result, null, $outcome);
                     return $result;
                 }
 
                 $error = new WP_Error('empty_response', __('AI Engine returned an empty response.', 'ai-post-scheduler'));
-                $this->log_call('text', $prompt, $options, $error);
+                $this->log_call('text', $prompt, $options, $error, null, null, $outcome);
                 return $error;
 
             } catch (Exception $e) {
                 $provider_code = $this->provider->extract_error_code($e->getMessage());
-                $error = new WP_Error($provider_code ?: 'generation_failed', $e->getMessage());
-                $this->log_call('text', $prompt, $options, $error);
+                $error = new WP_Error($provider_code ?: 'generation_failed', $this->redact_provider_error($e, $params));
+                $this->log_call('text', $prompt, $options, $error, null, null, $outcome);
                 return $error;
             }
         }, 'text', $prompt, $options);
@@ -264,16 +253,20 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // retry iteration.  Instead, return WP_Error('json_query_unavailable', …) as a
         // sentinel so the caller can invoke the fallback after execute_safely() returns.
         $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params, $on_submission) {
+            $outcome = array();
             try {
                 // Use the provider's native structured-JSON path. It returns a
                 // decoded array, or null to request the text-based fallback.
-                $on_submission();
-                $result = $this->provider->generate_json($prompt, $params);
+                $result = $this->invoke_generation('generate_json', $prompt, $params, $on_submission, $outcome);
 
                 if ($result === null) {
                     $this->logger->log('Provider requested text-based JSON fallback', 'info');
 
-                    return new WP_Error('json_query_unavailable', __('Native JSON generation unavailable.', 'ai-post-scheduler'));
+                    $error = new WP_Error('json_query_unavailable', __('Native JSON generation unavailable.', 'ai-post-scheduler'));
+                    if ($outcome['submitted'] === true) {
+                        $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
+                    }
+                    return $error;
                 }
 
                 $this->logger->log('AI provider JSON response: ' . print_r($result, true), 'debug');
@@ -283,7 +276,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
                     $this->logger->log('AI provider returned an empty native JSON response.', 'error');
 
-                    $this->log_call('json', $prompt, $options, $error);
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
 
                     return $error;
                 }
@@ -296,12 +289,18 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                         'response_preview' => substr(print_r($result, true), 0, 200),
                     ));
 
-                    $this->log_call('json', $prompt, $options, $error);
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
 
                     return $error;
                 }
                 
-                $this->log_call('json', $prompt, $options, null, wp_json_encode($result));
+                $error = $this->validate_post_json($result, $params, $options);
+                if (is_wp_error($error)) {
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
+                    return $error;
+                }
+
+                $this->log_call('json', $prompt, $options, null, wp_json_encode($result), null, $outcome);
 
                 return $result;
             } catch (Exception $e) {
@@ -312,16 +311,20 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 // rejected the params), return the 'json_query_unavailable' sentinel so the
                 // caller triggers the text-based fallback path outside this closure.
                 $provider_code = $this->provider->extract_error_code($e->getMessage());
+                $message = $this->redact_provider_error($e, $params);
 
                 if ($provider_code !== '') {
-                    $error = new WP_Error($provider_code, $e->getMessage());
-                    $this->log_call('json', $prompt, $options, $error);
+                    $error = new WP_Error($provider_code, $message);
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
                     return $error;
                 }
 
-                $this->logger->log('Native JSON generation failed with non-provider error, will try fallback: ' . $e->getMessage(), 'warning');
+                $error = new WP_Error('json_query_unavailable', $message);
+                if (($outcome['submitted'] ?? null) === true) {
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
+                }
 
-                return new WP_Error('json_query_unavailable', $e->getMessage());
+                return $error;
             }
         }, 'json', $prompt, $options);
 
@@ -346,6 +349,94 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         return $result;
     }
     
+    /**
+     * Execute one provider operation and capture its outcome even when it throws.
+     *
+     * Rich metadata is optional so existing provider implementations keep the
+     * same string and array return contract.
+     */
+    private function invoke_generation(string $method, ?string $prompt, array $params, Closure $on_submission, array &$outcome) {
+        $reports_outcome = method_exists($this->provider, 'get_last_request_metadata')
+            && is_callable(array($this->provider, 'get_last_request_metadata'));
+        $confirm_submission = !empty($params['post_generation']) && $reports_outcome;
+        if (!$confirm_submission) {
+            $on_submission();
+        }
+
+        $started_at = hrtime(true);
+
+        try {
+            return $this->provider->$method($prompt, $params);
+        } finally {
+            $duration_ms = (int) round((hrtime(true) - $started_at) / 1000000);
+            $metadata = array();
+            if ($reports_outcome) {
+                try {
+                    $metadata = (array) $this->provider->get_last_request_metadata();
+                } catch (Throwable $exception) {
+                    // Observability must never replace a result or cause a transport retry.
+                }
+            }
+            $outcome = array(
+                'adapter' => $this->provider->get_id(),
+                'duration_ms' => $duration_ms,
+                'route' => $metadata['route'] ?? null,
+                'model' => $metadata['model'] ?? null,
+                'max_tokens' => $metadata['max_tokens'] ?? null,
+                'temperature' => $metadata['temperature'] ?? null,
+                'omitted_options' => $metadata['omitted_options'] ?? null,
+                'usage' => $metadata['usage'] ?? null,
+                'usage_accuracy' => $metadata['usage_accuracy'] ?? null,
+                'finish_reason' => $metadata['finish_reason'] ?? null,
+                'submitted' => $metadata['submitted'] ?? null,
+            );
+            // Local rejections must leave a source selection available for recovery.
+            if ($confirm_submission && $outcome['submitted'] !== false) {
+                $on_submission();
+            }
+        }
+    }
+
+    /**
+     * Validate returned post fields while preserving recovery of omitted optional fields.
+     */
+    private function validate_post_json(array $data, array $params, array $options): ?WP_Error {
+        $type = $options['request_type'] ?? '';
+        $schema = $params['json_schema'] ?? null;
+        if (!in_array($type, array('post_metadata', 'post_image_prompt_recovery'), true) || !is_array($schema) || empty($schema['properties'])) {
+            return null;
+        }
+
+        $schema['required'] = $type === 'post_metadata' ? array('title') : array();
+        if ($type === 'post_image_prompt_recovery' && isset($data['content_image_prompts']) && is_array($data['content_image_prompts'])) {
+            $data = $data['content_image_prompts'];
+        }
+        foreach ($schema['properties'] as $key => $field) {
+            if (($field['type'] ?? '') === 'object') {
+                unset($schema['properties'][$key]['required']);
+            }
+        }
+
+        if (is_wp_error(rest_validate_value_from_schema($data, $schema, 'post'))) {
+            return new WP_Error('invalid_post_json_shape', __('The AI response did not match the expected post fields.', 'ai-post-scheduler'));
+        }
+
+        return null;
+    }
+
+    /**
+     * Keep credential overrides and provider-reported secrets out of error logs.
+     */
+    private function redact_provider_error(Exception $error, array $params): string {
+        $message = $error->getMessage();
+        $api_key = $params['api_key'] ?? '';
+        if (is_string($api_key) && $api_key !== '') {
+            $message = str_replace($api_key, '[REDACTED]', $message);
+        }
+
+        return AIPS_AI_Error_Classifier::redact_secrets($message);
+    }
+
     /**
      * Fallback JSON generation using text query with JSON parsing.
      *
@@ -405,13 +496,13 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         $this->logger->log('Calling AI Engine for text-based JSON generation: ' . wp_json_encode($log_context), 'info');
 
         $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params, $on_submission) {
+            $outcome = array();
             try {
-                $on_submission();
-                $text_response = $this->provider->generate_text($prompt, $params);
+                $text_response = $this->invoke_generation('generate_text', $prompt, $params, $on_submission, $outcome);
 
                 if (!$text_response || empty($text_response)) {
                     $error = new WP_Error('empty_response', __('AI Engine returned an empty response.', 'ai-post-scheduler'));
-                    $this->log_call('json', $prompt, $options, $error);
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
                     return $error;
                 }
 
@@ -425,18 +516,24 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                         'response_full' => (string) $text_response,
                     ));
 
-                    $this->log_call('json', $prompt, $options, $error);
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
 
                     return $error;
                 }
 
-                $this->log_call('json', $prompt, $options, null, wp_json_encode($data));
+                $error = $this->validate_post_json($data, $params, $options);
+                if (is_wp_error($error)) {
+                    $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
+                    return $error;
+                }
+
+                $this->log_call('json', $prompt, $options, null, wp_json_encode($data), null, $outcome);
 
                 return $data;
             } catch (Exception $e) {
                 $provider_code = $this->provider->extract_error_code($e->getMessage());
-                $error = new WP_Error($provider_code ?: 'generation_failed', $e->getMessage());
-                $this->log_call('json', $prompt, $options, $error);
+                $error = new WP_Error($provider_code ?: 'generation_failed', $this->redact_provider_error($e, $params));
+                $this->log_call('json', $prompt, $options, $error, null, null, $outcome);
                 return $error;
             }
         }, 'json', $prompt, $options);
@@ -505,7 +602,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 return $image_url;
             } catch (Exception $e) {
                 $provider_code = $this->provider->extract_error_code($e->getMessage());
-                $error = new WP_Error($provider_code ?: 'generation_failed', $e->getMessage());
+                $error = new WP_Error($provider_code ?: 'generation_failed', $this->redact_provider_error($e, $params));
 
                 $this->log_call('image', $prompt, $options, $error);
 
@@ -529,169 +626,39 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     /**
      * Calculate the appropriate maxTokens for an AI request.
      *
-     * maxTokens is an output-only cap on every backend the plugin supports (Meow
-     * forwards it verbatim; the WordPress AI Client maps it to the model config's
-     * maxTokens). The budget is therefore derived purely from the expected output
-     * size for the request type, plus a 25% safety buffer, capped at the
-     * configured aips_max_tokens_limit setting. Title and excerpt calls also
-     * receive a short-form minimum so reasoning-capable models cannot consume
-     * the complete allowance before returning the visible response.
+     * Delegates to AIPS_AI_Request_Options_Builder::calculate_max_tokens();
+     * retained as a thin private wrapper for Reflection-based unit tests.
      *
-     * The prompt length is deliberately NOT part of this figure. Adding it made a
-     * long prompt silently raise the response allowance well above the configured
-     * per-type budget, and would make the same request shrink once conversational
-     * generation moves the article out of the prompt and into the transcript.
-     *
-     * @param string     $prompt Unused; retained so the signature stays compatible
-     *                           with callers and the request-type dispatch below.
-     * @param string|int $type   Request type: 'title', 'slug', 'excerpt', 'content', or a
-     *                           custom integer expected-output token count. Unknown
-     *                           string types fall back to 'content' sizing. Slug uses
-     *                           the title token budget.
+     * @param string     $prompt Unused; retained for signature compatibility.
+     * @param string|int $type   Request type or custom integer token count.
      * @return int The calculated maxTokens value (always >= 1).
      */
     private function calculate_max_tokens($prompt, $type = 'content') {
-		$minimum_tokens = 1;
-
-        // Determine the expected output token requirement for this request type.
-        if (is_int($type) && $type > 0) {
-            // Caller supplied a custom output token count as the base.
-            $output_tokens = $type;
-        } else {
-            $config = AIPS_Config::get_instance();
-            switch ($type) {
-                case 'title':
-                case 'slug':
-                    // Short titles: ~10-20 words.
-                    $output_tokens = (int) $config->get_option('aips_max_tokens_title');
-					$minimum_tokens = self::SHORT_FORM_MIN_TOKENS;
-                    break;
-                case 'excerpt':
-                    // 2-3 sentence summary: ~50-75 words.
-                    $output_tokens = (int) $config->get_option('aips_max_tokens_excerpt');
-					$minimum_tokens = self::SHORT_FORM_MIN_TOKENS;
-                    break;
-                case 'content':
-                default:
-                    // Full article body: use the configured content output token budget.
-                    $output_tokens = (int) $config->get_option('aips_max_tokens_content');
-                    break;
-            }
-
-            // Option values can be empty or zero after sanitization/casting.
-            // Ensure a minimum non-zero output budget for calculation safety.
-            $output_tokens = max(1, $output_tokens);
-        }
-
-        return AIPS_Token_Budget::calculate(
-            $prompt,
-            $output_tokens,
-            array(
-                'buffer_ratio' => 0.25,
-				'minimum_tokens' => $minimum_tokens,
-                'respect_config_limit' => true,
-                'include_prompt_tokens' => false,
-            )
-        );
+        return $this->options_builder->calculate_max_tokens($prompt, $type);
     }
 
-    /** Remove internal bookkeeping before logging or preparing provider options. */
+    /**
+     * Remove internal bookkeeping before logging or preparing provider options.
+     *
+     * @param array $options Request options array (modified in place).
+     * @return Closure Idempotent submission callback.
+     */
     private function take_submission_callback(array &$options): Closure {
-        $callback = $options['_aips_on_submission'] ?? null;
-        unset($options['_aips_on_submission']);
-        $submitted = false;
-        return static function () use ($callback, &$submitted) {
-            if (!$submitted) {
-                $submitted = true;
-                if (is_callable($callback)) {
-                    $callback();
-                }
-            }
-        };
+        return $this->options_builder->take_submission_callback($options);
     }
 
     /**
      * Prepare and normalize AI generation options.
      *
-     * Merges user-provided options with defaults from plugin settings.
-     * When the caller has not explicitly set maxTokens, the value is calculated
-     * dynamically via calculate_max_tokens() based on the prompt and request type.
+     * Delegates to AIPS_AI_Request_Options_Builder::prepare_options();
+     * retained as a thin private wrapper for Reflection-based unit tests.
      *
      * @param array  $options User-provided options.
-     * @param string $prompt  The prompt that will be sent to the AI (used for dynamic token calculation).
+     * @param string $prompt  The prompt that will be sent to the AI.
      * @return array Normalized options array.
      */
     private function prepare_options($options, $prompt = '') {
-        $ai_config = AIPS_Config::get_instance()->get_ai_config();
-
-        $default_options = array(
-            'model'       => $ai_config['model'],
-            'env_id'      => $ai_config['env_id'],
-            'temperature' => $ai_config['temperature'],
-        );
-
-        $options = wp_parse_args($options);
-
-        // Accept legacy 'envId' from callers; canonicalize to 'env_id'.
-        if (isset($options['envId']) && !isset($options['env_id'])) {
-            $options['env_id'] = $options['envId'];
-        }
-
-        $options = wp_parse_args($options, $default_options);
-        $params  = array();
-
-        if (!empty($options['model'])) {
-            $params['model'] = $options['model'];
-        }
-
-        if (!empty($options['env_id'])) {
-            $params['env_id'] = $options['env_id'];
-        }
-
-        // Determine max_tokens: respect any explicit developer override; otherwise
-        // calculate dynamically based on the prompt and request type.
-        if (isset($options['max_tokens'])) {
-            $params['max_tokens'] = $options['max_tokens'];
-        } elseif (isset($options['maxTokens'])) {
-            // Backward compatibility for legacy callers using camelCase.
-            $params['max_tokens'] = $options['maxTokens'];
-        } else {
-            $type                 = isset($options['request_type']) ? $options['request_type'] : 'content';
-            $params['max_tokens'] = $this->calculate_max_tokens($prompt, $type);
-        }
-
-        if (isset($options['temperature'])) {
-            $params['temperature'] = $options['temperature'];
-        }
-
-        // Forward optional advanced canonical keys; providers translate them to
-        // their native API as needed.
-        foreach (self::OPTIONAL_QUERY_OPTION_KEYS as $key) {
-            // env_id is already handled above.
-            if ('env_id' === $key) {
-                continue;
-            }
-
-            if (isset($options[$key])) {
-                $params[$key] = $options[$key];
-            }
-        }
-
-        // Pass through a JSON schema for providers that support native structured JSON.
-        if (isset($options['json_schema'])) {
-            $params['json_schema'] = $options['json_schema'];
-        }
-
-        // Expand a conversation transcript into the canonical 'messages' payload.
-        // Providers that report supports_conversation() === false simply ignore it,
-        // so callers never need to branch on provider capability when forwarding.
-        if (isset($options['conversation']) && $options['conversation'] instanceof AIPS_AI_Conversation) {
-            if (!$options['conversation']->is_empty()) {
-                $params['messages'] = $options['conversation']->to_array();
-            }
-        }
-
-        return $params;
+        return $this->options_builder->prepare_options($options, $prompt);
     }
 
     /**
@@ -837,14 +804,15 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @param WP_Error|Exception|string|null  $error    Error object or message, if the call failed.
      * @param string|null                     $response The AI response, if successful.
      * @param AIPS_AI_Provider_Interface|null $provider Provider that served the call. Defaults to the active provider.
+     * @param array                           $outcome  Redacted provider outcome fields, when available.
      * @return void
      */
-    private function log_call($type, $prompt, $options, $error = null, $response = null, $provider = null) {
+    private function log_call($type, $prompt, $options, $error = null, $response = null, $provider = null, array $outcome = array()) {
         if (!($provider instanceof AIPS_AI_Provider_Interface)) {
             $provider = $this->provider;
         }
 
-        $this->calls->record($type, $prompt, $options, $error, $response, $provider);
+        $this->calls->record($type, $prompt, $options, $error, $response, $provider, $outcome);
     }
 
     /**
