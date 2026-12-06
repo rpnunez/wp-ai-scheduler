@@ -162,6 +162,139 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_reached_output_cap_is_logged_without_retry_or_circuit_failure() {
+		$provider = new class extends AIPS_Stub_AI_Provider {
+			public $attempts = 0;
+
+			public function generate_text(string $prompt, array $params): string {
+				$this->attempts++;
+				throw new Exception('output_token_limit_reached: reached cap with test-supplied-credential');
+			}
+
+			public function extract_error_code(string $message): string {
+				return 'output_token_limit_reached';
+			}
+
+			public function get_last_request_metadata(): array {
+				return array(
+					'route' => 'openai',
+					'model' => 'test-model',
+					'max_tokens' => 200,
+					'temperature' => 0.0,
+					'usage' => array('output_tokens' => 200),
+					'finish_reason' => 'length',
+					'submitted' => true,
+				);
+			}
+		};
+		$config = new class extends AIPS_Config {
+			public function __construct() {}
+			public function get_retry_config() { return array('enabled' => true, 'max_attempts' => 3, 'initial_delay' => 0, 'jitter' => false); }
+			public function get_circuit_breaker_config() { return array('enabled' => true, 'failure_threshold' => 1, 'timeout' => 3600); }
+			public function get_rate_limit_config() { return array('enabled' => false); }
+		};
+		$resilience = new AIPS_Resilience_Service(null, $config);
+		$resilience->reset_circuit_breaker();
+		$service = new AIPS_AI_Service(null, null, $resilience, $provider);
+
+		try {
+			$result = $service->generate_text('Title prompt', array(
+				'request_type' => 'title',
+				'api_key' => 'test-supplied-credential',
+			));
+
+			$this->assertWPError($result);
+			$this->assertSame('output_token_limit_reached', $result->get_error_code());
+			$this->assertStringNotContainsString('test-supplied-credential', $result->get_error_message());
+			$this->assertSame(1, $provider->attempts);
+			$this->assertTrue($resilience->check_circuit_breaker());
+			$entry = $service->get_call_log()[0];
+			$this->assertArrayNotHasKey('api_key', $entry['request']['options']);
+			$this->assertSame('test-model', $entry['provider_outcome']['model']);
+			$this->assertSame(0.0, $entry['provider_outcome']['temperature']);
+			$this->assertSame('length', $entry['provider_outcome']['finish_reason']);
+			$this->assertSame(array('output_tokens' => 200), $entry['provider_outcome']['usage']);
+			$this->assertIsInt($entry['provider_outcome']['duration_ms']);
+		} finally {
+			$resilience->reset_circuit_breaker();
+		}
+	}
+
+	public function test_post_metadata_fallback_validates_core_fields_and_allows_missing_image_prompts() {
+		$provider = new AIPS_Stub_AI_Provider();
+		$provider->native_json = false;
+		$service = $this->make_service($provider);
+		$schema = array(
+			'type' => 'object',
+			'properties' => array(
+				'title' => array('type' => 'string'),
+				'excerpt' => array('type' => 'string'),
+				'content_image_prompts' => array(
+					'type' => 'object',
+					'properties' => array(1 => array('type' => 'string'), 2 => array('type' => 'string')),
+					'required' => array('1', '2'),
+				),
+			),
+			'required' => array('title', 'excerpt', 'content_image_prompts'),
+		);
+		$options = array('request_type' => 'post_metadata', 'json_schema' => $schema);
+
+		$provider->text_return = '{"title":"A title","excerpt":[]}';
+		$result = $service->generate_json('Post metadata', $options);
+		$this->assertWPError($result);
+		$this->assertSame('invalid_post_json_shape', $result->get_error_code());
+
+		$provider->text_return = '{"title":"A title","content_image_prompts":{"1":"First image"}}';
+		$result = $service->generate_json('Post metadata', $options);
+		$this->assertSame(array(1 => 'First image'), $result['content_image_prompts']);
+	}
+
+	public function test_post_image_recovery_accepts_partial_wrapped_response() {
+		$provider = new AIPS_Stub_AI_Provider();
+		$provider->native_json = false;
+		$provider->text_return = '{"content_image_prompts":{"2":"Recovered prompt"}}';
+		$service = $this->make_service($provider);
+		$schema = array(
+			'type' => 'object',
+			'properties' => array(1 => array('type' => 'string'), 2 => array('type' => 'string')),
+			'required' => array('1', '2'),
+			'additionalProperties' => false,
+		);
+
+		$this->assertSame(array('content_image_prompts' => array(2 => 'Recovered prompt')), $service->generate_json('Recover image prompts', array(
+			'request_type' => 'post_image_prompt_recovery',
+			'json_schema' => $schema,
+		)));
+	}
+
+	public function test_locally_rejected_post_budget_does_not_consume_source_selection() {
+		$provider = new class extends AIPS_Stub_AI_Provider {
+			public function generate_text(string $prompt, array $params): string {
+				throw new Exception('ai_output_budget_invalid: cap below endpoint minimum');
+			}
+
+			public function extract_error_code(string $message): string {
+				return 'ai_output_budget_invalid';
+			}
+
+			public function get_last_request_metadata(): array {
+				return array('submitted' => false);
+			}
+		};
+		$service = $this->make_service($provider);
+		$submissions = 0;
+		$result = $service->generate_text('Post with a local cap error', array(
+			'request_type' => 'content',
+			'_aips_on_submission' => function () use (&$submissions) {
+				$submissions++;
+			},
+		));
+
+		$this->assertWPError($result);
+		$this->assertSame('ai_output_budget_invalid', $result->get_error_code());
+		$this->assertSame(0, $submissions);
+	}
+
     private function make_service(AIPS_Stub_AI_Provider $provider) {
         return new AIPS_AI_Service(null, null, null, $provider);
     }

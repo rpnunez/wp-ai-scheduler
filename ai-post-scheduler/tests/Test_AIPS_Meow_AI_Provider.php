@@ -172,44 +172,151 @@ class Test_AIPS_Meow_AI_Provider extends WP_UnitTestCase {
 		$this->assertNull( $result, 'Provider must signal text-based fallback by returning null.' );
 	}
 
-	public function test_generate_json_returns_null_when_conversation_history_is_present() {
+	public function test_generate_json_returns_null_for_schema_meow_cannot_enforce() {
 		global $mwai;
-		$stub = new AIPS_Test_Meow_Engine_Stub();
-		$mwai = $stub;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+		$provider = new AIPS_Meow_AI_Provider();
 
-		// simpleJsonQuery cannot carry conversation history; the provider must defer
-		// to the service-layer text-based extraction by returning null.
-		$result = ( new AIPS_Meow_AI_Provider() )->generate_json( 'Metadata prompt.', array(
-			'messages' => array(
-				array( 'role' => 'user', 'text' => 'Write the article.' ),
-				array( 'role' => 'model', 'text' => 'The article body.' ),
-			),
-		) );
-
-		$this->assertNull( $result );
-		$this->assertSame( 0, $stub->json_call_count, 'simpleJsonQuery must not be called when history is present.' );
+		$this->assertNull($provider->generate_json('Metadata prompt.', array(
+			'json_schema'     => array('type' => 'object'),
+			'post_generation' => true,
+		)));
+		$this->assertSame(0, $mwai->json_call_count);
+		$this->assertFalse($provider->get_last_request_metadata()['submitted']);
 	}
 
-	public function test_generate_json_delegates_to_simple_json_query_with_model_and_env_id_only() {
+	public function test_generate_json_passes_options_in_meows_fourth_argument() {
 		global $mwai;
-		$stub = new AIPS_Test_Meow_Engine_Stub();
-		$mwai = $stub;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+		$provider = new AIPS_Meow_AI_Provider();
 
-		$result = ( new AIPS_Meow_AI_Provider() )->generate_json( 'Return JSON.', array(
+		$result = $provider->generate_json('Return JSON.', array(
 			'model'       => 'gpt-4',
 			'env_id'      => 'env-123',
 			'max_tokens'  => 2000,
-			'temperature' => 0.5,
-		) );
+			'temperature' => 0.0,
+		));
 
-		$this->assertSame( array( 'ok' => true ), $result );
-		$this->assertSame( 1, $stub->json_call_count );
-		// simpleJsonQuery accepts only model and env_id; other keys must be stripped.
-		$this->assertArrayHasKey( 'model',  $stub->last_json_params );
-		$this->assertArrayHasKey( 'env_id', $stub->last_json_params );
-		$this->assertArrayNotHasKey( 'max_tokens',   $stub->last_json_params );
-		$this->assertArrayNotHasKey( 'maxTokens',    $stub->last_json_params );
-		$this->assertArrayNotHasKey( 'temperature',  $stub->last_json_params );
+		$this->assertSame(array('ok' => true), $result);
+		$this->assertSame(1, $mwai->json_call_count);
+		$this->assertSame(array(
+			'model'       => 'gpt-4',
+			'envId'       => 'env-123',
+			'maxTokens'   => 2000,
+			'temperature' => 0.0,
+		), $mwai->last_json_params);
+		$this->assertTrue($provider->get_last_request_metadata()['submitted']);
+	}
+
+	public function test_generate_json_leaves_unspecified_meow_routing_defaults_to_helper() {
+		global $mwai;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+
+		(new AIPS_Meow_AI_Provider())->generate_json('Return JSON.', array('max_tokens' => 1200));
+
+		$this->assertSame(array('maxTokens' => 1200), $mwai->last_json_params);
+	}
+
+	public function test_fallback_text_helper_preserves_context_as_instructions() {
+		global $mwai, $mwai_core;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+		$mwai_core = null;
+
+		(new AIPS_Meow_AI_Provider())->generate_text('Article prompt.', array(
+			'context'      => 'Formatting guidance.',
+			'instructions' => 'Use headings.',
+		));
+
+		$this->assertSame("Formatting guidance.\n\nUse headings.", $mwai->last_text_params['instructions']);
+		$this->assertArrayNotHasKey('context', $mwai->last_text_params);
+	}
+
+	public function test_text_object_delivers_context_and_captures_resolved_reply() {
+		global $mwai, $mwai_core;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+		$mwai_core = new AIPS_Test_Meow_Core_Stub();
+		$provider = new AIPS_Meow_AI_Provider();
+
+		$this->assertSame('Generated article.', $provider->generate_text('Article prompt.', array(
+			'context'         => 'Formatting guidance.',
+			'instructions'    => 'Use headings.',
+			'max_tokens'      => 2000,
+			'temperature'     => 0.0,
+			'post_generation' => true,
+		)));
+
+		$this->assertNull($mwai->last_text_prompt);
+		$this->assertSame('Formatting guidance.', $mwai_core->last_query->context);
+		$this->assertSame('Use headings.', $mwai_core->last_query->instructions);
+		$this->assertSame(0.0, $mwai_core->last_query->temperature);
+		$this->assertSame('meow_openai_responses', $provider->get_last_request_metadata()['route']);
+		$this->assertSame('gpt-4o', $provider->get_last_request_metadata()['model']);
+		$this->assertSame(array('input_tokens' => 20, 'output_tokens' => 10, 'total_tokens' => 30),
+			$provider->get_last_request_metadata()['usage']);
+	}
+
+	public function test_text_object_omits_unknown_temperature_and_rejects_confirmed_truncation() {
+		global $mwai, $mwai_core;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+		$mwai_core = new AIPS_Test_Meow_Core_Stub();
+		$mwai_core->truncate = true;
+		$provider = new AIPS_Meow_AI_Provider();
+
+		try {
+			$provider->generate_text('Article prompt.', array(
+				'model'           => 'gpt-6-astra',
+				'env_id'          => 'env-openai',
+				'temperature'     => 0.7,
+				'post_generation' => true,
+			));
+			$this->fail('A truncated reply must not be returned as the article.');
+		} catch (Exception $e) {
+			$this->assertSame('output_token_limit_reached', $provider->extract_error_code($e->getMessage()));
+		}
+
+		$this->assertNull($mwai_core->last_query->temperature);
+		$this->assertSame('unsupported_or_unverified', $provider->get_last_request_metadata()['omitted_options']['temperature']);
+		$this->assertSame('length', $provider->get_last_request_metadata()['finish_reason']);
+	}
+
+	public function test_native_json_truncation_takes_precedence_over_parse_failure() {
+		global $mwai, $mwai_core;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+		$mwai->emulate_json_query = true;
+		$mwai_core = new AIPS_Test_Meow_Core_Stub();
+		$mwai_core->truncate = true;
+		$provider = new AIPS_Meow_AI_Provider();
+		$existing_query_hooks = has_filter('mwai_ai_query');
+		$existing_reply_hooks = has_filter('mwai_ai_reply');
+
+		try {
+			$provider->generate_json('Metadata prompt.', array(
+				'env_id'          => 'env-openai',
+				'model'           => 'gpt-4o',
+				'max_tokens'      => 16,
+				'post_generation' => true,
+			));
+			$this->fail('Truncated JSON must use the token-limit error.');
+		} catch (Exception $e) {
+			$this->assertSame('output_token_limit_reached', $provider->extract_error_code($e->getMessage()));
+		}
+
+		$this->assertSame('length', $provider->get_last_request_metadata()['finish_reason']);
+		$this->assertSame($existing_query_hooks, has_filter('mwai_ai_query'));
+		$this->assertSame($existing_reply_hooks, has_filter('mwai_ai_reply'));
+	}
+
+	public function test_current_json_helper_can_carry_history_with_no_schema() {
+		global $mwai;
+		$mwai = new AIPS_Test_Meow_Engine_Stub();
+
+		$result = (new AIPS_Meow_AI_Provider())->generate_json('Return JSON.', array(
+			'messages'        => array(array('role' => 'model', 'text' => 'Article body.')),
+			'post_generation' => true,
+		));
+
+		$this->assertSame(array('ok' => true), $result);
+		$this->assertSame(array(array('role' => 'assistant', 'content' => 'Article body.')), $mwai->last_json_params['messages']);
 	}
 
 	// -------------------------------------------------------------------------
@@ -329,6 +436,7 @@ class AIPS_Test_Meow_Engine_Stub {
 	public $last_json_prompt  = null;
 	public $last_json_params  = array();
 	public $json_response     = array( 'ok' => true );
+	public bool $emulate_json_query = false;
 
 	/** @var string|array */
 	public $image_response = 'https://example.com/image.png';
@@ -339,14 +447,115 @@ class AIPS_Test_Meow_Engine_Stub {
 		return $this->text_response;
 	}
 
-	public function simpleJsonQuery( $prompt, $params = array() ) {
+	public function simpleJsonQuery( $prompt, $url = null, $path = null, $params = array() ) {
+		if ($url !== null || $path !== null) {
+			throw new Exception('Meow JSON only accepts options in argument four.');
+		}
+
 		$this->json_call_count++;
 		$this->last_json_prompt = $prompt;
 		$this->last_json_params = $params;
+
+		if ($this->emulate_json_query) {
+			global $mwai_core;
+			$query = new Meow_MWAI_Query_Text($prompt . "\nYour reply must be a formatted JSON.");
+			$query->inject_params($params);
+			$query = apply_filters('mwai_ai_query', $query);
+			$reply = apply_filters('mwai_ai_reply', $mwai_core->run_query($query), $query);
+			if ($reply->truncated) {
+				throw new Exception('The result is not a valid JSON.');
+			}
+		}
+
 		return $this->json_response;
 	}
 
 	public function simpleImageQuery( $prompt, $params = array() ) {
 		return $this->image_response;
+	}
+}
+
+
+/** Minimal typed text query matching the PHP API used by the adapter. */
+if (!class_exists('Meow_MWAI_Query_Text')) {
+	class Meow_MWAI_Query_Text {
+		public $envId = '';
+		public $model = null;
+		public $maxTokens = null;
+		public $temperature = null;
+		public $context = null;
+		public $instructions = null;
+		public $messages = array();
+
+		public function __construct(public string $message = '') {}
+
+		public function inject_params(array $params): void {
+			foreach (array('envId', 'model', 'maxTokens', 'temperature', 'instructions', 'messages') as $key) {
+				if (isset($params[$key])) {
+					$this->$key = $params[$key];
+				}
+			}
+		}
+
+		public function set_context(string $context): void {
+			$this->context = $context;
+		}
+
+		public function set_env_id(string $env_id): void {
+			$this->envId = $env_id;
+		}
+
+		public function set_model(string $model): void {
+			$this->model = $model;
+		}
+
+		public function set_messages(array $messages): void {
+			$this->messages = $messages;
+		}
+	}
+}
+
+/** Local model resolution and predictable reply, without a remote call. */
+class AIPS_Test_Meow_Core_Stub {
+	public $last_query;
+	public bool $truncate = false;
+
+	public function get_option($key) {
+		return array(
+			'ai_default_env'   => 'env-openai',
+			'ai_default_model' => 'gpt-4o',
+		)[$key] ?? null;
+	}
+
+	public function get_ai_env($id) {
+		if ($id !== 'env-openai') {
+			return null;
+		}
+
+		return array(
+			'type'   => 'openai',
+			'models' => array(
+				array('model' => 'gpt-4o', 'tags' => array('responses'), 'maxCompletionTokens' => 16384),
+				array('model' => 'gpt-6-astra', 'tags' => array('responses', 'no-temperature', 'reasoning')),
+			),
+		);
+	}
+
+	public function validate_env_model($query): void {
+		$query->envId = $query->envId ?: $this->get_option('ai_default_env');
+		$query->model = $query->model ?: $this->get_option('ai_default_model');
+	}
+
+	public function run_query($query) {
+		$this->validate_env_model($query);
+		$this->last_query = $query;
+
+		return (object) array(
+			'result'    => 'Generated article.',
+			'model'     => $query->model,
+			'query'     => $query,
+			'truncated' => $this->truncate,
+			'usage'     => array('prompt_tokens' => 20, 'completion_tokens' => 10, 'total_tokens' => 30, 'accuracy' => 'tokens'),
+		);
 	}
 }

@@ -210,7 +210,7 @@ class AIPS_Slug_Post_Component extends AIPS_Abstract_Post_Component {
 		$prompt .= "Each slug must be 3 to 6 words, lowercase, with words separated by hyphens, and must omit stop words.\n";
 		$prompt .= "Return ONLY a valid JSON array of {$count} strings: [\"slug-one\", \"slug-two\", \"slug-three\"]. No extra text.";
 
-		$response = $ai_service->generate_text($prompt);
+		$response = $ai_service->generate_text($prompt, array('request_type' => 'slug_variants'));
 		if (is_wp_error($response)) {
 			return $response;
 		}

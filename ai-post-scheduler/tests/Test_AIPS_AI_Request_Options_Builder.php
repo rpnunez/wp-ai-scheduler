@@ -148,6 +148,49 @@ class Test_AIPS_AI_Request_Options_Builder extends WP_UnitTestCase {
 		$this->assertSame(5000, $builder->calculate_max_tokens('Prompt', 4000));
 	}
 
+	public function test_post_generation_uses_the_injected_ceiling_for_calculated_and_explicit_budgets() {
+		$builder = new AIPS_AI_Request_Options_Builder($this->make_config(array(), array(
+			'aips_max_tokens_limit' => 96,
+		)));
+
+		$title = $builder->prepare_options(array('request_type' => 'title', 'temperature' => 0.0));
+		$this->assertSame(96, $title['max_tokens']);
+		$this->assertSame(0.0, $title['temperature']);
+		$this->assertTrue($title['post_generation']);
+		$this->assertArrayNotHasKey('request_type', $title);
+
+		$metadata = $builder->prepare_options(array('request_type' => 'post_metadata', 'max_tokens' => 1200));
+		$this->assertSame(96, $metadata['max_tokens']);
+		$this->assertTrue($metadata['post_generation']);
+
+		$recovery = $builder->prepare_options(array('request_type' => 'post_image_prompt_recovery', 'maxTokens' => 400));
+		$this->assertSame(96, $recovery['max_tokens']);
+		$this->assertTrue($recovery['post_generation']);
+
+		$other = $builder->prepare_options(array('request_type' => 'planner_topics', 'max_tokens' => 1200));
+		$this->assertSame(1200, $other['max_tokens']);
+		$this->assertArrayNotHasKey('post_generation', $other);
+	}
+
+	public function test_zero_site_ceiling_preserves_post_budgets_and_variant_defaults() {
+		$builder = new AIPS_AI_Request_Options_Builder($this->make_config(array(), array(
+			'aips_max_tokens_content' => 20000,
+			'aips_max_tokens_limit'   => 0,
+		)));
+
+		$body = $builder->prepare_options(array('request_type' => 'content'));
+		$this->assertSame(25000, $body['max_tokens']);
+		$this->assertTrue($body['post_generation']);
+
+		$variants = $builder->prepare_options(array('request_type' => 'excerpt_variants'));
+		$this->assertSame(25000, $variants['max_tokens']);
+		$this->assertTrue($variants['post_generation']);
+
+		$metadata = $builder->prepare_options(array('request_type' => 'post_metadata', 'max_tokens' => 20000));
+		$this->assertSame(20000, $metadata['max_tokens']);
+		$this->assertTrue($metadata['post_generation']);
+	}
+
 	public function test_take_submission_callback_strips_key_and_invokes_once() {
 		$builder = new AIPS_AI_Request_Options_Builder($this->make_config());
 		$calls   = 0;

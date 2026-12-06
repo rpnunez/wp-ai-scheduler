@@ -33,6 +33,24 @@ class AIPS_AI_Request_Options_Builder {
 	public const SHORT_FORM_MIN_TOKENS = 1200;
 
 	/**
+	 * Request types subject to the post generation parameter policy.
+	 */
+	private const POST_REQUEST_TYPES = array(
+		'content',
+		'content_preview',
+		'title',
+		'slug',
+		'excerpt',
+		'content_variants',
+		'title_variants',
+		'slug_variants',
+		'excerpt_variants',
+		'post_metadata',
+		'post_image_prompt_recovery',
+		'post_ai_variables',
+	);
+
+	/**
 	 * Optional canonical query option keys forwarded to providers.
 	 */
 	public const OPTIONAL_QUERY_OPTION_KEYS = array(
@@ -123,16 +141,20 @@ class AIPS_AI_Request_Options_Builder {
 			$params['env_id'] = $options['env_id'];
 		}
 
-		// Determine max_tokens: respect any explicit developer override; otherwise
-		// calculate dynamically based on the prompt and request type.
-		if (isset($options['max_tokens'])) {
-			$params['max_tokens'] = $options['max_tokens'];
-		} elseif (isset($options['maxTokens'])) {
-			// Backward compatibility for legacy callers using camelCase.
-			$params['max_tokens'] = $options['maxTokens'];
+		$request_type       = $options['request_type'] ?? null;
+		$is_post_generation = in_array($request_type, self::POST_REQUEST_TYPES, true);
+		if ($is_post_generation) {
+			$params['post_generation'] = true;
+		}
+
+		// Accept the legacy camelCase name. An explicit post cap still respects the site ceiling.
+		$explicit_max_tokens = $options['max_tokens'] ?? $options['maxTokens'] ?? null;
+		if ($explicit_max_tokens === null) {
+			$params['max_tokens'] = $this->calculate_max_tokens($prompt, $request_type ?? 'content');
+		} elseif ($is_post_generation) {
+			$params['max_tokens'] = AIPS_Token_Budget::clamp((int) $explicit_max_tokens, 1, $this->get_site_ceiling());
 		} else {
-			$type                 = isset($options['request_type']) ? $options['request_type'] : 'content';
-			$params['max_tokens'] = $this->calculate_max_tokens($prompt, $type);
+			$params['max_tokens'] = $explicit_max_tokens;
 		}
 
 		if (isset($options['temperature'])) {
@@ -215,7 +237,7 @@ class AIPS_AI_Request_Options_Builder {
 					break;
 				case 'content':
 				default:
-					// Full article body: use the configured content output token budget.
+					// Previews and variants retain the existing content budget until tuned separately.
 					$output_tokens = (int) $this->config->get_option('aips_max_tokens_content');
 					break;
 			}
@@ -229,11 +251,18 @@ class AIPS_AI_Request_Options_Builder {
 			$prompt,
 			$output_tokens,
 			array(
-				'buffer_ratio'         => 0.25,
-				'minimum_tokens'       => $minimum_tokens,
-				'respect_config_limit' => true,
+				'buffer_ratio'          => 0.25,
+				'minimum_tokens'        => $minimum_tokens,
+				'maximum_tokens'        => $this->get_site_ceiling(),
 				'include_prompt_tokens' => false,
 			)
 		);
+	}
+
+	/**
+	 * Get the configured output ceiling. Zero disables the site ceiling.
+	 */
+	private function get_site_ceiling(): int {
+		return max(0, (int) $this->config->get_option('aips_max_tokens_limit'));
 	}
 }

@@ -253,7 +253,7 @@ class Test_AIPS_AI_Call_Log extends WP_UnitTestCase {
 			$this->log->record('embedding', 'Embed me', array(), new WP_Error($code, 'skipped'), null, $this->provider);
 		}
 
-		$this->assertCount(4, $this->log->get_entries());
+		$this->assertCount(count(AIPS_AI_Call_Log::UNSENT_CALL_ERROR_CODES), $this->log->get_entries());
 		$this->assertSame(array(), AIPS_AI_Call_Counter::get_counts()['providers']);
 
 		$this->log->clear();
