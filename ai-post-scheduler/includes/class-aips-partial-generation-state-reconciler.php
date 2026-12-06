@@ -104,17 +104,28 @@ class AIPS_Partial_Generation_State_Reconciler {
 		$components = is_array($components) ? $components : array();
 
 		$overrides = array();
+		$validator = new AIPS_Generation_Component_Validator();
 
 		if (in_array('title', $updated_components, true) && array_key_exists('title', $components)) {
-			$overrides['post_title'] = '' !== trim(wp_strip_all_tags((string) $components['title']));
+			$title_check = $validator->validate_title((string) $components['title'], array('min_length' => 1));
+			$overrides['post_title'] = $title_check['valid'];
 		}
 
 		if (in_array('excerpt', $updated_components, true) && array_key_exists('excerpt', $components)) {
-			$overrides['post_excerpt'] = '' !== trim(wp_strip_all_tags((string) $components['excerpt']));
+			$excerpt_options = array('min_length' => 1);
+			if (array_key_exists('title', $components)) {
+				$excerpt_options['title'] = (string) $components['title'];
+			}
+			$excerpt_check = $validator->validate_excerpt((string) $components['excerpt'], $excerpt_options);
+			$overrides['post_excerpt'] = $excerpt_check['valid'];
 		}
 
 		if (in_array('content', $updated_components, true) && array_key_exists('content', $components)) {
-			$overrides['post_content'] = '' !== trim(wp_strip_all_tags((string) $components['content']));
+			$content_check = $validator->validate_content((string) $components['content'], array(
+				'min_words'     => 1,
+				'require_block' => false,
+			));
+			$overrides['post_content'] = $content_check['valid'];
 		}
 
 		if (array_key_exists('featured_image_id', $components)) {
@@ -125,10 +136,10 @@ class AIPS_Partial_Generation_State_Reconciler {
 			// Reconcile post slug: if the caller supplied a new slug value in $components, verify that it is non-empty;
 			// otherwise inspect the persisted WordPress post entity to confirm a non-empty post_name exists.
 			if (array_key_exists('slug', $components)) {
-				$overrides['post_slug'] = '' !== trim((string) $components['slug']);
+				$overrides['post_slug'] = $validator->validate_slug((string) $components['slug'])['valid'];
 			} else {
 				$post = get_post($post_id);
-				$overrides['post_slug'] = $post && '' !== trim((string) $post->post_name);
+				$overrides['post_slug'] = $post && $validator->validate_slug((string) $post->post_name)['valid'];
 			}
 		}
 
