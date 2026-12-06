@@ -13,6 +13,11 @@ class Test_AIPS_Link_Index_Service extends WP_UnitTestCase {
 	/** @var AIPS_Link_Index_Repository */
 	private $repo;
 
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		AIPS_DB_Manager::install_tables();
+	}
+
 	public function setUp(): void {
 		parent::setUp();
 		$this->set_permalink_structure( '/%postname%/' );
@@ -21,14 +26,23 @@ class Test_AIPS_Link_Index_Service extends WP_UnitTestCase {
 		$this->repo    = new AIPS_Link_Index_Repository();
 		$this->service = new AIPS_Link_Index_Service( $this->repo );
 		$this->repo->delete_all();
+		$this->clear_jobs_and_hooks();
 	}
 
 	public function tearDown(): void {
 		$this->repo->delete_all();
+		$this->clear_jobs_and_hooks();
 		delete_option( 'aips_link_index_enabled' );
 		delete_option( 'aips_link_index_post_types' );
-		delete_option( AIPS_Link_Index_Service::BACKFILL_JOB_OPTION );
+		delete_option( 'aips_link_index_batch_size' );
+		delete_option( 'aips_link_index_batch_delay' );
 		parent::tearDown();
+	}
+
+	private function clear_jobs_and_hooks(): void {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 	}
 
 	private function content_linking_to( int ...$ids ): string {
@@ -124,22 +138,15 @@ class Test_AIPS_Link_Index_Service extends WP_UnitTestCase {
 		$this->assertEqualsCanonicalizing( array( $page ), $this->service->get_scan_post_ids() );
 	}
 
-	private function job_manager(): AIPS_Job_Manager {
-		return AIPS_Container::get_instance()->get_job_manager();
-	}
-
-	/**
-	 * Drive a dispatched link_index_scan job through AIPS_Job_Manager until it
-	 * stops being active (completed, failed or cancelled).
-	 */
-	private function run_ticks( string $job_id, int $max = 20 ): void {
-		$manager = $this->job_manager();
+	private function run_ticks( AIPS_Link_Index_Service $service, string $job_id, int $max = 20 ): void {
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
 		for ( $i = 0; $i < $max; $i++ ) {
-			$status = $this->service->get_backfill_status();
+			$status = $service->get_backfill_status();
 			if ( ! $status || ! in_array( $status['status'], array( AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING ), true ) ) {
 				return;
 			}
-			$manager->handle_tick( $job_id );
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			$job_manager->handle_tick( $job_id );
 		}
 	}
 
@@ -162,47 +169,51 @@ class Test_AIPS_Link_Index_Service extends WP_UnitTestCase {
 	public function test_scan_runs_in_ticks_and_completes() {
 		update_option( 'aips_link_index_batch_size', 10 );
 		$target = self::factory()->post->create();
-		$ids    = self::factory()->post->create_many( 12, array( 'post_content' => $this->content_linking_to( $target ) ) );
+		self::factory()->post->create_many( 12, array( 'post_content' => $this->content_linking_to( $target ) ) );
 		$this->repo->delete_all();
 
-		$result = $this->service->start_backfill( AIPS_Link_Index_Service::MODE_ALL );
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+		$result      = $this->service->start_backfill( AIPS_Link_Index_Service::MODE_ALL );
 		$this->assertSame( 13, $result['total'] );
-		$job_id = $result['job_id'];
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $result['job_id'] ) ) );
 
-		// One Job Manager tick indexes a single batch and yields.
-		$this->job_manager()->handle_tick( $job_id );
+		wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $result['job_id'] ) );
+		$job_manager->handle_tick( $result['job_id'] );
 		$this->assertSame( 10, $this->service->get_backfill_status()['processed'] );
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $result['job_id'] ) ) );
 
-		$this->run_ticks( $job_id );
+		$this->run_ticks( $this->service, $result['job_id'] );
 		$this->assertSame( 'completed', $this->service->get_backfill_status()['status'] );
 		$this->assertCount( 12, $this->repo->get_source_ids_linking_to( $target ) );
-		delete_option( 'aips_link_index_batch_size' );
 	}
 
 	public function test_pause_resume_and_cancel() {
 		update_option( 'aips_link_index_batch_size', 10 );
 		self::factory()->post->create_many( 25 );
 
-		$job = $this->service->start_backfill( AIPS_Link_Index_Service::MODE_ALL )['job_id'];
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+		$job         = $this->service->start_backfill( AIPS_Link_Index_Service::MODE_ALL )['job_id'];
 		$this->assertWPError( $this->service->start_backfill( AIPS_Link_Index_Service::MODE_ALL ), 'A second scan cannot start while one runs.' );
 
 		$this->assertTrue( $this->service->pause_backfill() );
-		$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $this->service->get_backfill_status()['status'] );
-		$this->job_manager()->handle_tick( $job );
+		$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job ) ) );
+		$job_manager->handle_tick( $job );
 		$this->assertSame( 0, $this->service->get_backfill_status()['processed'], 'A paused scan does no work.' );
 
 		$this->assertTrue( $this->service->resume_backfill() );
-		$this->job_manager()->handle_tick( $job );
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job ) ) );
+		wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job ) );
+		$job_manager->handle_tick( $job );
 		$this->assertSame( 10, $this->service->get_backfill_status()['processed'], 'Resume continues from the saved position.' );
 
 		$this->assertTrue( $this->service->cancel_backfill() );
 		$this->assertSame( 'cancelled', $this->service->get_backfill_status()['status'] );
+		$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job ) ) );
 		$this->assertFalse( $this->service->resume_backfill() );
 
 		$never_scanned = self::factory()->post->create();
 		delete_post_meta( $never_scanned, AIPS_Link_Index_Service::HASH_META_KEY );
 		$this->assertSame( 1, $this->service->start_backfill( AIPS_Link_Index_Service::MODE_MISSING )['total'], 'A new scan can start after cancelling.' );
-		delete_option( 'aips_link_index_batch_size' );
 	}
 
 	public function test_missing_mode_reports_nothing_to_do() {
@@ -211,16 +222,46 @@ class Test_AIPS_Link_Index_Service extends WP_UnitTestCase {
 		$this->assertWPError( $this->service->start_backfill( AIPS_Link_Index_Service::MODE_MISSING ) );
 	}
 
-	public function test_link_index_scan_is_a_unified_job_type_and_tick_hook_is_retired() {
-		$registry = AIPS_Container::get_instance()->get_job_registry();
-		$this->assertTrue(
-			$registry->has( AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ),
-			'Link index scan runs as a registered AIPS_Job_Manager job type.'
+	public function test_job_tick_hook_is_registered_by_boot_common() {
+		$plugin = AI_Post_Scheduler::get_instance();
+		$method = ( new ReflectionClass( $plugin ) )->getMethod( 'boot_common' );
+		$method->setAccessible( true );
+		$method->invoke( $plugin );
+
+		$this->assertNotFalse( has_action( AIPS_Job_Registry::DEFAULT_TICK_HOOK ) );
+	}
+
+	public function test_handle_job_slice_applies_configured_batch_delay() {
+		update_option( 'aips_link_index_batch_delay', 45 );
+		$posts = self::factory()->post->create_many( 3 );
+
+		$record = new AIPS_Job_Record(
+			array(
+				'job_id'    => wp_generate_uuid4(),
+				'job_type'  => AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+				'cursor_id' => 0,
+				'payload'   => array(
+					'items'      => $posts,
+					'batch_size' => 1,
+					'options'    => array( 'mode' => AIPS_Link_Index_Service::MODE_ALL ),
+				),
+			)
 		);
 
-		// The per-scan tick hook is retired to legacy (cleared on deactivation, never scheduled).
+		$result = $this->service->handle_job_slice( new AIPS_Job_Context( $record ) );
+
+		$this->assertFalse( $result->is_complete() );
+		$this->assertSame( 1, $result->get_processed_count() );
+		$this->assertSame( 1, $result->get_next_cursor() );
+		$this->assertSame( 45, $result->get_retry_delay() );
+	}
+
+	public function test_link_index_scan_is_registered_and_legacy_tick_is_retired() {
+		$registry = AIPS_Container::get_instance()->get_job_registry();
+		$this->assertTrue( $registry->has( AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ) );
+
 		$cron_registry = new AIPS_Cron_Registry();
-		$this->assertContains( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $cron_registry->get_legacy_hooks() );
-		$this->assertArrayNotHasKey( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $cron_registry->get_single_event_hooks() );
+		$this->assertContains( 'aips_link_index_scan_tick', $cron_registry->get_legacy_hooks() );
+		$this->assertArrayNotHasKey( 'aips_link_index_scan_tick', $cron_registry->get_single_event_hooks() );
 	}
 }

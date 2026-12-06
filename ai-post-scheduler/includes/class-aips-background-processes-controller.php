@@ -63,11 +63,6 @@ class AIPS_Background_Processes_Controller {
 	private $link_index_service;
 
 	/**
-	 * @var AIPS_Content_Indexer_Service|null
-	 */
-	private $content_indexer_service;
-
-	/**
 	 * @param AIPS_Job_Manager|null     $job_manager
 	 * @param AIPS_Job_Repository|null  $job_repo
 	 */
@@ -99,18 +94,6 @@ class AIPS_Background_Processes_Controller {
 			$this->link_index_service = AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class );
 		}
 		return $this->link_index_service;
-	}
-
-	/**
-	 * Lazy-load Content Indexer Service.
-	 *
-	 * @return AIPS_Content_Indexer_Service
-	 */
-	private function get_content_indexer_service(): AIPS_Content_Indexer_Service {
-		if ( null === $this->content_indexer_service ) {
-			$this->content_indexer_service = AIPS_Container::get_instance()->make( AIPS_Content_Indexer_Service::class );
-		}
-		return $this->content_indexer_service;
 	}
 
 	/**
@@ -581,50 +564,50 @@ class AIPS_Background_Processes_Controller {
 		$description = __( 'Reads the links in published posts to build the Link Report. Parses post HTML only; no AI calls.', 'ai-post-scheduler' );
 		$uses_ai     = false;
 
-		$scan = $this->get_link_index_service()->get_backfill_status();
+		$active_jobs = $this->job_repo->get_active_jobs( AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN );
+		$job         = ! empty( $active_jobs ) ? $active_jobs[0] : null;
 
-		if ( ! $scan ) {
+		if ( ! $job ) {
+			$paused = $this->job_repo->query( array(
+				'job_type' => AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			), 1 );
+			$job = ! empty( $paused ) ? $paused[0] : null;
+		}
+
+		if ( $job ) {
+			$status = $job->is_paused() ? 'paused' : 'running';
+
 			return $this->make_snapshot( array(
-				'key'         => $key,
-				'label'       => $label,
-				'description' => $description,
-				'uses_ai'     => $uses_ai,
-				'status'      => self::STATUS_IDLE,
+				'key'           => $key,
+				'label'         => $label,
+				'description'   => $description,
+				'uses_ai'       => $uses_ai,
+				'status'        => $status,
+				'processed'     => $job->get_processed(),
+				'total'         => $job->get_total(),
+				'failed'        => $job->get_failed(),
+				'ai_calls_used' => 0,
+				'started_at'    => $job->get_created_at(),
+				'updated_at'    => $job->get_updated_at(),
+				'next_run_at'   => $job->get_next_run_at(),
+				'run_id'        => $job->get_job_id(),
 			) );
 		}
 
-		$map = array(
-			AIPS_Job_Record::STATUS_PENDING   => 'running',
-			AIPS_Job_Record::STATUS_RUNNING   => 'running',
-			'processing'                      => 'running',
-			AIPS_Link_Index_Service::STATUS_PAUSED    => 'paused',
-			AIPS_Job_Record::STATUS_COMPLETED => 'completed',
-			AIPS_Job_Record::STATUS_FAILED    => 'failed',
-			AIPS_Link_Index_Service::STATUS_CANCELLED => 'cancelled',
-		);
-		$status = isset( $map[ $scan['status'] ] ) ? $map[ $scan['status'] ] : self::STATUS_IDLE;
-
-		if ( in_array( $status, array( 'completed', 'failed', 'cancelled' ), true ) ) {
-			return $this->make_snapshot( array(
-				'key'         => $key,
-				'label'       => $label,
-				'description' => $description,
-				'uses_ai'     => $uses_ai,
-				'status'      => self::STATUS_IDLE,
-				'last_status' => $status,
-				'processed'   => $scan['processed'],
-				'total'       => $scan['total'],
-			) );
-		}
+		$recent   = $this->job_repo->query( array( 'job_type' => AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ), 1 );
+		$last_job = ! empty( $recent ) ? $recent[0] : null;
 
 		return $this->make_snapshot( array(
-			'key'         => $key,
-			'label'       => $label,
-			'description' => $description,
-			'uses_ai'     => $uses_ai,
-			'status'      => $status,
-			'processed'   => $scan['processed'],
-			'total'       => $scan['total'],
+			'key'              => $key,
+			'label'            => $label,
+			'description'      => $description,
+			'uses_ai'          => $uses_ai,
+			'status'           => self::STATUS_IDLE,
+			'processed'        => $last_job ? $last_job->get_processed() : 0,
+			'total'            => $last_job ? $last_job->get_total() : 0,
+			'last_status'      => $last_job ? $last_job->get_status() : '',
+			'last_finished_at' => $last_job ? $last_job->get_finished_at() : 0,
 		) );
 	}
 
@@ -639,48 +622,99 @@ class AIPS_Background_Processes_Controller {
 		$description = __( 'Indexes newly published and updated posts and topics in small slices. Pausing it keeps the queued items for later.', 'ai-post-scheduler' );
 		$uses_ai     = true;
 
-		$indexer = $this->get_content_indexer_service();
-		$queue   = $indexer->get_queue_status();
-		$pending = (int) $queue['pending_count'];
-		$status  = self::STATUS_IDLE;
-		$message = '';
-
-		if ( $indexer->is_queue_paused() ) {
-			$status  = 'paused';
-			$message = __( 'Paused by an administrator.', 'ai-post-scheduler' );
-		} elseif ( $pending > 0 ) {
-			$limiter  = new AIPS_Embeddings_Rate_Limiter();
-			$cooldown = $limiter->get_cooldown_status();
-			$stats    = $limiter->get_usage_stats();
-
-			if ( ! empty( $cooldown['is_paused'] ) ) {
-				$status  = 'cooldown';
-				$message = (string) $cooldown['reason'];
-			} elseif ( ! empty( $stats['is_rate_limited'] ) ) {
-				$status  = 'waiting_quota';
-				$message = __( 'Embeddings quota reached. The queue resumes automatically.', 'ai-post-scheduler' );
-			} else {
-				$status = 'running';
+		if (
+			null !== get_option( AIPS_Content_Indexer_Service::LEGACY_POST_QUEUE_OPTION, null )
+			|| null !== get_option( AIPS_Content_Indexer_Service::LEGACY_TOPIC_QUEUE_OPTION, null )
+			|| null !== get_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION, null )
+		) {
+			$indexer = AIPS_Container::get_instance()->makeIfExists( AIPS_Content_Indexer_Service::class, AIPS_Content_Indexer_Service::class );
+			if ( $indexer instanceof AIPS_Content_Indexer_Service ) {
+				$indexer->maybe_migrate_legacy_queue();
 			}
 		}
 
-		if ( '' === $message && $pending > 0 ) {
-			$message = sprintf(
-				/* translators: %s: number of queued items. */
-				_n( '%s item queued.', '%s items queued.', $pending, 'ai-post-scheduler' ),
-				number_format_i18n( $pending )
-			);
+		$active_jobs = $this->job_repo->get_active_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$job         = ! empty( $active_jobs ) ? $active_jobs[0] : null;
+
+		if ( ! $job ) {
+			$paused = $this->job_repo->query( array(
+				'job_type' => AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			), 1 );
+			$job = ! empty( $paused ) ? $paused[0] : null;
 		}
 
+		if ( $job ) {
+			$status  = $job->is_paused() ? 'paused' : 'running';
+			$message = '';
+			$payload = $job->get_payload();
+			$cursor  = max( 0, $job->get_cursor_id() );
+			$pending = 0;
+
+			if ( isset( $payload['items'] ) && is_array( $payload['items'] ) ) {
+				foreach ( array_slice( array_values( $payload['items'] ), $cursor ) as $item ) {
+					$item_type = ( is_array( $item ) && isset( $item['type'] ) ) ? (string) $item['type'] : 'post';
+					if ( 'cleared' !== $item_type ) {
+						$pending++;
+					}
+				}
+			} else {
+				$pending = max( 0, $job->get_total() - $cursor );
+			}
+
+			if ( 'paused' === $status ) {
+				$message = __( 'Paused by an administrator.', 'ai-post-scheduler' );
+			} else {
+				$limiter  = ( new AIPS_Embeddings_Service() )->get_rate_limiter();
+				$cooldown = $limiter->get_cooldown_status();
+				$stats    = $limiter->get_usage_stats();
+
+				if ( ! empty( $cooldown['is_paused'] ) ) {
+					$status  = 'cooldown';
+					$message = (string) $cooldown['reason'];
+				} elseif ( ! empty( $stats['is_rate_limited'] ) ) {
+					$status  = 'waiting_quota';
+					$message = __( 'Embeddings quota reached. The queue resumes automatically.', 'ai-post-scheduler' );
+				} elseif ( $pending > 0 ) {
+					$message = sprintf(
+						/* translators: %s: number of queued items. */
+						_n( '%s item queued.', '%s items queued.', $pending, 'ai-post-scheduler' ),
+						number_format_i18n( $pending )
+					);
+				}
+			}
+
+			return $this->make_snapshot( array(
+				'key'           => $key,
+				'label'         => $label,
+				'description'   => $description,
+				'uses_ai'       => $uses_ai,
+				'status'        => $status,
+				'processed'     => $job->get_processed(),
+				'total'         => $job->get_total(),
+				'failed'        => $job->get_failed(),
+				'ai_calls_used' => $job->get_processed(),
+				'message'       => $message,
+				'started_at'    => $job->get_created_at(),
+				'updated_at'    => $job->get_updated_at(),
+				'next_run_at'   => $job->get_next_run_at(),
+				'run_id'        => $job->get_job_id(),
+				'can_start'     => false,
+			) );
+		}
+
+		$recent   = $this->job_repo->query( array( 'job_type' => AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE ), 1 );
+		$last_job = ! empty( $recent ) ? $recent[0] : null;
+
 		return $this->make_snapshot( array(
-			'key'         => $key,
-			'label'       => $label,
-			'description' => $description,
-			'uses_ai'     => $uses_ai,
-			'status'      => $status,
-			'total'       => $pending,
-			'message'     => $message,
-			'can_start'   => false,
+			'key'              => $key,
+			'label'            => $label,
+			'description'      => $description,
+			'uses_ai'          => $uses_ai,
+			'status'           => self::STATUS_IDLE,
+			'can_start'        => false,
+			'last_status'      => $last_job ? $last_job->get_status() : '',
+			'last_finished_at' => $last_job ? $last_job->get_finished_at() : 0,
 		) );
 	}
 
@@ -718,7 +752,6 @@ class AIPS_Background_Processes_Controller {
 	/**
 	 * Every process with its label and the `wp_aips_jobs` job types it owns.
 	 *
-	 * The Content Indexer Queue is not job-backed, so its `job_types` is empty.
 	 * Used by the Jobs panel to label job rows ("Part of …") and to build the
 	 * "View jobs" filter for each process row.
 	 *
@@ -732,11 +765,11 @@ class AIPS_Background_Processes_Controller {
 			),
 			'content_indexer_queue'                   => array(
 				'label'     => self::get_inline_process_label( 'content_indexer_queue' ),
-				'job_types' => array(),
+				'job_types' => array( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE ),
 			),
 			'link_index_scan'                         => array(
 				'label'     => self::get_inline_process_label( 'link_index_scan' ),
-				'job_types' => array( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ),
+				'job_types' => array( 'link_index_backfill', AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ),
 			),
 			AIPS_Relationships_Recompute_Service::KEY => array(
 				'label'     => $this->relationships_recompute_service->get_label(),
@@ -749,6 +782,14 @@ class AIPS_Background_Processes_Controller {
 			'bulk_generation'                         => array(
 				'label'     => self::get_inline_process_label( 'bulk_generation' ),
 				'job_types' => self::get_bulk_generation_job_types(),
+			),
+			AIPS_Affiliate_Scan_Process::KEY          => array(
+				'label'     => __( 'Affiliate Links Scan', 'ai-post-scheduler' ),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN ),
+			),
+			AIPS_Affiliate_Url_Replace_Process::KEY   => array(
+				'label'     => __( 'Affiliate URL Replace', 'ai-post-scheduler' ),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE ),
 			),
 		);
 	}
@@ -1005,21 +1046,26 @@ class AIPS_Background_Processes_Controller {
 				return is_wp_error( $result ) ? $result : true;
 
 			case 'content_indexer_queue':
-				// Unpause and schedule the debounced option-backed content indexer queue worker.
-				$indexer = $this->get_content_indexer_service();
-				$queue   = $indexer->get_queue_status();
-
-				if ( (int) $queue['pending_count'] <= 0 ) {
+				$active = $this->job_repo->get_active_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+				if ( ! empty( $active ) ) {
 					return new WP_Error(
-						'aips_bg_nothing_to_do',
-						__( 'There is nothing left to process.', 'ai-post-scheduler' )
+						'aips_bg_already_open',
+						__( 'Content indexer queue is already running.', 'ai-post-scheduler' )
 					);
 				}
 
-				$indexer->set_queue_paused( false );
-				$indexer->schedule_queue_worker( AIPS_DateTime::now()->timestamp() + 1 );
+				$paused = $this->job_repo->query( array(
+					'job_type' => AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+					'status'   => AIPS_Job_Record::STATUS_PAUSED,
+				), 1 );
+				if ( ! empty( $paused ) ) {
+					return $this->job_manager->resume( $paused[0]->get_job_id() );
+				}
 
-				return true;
+				return new WP_Error(
+					'aips_bg_nothing_to_do',
+					__( 'There is nothing left to process.', 'ai-post-scheduler' )
+				);
 
 			case 'bulk_generation':
 				// Bulk generation requires item selection and cannot be started generically here.
@@ -1099,13 +1145,7 @@ class AIPS_Background_Processes_Controller {
 				return $this->get_link_index_service()->pause_backfill();
 
 			case 'content_indexer_queue':
-				$indexer = $this->get_content_indexer_service();
-				$queue   = $indexer->get_queue_status();
-				if ( $indexer->is_queue_paused() || (int) $queue['pending_count'] <= 0 ) {
-					return false;
-				}
-				$indexer->set_queue_paused( true );
-				return true;
+				return $this->pause_active_job_of_type( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
 
 			case 'bulk_generation':
 				$paused = false;
@@ -1144,13 +1184,7 @@ class AIPS_Background_Processes_Controller {
 				return $this->get_link_index_service()->resume_backfill();
 
 			case 'content_indexer_queue':
-				$indexer = $this->get_content_indexer_service();
-				if ( ! $indexer->is_queue_paused() ) {
-					return false;
-				}
-				$indexer->set_queue_paused( false );
-				$indexer->schedule_queue_worker( AIPS_DateTime::now()->timestamp() + 1 );
-				return true;
+				return $this->resume_paused_job_of_type( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
 
 			case 'bulk_generation':
 				$resumed = false;
@@ -1189,13 +1223,7 @@ class AIPS_Background_Processes_Controller {
 				return $this->get_link_index_service()->cancel_backfill();
 
 			case 'content_indexer_queue':
-				$indexer = $this->get_content_indexer_service();
-				$queue   = $indexer->get_queue_status();
-				if ( (int) $queue['pending_count'] <= 0 && ! $indexer->is_queue_paused() ) {
-					return false;
-				}
-				$indexer->clear_queue();
-				return true;
+				return $this->cancel_open_job_of_type( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
 
 			case 'bulk_generation':
 				$cancelled = false;
@@ -1336,28 +1364,14 @@ class AIPS_Background_Processes_Controller {
 		set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
 
 		$active_jobs  = $this->job_manager ? $this->job_manager->get_active_jobs() : array();
-		$active_ids   = array();
-		$job_payloads = array_map( function ( $job ) use ( &$active_ids ) {
-			$active_ids[ $job->get_job_id() ] = true;
+		$job_payloads = array_map( function ( $job ) {
 			return $job->to_array();
 		}, $active_jobs );
-
-		$extra_active = 0;
-		foreach ( self::filter_active( $snapshots ) as $snap ) {
-			if ( 'content_indexer_queue' === $snap['key'] ) {
-				$extra_active++;
-			} elseif ( 'link_index_scan' === $snap['key'] ) {
-				$scan = $this->get_link_index_service()->get_backfill_status();
-				if ( $scan && empty( $active_ids[ $scan['job_id'] ] ) ) {
-					$extra_active++;
-				}
-			}
-		}
 
 		return array(
 			'processes'    => $snapshots,
 			'jobs'         => $job_payloads,
-			'active_count' => count( $active_jobs ) + $extra_active,
+			'active_count' => count( $active_jobs ),
 			'server_time'  => time(),
 		);
 	}
@@ -1391,7 +1405,8 @@ class AIPS_Background_Processes_Controller {
 		$non_ai_types = array(
 			AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
 			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
-			AIPS_Link_Index_Service::BACKFILL_JOB_TYPE,
+			AIPS_Job_Registry::TYPE_AUTOLINK_RUN,
+			'link_index_backfill',
 			AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH,
 			AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
 			AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,

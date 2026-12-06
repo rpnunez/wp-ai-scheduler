@@ -2368,17 +2368,11 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
-	 * Queue a migrated job on the unified tick hook.
-	 *
-	 * @param string $job_id
-	 * @return void
-	 */
-	/**
 	 * Copy one in-flight legacy auto-link run onto wp_aips_jobs as an autolink_run job.
 	 *
 	 * The run's current-state option references the job by ID, so the ID is
-	 * kept. No aips_job_tick is scheduled: the run advances on
-	 * AIPS_Autolink_Run_Service::TICK_HOOK, which the service re-queues itself.
+	 * kept. Active runs migrate as `pending` with `max_retries = 3` and are
+	 * scheduled onto `aips_job_tick`; paused runs remain `paused` unscheduled.
 	 *
 	 * @param string $jobs_table Prefixed jobs table.
 	 * @param object $row        Legacy aips_bulk_batch_jobs row.
@@ -2394,10 +2388,11 @@ class AIPS_DB_Migrations {
 			return true;
 		}
 
-		$items   = json_decode( (string) $row->items_json, true );
-		$options = json_decode( (string) $row->options_json, true );
-		$items   = is_array( $items ) ? array_values( $items ) : array();
-		$status  = ( 'paused' === $row->status ) ? AIPS_Job_Record::STATUS_PAUSED : AIPS_Job_Record::STATUS_RUNNING;
+		$items     = json_decode( (string) $row->items_json, true );
+		$options   = json_decode( (string) $row->options_json, true );
+		$items     = is_array( $items ) ? array_values( $items ) : array();
+		$is_paused = ( 'paused' === $row->status );
+		$status    = $is_paused ? AIPS_Job_Record::STATUS_PAUSED : AIPS_Job_Record::STATUS_PENDING;
 
 		$replaced = $wpdb->replace(
 			$jobs_table,
@@ -2416,7 +2411,7 @@ class AIPS_DB_Migrations {
 						'scope' => ( is_array( $options ) && isset( $options['scope'] ) ) ? (string) $options['scope'] : AIPS_Autolink_Run_Service::SCOPE_ORPHANS,
 					)
 				),
-				'max_retries'  => 0,
+				'max_retries'  => 3,
 				'created_at'   => (int) $row->created_at,
 				'updated_at'   => (int) $row->updated_at,
 			)
@@ -2425,6 +2420,10 @@ class AIPS_DB_Migrations {
 		if ( false === $replaced ) {
 			$this->logger->log( sprintf( 'migrate_to_3_8_0: failed to copy auto-link run %s', $job_id ), 'error' );
 			return false;
+		}
+
+		if ( ! $is_paused ) {
+			$this->schedule_migrated_job( $job_id );
 		}
 
 		return true;

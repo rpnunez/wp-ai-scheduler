@@ -38,15 +38,35 @@ class AIPS_System_Totals_Repository {
 	private $prefix;
 
 	/**
-	 * @var AIPS_Job_Repository|null Lazily resolved job repository.
+	 * @var AIPS_Job_Repository|null
 	 */
-	private $job_repository = null;
+	private $job_repository;
 
-	public function __construct() {
+	/**
+	 * @param AIPS_Job_Repository|null $job_repository Optional job repository override.
+	 */
+	public function __construct(?AIPS_Job_Repository $job_repository = null) {
 		global $wpdb;
 
-		$this->wpdb   = $wpdb;
-		$this->prefix = $wpdb->prefix . 'aips_';
+		$this->wpdb           = $wpdb;
+		$this->prefix         = $wpdb->prefix . 'aips_';
+		$this->job_repository = $job_repository;
+	}
+
+	/**
+	 * Lazy-resolve the job repository when none was injected.
+	 *
+	 * @return AIPS_Job_Repository
+	 */
+	private function get_job_repository(): AIPS_Job_Repository {
+		if (null === $this->job_repository) {
+			$container = class_exists('AIPS_Container') ? AIPS_Container::get_instance() : null;
+			$this->job_repository = ($container && $container->has(AIPS_Job_Repository::class))
+				? $container->make(AIPS_Job_Repository::class)
+				: new AIPS_Job_Repository($this->wpdb);
+		}
+
+		return $this->job_repository;
 	}
 
 	/**
@@ -242,26 +262,13 @@ class AIPS_System_Totals_Repository {
 	 * @return array{total:int, processed:int}
 	 */
 	private function get_bulk_job_totals() {
-		$types = array( 'bulk_post_generation', 'bulk_post_publish', 'bulk_batch_slice' );
-
-		return $this->get_job_repository()->get_totals( $types );
-	}
-
-	/**
-	 * Lazily resolve the job repository that owns all wp_aips_jobs SQL.
-	 *
-	 * @return AIPS_Job_Repository
-	 */
-	private function get_job_repository() {
-		if ( null === $this->job_repository ) {
-			$container = class_exists( 'AIPS_Container' ) ? AIPS_Container::get_instance() : null;
-
-			$this->job_repository = ( $container && $container->has( AIPS_Job_Repository::class ) )
-				? $container->make( AIPS_Job_Repository::class )
-				: new AIPS_Job_Repository( $this->wpdb );
-		}
-
-		return $this->job_repository;
+		return $this->get_job_repository()->get_totals(
+			array(
+				AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+				AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH,
+				AIPS_Job_Registry::TYPE_BULK_BATCH_SLICE,
+			)
+		);
 	}
 
 	/**

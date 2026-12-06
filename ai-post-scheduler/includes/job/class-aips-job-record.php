@@ -47,6 +47,9 @@ class AIPS_Job_Record {
 	/** @var array */
 	private $payload;
 
+	/** @var string */
+	private $payload_json;
+
 	/** @var array */
 	private $result;
 
@@ -101,10 +104,12 @@ class AIPS_Job_Record {
 
 		$payload_raw = isset( $data['payload_json'] ) ? $data['payload_json'] : ( isset( $data['payload'] ) ? $data['payload'] : array() );
 		if ( is_string( $payload_raw ) ) {
-			$decoded       = json_decode( $payload_raw, true );
-			$this->payload = is_array( $decoded ) ? $decoded : array();
+			$decoded            = json_decode( $payload_raw, true );
+			$this->payload      = is_array( $decoded ) ? $decoded : array();
+			$this->payload_json = $payload_raw;
 		} else {
-			$this->payload = is_array( $payload_raw ) ? $payload_raw : array();
+			$this->payload      = is_array( $payload_raw ) ? $payload_raw : array();
+			$this->payload_json = (string) wp_json_encode( $this->payload );
 		}
 
 		$result_raw = isset( $data['result_json'] ) ? $data['result_json'] : ( isset( $data['result'] ) ? $data['result'] : array() );
@@ -159,6 +164,15 @@ class AIPS_Job_Record {
 
 	public function get_payload(): array {
 		return $this->payload;
+	}
+
+	/**
+	 * Raw JSON payload string as stored in the database row.
+	 *
+	 * @return string
+	 */
+	public function get_payload_json(): string {
+		return $this->payload_json;
 	}
 
 	public function get_result(): array {

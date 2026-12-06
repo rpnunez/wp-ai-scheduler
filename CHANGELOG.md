@@ -26,6 +26,9 @@
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
 ### Added
+- **Retire Tier-B background tick hooks onto `AIPS_Job_Manager` (issue #2396):**
+  - Migrated `AIPS_Link_Index_Service` (`link_index_scan`), `AIPS_Autolink_Run_Service` (`autolink_run`), and `AIPS_Content_Indexer_Service` (`content_indexer_queue`) onto `AIPS_Job_Manager` slice handlers and moved legacy hooks (`aips_link_index_scan_tick`, `aips_autolink_run_tick`, `aips_process_pending_indexer_queue`) to `AIPS_Cron_Registry::get_legacy_hooks()`.
+  - Added optimistic compare-and-swap payload/cancel helpers (`AIPS_Job_Repository::compare_and_swap_payload()` and `compare_and_cancel()`), clear-epoch guards preventing mid-slice `clear_index()` resurrections, and lazy migration of legacy option-backed indexer queues (`aips_pending_index_queue`, `aips_pending_topic_index_queue`, `aips_indexer_queue_paused`).
 - **Background Jobs panel (issue #2455):**
   - Diagnostics → Background Processes now lists every background job (`wp_aips_jobs`) in one **Jobs** panel below the Processes table, replacing the two duplicate static "Recent runs" and "Background Jobs (Unified Infrastructure)" tables.
   - Status pills with counts (All, Open, Running, Pending, Paused, Failed, Completed, Stopped), job type and group filters, search by job ID prefix or error text, and pagination. Filters are kept in the URL.
