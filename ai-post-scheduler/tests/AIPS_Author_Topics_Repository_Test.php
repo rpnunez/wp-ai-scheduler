@@ -160,4 +160,54 @@ class AIPS_Author_Topics_Repository_Test extends WP_UnitTestCase {
 
 		$wpdb->delete( $table, array( 'id' => $inserted_id ), array( '%d' ) );
 	}
+
+	public function test_record_generation_failure_caps_attempts_and_sinks_failing_topics() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_author_topics';
+
+		$wpdb->insert(
+			$table,
+			array(
+				'author_id'   => $this->author_id,
+				'topic_title' => 'Failing Older Topic',
+				'status'      => 'approved',
+			),
+			array( '%d', '%s', '%s' )
+		);
+		$failing_id = (int) $wpdb->insert_id;
+
+		$wpdb->insert(
+			$table,
+			array(
+				'author_id'   => $this->author_id,
+				'topic_title' => 'Healthy Newer Topic',
+				'status'      => 'approved',
+			),
+			array( '%d', '%s', '%s' )
+		);
+		$healthy_id = (int) $wpdb->insert_id;
+
+		// 1st failure: attempts becomes 1, still approved, sinks behind healthy topic (attempts=0).
+		$attempts = $this->repository->record_generation_failure( $failing_id, 'Policy error', 3 );
+		$this->assertSame( 1, $attempts );
+
+		$next = $this->repository->get_approved_for_generation( $this->author_id, 1 );
+		$this->assertCount( 1, $next );
+		$this->assertSame( $healthy_id, (int) $next[0]->id, 'Lower-attempt newer topic must be picked before higher-attempt older topic.' );
+
+		// 2nd and 3rd failures: transitions to needs_attention and is excluded from queue.
+		$this->repository->record_generation_failure( $failing_id, 'Policy error 2', 3 );
+		$attempts = $this->repository->record_generation_failure( $failing_id, 'Policy error 3', 3 );
+		$this->assertSame( 3, $attempts );
+
+		$row = $this->repository->get_by_id( $failing_id );
+		$this->assertSame( 'needs_attention', $row->status );
+
+		$remaining = $this->repository->get_approved_for_generation( $this->author_id, 10 );
+		$remaining_ids = array_map( function ( $r ) { return (int) $r->id; }, $remaining );
+		$this->assertNotContains( $failing_id, $remaining_ids, 'Exhausted topic must not be returned by get_approved_for_generation().' );
+
+		$wpdb->delete( $table, array( 'id' => $failing_id ), array( '%d' ) );
+		$wpdb->delete( $table, array( 'id' => $healthy_id ), array( '%d' ) );
+	}
 }

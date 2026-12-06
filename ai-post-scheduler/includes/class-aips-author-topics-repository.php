@@ -628,6 +628,57 @@ class AIPS_Author_Topics_Repository {
 	}
 
 	/**
+	 * Record a non-systemic generation failure on an author topic.
+	 *
+	 * Increments `attempts`, records `last_error`, releases `claimed_at`, and
+	 * transitions `status` to $terminal_status once `attempts >= $max_attempts`.
+	 *
+	 * @param int    $topic_id        Topic ID.
+	 * @param string $error_message   Failure message.
+	 * @param int    $max_attempts    Maximum attempts before marking terminal. Default 3.
+	 * @param string $terminal_status Terminal status ('needs_attention' or 'failed').
+	 * @return int New attempt count.
+	 */
+	public function record_generation_failure( int $topic_id, string $error_message, int $max_attempts = 3, string $terminal_status = 'needs_attention' ): int {
+		$topic_id        = absint( $topic_id );
+		$max_attempts    = max( 1, $max_attempts );
+		$terminal_status = (string) apply_filters( 'aips_author_topic_terminal_status', $terminal_status, $topic_id );
+
+		$this->wpdb->query( $this->wpdb->prepare(
+			"UPDATE {$this->table_name}
+			SET attempts = attempts + 1,
+				last_error = %s,
+				claimed_at = 0
+			WHERE id = %d",
+			$error_message,
+			$topic_id
+		) );
+
+		$attempts = (int) $this->wpdb->get_var( $this->wpdb->prepare(
+			"SELECT attempts FROM {$this->table_name} WHERE id = %d",
+			$topic_id
+		) );
+
+		if ( $attempts >= $max_attempts ) {
+			$this->wpdb->update(
+				$this->table_name,
+				array( 'status' => sanitize_key( $terminal_status ) ),
+				array( 'id' => $topic_id ),
+				array( '%s' ),
+				array( '%d' )
+			);
+		}
+
+		$this->invalidate_cache_domain(
+			'author_topic',
+			$this->author_topic_context_by_id( $topic_id ),
+			'author_topic_generation_failed'
+		);
+
+		return $attempts;
+	}
+
+	/**
 	 * Get approved topics for an author (for post generation).
 	 *
 	 * @param int $author_id Author ID.
@@ -638,6 +689,7 @@ class AIPS_Author_Topics_Repository {
 	public function get_approved_for_generation($author_id, $limit = 1, $after_id = 0) {
 		$logs_table    = $this->wpdb->prefix . 'aips_author_topic_logs';
 		$claim_timeout = (int) apply_filters( 'aips_topic_claim_timeout_seconds', 900, null );
+		$max_attempts  = max( 1, (int) apply_filters( 'aips_author_topic_max_attempts', 3 ) );
 		$now           = AIPS_DateTime::now()->timestamp();
 		$cutoff        = $now - max( 60, $claim_timeout );
 
@@ -648,7 +700,7 @@ class AIPS_Author_Topics_Repository {
 				'limit'     => (int) $limit,
 				'after_id'  => (int) $after_id,
 			),
-			function() use ( $author_id, $limit, $after_id, $logs_table, $cutoff ) {
+			function() use ( $author_id, $limit, $after_id, $logs_table, $cutoff, $max_attempts ) {
 				if ($after_id > 0) {
 					return $this->wpdb->get_results($this->wpdb->prepare(
 						"SELECT t.* FROM {$this->table_name} t
@@ -658,12 +710,14 @@ class AIPS_Author_Topics_Repository {
 							AND l.post_id IS NOT NULL
 						WHERE t.author_id = %d
 						AND t.status = 'approved'
+						AND t.attempts < %d
 						AND l.id IS NULL
 						AND (t.claimed_at = 0 OR t.claimed_at < %d)
 						AND t.id > %d
-						ORDER BY t.id ASC
+						ORDER BY t.attempts ASC, t.id ASC
 						LIMIT %d",
 						$author_id,
+						$max_attempts,
 						$cutoff,
 						$after_id,
 						$limit
@@ -678,11 +732,13 @@ class AIPS_Author_Topics_Repository {
 						AND l.post_id IS NOT NULL
 					WHERE t.author_id = %d
 					AND t.status = 'approved'
+					AND t.attempts < %d
 					AND l.id IS NULL
 					AND (t.claimed_at = 0 OR t.claimed_at < %d)
-					ORDER BY t.id ASC
+					ORDER BY t.attempts ASC, t.id ASC
 					LIMIT %d",
 					$author_id,
+					$max_attempts,
 					$cutoff,
 					$limit
 				));
