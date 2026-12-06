@@ -189,4 +189,31 @@ class Test_AIPS_Schedule_Timing_Drift extends WP_UnitTestCase {
 		$author = $repo->get_by_id( $author_id );
 		$this->assertEquals( $now_ts + 120, (int) $author->post_generation_last_run );
 	}
+
+	public function test_get_missed_occurrences_hourly_weekly_monthly_dst_and_cap() {
+		$calc = new AIPS_Interval_Calculator();
+
+		// Hourly: 3 slots in [10:00, 13:00).
+		$start = strtotime( '2026-12-06 10:00:00 UTC' );
+		$end   = strtotime( '2026-12-06 13:00:00 UTC' );
+		$slots = $calc->get_missed_occurrences( 'hourly', $start, $end, 100 );
+		$this->assertCount( 3, $slots );
+		$this->assertSame( array( $start, $start + 3600, $start + 7200 ), $slots );
+
+		// Cap enforcement.
+		$capped = $calc->get_missed_occurrences( 'hourly', $start, $end + 10 * 3600, 2 );
+		$this->assertCount( 2, $capped );
+
+		// Weekly: 3 weeks.
+		$w_start = strtotime( '2026-11-01 09:00:00 UTC' );
+		$w_end   = strtotime( '2026-11-22 09:00:00 UTC' );
+		$w_slots = $calc->get_missed_occurrences( 'weekly', $w_start, $w_end, 100 );
+		$this->assertCount( 3, $w_slots );
+
+		// Monthly across DST boundary.
+		$m_start = strtotime( '2026-02-01 12:00:00 UTC' );
+		$m_end   = strtotime( '2026-05-01 12:00:00 UTC' );
+		$m_slots = $calc->get_missed_occurrences( 'monthly', $m_start, $m_end, 100 );
+		$this->assertCount( 3, $m_slots );
+	}
 }

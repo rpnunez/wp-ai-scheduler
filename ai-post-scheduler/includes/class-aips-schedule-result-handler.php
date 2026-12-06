@@ -182,6 +182,13 @@ class AIPS_Schedule_Result_Handler {
 			$this->repository->update_last_run($schedule->schedule_id, $now);
 			if ($is_success && !empty($result)) {
 				$this->repository->update_last_success_run($schedule->schedule_id, $now);
+			} elseif (!$is_success && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+				$slot_time = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
+					? (int) $schedule->slot_time
+					: $now;
+				$remaining = isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1;
+				$missed_repo = new AIPS_Schedule_Missed_Runs_Repository();
+				$missed_repo->record_missed_slot((int) $schedule->schedule_id, $slot_time, 'failed_run', $remaining);
 			}
 		}
 	}

@@ -352,6 +352,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.8.5', '<' ) && ! $this->migrate_to_3_8_5() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Missed runs ledger migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -2030,6 +2036,18 @@ class AIPS_DB_Migrations {
 			}
 		}
 
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.5.
+	 *
+	 * Installs the `aips_schedule_missed_runs` ledger table.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_5(): bool {
+		$this->db_manager->install_tables();
 		return true;
 	}
 

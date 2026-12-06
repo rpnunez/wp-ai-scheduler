@@ -86,6 +86,11 @@ class AIPS_Schedule_Generation_Service {
 	private $post_generation_limiter;
 
 	/**
+	 * @var AIPS_Schedule_Missed_Runs_Repository|null Lazy-loaded missed-runs repository.
+	 */
+	private $missed_runs_repository;
+
+	/**
 	 * Legacy single cron event hook (for backward compatibility).
 	 */
 	const QUEUED_DUE_SCHEDULE_HOOK = 'aips_process_single_due_schedule';
@@ -216,6 +221,28 @@ class AIPS_Schedule_Generation_Service {
 	 */
 	public function set_post_generation_limiter( AIPS_Post_Generation_Limiter $limiter ) {
 		$this->post_generation_limiter = $limiter;
+	}
+
+	/**
+	 * Set missed-runs repository (useful for testing or late injection).
+	 *
+	 * @param AIPS_Schedule_Missed_Runs_Repository $repository
+	 */
+	public function set_missed_runs_repository( AIPS_Schedule_Missed_Runs_Repository $repository ) {
+		$this->missed_runs_repository = $repository;
+	}
+
+	/**
+	 * Get missed-runs repository.
+	 *
+	 * @return AIPS_Schedule_Missed_Runs_Repository
+	 */
+	private function get_missed_runs_repository(): AIPS_Schedule_Missed_Runs_Repository {
+		if ( null === $this->missed_runs_repository ) {
+			$this->missed_runs_repository = new AIPS_Schedule_Missed_Runs_Repository();
+		}
+
+		return $this->missed_runs_repository;
 	}
 
 	/**
@@ -610,6 +637,18 @@ class AIPS_Schedule_Generation_Service {
 				'correlation_id' => $corr_id,
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
 			) );
+			$remaining_qty = max( 1, $total_quantity - $total_completed );
+			$slot_time     = isset( $current_run_state['slot_time'] ) && (int) $current_run_state['slot_time'] > 0
+				? (int) $current_run_state['slot_time']
+				: $dispatched_at;
+			$all_post_ids  = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
+			$this->get_missed_runs_repository()->record_missed_slot(
+				$schedule_id,
+				$slot_time,
+				'failed_batch_slice',
+				$remaining_qty,
+				$all_post_ids
+			);
 			$this->result_handler->handle_post_execution_cleanup( $schedule_obj, $errors[0] );
 			return $errors[0];
 		}
@@ -997,6 +1036,16 @@ class AIPS_Schedule_Generation_Service {
 				);
 
 				$schedule->claimed_next_run = (int) $new_next_run;
+				$schedule->slot_time        = (int) $original_next_run;
+
+				$is_yielded_resume = isset( $run_state['status'] ) && self::RUN_STATE_YIELDED === $run_state['status'];
+				if ( ! $is_yielded_resume && 'once' !== $schedule->frequency && (int) $original_next_run > 0 ) {
+					$expected_next = (int) $this->interval_calculator->calculate_next_timestamp( $schedule->frequency, (int) $original_next_run );
+					if ( $expected_next > (int) $original_next_run && (int) $new_next_run > $expected_next ) {
+						$this->record_cron_gap_slots( $schedule, $expected_next, (int) $new_next_run );
+					}
+				}
+
 				$execution_result = $this->execute_schedule_logic( $schedule, false, null, true, (int) $original_next_run );
 			},
 			'schedule_execution',
@@ -1032,9 +1081,14 @@ class AIPS_Schedule_Generation_Service {
 	 * @return array
 	 */
 	private function build_schedule_trigger_context( $schedule ): array {
+		$schedule_id = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : null;
+		$slot_time   = isset( $schedule->slot_time ) ? (int) $schedule->slot_time : 0;
+
 		return array(
 			'source'         => 'schedule',
-			'schedule_id'    => isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : null,
+			'schedule_id'    => $schedule_id,
+			'slot_time'      => $slot_time,
+			'schedule_slot'  => ( $schedule_id && $slot_time > 0 ) ? sprintf( '%d:%d:0', $schedule_id, $slot_time ) : '',
 			'template_id'    => isset( $schedule->template_id ) ? (int) $schedule->template_id : null,
 			'trigger_name'   => 'cron_scheduler',
 			'correlation_id' => (string) AIPS_Correlation_ID::get(),
@@ -1361,10 +1415,15 @@ class AIPS_Schedule_Generation_Service {
 			return null;
 		}
 
+		$slot_time = isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0
+			? (int) $schedule->slot_time
+			: $now;
+
 		$this->repository->update_run_state( $schedule->schedule_id, array(
 			'status'         => 'batch_queued',
 			'completed'      => 0,
 			'total'          => $post_quantity,
+			'slot_time'      => $slot_time,
 			'dispatched_at'  => $now,
 			'correlation_id' => $correlation_id,
 			'timestamp'      => AIPS_DateTime::now()->toIso8601(),
@@ -1486,6 +1545,12 @@ class AIPS_Schedule_Generation_Service {
 				}
 			}
 
+			if ( ! $is_manual && isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0 && method_exists( $context, 'set_trigger_context' ) ) {
+				$trigger_ctx                  = method_exists( $context, 'get_trigger_context' ) ? (array) $context->get_trigger_context() : array();
+				$trigger_ctx['schedule_slot'] = sprintf( '%d:%d:%d', $schedule_id, (int) $schedule->slot_time, $i );
+				$context->set_trigger_context( $trigger_ctx );
+			}
+
 			$result = $this->generator->generate_post( $context );
 
 			if ( is_wp_error( $result ) ) {
@@ -1546,5 +1611,102 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		return array( $overall_result, $batch_finished );
+	}
+
+	/**
+	 * Record intermediate schedule slots skipped during a cron gap.
+	 *
+	 * @param object $schedule      Schedule object.
+	 * @param int    $from_slot     First skipped occurrence timestamp.
+	 * @param int    $to_next_run   Exclusive upper bound (new claimed next_run).
+	 * @return int Number of slots recorded.
+	 */
+	private function record_cron_gap_slots( $schedule, int $from_slot, int $to_next_run ): int {
+		$cap          = max( 1, (int) apply_filters( 'aips_missed_runs_gap_cap', 100 ) );
+		$missed_slots = $this->interval_calculator->get_missed_occurrences(
+			(string) $schedule->frequency,
+			$from_slot,
+			$to_next_run,
+			$cap
+		);
+
+		if ( empty( $missed_slots ) ) {
+			return 0;
+		}
+
+		$schedule_id = (int) $schedule->schedule_id;
+		$quantity    = $this->resolve_post_quantity( $schedule );
+		$missed_repo = $this->get_missed_runs_repository();
+		$recorded    = 0;
+
+		foreach ( $missed_slots as $slot_time ) {
+			if ( $missed_repo->record_missed_slot( $schedule_id, (int) $slot_time, 'cron_gap', $quantity ) ) {
+				$recorded++;
+			}
+		}
+
+		return $recorded;
+	}
+
+	/**
+	 * Hourly safety sweep: compare expected occurrences since last_success_run
+	 * against existing ledger rows and generated posts, queuing missing slots
+	 * without generating any posts.
+	 *
+	 * @return int Number of missed slots queued.
+	 */
+	public function run_missed_runs_sweep(): int {
+		$active_schedules = $this->repository->get_active_schedules();
+		if ( empty( $active_schedules ) ) {
+			return 0;
+		}
+
+		$now          = AIPS_DateTime::now()->timestamp();
+		$cap          = max( 1, (int) apply_filters( 'aips_missed_runs_sweep_cap', 50 ) );
+		$missed_repo  = $this->get_missed_runs_repository();
+		$post_manager = new AIPS_Post_Manager();
+		$queued       = 0;
+
+		foreach ( $active_schedules as $schedule ) {
+			if ( empty( $schedule->frequency ) || 'once' === $schedule->frequency ) {
+				continue;
+			}
+
+			$last_success = isset( $schedule->last_success_run ) ? (int) $schedule->last_success_run : 0;
+			$next_run     = isset( $schedule->next_run ) ? (int) $schedule->next_run : 0;
+			if ( $last_success <= 0 ) {
+				continue;
+			}
+
+			$from_slot = (int) $this->interval_calculator->calculate_next_timestamp( (string) $schedule->frequency, $last_success );
+			$to_bound  = $next_run > 0 ? min( $now, $next_run ) : $now;
+			if ( $from_slot <= 0 || $from_slot >= $to_bound ) {
+				continue;
+			}
+
+			$expected_slots = $this->interval_calculator->get_missed_occurrences(
+				(string) $schedule->frequency,
+				$from_slot,
+				$to_bound,
+				$cap
+			);
+
+			$schedule_id = (int) $schedule->id;
+			$quantity    = $this->resolve_post_quantity( $schedule );
+
+			foreach ( $expected_slots as $slot_time ) {
+				if ( $missed_repo->has_slot( $schedule_id, (int) $slot_time ) ) {
+					continue;
+				}
+				if ( $post_manager->has_post_for_slot( sprintf( '%d:%d:0', $schedule_id, (int) $slot_time ) ) ) {
+					continue;
+				}
+				if ( $missed_repo->record_missed_slot( $schedule_id, (int) $slot_time, 'safety_sweep', $quantity ) ) {
+					$queued++;
+				}
+			}
+		}
+
+		return $queued;
 	}
 }
