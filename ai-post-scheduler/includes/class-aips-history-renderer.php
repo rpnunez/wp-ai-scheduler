@@ -8,39 +8,34 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_History_Renderer {
 
-	private const TIMELINE_MAX_ITEMS = 25;
+	private const TIMELINE_MAX_ITEMS = 30;
 
 	/**
+	 * Echo the pagination partial.
+	 *
 	 * @param object $history History query result.
 	 * @param string $status_filter Active status filter.
 	 * @param string $search_query Active search query.
-	 * @return string
-	 */    public function render_pagination_html($history, $status_filter = '', $search_query = '') {
+	 * @return void
+	 */
+    public function render_pagination_html($history, $status_filter = '', $search_query = '') {
         include AIPS_PLUGIN_DIR . 'templates/partials/history-pagination.php';
     }
-    
-    /**
-     * Sanitize a CSV cell value to prevent formula injection.
-     * 
-     * Prevents CSV injection by prefixing cells that start with special characters
-     * that could be interpreted as formulas (=, +, -, @, tab, carriage return).
-     * 
-     * @param string $value The value to sanitize.
-     * @return string The sanitized value.
-     */
 
     /**
-     * Render timeline html.
+     * Render the timeline partial for the most recent items.
      *
-     * @param mixed $items Parameter.
-     * @return mixed
+     * @param array $items Prepared history item objects.
+     * @return string Timeline HTML.
      */
     public function render_timeline_html(array $items) {
         $timeline_items = array_slice($items, 0, self::TIMELINE_MAX_ITEMS);
         $now_timestamp = current_time('timestamp', true);
         $history_handler = $this;
 
+        ob_start();
         include AIPS_PLUGIN_DIR . 'templates/partials/history-timeline.php';
+        return (string) ob_get_clean();
     }
 
     /**
@@ -104,13 +99,13 @@ class AIPS_History_Renderer {
                 ? AIPS_DateTime::fromTimestampOrNull( absint( $created_at ) )
                 : AIPS_DateTime::fromMysqlOrNull( (string) $created_at );
 
-            if ( ! ( $date_time instanceof AIPS_DateTime ) ) {
+            if ( $date_time instanceof AIPS_DateTime ) {
+                $item->formatted_date = $date_time->toDisplay( $format );
+                $item->relative_date  = AIPS_DateTime::formatRelativeOrAbsolute( $created_at );
+            } else {
                 $item->formatted_date = '';
-                continue;
+                $item->relative_date  = AIPS_DateTime::formatRelativeOrAbsolute( 0 );
             }
-
-            $item->formatted_date = $date_time->toDisplay( $format );
-            $item->relative_date = AIPS_DateTime::formatRelativeOrAbsolute($created_at);
             $item->duration_label = isset($item->duration_seconds) && $item->duration_seconds !== null
                 ? $this->format_history_duration_label((int) $item->duration_seconds)
                 : '';
@@ -281,23 +276,24 @@ class AIPS_History_Renderer {
     }
 
 	/**
-	 * Format a duration in seconds into a compact human-readable label.
+	 * Format a duration in seconds, matching the History modal's label.
 	 *
-	 * @param int|float|null $duration_seconds Duration in seconds.
+	 * @param int|null $duration_seconds Duration in seconds.
 	 * @return string
 	 */
 	private function format_history_duration_label($duration_seconds) {
-		if (null === $duration_seconds || '' === $duration_seconds) {
+		if ($duration_seconds === null) {
 			return '';
 		}
-		$seconds = (int) round((float) $duration_seconds);
-		if ($seconds < 60) {
-			return sprintf(_n('%d second', '%d seconds', $seconds, 'ai-post-scheduler'), $seconds);
+
+		if ($duration_seconds < 60) {
+			return sprintf(__('%d seconds', 'ai-post-scheduler'), $duration_seconds);
 		}
-		$minutes = (int) floor($seconds / 60);
-		$rem     = $seconds % 60;
-		return $rem > 0
-			? sprintf(__('%1$dm %2$ds', 'ai-post-scheduler'), $minutes, $rem)
-			: sprintf(_n('%d minute', '%d minutes', $minutes, 'ai-post-scheduler'), $minutes);
+
+		return sprintf(
+			__('%d min %d sec', 'ai-post-scheduler'),
+			intdiv((int) $duration_seconds, 60),
+			((int) $duration_seconds) % 60
+		);
 	}
 }

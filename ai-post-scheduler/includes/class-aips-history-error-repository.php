@@ -36,7 +36,8 @@ class AIPS_History_Error_Repository {
 	 *
 	 * @param array $args Filter and pagination arguments.
 	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
-	 */	public function get_ai_errors($args = array()) {
+	 */
+	public function get_ai_errors($args = array()) {
 		$defaults = array(
 			'date_from'   => 0,
 			'date_to'     => 0,
@@ -579,11 +580,5 @@ class AIPS_History_Error_Repository {
 
 		return '';
 	}
-
-    /**
-     * Return the repository cache group for history reads.
-     *
-     * @return string
-     */
 }
 

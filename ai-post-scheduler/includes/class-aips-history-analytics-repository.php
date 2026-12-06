@@ -37,26 +37,40 @@ class AIPS_History_Analytics_Repository {
 	/**
 	 * Build a SQL condition matching stalled processing rows.
 	 *
+	 * Mirrors AIPS_History_Repository::stalled_condition(): last activity is the
+	 * newest log timestamp (or created_at), compared against each in-progress
+	 * creation method's threshold.
+	 *
 	 * @param string $alias Table alias.
-	 * @return string
+	 * @return array{0:string,1:array} Tuple of [sql, args].
 	 */
 	private function stalled_condition($alias = 'h') {
-		$prefix = $alias ? "{$alias}." : '';
-		$standard_cutoff = gmdate('Y-m-d H:i:s', time() - AIPS_History_Repository::stalled_threshold_seconds());
-		$chain_cutoff    = gmdate('Y-m-d H:i:s', time() - AIPS_History_Repository::stalled_threshold_seconds('chain'));
-		$chain_patterns  = AIPS_History_Repository::chain_method_patterns();
-		$chain_likes     = array();
-		foreach ($chain_patterns as $pattern) {
-			$chain_likes[] = $this->wpdb->prepare("{$prefix}creation_method LIKE %s", $pattern);
-		}
-		$is_chain = !empty($chain_likes) ? '(' . implode(' OR ', $chain_likes) . ')' : '0=1';
+		$prefix        = $alias ? "{$alias}." : '';
+		$now           = AIPS_DateTime::now()->timestamp();
+		$last_activity = "GREATEST({$prefix}created_at, COALESCE((SELECT MAX(sl.timestamp) FROM {$this->table_name_log} sl WHERE sl.history_id = {$prefix}id), 0))";
 
-		return "({$prefix}status = 'processing' AND (
-			({$is_chain} AND COALESCE({$prefix}last_activity, {$prefix}created_at) < '" . esc_sql($chain_cutoff) . "')
-			OR
-			(NOT {$is_chain} AND COALESCE({$prefix}last_activity, {$prefix}created_at) < '" . esc_sql($standard_cutoff) . "')
-		))";
+		$methods = $this->wpdb->get_col("SELECT DISTINCT COALESCE(creation_method, '') FROM {$this->table_name} WHERE status = 'processing'");
+
+		$cases = '';
+		$args  = array();
+		foreach ((array) $methods as $method) {
+			if ($method === '') {
+				continue;
+			}
+			$cases .= ' WHEN %s THEN %d';
+			$args[] = (string) $method;
+			$args[] = $now - AIPS_History_Repository::stalled_threshold_seconds($method);
+		}
+		$args[] = $now - AIPS_History_Repository::stalled_threshold_seconds('');
+
+		// A CASE without any WHEN is a SQL syntax error.
+		$threshold = $cases === ''
+			? '%d'
+			: "CASE COALESCE({$prefix}creation_method, ''){$cases} ELSE %d END";
+
+		return array("({$prefix}status = 'processing' AND {$last_activity} < {$threshold})", $args);
 	}
+
     /**
      * Get daily success failure trend.
      *
@@ -259,12 +273,6 @@ class AIPS_History_Analytics_Repository {
             'results'        => $results,
         );
     }
-    
-        /**
-     * Return creation_method values used for internal lifecycle containers.
-     *
-     * @return string[]
-     */
 
     /**
      * Get estimated generation time.
@@ -737,21 +745,13 @@ class AIPS_History_Analytics_Repository {
         return $this->wpdb->get_results($this->wpdb->prepare($sql, $where_args));
     }
 
-    /**
-     * Get all log entries for a specific history record, ordered by timestamp ascending.
-     *
-     * @param int   $history_id      The history record ID.
-     * @param array $type_filter     Optional array of AIPS_History_Type constants to filter by.
-     * @return array Array of log entry objects.
-     */
-
 	/**
 	 * Repository cache group.
 	 *
 	 * @return string
 	 */
 	protected function repository_cache_group(): string {
-		return 'history';
+		return 'aips_history';
 	}
 
 	/**
@@ -761,8 +761,10 @@ class AIPS_History_Analytics_Repository {
 	 */
 	protected function repository_cache_policies(): array {
 		return array(
-			'stats' => array(
-				'ttl' => 60,
+			'history.get_stats' => array(
+				'tier'        => 'medium',
+				'tags'        => array( 'history' ),
+				'description' => 'Cache history aggregate stats (total, completed, failed, etc.).',
 			),
 		);
 	}

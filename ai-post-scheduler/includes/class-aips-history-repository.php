@@ -32,6 +32,11 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     const GROUP_MAX_ROWS = 50;
 
     /**
+     * How many (id, method) rows to scan per query when planning a collapsed page.
+     */
+    const COLLAPSE_SCAN_BATCH = 100;
+
+    /**
      * Seconds without activity after which an in-progress run is shown as stalled.
      */
     const STALLED_AFTER_SECONDS = 900;
@@ -78,6 +83,11 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @var wpdb WordPress database abstraction object
      */
     private $wpdb;
+
+    /**
+     * @var self|null Singleton instance.
+     */
+    private static $instance = null;
     
     /**
      * Initialize the repository.
@@ -322,11 +332,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         return ($now - (int) $last_activity) >= self::stalled_threshold_seconds($creation_method) ? 'stalled' : 'processing';
     }
-
-    /**
-     * @var self|null Singleton instance.
-     */
-    private static $instance = null;
 
     /**
      * Count completed generations for a schedule.
@@ -649,7 +654,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 $where_clauses[] = "h.status = 'processing'";
             } elseif ($args['status'] === 'generated') {
                 // Runs that produced output: completed, partial, or indexed.
+                // Restrict to generation rows so completed jobs with a post_id
+                // do not appear on Generated Posts.
                 $where_clauses[] = "h.status IN ('completed', 'partial', 'indexed')";
+                $where_clauses[] = self::generation_run_condition('h');
             } elseif ($args['status'] === 'stalled') {
                 list($stalled_sql, $stalled_args) = $this->stalled_condition('h');
                 $where_clauses[] = $stalled_sql;
@@ -1049,39 +1057,86 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @return array{ids:int[],total_rows:int,total_entries:int}
      */
     private function plan_collapsed_page($where_sql, array $where_args, $orderby, $order, array $args) {
-        $sql = "SELECT h.id, COALESCE(NULLIF(h.creation_method, ''), 'post_generation') AS method_key
+        $max_rows     = max(2, (int) $args['group_max_rows']);
+        $per_page     = (int) $args['per_page'];
+        $first_entry  = ((int) $args['page'] - 1) * $per_page;
+        $last_entry   = $first_entry + $per_page;
+        $batch        = self::COLLAPSE_SCAN_BATCH;
+
+        $page_ids       = array();
+        $total_rows     = 0;
+        $total_entries  = 0;
+        $run            = 0;
+        $prev           = null;
+        $run_ids        = array();
+        $offset         = 0;
+
+        $select = "SELECT h.id, COALESCE(NULLIF(h.creation_method, ''), 'post_generation') AS method_key
             FROM {$this->table_name} h
-            WHERE $where_sql
-            ORDER BY h.$orderby $order, h.id $order";
-        if (!empty($where_args)) {
-            $sql = $this->wpdb->prepare($sql, $where_args);
-        }
+            WHERE {$where_sql}
+            ORDER BY h.{$orderby} {$order}, h.id {$order}
+            LIMIT %d OFFSET %d";
 
-        $rows = $this->wpdb->get_results($sql, ARRAY_N);
-        $rows = is_array($rows) ? $rows : array();
+        do {
+            $prepare_args = array_merge($where_args, array($batch, $offset));
+            $rows         = $this->wpdb->get_results($this->wpdb->prepare($select, $prepare_args), ARRAY_N);
+            $rows         = is_array($rows) ? $rows : array();
+            $row_count    = count($rows);
 
-        // Split into parallel id/key lists and free the row objects early: this scan
-        // covers every matching row, so avoid holding both representations.
-        $ids_all = array();
-        $keys    = array();
-        foreach ($rows as $row) {
-            $ids_all[] = (int) $row[0];
-            $keys[]    = (string) $row[1];
-        }
-        unset($rows);
+            foreach ($rows as $row) {
+                $id  = (int) $row[0];
+                $key = (string) $row[1];
+                $total_rows++;
 
-        $sizes     = self::plan_entry_sizes($keys, (int) $args['group_max_rows']);
-        unset($keys);
-        $per_page  = (int) $args['per_page'];
-        $first     = ((int) $args['page'] - 1) * $per_page;
-        $row_start = (int) array_sum(array_slice($sizes, 0, $first));
-        $row_count = (int) array_sum(array_slice($sizes, $first, $per_page));
+                if ($prev !== null && $key !== $prev) {
+                    $this->collect_collapsed_chunks($page_ids, $run_ids, $run, $total_entries, $max_rows, $first_entry, $last_entry);
+                }
+
+                $run++;
+                $run_ids[] = $id;
+                $prev      = $key;
+
+                if ($run === $max_rows) {
+                    $this->collect_collapsed_chunks($page_ids, $run_ids, $run, $total_entries, $max_rows, $first_entry, $last_entry);
+                }
+            }
+
+            $offset += $row_count;
+        } while ($row_count === $batch);
+
+        $this->collect_collapsed_chunks($page_ids, $run_ids, $run, $total_entries, $max_rows, $first_entry, $last_entry);
 
         return array(
-            'ids' => array_slice($ids_all, $row_start, $row_count),
-            'total_rows' => count($ids_all),
-            'total_entries' => count($sizes),
+            'ids'           => $page_ids,
+            'total_rows'    => $total_rows,
+            'total_entries' => $total_entries,
         );
+    }
+
+    /**
+     * Turn the current identical-method run into collapsed entries and keep page ids.
+     *
+     * @param int[] $page_ids     Ids belonging to the requested page (by reference).
+     * @param int[] $run_ids      Ids in the open run (by reference; consumed).
+     * @param int   $run          Open run length (by reference; reset to 0).
+     * @param int   $total_entries Entry count so far (by reference).
+     * @param int   $max_rows     Maximum rows per collapsed group.
+     * @param int   $first_entry  First entry index on the requested page.
+     * @param int   $last_entry   Exclusive last entry index on the requested page.
+     * @return void
+     */
+    private function collect_collapsed_chunks(array &$page_ids, array &$run_ids, &$run, &$total_entries, $max_rows, $first_entry, $last_entry) {
+        while ($run > 0) {
+            $chunk = min($run, $max_rows);
+            if ($total_entries >= $first_entry && $total_entries < $last_entry) {
+                foreach (array_slice($run_ids, 0, $chunk) as $id) {
+                    $page_ids[] = (int) $id;
+                }
+            }
+            $run_ids        = array_slice($run_ids, $chunk);
+            $run           -= $chunk;
+            $total_entries++;
+        }
     }
 
 
@@ -1459,18 +1514,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     }
 
     /**
-     * Get overall statistics for history.
-     *
-     * @return array {
-     *     @type int   $total        Total number of items.
-     *     @type int   $completed    Number of completed items.
-     *     @type int   $failed       Number of failed items.
-     *     @type int   $processing   Number of processing items.
-     *     @type float $success_rate Success rate percentage.
-     * }
-     */
-
-    /**
      * Get the estimated generation time based on recent successful generations.
      *
      * Retrieves the average of the most recent recorded generation times
@@ -1753,7 +1796,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      */
     public function delete_by_status($status = '') {
         delete_transient('aips_history_stats');
-        $this->invalidate_cache_domain();
 
         if (empty($status)) {
             return false;
@@ -1761,11 +1803,15 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         if ($status === 'all') {
             $this->wpdb->query("DELETE FROM {$this->table_name_log}");
-            return $this->wpdb->query("DELETE FROM {$this->table_name}");
+            $result = $this->wpdb->query("DELETE FROM {$this->table_name}");
+        } else {
+            $result = $this->wpdb->delete($this->table_name, array('status' => $status), array('%s'));
+            $this->purge_orphaned_logs();
         }
 
-        $result = $this->wpdb->delete($this->table_name, array('status' => $status), array('%s'));
-        $this->purge_orphaned_logs();
+        if ($result !== false) {
+            $this->invalidate_cache_domain('history', array(), 'history_mutated');
+        }
 
         return $result;
     }
@@ -2193,7 +2239,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                  WHERE h.id IN ({$placeholders})",
                 $ids
             ));
-            if ($updated === false || $updated < 1) {
+            if ($updated === false) {
+                return $this->finish_bulk_status_update(false);
+            }
+            if ($updated < 1) {
                 break;
             }
             $total += (int) $updated;
@@ -2549,16 +2598,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         return $revisions;
     }
 
-	/**
-	 * Retrieve AI error records and associated history metadata.
-	 *
-	 * List queries cap per_page at AI_ERROR_LIST_MAX_PER_PAGE. Pass for_export
-	 * to raise that cap to AI_ERROR_EXPORT_MAX_ROWS. Category filters are applied
-	 * with AIPS_AI_Error_Classifier so they match row classification.
-	 *
-	 * @param array $args Filter and pagination arguments.
-	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
-	 */
 	/**
 	 * @var AIPS_History_Error_Repository|null
 	 */

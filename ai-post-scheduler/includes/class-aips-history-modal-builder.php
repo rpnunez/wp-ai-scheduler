@@ -32,11 +32,11 @@ class AIPS_History_Modal_Builder {
         $container = $this->build_history_modal_container($history_item, $format_dates);
         $container['trigger_info'] = $this->extract_history_trigger_info($logs, $history_item, $container);
         $analysis = $this->analyze_history_modal_summary($container, $logs);
-        $container = $this->finalize_history_modal_container($container, $analysis);
         $container_id = isset($container['id']) ? (int) $container['id'] : 0;
         $detail_id_prefix = 'aips-log-detail-' . $container_id . '-' . (int) (microtime(true) * 1000000) . '-' . mt_rand(1000, 9999);
         $display_logs = $this->build_history_display_logs($logs, $detail_id_prefix);
         $filter_counts = $this->build_history_filter_counts($display_logs);
+        $container = $this->finalize_history_modal_container($container, $analysis, $logs, $display_logs);
         $timeline_data = $this->build_history_timeline_data($container, $history_item, $display_logs);
 
         return array(
@@ -218,7 +218,8 @@ class AIPS_History_Modal_Builder {
                 $type_label = sprintf(__('Post %s regenerated', 'ai-post-scheduler'), trim($matches[1]));
             }
 
-            if (empty($warning_text) && in_array('warning', (array) ($log['type_ids'] ?? array()), true)) {
+            $type_ids = array_map('strval', (array) ($log['type_ids'] ?? array()));
+            if (empty($warning_text) && in_array((string) AIPS_History_Type::WARNING, $type_ids, true)) {
                 $warning_text = wp_strip_all_tags($message);
             }
 
@@ -327,24 +328,65 @@ class AIPS_History_Modal_Builder {
     /**
      * Convert the base container + derived analysis into the final modal payload.
      *
-     * @param array<string,mixed> $container Base container metadata.
-     * @param array<string,mixed> $analysis  Derived summary analysis.
+     * @param array<string,mixed>            $container    Base container metadata.
+     * @param array<string,mixed>            $analysis     Derived summary analysis.
+     * @param array<int,array<string,mixed>> $logs         Normalized raw logs.
+     * @param array<int,array<string,mixed>> $display_logs Paired display logs.
      * @return array<string,mixed>
      */
-    private function finalize_history_modal_container($container, $analysis) {
+    private function finalize_history_modal_container($container, $analysis, $logs = array(), $display_logs = array()) {
+        $raw_status  = isset($container['status']) ? (string) $container['status'] : '';
+        $run_metrics = $this->build_history_run_metrics($logs, $display_logs);
         return array(
             'id' => isset($container['id']) ? (int) $container['id'] : 0,
             'header_title' => $this->build_history_modal_header_title($container),
-            'status' => isset($container['status']) ? (string) $container['status'] : '',
+            'status' => $raw_status,
+            'status_label' => $raw_status !== '' ? ucfirst($raw_status) : '',
             'status_class' => isset($container['status_class']) ? (string) $container['status_class'] : '',
             'header_actions' => $this->build_history_modal_header_actions($container),
             'trigger_info' => isset($container['trigger_info']) ? $container['trigger_info'] : array(),
             'summary_lines' => $this->build_history_summary_lines($analysis),
             'summary_meta' => $this->build_history_summary_meta($container),
             'detail_cards' => $this->build_history_detail_cards($container),
+            'run_metrics' => $run_metrics,
+            'ai_request_count' => $run_metrics['ai_requests'],
             'root_issue' => !empty($container['error_message']) ? (string) $container['error_message'] : '',
             'suggested_action' => $this->build_history_suggested_action($container),
-            'diagnostic_text' => $this->build_history_diagnostic_text($container, $analysis),
+        );
+    }
+
+    /**
+     * Compute run telemetry metrics from normalized logs.
+     *
+     * @param array<int,array<string,mixed>> $logs         Normalized raw logs.
+     * @param array<int,array<string,mixed>> $display_logs Paired display logs.
+     * @return array<string,int>
+     */
+    private function build_history_run_metrics($logs, $display_logs) {
+        $ai_requests  = 0;
+        $ai_responses = 0;
+        $warnings     = 0;
+        $errors       = 0;
+
+        foreach ($logs as $log) {
+            $type_id = isset($log['history_type_id']) ? (int) $log['history_type_id'] : 0;
+            if ($type_id === AIPS_History_Type::AI_REQUEST) {
+                $ai_requests++;
+            } elseif ($type_id === AIPS_History_Type::AI_RESPONSE) {
+                $ai_responses++;
+            } elseif ($type_id === AIPS_History_Type::WARNING) {
+                $warnings++;
+            } elseif ($type_id === AIPS_History_Type::ERROR) {
+                $errors++;
+            }
+        }
+
+        return array(
+            'ai_requests'  => $ai_requests,
+            'ai_responses' => $ai_responses,
+            'log_entries'  => count($display_logs),
+            'warnings'     => $warnings,
+            'errors'       => $errors,
         );
     }
 
@@ -359,7 +401,7 @@ class AIPS_History_Modal_Builder {
      * @param array<string,mixed>            $container    Base container metadata.
      * @return array{source_message:string,method_label:string,method:string,source:array}
      */
-    private function extract_history_trigger_info($logs, $history_item, $container) {
+    public function extract_history_trigger_info($logs, $history_item, $container) {
         $source        = null;
         $method_label  = '';
         $method        = '';
@@ -608,29 +650,30 @@ class AIPS_History_Modal_Builder {
     private function build_history_modal_header_actions($container) {
         $actions = array();
 
+        if (!empty($container['post_url'])) {
+            $actions[] = array(
+                'label' => __('View Post', 'ai-post-scheduler'),
+                'url'   => (string) $container['post_url'],
+                'icon'  => 'dashicons-external',
+            );
+        }
+
         if (!empty($container['post_id'])) {
             $actions[] = array(
                 'label'      => __('AI Edit', 'ai-post-scheduler'),
                 'class'      => 'aips-ai-edit-btn aips-history-header-ai-edit',
+                'icon'       => 'dashicons-update',
                 'post_id'    => (int) $container['post_id'],
                 'history_id' => !empty($container['history_id']) ? (int) $container['history_id'] : (!empty($container['id']) ? (int) $container['id'] : 0),
                 'title'      => __('AI Edit — Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'),
             );
         }
 
-        if (!empty($container['post_url'])) {
-            $actions[] = array(
-                'label' => !empty($container['post_id'])
-                    ? sprintf(__('View Post (ID: %d)', 'ai-post-scheduler'), (int) $container['post_id'])
-                    : __('View Post', 'ai-post-scheduler'),
-                'url' => (string) $container['post_url'],
-            );
-        }
-
         if (!empty($container['post_edit_url'])) {
             $actions[] = array(
                 'label' => __('Edit', 'ai-post-scheduler'),
-                'url' => (string) $container['post_edit_url'],
+                'url'   => (string) $container['post_edit_url'],
+                'icon'  => 'dashicons-edit',
             );
         }
 
@@ -686,6 +729,13 @@ class AIPS_History_Modal_Builder {
             );
         }
 
+        if (!empty($container['completed_at'])) {
+            $items[] = array(
+                'label' => __('Completed', 'ai-post-scheduler'),
+                'value' => (string) $container['completed_at'],
+            );
+        }
+
         if (!empty($container['duration_label'])) {
             $items[] = array(
                 'label' => __('Duration', 'ai-post-scheduler'),
@@ -709,7 +759,7 @@ class AIPS_History_Modal_Builder {
             $cards[] = array(
                 'label' => __('Triggered By', 'ai-post-scheduler'),
                 'value' => (string) $container['trigger_info']['source_message'],
-                'class' => '',
+                'class' => 'aips-history-summary-item-wide',
             );
         }
 
@@ -740,15 +790,14 @@ class AIPS_History_Modal_Builder {
         foreach (array(
             'actor_type' => __('Actor', 'ai-post-scheduler'),
             'topic_id' => __('Topic ID', 'ai-post-scheduler'),
-            'completed_at' => __('Completed', 'ai-post-scheduler'),
-            'correlation_id' => __('Correlation ID', 'ai-post-scheduler'),
             'id' => __('Container ID', 'ai-post-scheduler'),
+            'correlation_id' => __('Correlation ID', 'ai-post-scheduler'),
         ) as $key => $label) {
             if (!empty($container[$key])) {
                 $cards[] = array(
                     'label' => $label,
                     'value' => (string) $container[$key],
-                    'class' => '',
+                    'class' => $key === 'correlation_id' ? 'aips-history-summary-item-mono' : '',
                 );
             }
         }
@@ -1485,15 +1534,5 @@ class AIPS_History_Modal_Builder {
 
         return '<span class="aips-json-value">' . esc_html((string) $value) . '</span>';
     }
-    
-    /**
-     * AJAX handler to retrieve all log entries for a specific history container.
-     *
-     * Returns every row from aips_history_log for the given history_id, plus
-     * summary data from the history record itself, so the modal can display
-     * the complete picture of that generation run.
-     *
-     * @return void
-     */
 }
 

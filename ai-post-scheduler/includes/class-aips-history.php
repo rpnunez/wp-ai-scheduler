@@ -12,12 +12,6 @@ if (!defined('ABSPATH')) {
 class AIPS_History {
 
     /**
-     * Maximum number of items shown in timeline sidebar.
-     */
-
-    /** Upper bound for the History per-page Screen Option. */
-    
-    /**
      * @var AIPS_History_Repository Repository for database operations
      */
     private $repository;
@@ -375,16 +369,6 @@ class AIPS_History {
         AIPS_Ajax_Response::success($response);
     }
 
-    /**
-     * Build a normalized modal payload for a history container.
-     *
-     * Centralizes log normalization, AI request/response pairing, filter counts,
-     * and JSON tree preparation so both modal entry points render the same data.
-     *
-     * @param object $history_item History container row with attached log rows.
-     * @param bool   $format_dates Whether to format created/completed times for display.
-     * @return array<string,mixed>
-     */
 	/**
 	 * @var AIPS_History_Modal_Builder|null
 	 */
@@ -660,13 +644,6 @@ class AIPS_History {
         return $this->repository->get_all_template_stats();
     }
 
-    /**
-     * Render pagination HTML for history table (used by template and AJAX).
-     *
-     * @param array  $history       History result with total, pages, current_page.
-     * @param string $status_filter Status filter value.
-     * @param string $search_query  Search query.
-     */
 	/**
 	 * @var AIPS_History_Renderer|null
 	 */
