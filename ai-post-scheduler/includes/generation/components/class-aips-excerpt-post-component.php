@@ -199,7 +199,7 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		$prompt .= "Generate {$count} compelling 40-to-60-word excerpt variations summarizing this post.\n";
 		$prompt .= "Return ONLY a valid JSON array of {$count} strings: [\"Excerpt 1\", \"Excerpt 2\", \"Excerpt 3\"]. No extra text.";
 
-		$response = $ai_service->generate_text($prompt);
+		$response = $ai_service->generate_text($prompt, array('request_type' => 'excerpt_variants'));
 		if (is_wp_error($response)) {
 			return $response;
 		}
