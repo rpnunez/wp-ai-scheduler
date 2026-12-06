@@ -278,10 +278,13 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 		$this->recorded_calls = array();
 		$indexer->clear_queue();
 
-		$this->assertCount( 1, $this->recorded_calls );
-		$this->assertSame( 'unschedule', $this->recorded_calls[0]['method'] );
-		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $this->recorded_calls[0]['hook'] );
-		$this->assertSame( array( $job_id ), $this->recorded_calls[0]['args'] );
+		$this->assertCount( 2, $this->recorded_calls );
+		$this->assertSame( 'unschedule_all', $this->recorded_calls[0]['method'] );
+		$this->assertSame( 'aips_process_pending_indexer_queue', $this->recorded_calls[0]['hook'] );
+		$this->assertSame( AIPS_Cron_Registry::GROUP_INDEXER, $this->recorded_calls[0]['group'] );
+		$this->assertSame( 'unschedule', $this->recorded_calls[1]['method'] );
+		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $this->recorded_calls[1]['hook'] );
+		$this->assertSame( array( $job_id ), $this->recorded_calls[1]['args'] );
 	}
 
 	// -------------------------------------------------------------------------
