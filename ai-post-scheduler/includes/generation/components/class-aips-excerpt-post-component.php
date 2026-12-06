@@ -234,7 +234,12 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$excerpt = (string) get_post_field('post_excerpt', $post_id);
-		return '' !== trim(wp_strip_all_tags($excerpt));
+		$title   = (string) get_post_field('post_title', $post_id);
+		$check   = (new AIPS_Generation_Component_Validator())->validate_excerpt($excerpt, array(
+			'title'      => $title,
+			'min_length' => 1,
+		));
+		return $check['valid'];
 	}
 
 	/**

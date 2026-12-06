@@ -258,7 +258,12 @@ class AIPS_Slug_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$post = get_post($post_id);
-		return $post && '' !== trim((string) $post->post_name);
+		if (!$post) {
+			return false;
+		}
+
+		$check = (new AIPS_Generation_Component_Validator())->validate_slug((string) $post->post_name);
+		return $check['valid'];
 	}
 
 	/**

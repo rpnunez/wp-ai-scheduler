@@ -100,4 +100,89 @@ class Test_AIPS_Generation_Component_Validator extends WP_UnitTestCase {
 		$valid = $this->validator->validate_content('<p>' . str_repeat('word ', 55) . '</p>');
 		$this->assertTrue($valid['valid']);
 	}
+
+	public function test_validate_title_preserves_legitimate_titles_and_enforces_boundaries() {
+		$legit_plural = $this->validator->validate_title('AI Generated Posts: Pros and Cons');
+		$this->assertTrue($legit_plural['valid']);
+
+		$legit_ideas = $this->validator->validate_title('AI Generated Post Ideas for 2026');
+		$this->assertTrue($legit_ideas['valid']);
+
+		$stacked_fallback = $this->validator->validate_title('AI Generated Post (2) (2)');
+		$this->assertFalse($stacked_fallback['valid']);
+		$this->assertSame('fallback_title', $stacked_fallback['reason']);
+
+		$short = $this->validator->validate_title('AB');
+		$this->assertFalse($short['valid']);
+		$this->assertSame('too_short', $short['reason']);
+
+		$long = $this->validator->validate_title(str_repeat('a', 301));
+		$this->assertFalse($long['valid']);
+		$this->assertSame('too_long', $long['reason']);
+	}
+
+	public function test_validate_title_rejects_translated_fallback_prefix() {
+		$filter = static function ($translation, $text, $domain) {
+			if ('ai-post-scheduler' === $domain && 'AI Generated Post' === $text) {
+				return 'Entrada generada por IA';
+			}
+			return $translation;
+		};
+		add_filter('gettext', $filter, 10, 3);
+		try {
+			$translated = $this->validator->validate_title('Entrada generada por IA: Tema 2026');
+			$this->assertFalse($translated['valid']);
+			$this->assertSame('fallback_title', $translated['reason']);
+
+			$legit = $this->validator->validate_title('Entrada generada por IA avanzada');
+			$this->assertTrue($legit['valid']);
+		} finally {
+			remove_filter('gettext', $filter, 10);
+		}
+	}
+
+	public function test_validate_content_accepts_non_latin_scripts_and_curly_apostrophe_refusals() {
+		$japanese = $this->validator->validate_content('<p>これは日本語のテスト記事です。</p>', array('min_words' => 1, 'require_block' => false));
+		$this->assertTrue($japanese['valid']);
+
+		$cyrillic = $this->validator->validate_content('<p>Статья на русском языке</p>', array('min_words' => 1, 'require_block' => false));
+		$this->assertTrue($cyrillic['valid']);
+
+		$punctuation_only = $this->validator->validate_content('<p>!!! --- ...</p>', array('min_words' => 1, 'require_block' => false));
+		$this->assertFalse($punctuation_only['valid']);
+		$this->assertSame('too_short', $punctuation_only['reason']);
+
+		$curly_refusal = $this->validator->validate_content('<p>I’m sorry, but I can’t assist with that request.</p>', array('min_words' => 1));
+		$this->assertFalse($curly_refusal['valid']);
+		$this->assertSame('refusal_text', $curly_refusal['reason']);
+	}
+
+	public function test_validate_excerpt_rejects_quoted_duplicate_and_refusal() {
+		$quoted_same = $this->validator->validate_excerpt('"Understanding WordPress Cron Locking"', array(
+			'title'      => 'Understanding WordPress Cron Locking',
+			'min_length' => 1,
+		));
+		$this->assertFalse($quoted_same['valid']);
+		$this->assertSame('equals_title', $quoted_same['reason']);
+
+		$refusal = $this->validator->validate_excerpt("I'm sorry, but I cannot summarize this topic.", array('min_length' => 1));
+		$this->assertFalse($refusal['valid']);
+		$this->assertSame('refusal_text', $refusal['reason']);
+	}
+
+	public function test_has_unresolved_placeholders_ignores_multiline_code_braces_and_validate_slug() {
+		$code = "<pre>function demo() {\n  return {\n    ok: true\n  };\n}\n</pre>";
+		$this->assertFalse($this->validator->has_unresolved_placeholders($code));
+
+		$empty_slug = $this->validator->validate_slug('   ');
+		$this->assertFalse($empty_slug['valid']);
+		$this->assertSame('empty', $empty_slug['reason']);
+
+		$placeholder_slug = $this->validator->validate_slug('{{MissingSlug}}');
+		$this->assertFalse($placeholder_slug['valid']);
+		$this->assertSame('unresolved_placeholders', $placeholder_slug['reason']);
+
+		$valid_slug = $this->validator->validate_slug('wordpress-cron-locking');
+		$this->assertTrue($valid_slug['valid']);
+	}
 }
