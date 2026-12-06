@@ -602,7 +602,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 return $image_url;
             } catch (Exception $e) {
                 $provider_code = $this->provider->extract_error_code($e->getMessage());
-                $error = new WP_Error($provider_code ?: 'generation_failed', $e->getMessage());
+                $error = new WP_Error($provider_code ?: 'generation_failed', $this->redact_provider_error($e, $params));
 
                 $this->log_call('image', $prompt, $options, $error);
 
