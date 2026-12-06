@@ -48,16 +48,16 @@ class AIPS_AI_Request_Options_Builder {
 	/**
 	 * Configuration manager.
 	 *
-	 * @var AIPS_Config
+	 * @var mixed
 	 */
 	private $config;
 
 	/**
 	 * Initialize the request options builder.
 	 *
-	 * @param AIPS_Config|null $config Configuration manager. Defaults to AIPS_Config::get_instance().
+	 * @param mixed $config Configuration manager. Defaults to AIPS_Config::get_instance().
 	 */
-	public function __construct(?AIPS_Config $config = null) {
+	public function __construct($config = null) {
 		$this->config = $config ?: AIPS_Config::get_instance();
 	}
 
