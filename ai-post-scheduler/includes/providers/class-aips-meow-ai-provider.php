@@ -273,7 +273,7 @@ class AIPS_Meow_AI_Provider implements AIPS_AI_Provider_Interface {
 	 * @return bool
 	 */
 	private function supports_temperature(?string $type, ?string $model, array $model_info): bool {
-		if ($type === 'openai' && !empty($model_info['tags'])) {
+		if (($type === 'openai' || $type === 'azure') && !empty($model_info['tags'])) {
 			$tags = (array) $model_info['tags'];
 			return preg_match('/^gpt-(?:3\.5-turbo|4(?:o|\.1)?)(?:-|$)/', (string) $model) === 1
 				&& !array_intersect($tags, array('no-temperature', 'reasoning', 'o1-model'));
@@ -358,15 +358,16 @@ class AIPS_Meow_AI_Provider implements AIPS_AI_Provider_Interface {
 	 *
 	 * @param mixed $reply Meow reply.
 	 * @param mixed $query Submitted Meow query.
+	 * @param bool  $json  Whether the reply came from a JSON query.
 	 * @return bool True for confirmed token exhaustion.
 	 */
-	private function capture_reply($reply, $query): bool {
+	private function capture_reply($reply, $query, bool $json = false): bool {
 		$query = $reply->query ?? $query;
 		if (is_object($query) && isset($query->envId, $query->model)) {
 			list($route, $model) = $this->describe_request(array(
 				'envId' => $query->envId,
 				'model' => $query->model,
-			));
+			), $json);
 			$this->last_request_metadata['route'] = $route;
 			$this->last_request_metadata['model'] = $model;
 			$this->last_request_metadata['max_tokens'] = $query->maxTokens ?? null;
@@ -422,7 +423,7 @@ class AIPS_Meow_AI_Provider implements AIPS_AI_Provider_Interface {
 
 		$query = new Meow_MWAI_Query_Text($prompt);
 		$query->inject_params($native);
-		if (!empty($native['context'])) {
+		if (isset($native['context']) && trim((string) $native['context']) !== '') {
 			$query->set_context((string) $native['context']);
 		}
 
@@ -490,7 +491,7 @@ class AIPS_Meow_AI_Provider implements AIPS_AI_Provider_Interface {
 		};
 		$track_reply = function ($reply, $query) use (&$tracked_query, &$token_limit) {
 			if ($tracked_query !== null && $query === $tracked_query) {
-				$token_limit = $this->capture_reply($reply, $query);
+				$token_limit = $this->capture_reply($reply, $query, true);
 			}
 			return $reply;
 		};
