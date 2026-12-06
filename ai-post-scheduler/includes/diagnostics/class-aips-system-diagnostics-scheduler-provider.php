@@ -267,29 +267,7 @@ class AIPS_System_Diagnostics_Scheduler_Provider implements AIPS_System_Diagnost
 	 * @return int
 	 */
 	private function count_cron_hook_instances( $hook ) {
-		$cron_array = _get_cron_array();
-		$count      = 0;
-
-		if ( is_array( $cron_array ) ) {
-			foreach ( $cron_array as $timestamp => $hooks ) {
-				if ( isset( $hooks[ $hook ] ) && is_array( $hooks[ $hook ] ) ) {
-					$count += count( $hooks[ $hook ] );
-				}
-			}
-		}
-
-		if ( function_exists( 'as_get_scheduled_actions' ) ) {
-			$as_actions = as_get_scheduled_actions( array(
-				'hook'     => $hook,
-				'status'   => 'pending',
-				'per_page' => 100,
-			) );
-			if ( is_array( $as_actions ) ) {
-				$count += count( $as_actions );
-			}
-		}
-
-		return $count;
+		return count( AIPS_Cron_Backend_Resolver::resolve()->get_scheduled_actions( $hook ) );
 	}
 
 	/**
@@ -300,35 +278,8 @@ class AIPS_System_Diagnostics_Scheduler_Provider implements AIPS_System_Diagnost
 	 */
 	private function get_cron_hook_timestamps( $hook ) {
 		$timestamps = array();
-		$cron_array = _get_cron_array();
-
-		if ( is_array( $cron_array ) ) {
-			foreach ( $cron_array as $timestamp => $hooks ) {
-				if ( isset( $hooks[ $hook ] ) ) {
-					$arg_count = is_array( $hooks[ $hook ] ) ? count( $hooks[ $hook ] ) : 1;
-					for ( $i = 0; $i < $arg_count; $i++ ) {
-						$timestamps[] = (int) $timestamp;
-					}
-				}
-			}
-		}
-
-		if ( function_exists( 'as_get_scheduled_actions' ) ) {
-			$as_actions = as_get_scheduled_actions( array(
-				'hook'     => $hook,
-				'status'   => 'pending',
-				'per_page' => 100,
-			) );
-			if ( is_array( $as_actions ) ) {
-				foreach ( $as_actions as $action ) {
-					if ( is_object( $action ) && method_exists( $action, 'get_schedule' ) ) {
-						$schedule = $action->get_schedule();
-						if ( $schedule && method_exists( $schedule, 'get_date' ) && $schedule->get_date() ) {
-							$timestamps[] = $schedule->get_date()->getTimestamp();
-						}
-					}
-				}
-			}
+		foreach ( AIPS_Cron_Backend_Resolver::resolve()->get_scheduled_actions( $hook ) as $action ) {
+			$timestamps[] = isset( $action['timestamp'] ) ? (int) $action['timestamp'] : 0;
 		}
 
 		sort( $timestamps );

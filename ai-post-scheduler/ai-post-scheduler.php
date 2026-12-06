@@ -381,12 +381,15 @@ final class AI_Post_Scheduler {
             return AIPS_Cron_Registry::instance();
         });
 
-        $container->singleton(AIPS_Cron_Manager::class, function( $container ) {
-            return new AIPS_Cron_Manager( $container->make(AIPS_Cron_Registry::class) );
+        $container->singleton(AIPS_Cron_Backend_Interface::class, function( $container ) {
+            return AIPS_Cron_Backend_Resolver::resolve();
         });
 
-        $container->singleton(AIPS_Cron_Backend_Interface::class, function( $container ) {
-            return AIPS_Cron_Backend_Resolver::resolve( $container->make(AIPS_Cron_Manager::class) );
+        $container->singleton(AIPS_Cron_Manager::class, function( $container ) {
+            return new AIPS_Cron_Manager(
+                $container->make(AIPS_Cron_Registry::class),
+                $container->make(AIPS_Cron_Backend_Interface::class)
+            );
         });
 
         // Background job infrastructure (issue #2376)

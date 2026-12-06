@@ -70,6 +70,20 @@ class Test_AIPS_Cron_Deactivation_And_Diagnostics extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( 'job-uuid-2' ) ) );
 	}
 
+	public function test_deactivation_clears_wp_cron_when_the_active_backend_is_not_wp_cron() {
+		$inactive = $this->createMock( AIPS_Cron_Backend_Interface::class );
+		$manager  = new AIPS_Cron_Manager( $this->registry, $inactive );
+		$tick     = AIPS_Job_Registry::DEFAULT_TICK_HOOK;
+
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'aips_generate_scheduled_posts' );
+		wp_schedule_single_event( time() + 800, $tick, array( 'left-on-wp' ) );
+
+		$manager->unschedule_all_plugin_crons();
+
+		$this->assertFalse( wp_next_scheduled( 'aips_generate_scheduled_posts' ) );
+		$this->assertFalse( wp_next_scheduled( $tick, array( 'left-on-wp' ) ) );
+	}
+
 	// -------------------------------------------------------------------------
 	// AS-A7: Diagnostics Scheduler Provider Tests
 	// -------------------------------------------------------------------------

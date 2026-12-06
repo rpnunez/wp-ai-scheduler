@@ -24,9 +24,8 @@
  * This class is pure (no runtime state): every method returns freshly-built
  * data so tests can inspect it without touching the global `$wp_cron` array.
  *
- * NOTE: Leaf services still schedule themselves directly in this phase. A
- * follow-up (Phase 2) will migrate those internal `wp_schedule_*` call sites to
- * route through {@see AIPS_Cron_Manager}. See issue #2369.
+ * Leaf services schedule through {@see AIPS_Cron_Manager}, which delegates to
+ * {@see AIPS_Cron_Backend_Interface} (Action Scheduler or WP-Cron).
  *
  * @package AI_Post_Scheduler
  */
@@ -268,8 +267,8 @@ class AIPS_Cron_Registry {
 	 * diagnostics label.
 	 *
 	 * These are scheduled with per-slice arguments, so cleanup must use
-	 * {@see wp_unschedule_hook()} (argument-agnostic) rather than
-	 * {@see wp_clear_scheduled_hook()} (which only matches `array()` args).
+	 * {@see AIPS_Cron_Manager::unschedule_all_for_hook()} (argument-agnostic)
+	 * rather than {@see AIPS_Cron_Manager::clear_hook()} (matching args only).
 	 *
 	 * @return array<string,string>
 	 */
