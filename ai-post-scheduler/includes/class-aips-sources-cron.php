@@ -126,8 +126,8 @@ class AIPS_Sources_Cron {
 		$next = $this->sources_repo->get_next_fetch_at();
 		$now = AIPS_DateTime::now()->timestamp();
 		if ( null === $next ) {
-			$this->cron_manager->clear_hook( self::HOOK );
-			$this->cron_manager->clear_hook( self::CONTINUATION_HOOK );
+			$this->cron_manager->unschedule_all_for_hook( self::HOOK );
+			$this->cron_manager->unschedule_all_for_hook( self::CONTINUATION_HOOK );
 			return;
 		}
 		if ( $next <= $now && ( $after_run || $this->cron_manager->next_scheduled( self::CONTINUATION_HOOK ) ) ) {
@@ -137,8 +137,10 @@ class AIPS_Sources_Cron {
 		}
 		$this->cron_manager->clear_hook( self::CONTINUATION_HOOK );
 		$target = max( $now, $next );
-		$event = wp_get_scheduled_event( self::HOOK );
-		if ( $event && false === $event->schedule && (int) $event->timestamp === $target ) { return; }
+		$existing = $this->cron_manager->next_scheduled( self::HOOK );
+		if ( false !== $existing && (int) $existing === $target ) {
+			return;
+		}
 		// This also removes the legacy recurring dispatcher on existing sites.
 		$this->cron_manager->clear_hook( self::HOOK );
 		$this->cron_manager->schedule_single( self::HOOK, $target, array(), false );

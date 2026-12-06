@@ -118,7 +118,7 @@ $ai_provider_unavailable_msg = $ai_provider_available ? '' : $active_ai_provider
 			</div>
 			<div class="aips-panel-body">
 				<?php
-				$next_scheduled = wp_next_scheduled('aips_generate_scheduled_posts');
+				$next_scheduled = AIPS_Cron_Backend_Resolver::resolve()->next_scheduled('aips_generate_scheduled_posts');
 				if ($next_scheduled) : ?>
 					<p class="aips-status-message aips-status-success">
 						<span class="aips-badge aips-badge-success">

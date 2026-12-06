@@ -24,9 +24,8 @@
  * This class is pure (no runtime state): every method returns freshly-built
  * data so tests can inspect it without touching the global `$wp_cron` array.
  *
- * NOTE: Leaf services still schedule themselves directly in this phase. A
- * follow-up (Phase 2) will migrate those internal `wp_schedule_*` call sites to
- * route through {@see AIPS_Cron_Manager}. See issue #2369.
+ * Leaf services schedule through {@see AIPS_Cron_Manager}, which delegates to
+ * {@see AIPS_Cron_Backend_Interface} (Action Scheduler or WP-Cron).
  *
  * @package AI_Post_Scheduler
  */

@@ -5,6 +5,8 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		AIPS_DB_Manager::install_tables();
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_sources" );
 		$this->repo = new AIPS_Sources_Repository();
 		wp_clear_scheduled_hook( AIPS_Sources_Cron::HOOK );
 		wp_clear_scheduled_hook( AIPS_Sources_Cron::CONTINUATION_HOOK );
@@ -42,22 +44,22 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		$id = $this->source();
 		$cron = new AIPS_Sources_Cron( $this->repo );
 		$this->repo->set_active( $id, false );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 	}
 	public function test_disable_reactivate_and_delete_reconcile() {
 		$id = $this->source();
 		$cron = new AIPS_Sources_Cron( $this->repo );
 		$this->assertTrue( $this->repo->set_fetch_schedule( $id, null ) );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertNull( $this->repo->get_by_id( $id )->next_fetch_at );
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 		$this->repo->set_fetch_schedule( $id, 'daily' );
 		$this->repo->set_active( $id, true );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertNotFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 		$this->repo->delete( $id );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 	}
 	public function test_equal_due_times_are_ordered_by_id() {
