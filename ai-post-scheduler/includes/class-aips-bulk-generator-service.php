@@ -357,7 +357,8 @@ class AIPS_Bulk_Generator_Service {
 		$errors        = array();
 		$post_ids      = array();
 
-		foreach ( $items as $item ) {
+		$total_items = count( $items );
+		foreach ( $items as $index => $item ) {
 			$result = call_user_func( $generate_fn, $item );
 
 			if ( is_wp_error( $result ) ) {
@@ -383,6 +384,28 @@ class AIPS_Bulk_Generator_Service {
 					null,
 					array( 'item' => $item, 'error_code' => $result->get_error_code() )
 				);
+
+				if ( AIPS_AI_Error_Classifier::is_systemic_generation_error( $result ) ) {
+					$remaining_count = $total_items - $index - 1;
+					if ( $remaining_count > 0 ) {
+						$history->record(
+							'warning',
+							sprintf(
+								/* translators: 1: skipped count, 2: error code */
+								__( 'Bulk generation stopped early due to systemic error (%2$s); %1$d remaining items skipped.', 'ai-post-scheduler' ),
+								$remaining_count,
+								AIPS_AI_Error_Classifier::get_generation_error_cause( $result )
+							),
+							null,
+							null,
+							array(
+								'skipped_count' => $remaining_count,
+								'error_code'    => AIPS_AI_Error_Classifier::get_generation_error_cause( $result ),
+							)
+						);
+					}
+					break;
+				}
 			} else {
 				$success_count++;
 				$post_id_or_ids = is_array( $result ) ? $result : (int) $result;

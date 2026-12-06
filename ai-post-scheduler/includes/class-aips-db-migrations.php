@@ -346,6 +346,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.8.4', '<' ) && ! $this->migrate_to_3_8_4() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Author topics attempt tracking migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -1999,6 +2005,34 @@ class AIPS_DB_Migrations {
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $author_table ) ) === $author_table ) {
 			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$author_table}` LIKE %s", 'affiliate_link_override_id' ) ) ) {
 				$wpdb->query( "ALTER TABLE `{$author_table}` ADD COLUMN `affiliate_link_override_id` bigint(20) DEFAULT 0" );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.4.
+	 *
+	 * Adds `attempts`, `last_error`, and `status_attempts_id` index to `aips_author_topics`
+	 * so deterministically failing topics sink and stop retrying after max attempts.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_4(): bool {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_author_topics';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'attempts' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `attempts` int unsigned NOT NULL DEFAULT 0 AFTER `metadata`" );
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'last_error' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_error` text DEFAULT NULL AFTER `attempts`" );
+			}
+			$has_idx = $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" );
+			if ( ! $has_idx ) {
+				$wpdb->query( "ALTER TABLE `{$table}` ADD KEY status_attempts_id (status, attempts, id)" );
 			}
 		}
 
