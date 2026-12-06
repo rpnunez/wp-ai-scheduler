@@ -29,7 +29,7 @@ $icon      = $view->get('header_icon', '');
 $pill_html = $view->has('status_pill') ? trim($renderer->partial('status-pill', $view)) : '';
 ?>
 <tr>
-	<td class="aips-gutter" style="padding:28px <?php echo esc_attr($size['gutter']); ?>px; background-color:<?php echo esc_attr($tone['bg']); ?>; border-bottom:1px solid <?php echo esc_attr($tone['border']); ?>; border-radius:<?php echo esc_attr($theme['radius']['container']); ?>px <?php echo esc_attr($theme['radius']['container']); ?>px 0 0;">
+	<td class="aips-gutter aips-tinted" style="padding:28px <?php echo esc_attr($size['gutter']); ?>px; background-color:<?php echo esc_attr($tone['bg']); ?>; border-bottom:1px solid <?php echo esc_attr($tone['border']); ?>; border-radius:<?php echo esc_attr($theme['radius']['container']); ?>px <?php echo esc_attr($theme['radius']['container']); ?>px 0 0;">
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 			<tr>
 				<?php if ('' !== $icon) : ?>

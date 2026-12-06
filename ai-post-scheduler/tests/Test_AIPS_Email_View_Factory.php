@@ -152,6 +152,48 @@ class Test_AIPS_Email_View_Factory extends WP_UnitTestCase {
 		$this->assertSame('450 words · 2 min', $cells['Length']);
 	}
 
+	/**
+	 * @dataProvider multibyte_length_provider
+	 */
+	public function test_the_length_cell_counts_words_in_any_script($content, $expected_prefix, $label) {
+		// Regression: str_word_count() only recognises [A-Za-z'-], so it returned
+		// 0 for Cyrillic and CJK (dropping the cell) and split accented words,
+		// inflating German counts by ~70%.
+		$post_id = self::factory()->post->create(array(
+			'post_status'  => 'draft',
+			'post_content' => $content,
+		));
+
+		$cells = $this->cells_by_label($this->factory->build('post_generated', array(
+			'meta' => array('post_id' => $post_id),
+		)));
+
+		$this->assertArrayHasKey('Length', $cells, $label . ': cell was dropped');
+		$this->assertStringStartsWith($expected_prefix, $cells['Length'], $label);
+	}
+
+	public function multibyte_length_provider() {
+		return array(
+			'english'  => array('The quick brown fox jumps over the lazy dog today', '10 words', 'English'),
+			'russian'  => array('Быстрая коричневая лиса прыгает через ленивую собаку сегодня', '8 words', 'Russian'),
+			'german'   => array('Größe Straße Füße Mädchen weiß schön übermorgen', '7 words', 'German'),
+			'japanese' => array('素早い茶色のキツネが怠け者の犬を飛び越えます', '1 word', 'Japanese'),
+		);
+	}
+
+	public function test_content_with_no_words_still_drops_the_length_cell() {
+		$post_id = self::factory()->post->create(array(
+			'post_status'  => 'draft',
+			'post_content' => '   ',
+		));
+
+		$cells = $this->cells_by_label($this->factory->build('post_generated', array(
+			'meta' => array('post_id' => $post_id),
+		)));
+
+		$this->assertArrayNotHasKey('Length', $cells);
+	}
+
 	public function test_an_uncategorised_post_drops_the_category_cell() {
 		$post_id = self::factory()->post->create(array(
 			'post_status'  => 'draft',

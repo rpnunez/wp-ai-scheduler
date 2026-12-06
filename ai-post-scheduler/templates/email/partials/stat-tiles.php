@@ -52,11 +52,20 @@ $tile_width = (int) floor(100 / max(1, count($tiles)));
 		<?php if ($index > 0) : ?>
 		<td class="aips-stack-gap" width="12" style="width:12px; font-size:12px; line-height:12px;">&nbsp;</td>
 		<?php endif; ?>
-		<td class="aips-stack aips-cell" width="<?php echo esc_attr($tile_width); ?>%" valign="top" style="width:<?php echo esc_attr($tile_width); ?>%; padding:14px 16px; background-color:<?php echo esc_attr($tile_bg); ?>; border:1px solid <?php echo esc_attr($tile_border); ?>; border-radius:<?php echo esc_attr($theme['radius']['cell']); ?>px;">
-			<div style="font-family:<?php echo esc_attr($font['heading']); ?>; font-size:28px; font-weight:600; line-height:1.15; color:<?php echo esc_attr($value_color); ?>;">
+		<?php
+		// A neutral tile sits on the plain surface and can take the shared dark
+		// surface treatment. A toned tile carries its own tint/foreground pairing,
+		// so it is marked tinted instead and supplies its own dark foreground —
+		// otherwise dark mode would swap the background out from under a tinted
+		// text colour and leave it at ~2:1 contrast.
+		$tile_class = $is_neutral ? 'aips-cell' : 'aips-tinted';
+		$toned_class = $is_neutral ? '' : ' class="aips-toned"';
+		?>
+		<td class="aips-stack <?php echo esc_attr($tile_class); ?>" width="<?php echo esc_attr($tile_width); ?>%" valign="top" style="width:<?php echo esc_attr($tile_width); ?>%; padding:14px 16px; background-color:<?php echo esc_attr($tile_bg); ?>; border:1px solid <?php echo esc_attr($tile_border); ?>; border-radius:<?php echo esc_attr($theme['radius']['cell']); ?>px;">
+			<div<?php echo $toned_class; // phpcs:ignore WordPress.Security.EscapeOutput -- static class attribute. ?> style="font-family:<?php echo esc_attr($font['heading']); ?>; font-size:28px; font-weight:600; line-height:1.15; color:<?php echo esc_attr($value_color); ?>;">
 				<?php echo esc_html($tile['value']); ?>
 			</div>
-			<div style="margin-top:2px; font-family:<?php echo esc_attr($font['body']); ?>; font-size:12px; line-height:1.4; color:<?php echo esc_attr($label_color); ?>;">
+			<div<?php echo $toned_class; // phpcs:ignore WordPress.Security.EscapeOutput -- static class attribute. ?> style="margin-top:2px; font-family:<?php echo esc_attr($font['body']); ?>; font-size:12px; line-height:1.4; color:<?php echo esc_attr($label_color); ?>;">
 				<?php echo esc_html($tile['label']); ?>
 			</div>
 		</td>

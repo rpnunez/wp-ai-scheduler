@@ -200,6 +200,49 @@ class Test_AIPS_Email_Renderer extends WP_UnitTestCase {
 	}
 
 	// -----------------------------------------------------------------------
+	// Dark mode
+	// -----------------------------------------------------------------------
+
+	public function test_the_status_banner_opts_out_of_the_global_dark_text_override() {
+		// Regression: the banner keeps a light tint inline, so the global dark
+		// .aips-text override left a near-white headline on a near-white band
+		// (measured 1.01:1). Tinted regions must take the dark surface too.
+		$html = $this->renderer->render($this->full_view());
+
+		$this->assertMatchesRegularExpression(
+			'/<td class="aips-gutter aips-tinted"[^>]*background-color:#eef1fd/',
+			$html
+		);
+		$this->assertStringContainsString('.aips-tinted { background: #2c3338 !important; }', $html);
+		$this->assertStringContainsString('.aips-tinted .aips-text,', $html);
+	}
+
+	public function test_toned_stat_tiles_are_tinted_and_neutral_ones_are_not() {
+		$view = AIPS_Email_View::create(array(
+			'site_name'  => 'DevStackTips',
+			'stat_tiles' => array(
+				array('label' => 'Generated', 'value' => '11'),
+				array('label' => 'Ready for review', 'value' => '55', 'tone' => AIPS_Email_View::TONE_WARNING),
+			),
+		));
+
+		$html = $this->renderer->render($view);
+
+		// Neutral tile may take the shared dark surface; a toned tile carries its
+		// own pairing and supplies its own dark foreground instead.
+		$this->assertMatchesRegularExpression('/<td class="aips-stack aips-cell"/', $html);
+		$this->assertMatchesRegularExpression('/<td class="aips-stack aips-tinted"[^>]*#fdf3df/', $html);
+		$this->assertStringContainsString('class="aips-toned"', $html);
+	}
+
+	public function test_light_mode_colours_are_unchanged_by_the_dark_mode_fix() {
+		$html = $this->renderer->render($this->full_view());
+
+		$this->assertStringContainsString('background-color:#eef1fd', $html); // banner tint
+		$this->assertStringContainsString('#996300', $html);                  // warning tile fg
+	}
+
+	// -----------------------------------------------------------------------
 	// Escaping
 	// -----------------------------------------------------------------------
 

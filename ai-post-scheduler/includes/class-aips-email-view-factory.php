@@ -759,7 +759,11 @@ class AIPS_Email_View_Factory {
 	 */
 	private function length_value($content) {
 		$plain = wp_strip_all_tags((string) $content);
-		$words = str_word_count($plain);
+
+		// str_word_count() only recognises [A-Za-z'-]: it returns 0 for Cyrillic
+		// and CJK (dropping the cell entirely) and splits accented words, which
+		// inflated German counts by ~70%. Count Unicode letter/number runs instead.
+		$words = (int) preg_match_all('/[\p{L}\p{N}]+/u', $plain);
 
 		if ($words < 1) {
 			return '';
@@ -769,7 +773,7 @@ class AIPS_Email_View_Factory {
 
 		return sprintf(
 			/* translators: 1: formatted word count, 2: reading time in minutes */
-			__('%1$s words · %2$d min', 'ai-post-scheduler'),
+			_n('%1$s word · %2$d min', '%1$s words · %2$d min', $words, 'ai-post-scheduler'),
 			number_format_i18n($words),
 			$minutes
 		);

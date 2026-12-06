@@ -216,20 +216,26 @@ class AIPS_Settings_AJAX {
 		}
 
 		$notifications = AIPS_Notifications::instance();
-		$preview       = new AIPS_Email_Preview();
-		$view          = $notifications->build_email_view($type, $preview->context_for($type));
+
+		// Mirror the live gate. A type whose template a plugin registered or
+		// replaced sends its own `{{token}}` body, so rendering the designed
+		// layout here would show a preview that no real send ever produces.
+		if (!$notifications->uses_design_system_for($type)) {
+			AIPS_Ajax_Response::error(array(
+				'message' => sprintf(
+					/* translators: %s: notification type label */
+					__('"%s" uses a custom template body, so there is no designed layout to preview.', 'ai-post-scheduler'),
+					$selectable[$type]
+				),
+			));
+		}
+
+		$preview = new AIPS_Email_Preview();
+		$view    = $notifications->build_email_view($type, $preview->context_for($type));
 
 		if (!$view instanceof AIPS_Email_View) {
 			AIPS_Ajax_Response::error(array(
 				'message' => __('Could not build a preview for that notification type.', 'ai-post-scheduler'),
-			));
-		}
-
-		$body = $notifications->render_email_view($view);
-
-		if ('' === $body) {
-			AIPS_Ajax_Response::error(array(
-				'message' => __('The email layout template could not be rendered.', 'ai-post-scheduler'),
 			));
 		}
 
@@ -239,19 +245,12 @@ class AIPS_Settings_AJAX {
 			$view->get('subject', $selectable[$type])
 		);
 
-		$sent = wp_mail(
-			$recipient,
-			$subject,
-			$body,
-			array(
-				'Content-Type: text/html; charset=UTF-8',
-				'From: ' . get_bloginfo('name') . ' <' . get_option('admin_email') . '>',
-			)
-		);
+		// Goes out through the same renderer and multipart path as a live send.
+		$sent = $notifications->send_rendered_email($recipient, $subject, $view);
 
 		if (!$sent) {
 			AIPS_Ajax_Response::error(array(
-				'message' => __('WordPress could not send the test email. Check this site\'s mail configuration.', 'ai-post-scheduler'),
+				'message' => __('The test email could not be rendered or sent. Check this site\'s mail configuration.', 'ai-post-scheduler'),
 			));
 		}
 

@@ -610,13 +610,23 @@ class AIPS_Notifications {
 	 * @return AIPS_Email_View|null
 	 */
 	public function build_email_view($type, array $context = array()) {
-		if (!class_exists('AIPS_Email_View_Factory')) {
-			return null;
-		}
-
 		$view = $this->email_view_factory->build($type, $context);
 
 		return ($view instanceof AIPS_Email_View) ? $view : null;
+	}
+
+	/**
+	 * Whether a notification type renders through the designed email layout.
+	 *
+	 * Exposed so callers outside dispatch — notably the Settings test-send — can
+	 * mirror the live decision instead of rendering a layout that real sends for
+	 * that type would never use.
+	 *
+	 * @param string $type Notification type slug.
+	 * @return bool
+	 */
+	public function uses_design_system_for($type) {
+		return $this->templates->uses_design_system($type);
 	}
 
 	/**
@@ -630,6 +640,39 @@ class AIPS_Notifications {
 	 */
 	public function render_email_view(AIPS_Email_View $view) {
 		return $this->email_renderer->render($view);
+	}
+
+	/**
+	 * Render a view and send it as a multipart email.
+	 *
+	 * Shares the exact delivery path live notifications use — the same renderer,
+	 * the same plain-text alternative part, the same headers — so a test send
+	 * exercises what real sends do rather than a simplified copy of it.
+	 *
+	 * @param string          $to_email Recipient address.
+	 * @param string          $subject  Subject line.
+	 * @param AIPS_Email_View $view     View to render and send.
+	 * @return bool True when the email rendered and wp_mail reported success.
+	 */
+	public function send_rendered_email($to_email, $subject, AIPS_Email_View $view) {
+		$html = $this->email_renderer->render($view);
+
+		if ('' === $html) {
+			return false;
+		}
+
+		$headers = array(
+			'Content-Type: text/html; charset=UTF-8',
+			'From: ' . get_bloginfo('name') . ' <' . get_option('admin_email') . '>',
+		);
+
+		return $this->mail_with_alternative(
+			$to_email,
+			$subject,
+			$html,
+			$headers,
+			$this->email_renderer->render_text($view)
+		);
 	}
 
 	/**

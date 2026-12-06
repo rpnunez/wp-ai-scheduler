@@ -267,6 +267,43 @@ class Test_AIPS_Email_View extends WP_UnitTestCase {
 		$this->assertFalse($registry->uses_design_system('post_generated'));
 	}
 
+	public function test_a_second_override_of_one_slug_still_opts_out() {
+		// Regression for the spl_object_id reuse hazard: identity comparison
+		// could mistake a later replacement for the original built-in, because
+		// PHP reuses object ids once the freed built-in's id is available.
+		add_action('aips_notification_templates', function ($registry) {
+			$registry->register(new AIPS_Notification_Template('post_generated', '[A]', '<p>{{a}}</p>'));
+			$registry->register(new AIPS_Notification_Template('post_generated', '[B]', '<p>{{b}}</p>'));
+		});
+
+		$registry = new AIPS_Notification_Templates();
+
+		$this->assertFalse($registry->uses_design_system('post_generated'));
+		$this->assertTrue($registry->uses_design_system('quota_alert'));
+	}
+
+	public function test_repeated_overrides_never_re_enter_the_designed_layout() {
+		add_action('aips_notification_templates', function ($registry) {
+			foreach (array('X', 'Y', 'Z') as $marker) {
+				$registry->register(new AIPS_Notification_Template('quota_alert', $marker, '<p>body</p>'));
+			}
+		});
+
+		$registry = new AIPS_Notification_Templates();
+
+		$this->assertFalse($registry->uses_design_system('quota_alert'));
+		$this->assertTrue($registry->uses_design_system('post_generated'));
+	}
+
+	public function test_notifications_exposes_the_same_gate_as_dispatch() {
+		// The Settings test-send mirrors the live gate through this delegate; if
+		// it drifts, the preview renders a layout real sends never produce.
+		$notifications = AIPS_Notifications::instance();
+
+		$this->assertTrue($notifications->uses_design_system_for('post_generated'));
+		$this->assertFalse($notifications->uses_design_system_for('nope_not_a_type'));
+	}
+
 	public function test_an_unregistered_type_never_uses_the_designed_layout() {
 		$registry = new AIPS_Notification_Templates();
 

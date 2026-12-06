@@ -51,6 +51,15 @@
 - `AIPS_Notifications_Repository::get_recent_for_window()` returns recent notification rows (title, url, timestamp) rather than only per-type counts, so digest and summary emails can list what actually happened. `build_rollup_payload()` now includes those items.
 - `AIPS_Settings_Form_Renderer::render_action()` accepts a `before_html` control option, for actions that need an input of their own beside the button.
 
+### Fixed
+- **Notification email matrix-review fixes (7 findings):**
+  - *Dark mode made banner headlines invisible.* The `prefers-color-scheme` block forced text colours globally while the status banner kept a hard-coded light tint, leaving the headline of every per-post email at **1.01:1 contrast**. Tinted regions (`aips-tinted`) now take the dark surface and supply their own foreground; measured 11.26:1 after the fix. Toned stat tiles had the same defect at 2.0–2.5:1.
+  - *A second template override silently discarded custom bodies.* `uses_design_system()` compared `spl_object_id()`, and PHP reuses object ids after garbage collection, so a later replacement of an already-overridden slug could be mistaken for the built-in — reviving the bug the gate exists to prevent. The registry now latches its built-in slugs and clears one on any third-party `register()`.
+  - *Word count broke outside Latin scripts.* `str_word_count()` returned 0 for Cyrillic and CJK (dropping the Length cell) and split accented words, inflating German counts ~70%. Counts Unicode letter/number runs now, and the label is properly pluralized.
+  - *The test-send misrepresented legacy-path emails.* Settings → Notifications bypassed the design-system gate, so types that really send a custom `{{token}}` body previewed as the designed layout. It now mirrors the live gate and reports why there is nothing to preview.
+  - *The test-send skipped the multipart path.* It called `wp_mail()` directly, so the `phpmailer_init` plain-text alternative — the riskiest part of the delivery path — was the one thing the verification tool never exercised. It now goes through `AIPS_Notifications::send_rendered_email()`, the same path live sends use.
+  - Removed an unreachable `class_exists()` guard in `build_email_view()`.
+
 ### Changed
 - Notification emails are table-based with fully inline styles. The previous layout styled itself from a `<style>` block, which Gmail strips, so `.button`, `.alert-box`, and `.post-item` had been rendering unstyled there. The `<style>` block now carries only progressive enhancement (mobile stacking, dark mode).
 - `post_generated` emails send a truncated preview (excerpt, roughly three blocks, and a link to the editor) instead of the entire post body.

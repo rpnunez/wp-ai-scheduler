@@ -101,6 +101,18 @@ foreach ($regions as $partial => $fields) {
 			.aips-page { background: #1d2327 !important; }
 			.aips-surface { background: #23282d !important; }
 			.aips-cell { background: #2c3338 !important; }
+
+			/*
+			 * Tinted regions (the status banner, toned stat tiles) pair a light
+			 * background with a dark foreground inline. The global text overrides
+			 * below would leave near-white text on that light tint, so a tinted
+			 * region takes the dark surface AND supplies its own foreground.
+			 */
+			.aips-tinted { background: #2c3338 !important; }
+			.aips-tinted .aips-text,
+			.aips-tinted .aips-text-dim,
+			.aips-tinted .aips-toned { color: #f0f0f1 !important; }
+
 			.aips-text { color: #f0f0f1 !important; }
 			.aips-text-dim { color: #a7aaad !important; }
 		}

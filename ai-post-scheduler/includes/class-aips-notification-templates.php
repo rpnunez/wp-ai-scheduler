@@ -47,17 +47,32 @@ class AIPS_Notification_Templates {
 	private $templates = array();
 
 	/**
-	 * Object ids of the templates registered by register_defaults(), keyed by type.
+	 * Type slugs still backed by the plugin's own built-in template.
 	 *
-	 * Used by uses_design_system() to tell an untouched built-in template apart
-	 * from one a third party has replaced through the `aips_notification_templates`
-	 * hook.  A replaced template carries its own body, which must keep rendering
-	 * through the legacy `{{token}}` path rather than being discarded in favour of
-	 * the designed layout.
+	 * Used by uses_design_system() to tell a built-in template apart from one a
+	 * third party has registered or replaced through the
+	 * `aips_notification_templates` hook.  A third-party template carries its own
+	 * body, which must keep rendering through the legacy `{{token}}` path rather
+	 * than being discarded in favour of the designed layout.
 	 *
-	 * @var array<string, int>
+	 * An earlier revision compared `spl_object_id()` instead.  That is unsafe:
+	 * PHP reuses object ids once an object is garbage collected, so a *second*
+	 * replacement of the same slug could be allocated onto the freed built-in's
+	 * id and be mistaken for the built-in itself.  Tracking the slug and clearing
+	 * it on registration has no such failure mode.
+	 *
+	 * @var array<string, true>
 	 */
-	private $builtin_object_ids = array();
+	private $builtin_types = array();
+
+	/**
+	 * True once register_defaults() has finished.
+	 *
+	 * Every register() call after that point comes from third-party code.
+	 *
+	 * @var bool
+	 */
+	private $defaults_locked = false;
 
 	/**
 	 * Constructor – registers built-in templates then fires the action hook.
@@ -65,11 +80,10 @@ class AIPS_Notification_Templates {
 	public function __construct() {
 		$this->register_defaults();
 
-		// Snapshot which templates are the plugin's own, before third-party code
-		// gets a chance to add or replace any.
-		foreach ($this->templates as $type => $template) {
-			$this->builtin_object_ids[$type] = spl_object_id($template);
-		}
+		// Record which templates are the plugin's own, and latch, before
+		// third-party code gets a chance to add or replace any.
+		$this->builtin_types   = array_fill_keys(array_keys($this->templates), true);
+		$this->defaults_locked = true;
 
 		/**
 		 * Action: aips_notification_templates
@@ -91,7 +105,16 @@ class AIPS_Notification_Templates {
 	 * @return void
 	 */
 	public function register(AIPS_Notification_Template $template) {
-		$this->templates[$template->get_type()] = $template;
+		$type = $template->get_type();
+
+		// Any registration after the defaults were locked comes from third-party
+		// code, so this slug stops being a built-in — permanently, no matter how
+		// many times it is replaced afterwards.
+		if ($this->defaults_locked) {
+			unset($this->builtin_types[$type]);
+		}
+
+		$this->templates[$type] = $template;
 	}
 
 	/**
@@ -129,10 +152,7 @@ class AIPS_Notification_Templates {
 	public function uses_design_system($type) {
 		$type = (string) $type;
 
-		$is_builtin = isset($this->templates[$type])
-			&& isset($this->builtin_object_ids[$type])
-			// A replaced template is a different object, even under the same slug.
-			&& spl_object_id($this->templates[$type]) === $this->builtin_object_ids[$type];
+		$is_builtin = isset($this->templates[$type]) && isset($this->builtin_types[$type]);
 
 		/**
 		 * Filter: aips_email_uses_design_system
