@@ -199,6 +199,16 @@ class Test_AIPS_History_Lookup_And_Partial extends WP_UnitTestCase {
 		$this->assertSame(array($partial), $this->ids_for(array('status' => 'partial')));
 	}
 
+	public function test_generated_filter_excludes_completed_job_rows_with_a_post_id() {
+		$run = $this->row('post_generation', array('post_id' => 44), 'completed');
+		$job = $this->row('content_indexing', array('post_id' => 44), 'completed');
+
+		$ids = $this->ids_for(array('status' => 'generated'));
+
+		$this->assertContains($run, $ids);
+		$this->assertNotContains($job, $ids);
+	}
+
 	// -- Partial status sync -------------------------------------------------------------
 
 	public function test_sync_moves_the_latest_generation_row_between_completed_and_partial() {
