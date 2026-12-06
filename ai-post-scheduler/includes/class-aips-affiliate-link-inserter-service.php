@@ -348,6 +348,53 @@ class AIPS_Affiliate_Link_Inserter_Service {
 	}
 
 	/**
+	 * Verify <a> tags matching host+path of $affiliate_url and restore exact query parameters
+	 * if the AI model stripped or altered them.
+	 *
+	 * @param string $content           Post HTML content.
+	 * @param string $affiliate_url     Canonical affiliate URL.
+	 * @param bool   $enforce_sponsored Whether to enforce rel="nofollow sponsored noopener" and target="_blank".
+	 * @return string
+	 */
+	public function verify_and_restore_query_params( $content, $affiliate_url, $enforce_sponsored = true ) {
+		if ( '' === $content || '' === $affiliate_url || ! class_exists( 'WP_HTML_Tag_Processor' ) ) {
+			return $content;
+		}
+
+		$target_parts = wp_parse_url( $affiliate_url );
+		if ( empty( $target_parts['host'] ) ) {
+			return $content;
+		}
+
+		$target_host = strtolower( $target_parts['host'] );
+		$target_path = isset( $target_parts['path'] ) ? untrailingslashit( $target_parts['path'] ) : '';
+
+		$processor = new WP_HTML_Tag_Processor( $content );
+		while ( $processor->next_tag( 'a' ) ) {
+			$href = $processor->get_attribute( 'href' );
+			if ( ! is_string( $href ) || '' === $href ) {
+				continue;
+			}
+			$href_parts = wp_parse_url( html_entity_decode( $href, ENT_QUOTES, 'UTF-8' ) );
+			if ( empty( $href_parts['host'] ) ) {
+				continue;
+			}
+			$href_host = strtolower( $href_parts['host'] );
+			$href_path = isset( $href_parts['path'] ) ? untrailingslashit( $href_parts['path'] ) : '';
+
+			if ( $href_host === $target_host && $href_path === $target_path ) {
+				$processor->set_attribute( 'href', esc_url_raw( $affiliate_url ) );
+				if ( $enforce_sponsored ) {
+					$processor->set_attribute( 'rel', 'nofollow sponsored noopener' );
+					$processor->set_attribute( 'target', '_blank' );
+				}
+			}
+		}
+
+		return $processor->get_updated_html();
+	}
+
+	/**
 	 * Append or prepend FTC affiliate disclosure if enabled.
 	 *
 	 * @param string $content Post content.

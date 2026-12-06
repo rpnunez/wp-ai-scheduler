@@ -346,6 +346,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.9.0', '<' ) && ! $this->migrate_to_3_9_0() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Monetization roadmap 3.9.0 schema migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -1999,6 +2005,42 @@ class AIPS_DB_Migrations {
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $author_table ) ) === $author_table ) {
 			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$author_table}` LIKE %s", 'affiliate_link_override_id' ) ) ) {
 				$wpdb->query( "ALTER TABLE `{$author_table}` ADD COLUMN `affiliate_link_override_id` bigint(20) DEFAULT 0" );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Upgrade to 3.9.0: Affiliate Links v2 columns, Ad Configuration System,
+	 * Unified Monetization Blocks, and Attribution tables.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_9_0(): bool {
+		global $wpdb;
+
+		$aff_table = $wpdb->prefix . 'aips_affiliate_links';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $aff_table ) ) === $aff_table ) {
+			$columns = array(
+				'promo_code'        => 'varchar(100) DEFAULT NULL',
+				'preferred_anchors' => 'text DEFAULT NULL',
+				'injection_mode'    => "varchar(32) NOT NULL DEFAULT 'hybrid'",
+				'cloak_slug'        => 'varchar(191) DEFAULT NULL',
+			);
+			foreach ( $columns as $column => $def ) {
+				if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$aff_table}` LIKE %s", $column ) ) ) {
+					$wpdb->query( "ALTER TABLE `{$aff_table}` ADD COLUMN `{$column}` {$def}" );
+				}
+			}
+		}
+
+		foreach ( array( 'aips_templates', 'aips_schedule' ) as $table_slug ) {
+			$table = $wpdb->prefix . $table_slug;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+				if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'ad_slot_profile_id' ) ) ) {
+					$wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `ad_slot_profile_id` bigint(20) unsigned NOT NULL DEFAULT 0" );
+				}
 			}
 		}
 

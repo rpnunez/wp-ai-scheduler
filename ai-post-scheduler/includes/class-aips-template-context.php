@@ -160,6 +160,15 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the Ad-Slot Profile ID assigned to this template.
+	 *
+	 * @return int
+	 */
+	public function get_ad_slot_profile_id() {
+		return isset($this->template->ad_slot_profile_id) ? absint($this->template->ad_slot_profile_id) : 0;
+	}
+
+	/**
 	 * Get media library image IDs.
 	 *
 	 * @return string Media library IDs.

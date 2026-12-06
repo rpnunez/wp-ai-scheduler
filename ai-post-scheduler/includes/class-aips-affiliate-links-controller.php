@@ -54,6 +54,9 @@ class AIPS_Affiliate_Links_Controller {
 		add_action( 'wp_ajax_aips_affiliate_suggestions_bulk',          array( $this, 'ajax_suggestions_bulk' ) );
 		add_action( 'wp_ajax_aips_affiliate_scan_start',                array( $this, 'ajax_scan_start' ) );
 		add_action( 'wp_ajax_aips_affiliate_url_replace_start',         array( $this, 'ajax_url_replace_start' ) );
+		add_action( 'wp_ajax_aips_affiliate_offer_posts',               array( $this, 'ajax_offer_posts' ) );
+		add_action( 'wp_ajax_aips_affiliate_orphans_scan',              array( $this, 'ajax_orphans_scan' ) );
+		add_action( 'wp_ajax_aips_affiliate_replace_offer',             array( $this, 'ajax_replace_offer' ) );
 	}
 
 	/**
@@ -475,6 +478,61 @@ class AIPS_Affiliate_Links_Controller {
 	}
 
 	/**
+	 * AJAX: Get all posts associated with a given offer ID.
+	 */
+	public function ajax_offer_posts() {
+		$this->verify_request();
+		$offer_id = isset( $_POST['offer_id'] ) ? absint( wp_unslash( $_POST['offer_id'] ) ) : 0;
+		if ( ! $offer_id ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid offer ID.', 'ai-post-scheduler' ) ) );
+		}
+		AIPS_Ajax_Response::success( array( 'posts' => $this->repository->get_posts_by_offer_id( $offer_id ) ) );
+	}
+
+	/**
+	 * AJAX: Scan for posts with non-existing/deleted injected offers.
+	 */
+	public function ajax_orphans_scan() {
+		$this->verify_request();
+		AIPS_Ajax_Response::success( array( 'orphans' => $this->repository->find_orphaned_injected_posts() ) );
+	}
+
+	/**
+	 * AJAX: Replace an existing-injected offer ID with a target offer ID across posts.
+	 */
+	public function ajax_replace_offer() {
+		$this->verify_request();
+		$source_id = isset( $_POST['source_offer_id'] ) ? absint( wp_unslash( $_POST['source_offer_id'] ) ) : 0;
+		$target_id = isset( $_POST['target_offer_id'] ) ? absint( wp_unslash( $_POST['target_offer_id'] ) ) : 0;
+		if ( ! $source_id || ! $target_id || $source_id === $target_id ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Valid distinct source and target offer IDs are required.', 'ai-post-scheduler' ) ) );
+		}
+
+		$target_offer = $this->repository->get_by_id( $target_id );
+		if ( ! $target_offer ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Target offer not found.', 'ai-post-scheduler' ) ) );
+		}
+
+		$posts   = $this->repository->get_posts_by_offer_id( $source_id );
+		$updated = 0;
+		foreach ( $posts as $p ) {
+			$ids = get_post_meta( $p['ID'], '_aips_affiliate_injected', true );
+			if ( is_array( $ids ) ) {
+				$new_ids = array_values( array_unique( array_map( static function ( $id ) use ( $source_id, $target_id ) {
+					return absint( $id ) === $source_id ? $target_id : absint( $id );
+				}, $ids ) ) );
+				update_post_meta( $p['ID'], '_aips_affiliate_injected', $new_ids );
+				$updated++;
+			}
+		}
+
+		AIPS_Ajax_Response::success( array(
+			'updated' => $updated,
+			'message' => sprintf( __( 'Updated %d posts.', 'ai-post-scheduler' ), $updated ),
+		) );
+	}
+
+	/**
 	 * Extract and sanitize mapping data from $_POST.
 	 *
 	 * @return array
@@ -501,6 +559,10 @@ class AIPS_Affiliate_Links_Controller {
 			'category_ids'       => $category_ids,
 			'prompt_guidance'    => isset( $_POST['prompt_guidance'] )    ? sanitize_textarea_field( wp_unslash( $_POST['prompt_guidance'] ) ): '',
 			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? filter_var( wp_unslash( $_POST['is_global_fallback'] ), FILTER_VALIDATE_BOOLEAN ) : false,
+			'promo_code'         => isset( $_POST['promo_code'] )         ? sanitize_text_field( wp_unslash( $_POST['promo_code'] ) )         : '',
+			'preferred_anchors'  => isset( $_POST['preferred_anchors'] )  ? sanitize_text_field( wp_unslash( $_POST['preferred_anchors'] ) )  : '',
+			'injection_mode'     => isset( $_POST['injection_mode'] )     ? sanitize_key( wp_unslash( $_POST['injection_mode'] ) )            : 'hybrid',
+			'cloak_slug'         => isset( $_POST['cloak_slug'] )         ? sanitize_title( wp_unslash( $_POST['cloak_slug'] ) )              : '',
 		);
 	}
 }

@@ -426,6 +426,23 @@ class AIPS_Ajax_Registry {
 		'aips_affiliate_suggestions_bulk'           => 'AIPS_Affiliate_Links_Controller',
 		'aips_affiliate_scan_start'                 => 'AIPS_Affiliate_Links_Controller',
 		'aips_affiliate_url_replace_start'          => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_offer_posts'                => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_orphans_scan'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_replace_offer'              => 'AIPS_Affiliate_Links_Controller',
+		// Ad Configuration System
+		'aips_ad_profiles_list'                     => 'AIPS_Ad_Config_Controller',
+		'aips_ad_profile_save'                      => 'AIPS_Ad_Config_Controller',
+		'aips_ad_profile_delete'                    => 'AIPS_Ad_Config_Controller',
+		'aips_ad_sets_list'                         => 'AIPS_Ad_Config_Controller',
+		'aips_ad_set_save'                          => 'AIPS_Ad_Config_Controller',
+		'aips_ad_set_delete'                        => 'AIPS_Ad_Config_Controller',
+		// Unified Monetization Blocks
+		'aips_monetization_blocks_list'             => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_save'              => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_delete'            => 'AIPS_Monetization_Blocks_Controller',
+		// Revenue & Conversion Attribution
+		'aips_attribution_metrics'                  => 'AIPS_Attribution_Controller',
+		'aips_attribution_record_event'             => 'AIPS_Attribution_Controller',
 
 		// Content Indexer Controller
 		'aips_indexer_get_status'              => 'AIPS_Content_Indexer_Controller',
