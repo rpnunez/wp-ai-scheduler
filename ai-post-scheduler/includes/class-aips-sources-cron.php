@@ -138,7 +138,14 @@ class AIPS_Sources_Cron {
 		$this->cron_manager->clear_hook( self::CONTINUATION_HOOK );
 		$target = max( $now, $next );
 		$existing = $this->cron_manager->next_scheduled( self::HOOK );
-		if ( false !== $existing && (int) $existing === $target ) {
+		$recurring = false;
+		foreach ( $this->cron_manager->get_backend()->get_scheduled_actions( self::HOOK ) as $action ) {
+			if ( ! empty( $action['schedule'] ) ) {
+				$recurring = true;
+				break;
+			}
+		}
+		if ( false !== $existing && (int) $existing === $target && ! $recurring ) {
 			return;
 		}
 		// This also removes the legacy recurring dispatcher on existing sites.

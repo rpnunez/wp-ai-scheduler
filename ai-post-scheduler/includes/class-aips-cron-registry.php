@@ -267,8 +267,8 @@ class AIPS_Cron_Registry {
 	 * diagnostics label.
 	 *
 	 * These are scheduled with per-slice arguments, so cleanup must use
-	 * {@see wp_unschedule_hook()} (argument-agnostic) rather than
-	 * {@see wp_clear_scheduled_hook()} (which only matches `array()` args).
+	 * {@see AIPS_Cron_Manager::unschedule_all_for_hook()} (argument-agnostic)
+	 * rather than {@see AIPS_Cron_Manager::clear_hook()} (matching args only).
 	 *
 	 * @return array<string,string>
 	 */

@@ -116,7 +116,7 @@ class AIPS_Cron_Manager {
 	 *
 	 * @param string $hook Cron hook name.
 	 * @param array  $args Arguments to match.
-	 * @return int|false Number cleared, or false on failure.
+	 * @return int|false 1 when the backend accepted the clear, false when it failed. Not a row count.
 	 */
 	public function clear_hook( $hook, array $args = array() ) {
 		return $this->get_backend()->unschedule( $hook, $args ) ? 1 : false;
@@ -161,14 +161,18 @@ class AIPS_Cron_Manager {
 	 * @return void
 	 */
 	public function unschedule_all_plugin_crons() {
-		$backend = $this->get_backend();
+		$backends = array(
+			new AIPS_Cron_Backend_WP_Cron(),
+			new AIPS_Cron_Backend_ActionScheduler(),
+		);
 
-		foreach ( $this->registry->get_all_hooks() as $hook ) {
-			$backend->unschedule_all( $hook );
-		}
-
-		foreach ( $this->registry->get_action_scheduler_groups() as $group ) {
-			$backend->unschedule_all( '', $group );
+		foreach ( $backends as $backend ) {
+			foreach ( $this->registry->get_all_hooks() as $hook ) {
+				$backend->unschedule_all( $hook );
+			}
+			foreach ( $this->registry->get_action_scheduler_groups() as $group ) {
+				$backend->unschedule_all( '', $group );
+			}
 		}
 	}
 

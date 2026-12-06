@@ -184,10 +184,14 @@ class Test_AIPS_Cron_Backend_Contract extends WP_UnitTestCase {
 
 	public function test_unschedule_clears_all_matching_args() {
 		$backend = new AIPS_Cron_Backend_WP_Cron();
-		$hook     = 'aips_contract_hook';
-		$args     = array( 9 );
-		$backend->schedule_single( time() + 100, $hook, $args, '', false );
-		$backend->schedule_single( time() + 200, $hook, $args, '', false );
+		$hook    = 'aips_contract_hook';
+		$args    = array( 9 );
+		$first   = time() + 100;
+		// WP-Cron drops a second identical hook+args event inside a 10-minute window.
+		$second  = $first + ( 11 * MINUTE_IN_SECONDS );
+		$this->assertTrue( $backend->schedule_single( $first, $hook, $args, '', false ) );
+		$this->assertTrue( $backend->schedule_single( $second, $hook, $args, '', false ) );
+		$this->assertGreaterThanOrEqual( 2, count( $backend->get_scheduled_actions( $hook ) ) );
 		$backend->unschedule( $hook, $args );
 		$this->assertFalse( $backend->has_scheduled( $hook, $args ) );
 	}

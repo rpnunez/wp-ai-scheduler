@@ -123,4 +123,26 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		$this->assertCount( 11, array_unique( $fetcher->ids ) );
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::CONTINUATION_HOOK ) );
 	}
+
+	public function test_legacy_recurring_at_target_timestamp_becomes_single() {
+		$due = time() + 500;
+		$this->source( 'hourly', $due );
+		$this->assertTrue( false !== wp_schedule_event( $due, 'daily', AIPS_Sources_Cron::HOOK ) );
+		new AIPS_Sources_Cron( $this->repo );
+		$event = wp_get_scheduled_event( AIPS_Sources_Cron::HOOK );
+		$this->assertNotFalse( $event );
+		$this->assertFalse( $event->schedule );
+		$this->assertSame( $due, (int) $event->timestamp );
+	}
+
+	public function test_single_event_at_target_timestamp_is_left_in_place() {
+		$due = time() + 500;
+		$this->source( 'hourly', $due );
+		$this->assertTrue( false !== wp_schedule_single_event( $due, AIPS_Sources_Cron::HOOK ) );
+		new AIPS_Sources_Cron( $this->repo );
+		$event = wp_get_scheduled_event( AIPS_Sources_Cron::HOOK );
+		$this->assertNotFalse( $event );
+		$this->assertFalse( $event->schedule );
+		$this->assertSame( $due, (int) $event->timestamp );
+	}
 }

@@ -123,6 +123,13 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 		$this->assertContains( 'aips_process_pending_indexer_queue', $this->registry->get_legacy_hooks() );
 	}
 
+	public function test_single_event_hook_docs_name_the_manager_clear_methods() {
+		$doc = ( new ReflectionMethod( AIPS_Cron_Registry::class, 'get_single_event_hooks' ) )->getDocComment();
+		$this->assertIsString( $doc );
+		$this->assertStringContainsString( 'AIPS_Cron_Manager::unschedule_all_for_hook()', $doc );
+		$this->assertStringContainsString( 'AIPS_Cron_Manager::clear_hook()', $doc );
+	}
+
 	public function test_all_hooks_is_union_of_every_category() {
 		update_option( 'aips_auto_prune_enabled', 0 );
 		update_option( 'aips_notif_digest_enabled', 0 );
