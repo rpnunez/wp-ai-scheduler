@@ -73,6 +73,8 @@ class AIPS_Resilience_Service {
      * - json_query_unavailable: non-fault sentinel returned by the generate_json closure
      *   when simpleJsonQuery fails due to a method-level issue (not a provider error);
      *   the caller will invoke the text-based fallback instead.
+     * - Post output limits and schema errors go to component recovery. Repeating
+     *   the same request or opening the circuit cannot fix its result.
      *
      * @var string[]
      */
@@ -80,6 +82,9 @@ class AIPS_Resilience_Service {
         'circuit_breaker_open',
         'rate_limit_exceeded',
         'json_query_unavailable',
+        'output_token_limit_reached',
+        'ai_output_budget_invalid',
+        'invalid_post_json_shape',
     );
 
     // Bounds for retrying the local rate-limiter gate inside execute_safely().
