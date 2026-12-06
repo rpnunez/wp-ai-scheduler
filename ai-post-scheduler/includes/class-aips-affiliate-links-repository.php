@@ -498,6 +498,91 @@ class AIPS_Affiliate_Links_Repository {
 	}
 
 	/**
+	 * Get all posts that have a given offer ID recorded in `_aips_affiliate_injected`.
+	 *
+	 * @param int $offer_id Offer ID.
+	 * @return array
+	 */
+	public function get_posts_by_offer_id( $offer_id ) {
+		$offer_id = absint( $offer_id );
+		if ( ! $offer_id ) {
+			return array();
+		}
+
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT p.ID, p.post_title, p.post_status, p.post_date, pm.meta_value
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.post_status IN ('publish', 'draft', 'future')
+				 ORDER BY p.post_date DESC",
+				'_aips_affiliate_injected'
+			)
+		);
+
+		$matched = array();
+		foreach ( $rows as $row ) {
+			$ids = maybe_unserialize( $row->meta_value );
+			if ( is_array( $ids ) && in_array( $offer_id, array_map( 'absint', $ids ), true ) ) {
+				$matched[] = array(
+					'ID'          => (int) $row->ID,
+					'post_title'  => $row->post_title,
+					'post_status' => $row->post_status,
+					'post_date'   => $row->post_date,
+				);
+			}
+		}
+
+		return $matched;
+	}
+
+	/**
+	 * Find posts whose `_aips_affiliate_injected` meta references non-existent/deleted offer IDs.
+	 *
+	 * @return array
+	 */
+	public function find_orphaned_injected_posts() {
+		$existing_ids = array_map( 'absint', (array) $this->wpdb->get_col( "SELECT id FROM {$this->table}" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$existing_map = array_flip( $existing_ids );
+
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT p.ID, p.post_title, p.post_status, pm.meta_value
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.post_status IN ('publish', 'draft', 'future')",
+				'_aips_affiliate_injected'
+			)
+		);
+
+		$orphans = array();
+		foreach ( $rows as $row ) {
+			$ids         = maybe_unserialize( $row->meta_value );
+			$missing_ids = array();
+			if ( is_array( $ids ) ) {
+				foreach ( $ids as $oid ) {
+					$oid = absint( $oid );
+					if ( $oid > 0 && ! isset( $existing_map[ $oid ] ) ) {
+						$missing_ids[] = $oid;
+					}
+				}
+			}
+			if ( ! empty( $missing_ids ) ) {
+				$orphans[] = array(
+					'ID'                => (int) $row->ID,
+					'post_title'        => $row->post_title,
+					'post_status'       => $row->post_status,
+					'missing_offer_ids' => $missing_ids,
+				);
+			}
+		}
+
+		return $orphans;
+	}
+
+	/**
 	 * Sanitize CTA position, falling back to 'append'.
 	 *
 	 * @param string $position Raw position value.

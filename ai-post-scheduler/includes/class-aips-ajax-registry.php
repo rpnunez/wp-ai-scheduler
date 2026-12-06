@@ -420,6 +420,9 @@ class AIPS_Ajax_Registry {
 		'aips_affiliate_suggestions_bulk'           => 'AIPS_Affiliate_Links_Controller',
 		'aips_affiliate_scan_start'                 => 'AIPS_Affiliate_Links_Controller',
 		'aips_affiliate_url_replace_start'          => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_offer_posts'                => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_orphans_scan'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_replace_offer'              => 'AIPS_Affiliate_Links_Controller',
 		// Ad Configuration System
 		'aips_ad_profiles_list'                     => 'AIPS_Ad_Config_Controller',
 		'aips_ad_profile_save'                      => 'AIPS_Ad_Config_Controller',
