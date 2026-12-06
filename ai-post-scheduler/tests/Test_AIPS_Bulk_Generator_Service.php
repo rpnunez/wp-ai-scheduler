@@ -582,4 +582,25 @@ class Test_AIPS_Bulk_Generator_Service extends WP_UnitTestCase {
 
 		$this->assertSame( 7, $result->max_bulk );
 	}
+
+	/**
+	 * run() stops immediately on systemic errors instead of burning remaining items.
+	 */
+	public function test_run_stops_early_on_systemic_error() {
+		$calls  = 0;
+		$result = $this->service->run(
+			array( 1, 2, 3, 4 ),
+			function () use ( &$calls ) {
+				$calls++;
+				if ( 1 === $calls ) {
+					return 101;
+				}
+				return new WP_Error( 'aips_generation_rate_limit_exceeded', 'Hourly cap reached.' );
+			}
+		);
+
+		$this->assertSame( 2, $calls, 'Bulk run must stop after encountering a systemic error.' );
+		$this->assertSame( 1, $result->success_count );
+		$this->assertSame( 1, $result->failed_count );
+	}
 }
