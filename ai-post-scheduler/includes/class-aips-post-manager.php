@@ -515,6 +515,9 @@ class AIPS_Post_Manager {
             } else {
                 update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
             }
+        } elseif (in_array($title_check['reason'], array('fallback_title', 'unresolved_placeholders'), true) && !in_array('post_title', $placeholder_components, true)) {
+            $placeholder_components[] = 'post_title';
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
         }
 
         $excerpt_check = $validator->validate_excerpt((string) $post->post_excerpt, array(
