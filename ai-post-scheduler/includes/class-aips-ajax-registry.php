@@ -57,6 +57,9 @@ class AIPS_Ajax_Registry {
 		'aips_get_schedule_status_read_model' => 'AIPS_Schedule_Controller',
 		'aips_reset_schedule_circuit'     => 'AIPS_Schedule_Controller',
 		'aips_resume_schedule_batch'      => 'AIPS_Schedule_Controller',
+		'aips_catchup_preview'            => 'AIPS_Schedule_Controller',
+		'aips_catchup_run'                => 'AIPS_Schedule_Controller',
+		'aips_catchup_skip'               => 'AIPS_Schedule_Controller',
 
 		// Admin Campaign Wizard
 		'aips_campaign_wizard_save_draft'    => 'AIPS_Campaigns_Controller',
@@ -136,6 +139,8 @@ class AIPS_Ajax_Registry {
 		'aips_get_post_session'           => 'AIPS_Generated_Posts_Controller',
 		'aips_get_session_json'           => 'AIPS_Generated_Posts_Controller',
 		'aips_download_session_json'      => 'AIPS_Generated_Posts_Controller',
+		'aips_repair_partial_post'        => 'AIPS_Generated_Posts_Controller',
+		'aips_repair_partial_posts_bulk'  => 'AIPS_Generated_Posts_Controller',
 
 		// Structures Controller
 		'aips_get_structures'             => 'AIPS_Structures_Controller',

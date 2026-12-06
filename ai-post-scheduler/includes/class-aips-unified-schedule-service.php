@@ -657,16 +657,7 @@ class AIPS_Unified_Schedule_Service {
 			}
 		}
 
-		if ('open' === $circuit_state) {
-			$state   = 'error';
-			$label   = __('Circuit breaker tripped', 'ai-post-scheduler');
-			$message = __('Runs are blocked after repeated failures. Reset the circuit to try again.', 'ai-post-scheduler');
-			$actions[] = 'reset_circuit';
-		} elseif ('half_open' === $circuit_state) {
-			$state   = 'warning';
-			$label   = __('Recovering', 'ai-post-scheduler');
-			$message = __('The next run is a trial after recent failures. It closes the circuit if it succeeds.', 'ai-post-scheduler');
-		} elseif ($latest_failed) {
+		if ($latest_failed) {
 			$state   = 'error';
 			$label   = __('Last run failed', 'ai-post-scheduler');
 			$message = __('The most recent run did not finish. See the error below, or open History for the full log.', 'ai-post-scheduler');

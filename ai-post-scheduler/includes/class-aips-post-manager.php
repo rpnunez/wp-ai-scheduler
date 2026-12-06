@@ -167,6 +167,22 @@ class AIPS_Post_Manager {
 
         update_post_meta($post_id, self::META_GENERATED_POST, '1');
 
+        $schedule_id   = isset($data['schedule_id']) ? absint($data['schedule_id']) : 0;
+        $schedule_slot = isset($data['schedule_slot']) ? sanitize_text_field((string) $data['schedule_slot']) : '';
+        if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_trigger_context')) {
+            $trigger_ctx = $context->get_trigger_context();
+            if (is_array($trigger_ctx)) {
+                if (!$schedule_id && !empty($trigger_ctx['schedule_id'])) {
+                    $schedule_id = absint($trigger_ctx['schedule_id']);
+                }
+                if ('' === $schedule_slot && !empty($trigger_ctx['schedule_slot'])) {
+                    $schedule_slot = sanitize_text_field((string) $trigger_ctx['schedule_slot']);
+                }
+            }
+        }
+        if ($schedule_id > 0) {
+            update_post_meta($post_id, self::META_SCHEDULE_ID, $schedule_id);
+        }
         if ('' !== $schedule_slot) {
             update_post_meta($post_id, self::META_SCHEDULE_SLOT, $schedule_slot);
         }

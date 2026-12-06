@@ -63,6 +63,8 @@ class AIPS_Generated_Posts_Controller {
 		add_action('wp_ajax_aips_get_session_json', array($this, 'ajax_get_session_json'));
 		// AJAX endpoint to download the session JSON as a file
 		add_action('wp_ajax_aips_download_session_json', array($this, 'ajax_download_session_json'));
+		add_action('wp_ajax_aips_repair_partial_post', array($this, 'ajax_repair_partial_post'));
+		add_action('wp_ajax_aips_repair_partial_posts_bulk', array($this, 'ajax_repair_partial_posts_bulk'));
 	}
 	
 	/**
@@ -187,6 +189,12 @@ class AIPS_Generated_Posts_Controller {
 				continue;
 			}
 
+			$placeholder_raw = get_post_meta($item->post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, true);
+			$placeholders    = is_string($placeholder_raw) && '' !== $placeholder_raw ? json_decode($placeholder_raw, true) : (is_array($placeholder_raw) ? $placeholder_raw : array());
+			$retry_raw       = get_post_meta($item->post_id, '_aips_generation_retry', true);
+			$retry_meta      = is_array($retry_raw) ? $retry_raw : (is_string($retry_raw) && '' !== $retry_raw ? json_decode($retry_raw, true) : array());
+			$gen_state       = (string) get_post_meta($item->post_id, '_aips_generation_state', true);
+
 			$partial_posts_data[] = array(
 				'id' => $item->post_id,
 				'history_id' => $item->id,
@@ -200,6 +208,11 @@ class AIPS_Generated_Posts_Controller {
 				'is_currently_incomplete' => ('true' === (string) $item->is_currently_incomplete),
 				'source' => $this->format_source($item),
 				'missing_components' => $this->get_missing_components($item->component_statuses),
+				'placeholder_components' => is_array($placeholders) ? $placeholders : array(),
+				'generation_state' => $gen_state ?: (('true' === (string) $item->is_currently_incomplete) ? 'partial_retryable' : 'complete'),
+				'retry_count' => isset($retry_meta['count']) ? (int) $retry_meta['count'] : 0,
+				'next_retry_at' => isset($retry_meta['next_retry_at']) ? (int) $retry_meta['next_retry_at'] : 0,
+				'last_error' => isset($retry_meta['last_error']) ? (string) $retry_meta['last_error'] : '',
 			);
 		}
 		
@@ -633,5 +646,68 @@ class AIPS_Generated_Posts_Controller {
 		}
 
 		return __('Scheduled', 'ai-post-scheduler');
+	}
+
+	/**
+	 * AJAX: Repair a single partial post in place.
+	 */
+	public function ajax_repair_partial_post() {
+		if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+			AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+		}
+		if (!current_user_can('manage_options')) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$post_id = isset($_POST['post_id']) ? absint($_POST['post_id']) : 0;
+		if (!$post_id) {
+			AIPS_Ajax_Response::error(__('Invalid post ID.', 'ai-post-scheduler'));
+		}
+
+		$service = new AIPS_Partial_Generation_Repair_Service();
+		$result  = $service->repair($post_id, true);
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+		}
+
+		AIPS_Ajax_Response::success($result);
+	}
+
+	/**
+	 * AJAX: Repair multiple partial posts in bulk.
+	 */
+	public function ajax_repair_partial_posts_bulk() {
+		if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+			AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+		}
+		if (!current_user_can('manage_options')) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$post_ids = isset($_POST['post_ids']) && is_array($_POST['post_ids'])
+			? array_filter(array_map('absint', $_POST['post_ids']))
+			: array();
+
+		if (empty($post_ids)) {
+			AIPS_Ajax_Response::error(__('No post IDs provided.', 'ai-post-scheduler'));
+		}
+
+		$service  = new AIPS_Partial_Generation_Repair_Service();
+		$repaired = 0;
+		$failed   = 0;
+
+		foreach ($post_ids as $post_id) {
+			$res = $service->repair($post_id, true);
+			if (is_wp_error($res) || (isset($res['status']) && 'complete' !== $res['status'])) {
+				$failed++;
+			} else {
+				$repaired++;
+			}
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'repaired' => $repaired,
+			'failed'   => $failed,
+		));
 	}
 }

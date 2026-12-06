@@ -94,7 +94,15 @@ class AIPS_System_Status_Controller {
 			$this->resilience_service->reset_circuit_breaker();
 		}
 
-		AIPS_Ajax_Response::success(array('reset' => true));
+		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')
+			? (new AIPS_Schedule_Catchup_Service())->preview()
+			: array('slots' => 0, 'posts' => 0);
+
+		AIPS_Ajax_Response::success(array(
+			'reset'           => true,
+			'catchup_pending' => isset($catchup_preview['slots']) ? (int) $catchup_preview['slots'] : 0,
+			'catchup_posts'   => isset($catchup_preview['posts']) ? (int) $catchup_preview['posts'] : 0,
+		));
 	}
 
 	/**
