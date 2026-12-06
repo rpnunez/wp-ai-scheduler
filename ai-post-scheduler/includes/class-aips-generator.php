@@ -151,11 +151,14 @@ class AIPS_Generator {
         } else {
             $selection = array();
         }
+        // Identify the operation even when the caller supplies an explicit token cap.
+        $options['request_type'] = $options['request_type'] ?? $log_type;
+
         // Snapshot the caller's options for history records. The request options are
         // mutated below to carry the conversation transcript, which holds the whole
         // article and must never be serialized into a history row.
         $loggable_options = $options;
-        unset($loggable_options['_aips_on_submission']);
+        unset($loggable_options['_aips_on_submission'], $loggable_options['api_key'], $loggable_options['apiKey']);
 
         // Log AI request before making the call
         if ($this->current_history) {
@@ -169,12 +172,6 @@ class AIPS_Generator {
                 null,
                 array('component' => $log_type)
             );
-        }
-
-        // Forward the request type so AIPS_AI_Service can calculate max_tokens correctly.
-        // Only set it when the caller has not already provided an explicit token override.
-        if (!isset($options['max_tokens'])) {
-            $options['request_type'] = $log_type;
         }
 
         // Replay the run's transcript so the model can refer back to text it has
@@ -479,7 +476,11 @@ class AIPS_Generator {
         // Max tokens of 200 is sufficient for JSON responses with typical variable values.
         // This is bookkeeping rather than post content, so it reads the transcript
         // but does not append to it — the title turn should follow the article directly.
-        $options = array('max_tokens' => 200, 'conversation_turn' => false);
+        $options = array(
+            'request_type'      => 'post_ai_variables',
+            'max_tokens'        => 200,
+            'conversation_turn' => false,
+        );
         $result = $this->generate_content($resolve_prompt, $options, $log_type);
 
         if (is_wp_error($result)) {
@@ -940,6 +941,7 @@ class AIPS_Generator {
         }
 
         $options = array(
+            'request_type' => 'post_metadata',
             'json_schema'  => $schema,
             'max_tokens'   => 1200,
             'conversation' => $this->conversation,
@@ -2194,8 +2196,9 @@ class AIPS_Generator {
 		}
 
 		$options = array(
-			'json_schema' => $schema,
-			'max_tokens'  => 400,
+			'request_type' => 'post_image_prompt_recovery',
+			'json_schema'  => $schema,
+			'max_tokens'   => 400,
 		);
 		if ($conversation !== null) {
 			$options['conversation'] = $conversation;

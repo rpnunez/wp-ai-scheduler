@@ -188,7 +188,7 @@ class AIPS_Title_Post_Component extends AIPS_Abstract_Post_Component {
 		$prompt .= "Generate {$count} highly engaging, click-worthy, SEO-optimized title variations for this post.\n";
 		$prompt .= "Return ONLY a valid JSON array of {$count} strings: [\"Title 1\", \"Title 2\", \"Title 3\"]. No extra text.";
 
-		$response = $ai_service->generate_text($prompt);
+		$response = $ai_service->generate_text($prompt, array('request_type' => 'title_variants'));
 		if (is_wp_error($response)) {
 			return $response;
 		}
