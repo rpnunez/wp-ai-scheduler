@@ -529,16 +529,24 @@ class AIPS_Admin_Menu {
         }
 
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'aips-generated-posts';
-        if ('aips-pending-review' !== $tab) {
+        if ('aips-pending-review' === $tab) {
+            $table = new AIPS_Pending_Review_List_Table();
+            AIPS_List_Table::register_screen_options($screen->id, $table->get_hideable_columns(), array(
+                'label'   => __('Drafts per page', 'ai-post-scheduler'),
+                'option'  => AIPS_Pending_Review_List_Table::PER_PAGE_OPTION,
+                'default' => AIPS_Pending_Review_List_Table::PER_PAGE_DEFAULT,
+            ));
             return;
         }
 
-        $table = new AIPS_Pending_Review_List_Table();
-        AIPS_List_Table::register_screen_options($screen->id, $table->get_hideable_columns(), array(
-            'label'   => __('Drafts per page', 'ai-post-scheduler'),
-            'option'  => AIPS_Pending_Review_List_Table::PER_PAGE_OPTION,
-            'default' => AIPS_Pending_Review_List_Table::PER_PAGE_DEFAULT,
-        ));
+        if ('aips-monetized-posts' === $tab || 'monetized-posts' === $tab || 'monetized' === $tab) {
+            $table = new AIPS_Monetized_Posts_List_Table();
+            AIPS_List_Table::register_screen_options($screen->id, $table->get_columns(), array(
+                'label'   => __('Monetized posts per page', 'ai-post-scheduler'),
+                'option'  => AIPS_Monetized_Posts_List_Table::PER_PAGE_OPTION,
+                'default' => AIPS_Monetized_Posts_List_Table::PER_PAGE_DEFAULT,
+            ));
+        }
     }
 
     /**
