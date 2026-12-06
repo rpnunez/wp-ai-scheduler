@@ -76,6 +76,16 @@ class AIPS_Schedule_Generation_Service {
 	private $batch_queue_service;
 
 	/**
+	 * @var AIPS_Resilience_Service|null Lazy-loaded resilience service.
+	 */
+	private $resilience_service;
+
+	/**
+	 * @var AIPS_Post_Generation_Limiter|null Lazy-loaded post generation limiter.
+	 */
+	private $post_generation_limiter;
+
+	/**
 	 * Legacy single cron event hook (for backward compatibility).
 	 */
 	const QUEUED_DUE_SCHEDULE_HOOK = 'aips_process_single_due_schedule';
@@ -175,6 +185,79 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
+	 * Set resilience service (useful for testing or late injection).
+	 *
+	 * @param AIPS_Resilience_Service $service
+	 */
+	public function set_resilience_service( AIPS_Resilience_Service $service ) {
+		$this->resilience_service = $service;
+	}
+
+	/**
+	 * Get resilience service.
+	 *
+	 * @return AIPS_Resilience_Service
+	 */
+	private function get_resilience_service(): AIPS_Resilience_Service {
+		if ( null === $this->resilience_service ) {
+			$container = AIPS_Container::get_instance();
+			$this->resilience_service = $container->has( AIPS_Resilience_Service::class )
+				? $container->make( AIPS_Resilience_Service::class )
+				: new AIPS_Resilience_Service( $this->logger );
+		}
+
+		return $this->resilience_service;
+	}
+
+	/**
+	 * Set post generation limiter (useful for testing or late injection).
+	 *
+	 * @param AIPS_Post_Generation_Limiter $limiter
+	 */
+	public function set_post_generation_limiter( AIPS_Post_Generation_Limiter $limiter ) {
+		$this->post_generation_limiter = $limiter;
+	}
+
+	/**
+	 * Get post generation limiter.
+	 *
+	 * @return AIPS_Post_Generation_Limiter
+	 */
+	private function get_post_generation_limiter(): AIPS_Post_Generation_Limiter {
+		if ( null === $this->post_generation_limiter ) {
+			$container = AIPS_Container::get_instance();
+			$this->post_generation_limiter = $container->has( AIPS_Post_Generation_Limiter::class )
+				? $container->make( AIPS_Post_Generation_Limiter::class )
+				: new AIPS_Post_Generation_Limiter();
+		}
+
+		return $this->post_generation_limiter;
+	}
+
+	/**
+	 * Check whether the post generation safety limiter is already at capacity.
+	 *
+	 * Uses the non-reserving get_usage() check so due schedules are not claimed
+	 * when headroom is exhausted.
+	 *
+	 * @return bool True if any configured global limit is reached.
+	 */
+	private function is_limiter_at_cap(): bool {
+		$limiter = $this->get_post_generation_limiter();
+		if ( ! $limiter->is_enabled() ) {
+			return false;
+		}
+
+		foreach ( $limiter->get_usage() as $period_usage ) {
+			if ( ! empty( $period_usage['reached'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Lazy-load batch queue service.
 	 *
 	 * @return AIPS_Batch_Queue_Service
@@ -204,7 +287,14 @@ class AIPS_Schedule_Generation_Service {
 			$total_quantity = isset( $payload['total_quantity'] ) ? (int) $payload['total_quantity'] : 1;
 			$correlation_id = isset( $payload['correlation_id'] ) ? (string) $payload['correlation_id'] : '';
 
-			$this->process_batch_slice( $schedule_id, $start_index, $batch_size, $total_quantity, $correlation_id );
+			$slice_result = $this->process_batch_slice( $schedule_id, $start_index, $batch_size, $total_quantity, $correlation_id );
+			if ( is_wp_error( $slice_result ) ) {
+				if ( 'ai_calls_disabled' === $slice_result->get_error_code() ) {
+					$data = (array) $slice_result->get_error_data();
+					return AIPS_Job_Slice_Result::success( isset( $data['completed'] ) ? (int) $data['completed'] : 0, array( 'terminated' => true ) );
+				}
+				return AIPS_Job_Slice_Result::failure( array( $slice_result->get_error_message() ) );
+			}
 			return AIPS_Job_Slice_Result::success( $batch_size );
 		}
 
@@ -222,7 +312,18 @@ class AIPS_Schedule_Generation_Service {
 		} else {
 			$schedule = $this->repository->get_due_schedule_by_id( $schedule_id );
 			if ( ! $schedule ) {
-				return AIPS_Job_Slice_Result::success( 1 );
+				$existing = $this->repository->get_by_id( $schedule_id );
+				if ( $existing ) {
+					$run_state = $this->get_decoded_run_state( $existing );
+					$status    = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
+					if ( in_array( $status, array( 'failed', 'partial' ), true ) ) {
+						$msg = ! empty( $run_state['error_message'] )
+							? (string) $run_state['error_message']
+							: __( 'Schedule execution already failed on a previous attempt.', 'ai-post-scheduler' );
+						return AIPS_Job_Slice_Result::failure( array( $msg ) );
+					}
+				}
+				return AIPS_Job_Slice_Result::complete( 0, 0, array( 'already_handled' => true ) );
 			}
 			$result = $this->execute_schedule_with_lock( $schedule );
 		}
@@ -251,7 +352,7 @@ class AIPS_Schedule_Generation_Service {
 	 * @param int    $batch_size     Number of posts to generate in this slice.
 	 * @param int    $total_quantity Total posts the schedule should generate overall.
 	 * @param string $correlation_id Correlation ID for tracing.
-	 * @return void
+	 * @return int|WP_Error|null Completed post count on success, WP_Error on failure/termination, null if skipped.
 	 */
 	public function process_batch_slice(
 		int $schedule_id,
@@ -259,7 +360,7 @@ class AIPS_Schedule_Generation_Service {
 		int $batch_size,
 		int $total_quantity,
 		string $correlation_id = ''
-	): void {
+	) {
 		if ( '' !== $correlation_id ) {
 			AIPS_Correlation_ID::set( $correlation_id );
 		} else {
@@ -267,7 +368,7 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		try {
-			$this->do_process_batch_slice( $schedule_id, $start_index, $batch_size, $total_quantity );
+			return $this->do_process_batch_slice( $schedule_id, $start_index, $batch_size, $total_quantity );
 		} finally {
 			AIPS_Correlation_ID::reset();
 		}
@@ -280,13 +381,14 @@ class AIPS_Schedule_Generation_Service {
 	 * @param int $start_index
 	 * @param int $batch_size
 	 * @param int $total_quantity
+	 * @return int|WP_Error|null
 	 */
 	private function do_process_batch_slice(
 		int $schedule_id,
 		int $start_index,
 		int $batch_size,
 		int $total_quantity
-	): void {
+	) {
 		$this->logger->log(
 			sprintf(
 				'Batch slice: schedule %d, posts %d-%d of %d',
@@ -302,24 +404,31 @@ class AIPS_Schedule_Generation_Service {
 
 		if ( ! $schedule ) {
 			$this->logger->log( 'Batch slice: schedule ' . $schedule_id . ' not found — skipping.', 'error' );
-			return;
+			return new WP_Error( 'schedule_not_found', __( 'Schedule not found.', 'ai-post-scheduler' ) );
 		}
 
 		$current_run_state = $this->get_decoded_run_state( $schedule );
 		if ( $this->should_skip_batch_slice( $schedule_id, $current_run_state ) ) {
-			return;
+			$status = isset( $current_run_state['status'] ) ? (string) $current_run_state['status'] : '';
+			if ( in_array( $status, array( 'failed', 'partial' ), true ) ) {
+				$msg = ! empty( $current_run_state['error_message'] )
+					? (string) $current_run_state['error_message']
+					: __( 'Batch slice skipped because an earlier slice failed.', 'ai-post-scheduler' );
+				return new WP_Error( 'batch_slice_skipped_after_failure', $msg );
+			}
+			return null;
 		}
 
 		if ( isset( $schedule->is_active ) && ! (bool) $schedule->is_active ) {
 			$this->logger->log( 'Batch slice: schedule ' . $schedule_id . ' is inactive — skipping.', 'info' );
-			return;
+			return null;
 		}
 
 		$actual_template_model = $this->template_repository->get_by_id( $schedule->template_id );
 
 		if ( ! $actual_template_model ) {
 			$this->logger->log( 'Batch slice: template not found for schedule ' . $schedule_id . ' — skipping.', 'error' );
-			return;
+			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
 		}
 
 		$schedule_obj = (object) array_merge( (array) $actual_template_model, (array) $schedule );
@@ -376,7 +485,11 @@ class AIPS_Schedule_Generation_Service {
 					),
 				)
 			);
-			return;
+			return new WP_Error(
+				'ai_calls_disabled',
+				__( 'Batch slice terminated due to AI generation prevention.', 'ai-post-scheduler' ),
+				array( 'completed' => max( 0, $start_index ) )
+			);
 		}
 
 		$this->repository->update_run_state( $schedule_id, array(
@@ -498,7 +611,7 @@ class AIPS_Schedule_Generation_Service {
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
 			) );
 			$this->result_handler->handle_post_execution_cleanup( $schedule_obj, $errors[0] );
-			return;
+			return $errors[0];
 		}
 
 		if ( $total_completed >= $total_quantity ) {
@@ -542,6 +655,7 @@ class AIPS_Schedule_Generation_Service {
 			$all_post_ids = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
 			do_action( 'aips_schedule_execution_completed', $schedule_id, $all_post_ids, $schedule_obj );
 		}
+		return count( $successful_post_ids );
 	}
 
 	/**
@@ -626,6 +740,27 @@ class AIPS_Schedule_Generation_Service {
 	 */
 	public function process_due_schedules(): void {
 		$this->logger->log( 'Starting scheduled post generation', 'info' );
+
+		$resilience = $this->get_resilience_service();
+		if ( $resilience->is_blocking() ) {
+			$this->logger->log( 'Circuit breaker is open; deferring due schedule claims.', 'warning' );
+			do_action( 'aips_scheduler_deferred', array(
+				'reason'        => 'circuit_breaker_open',
+				'dedupe_key'    => 'scheduler_deferred_circuit_breaker',
+				'dedupe_window' => 1800,
+			) );
+			return;
+		}
+
+		if ( $this->is_limiter_at_cap() ) {
+			$this->logger->log( 'Post generation safety limiter reached; deferring due schedule claims.', 'warning' );
+			do_action( 'aips_scheduler_deferred', array(
+				'reason'        => 'post_generation_limit_reached',
+				'dedupe_key'    => 'scheduler_deferred_limiter',
+				'dedupe_window' => 1800,
+			) );
+			return;
+		}
 
 		// The fetch limit must not be tied to the large-batch threshold (5), or a backlog of
 		// due schedules would drain only a handful per tick and starve slower frequencies.
@@ -738,6 +873,9 @@ class AIPS_Schedule_Generation_Service {
 	/**
 	 * Run a specific schedule immediately.
 	 *
+	 * @note Catch-up (PR 4) must NOT call this method; use a dedicated
+	 *       run_catchup_slot() instead so regular schedule next_run is never shifted.
+	 *
 	 * @param int      $schedule_id
 	 * @param int|null $quantity_override
 	 * @param bool     $advance_schedule
@@ -780,6 +918,11 @@ class AIPS_Schedule_Generation_Service {
 		} finally {
 			AIPS_Correlation_ID::reset();
 		}
+
+		if ( is_wp_error( $result ) && $advance_schedule && 'once' !== $schedule->frequency && null !== $original_next_run ) {
+			$this->repository->update( $schedule->id, array( 'next_run' => $original_next_run ) );
+		}
+
 		return $result;
 	}
 
@@ -794,6 +937,19 @@ class AIPS_Schedule_Generation_Service {
 
 		$this->runner->run(
 			function() use ( $schedule, &$execution_result ) {
+				$resilience = $this->get_resilience_service();
+				if ( $resilience->is_blocking() ) {
+					$this->logger->log( 'Circuit breaker is open; skipping claim for schedule ' . $schedule->schedule_id . '.', 'warning' );
+					$execution_result = new WP_Error( 'circuit_breaker_open', __( 'Circuit breaker is open; schedule execution deferred.', 'ai-post-scheduler' ) );
+					return;
+				}
+
+				if ( $this->is_limiter_at_cap() ) {
+					$this->logger->log( 'Post generation safety limiter reached; skipping claim for schedule ' . $schedule->schedule_id . '.', 'warning' );
+					$execution_result = new WP_Error( 'aips_generation_rate_limit_exceeded', __( 'Post generation safety limiter reached; schedule execution deferred.', 'ai-post-scheduler' ) );
+					return;
+				}
+
 				$original_next_run = $schedule->next_run;
 				$run_state         = $this->get_decoded_run_state( $schedule );
 
@@ -841,7 +997,7 @@ class AIPS_Schedule_Generation_Service {
 				);
 
 				$schedule->claimed_next_run = (int) $new_next_run;
-				$execution_result = $this->execute_schedule_logic( $schedule, false, null, true, null );
+				$execution_result = $this->execute_schedule_logic( $schedule, false, null, true, (int) $original_next_run );
 			},
 			'schedule_execution',
 			array( 'schedule_id' => $schedule->schedule_id ),
@@ -979,7 +1135,11 @@ class AIPS_Schedule_Generation_Service {
 			$this->template_type_selector->invalidate_count_cache( $schedule->schedule_id );
 
 			if ( $advance_schedule && ! is_wp_error( $overall_result ) ) {
-				$this->repository->update_last_run( $schedule->schedule_id, AIPS_DateTime::now()->timestamp() );
+				$now = AIPS_DateTime::now()->timestamp();
+				$this->repository->update_last_run( $schedule->schedule_id, $now );
+				if ( ! empty( $overall_result ) ) {
+					$this->repository->update_last_success_run( $schedule->schedule_id, $now );
+				}
 				if ( 'once' === $schedule->frequency ) {
 					$this->repository->update( $schedule->schedule_id, array(
 						'is_active' => 0,
@@ -1126,10 +1286,6 @@ class AIPS_Schedule_Generation_Service {
 
 		if ( null !== $restore_next_run ) {
 			$termination_options['restore_next_run'] = (int) $restore_next_run;
-		}
-
-		if ( ! $is_manual && isset( $schedule->frequency ) && 'once' !== $schedule->frequency ) {
-			$termination_options['update_last_run'] = true;
 		}
 
 		return $this->result_handler->handle_execution_terminated_by_setting(
