@@ -1941,6 +1941,31 @@ class AIPS_Generator {
 
 		$content = $this->normalize_generated_content_for_wordpress($content);
 
+		if ($content !== '' && null === $content_error) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$content_validation = $validator->validate_content($content, array(
+				'min_words'     => (int) apply_filters('aips_generator_content_min_words', 1),
+				'require_block' => (bool) apply_filters('aips_generator_content_require_block', false),
+			));
+			if (!$content_validation['valid']) {
+				$content_error = new WP_Error(
+					'invalid_content',
+					sprintf(
+						/* translators: %s: validation failure reason */
+						__('Generated post content failed quality validation (%s).', 'ai-post-scheduler'),
+						$content_validation['reason']
+					)
+				);
+				if ($this->current_history) {
+					$this->current_history->record_error($content_error->get_error_message(), array(
+						'component' => 'content',
+						'reason'    => $content_validation['reason'],
+					));
+				}
+				$content = '';
+			}
+		}
+
 		if ($content === '') {
 			// Keep the provider's reason (rate limit, timeout, quota...) on the run, so
 			// History and the returned error say why instead of only that it failed.
@@ -2322,10 +2347,14 @@ class AIPS_Generator {
 			);
 		}
 
+		$validator        = new AIPS_Generation_Component_Validator();
+		$title_validation = is_wp_error($title)
+			? array('valid' => false, 'reason' => 'wp_error')
+			: $validator->validate_title((string) $title, array('min_length' => 1));
+
 		$has_unresolved_placeholders = !is_wp_error($title)
 			&& is_string($title)
-			&& strpos($title, '{{') !== false
-			&& strpos($title, '}}') !== false;
+			&& $validator->has_unresolved_placeholders($title);
 
 		if ($has_unresolved_placeholders) {
 			$warning_context = array(
@@ -2341,7 +2370,7 @@ class AIPS_Generator {
 			}
 		}
 
-		$title_success = !is_wp_error($title) && !$has_unresolved_placeholders;
+		$title_success = $title_validation['valid'];
 
 		if (!$title_success) {
 			$base_title = __('AIPS Generated Post', 'ai-post-scheduler');
@@ -2363,8 +2392,9 @@ class AIPS_Generator {
 		}
 
 		return array(
-			'title'   => $title,
-			'success' => $title_success,
+			'title'          => $title,
+			'success'        => $title_success,
+			'is_placeholder' => !$title_success,
 		);
 	}
 
@@ -2407,6 +2437,15 @@ class AIPS_Generator {
 		} else {
 			$excerpt_success = false;
 			$excerpt         = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+		}
+
+		if ($excerpt_success) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$excerpt_validation = $validator->validate_excerpt((string) $excerpt, array(
+				'title'      => (string) $title,
+				'min_length' => 1,
+			));
+			$excerpt_success = $excerpt_validation['valid'];
 		}
 
 		return array(
