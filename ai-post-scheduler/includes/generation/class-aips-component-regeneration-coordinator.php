@@ -240,7 +240,8 @@ class AIPS_Component_Regeneration_Coordinator {
 				if ($conversation->add_exchange($initial_prompt, $body)) {
 					if ($include_title) {
 						$title = is_string($title_override) ? $title_override : (string) get_the_title($post_id);
-						if (trim($title) !== '') {
+						$validator = new AIPS_Generation_Component_Validator();
+						if (trim($title) !== '' && $validator->validate_title($title, array('min_length' => 1))['valid']) {
 							$is_discrete_title_turn = isset($stored_transcript[2], $stored_transcript[3])
 								&& stripos($stored_transcript[2]['text'], 'Now generate a title') !== false
 								&& strpos(trim($stored_transcript[3]['text']), '{') !== 0;
@@ -267,7 +268,8 @@ class AIPS_Component_Regeneration_Coordinator {
 
 		if ($include_title) {
 			$title = is_string($title_override) ? $title_override : (string) get_the_title($post_id);
-			if (trim($title) !== '') {
+			$validator = new AIPS_Generation_Component_Validator();
+			if (trim($title) !== '' && $validator->validate_title($title, array('min_length' => 1))['valid']) {
 				$conversation->add_exchange(
 					$this->post_title_prompt_builder->build_followup($generation_context),
 					$title
