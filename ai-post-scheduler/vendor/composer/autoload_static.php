@@ -14,11 +14,11 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
     );
 
     public static $prefixLengthsPsr4 = array (
-        'P' =>
+        'P' => 
         array (
             'PhpParser\\' => 10,
         ),
-        'D' =>
+        'D' => 
         array (
             'Doctrine\\Instantiator\\' => 22,
             'DeepCopy\\' => 9,
@@ -26,15 +26,15 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
     );
 
     public static $prefixDirsPsr4 = array (
-        'PhpParser\\' =>
+        'PhpParser\\' => 
         array (
             0 => __DIR__ . '/..' . '/nikic/php-parser/lib/PhpParser',
         ),
-        'Doctrine\\Instantiator\\' =>
+        'Doctrine\\Instantiator\\' => 
         array (
             0 => __DIR__ . '/..' . '/doctrine/instantiator/src/Doctrine/Instantiator',
         ),
-        'DeepCopy\\' =>
+        'DeepCopy\\' => 
         array (
             0 => __DIR__ . '/..' . '/myclabs/deep-copy/src/DeepCopy',
         ),
@@ -107,6 +107,7 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'AIPS_Autoloader' => __DIR__ . '/../..' . '/includes/class-aips-autoloader.php',
         'AIPS_Autoloader_Test' => __DIR__ . '/../..' . '/tests/AIPS_Autoloader_Test.php',
         'AIPS_Automations_Controller' => __DIR__ . '/../..' . '/includes/class-aips-automations-controller.php',
+        'AIPS_Background_Jobs_Controller' => __DIR__ . '/../..' . '/includes/class-aips-background-jobs-controller.php',
         'AIPS_Background_Process_Assets' => __DIR__ . '/../..' . '/includes/class-aips-background-process-assets.php',
         'AIPS_Background_Processes_Controller' => __DIR__ . '/../..' . '/includes/class-aips-background-processes-controller.php',
         'AIPS_Batch_Queue_Service' => __DIR__ . '/../..' . '/includes/class-aips-batch-queue-service.php',
@@ -186,6 +187,11 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'AIPS_Editor_Controller' => __DIR__ . '/../..' . '/includes/class-aips-editor-controller.php',
         'AIPS_Editor_Directive_Service' => __DIR__ . '/../..' . '/includes/class-aips-editor-directive-service.php',
         'AIPS_Editor_Link_Weave_Service' => __DIR__ . '/../..' . '/includes/class-aips-editor-link-weave-service.php',
+        'AIPS_Email_Preview' => __DIR__ . '/../..' . '/includes/class-aips-email-preview.php',
+        'AIPS_Email_Renderer' => __DIR__ . '/../..' . '/includes/class-aips-email-renderer.php',
+        'AIPS_Email_Theme' => __DIR__ . '/../..' . '/includes/class-aips-email-theme.php',
+        'AIPS_Email_View' => __DIR__ . '/../..' . '/includes/class-aips-email-view.php',
+        'AIPS_Email_View_Factory' => __DIR__ . '/../..' . '/includes/class-aips-email-view-factory.php',
         'AIPS_Embeddings_Cron' => __DIR__ . '/../..' . '/includes/class-aips-embeddings-cron.php',
         'AIPS_Embeddings_Rate_Limiter' => __DIR__ . '/../..' . '/includes/class-aips-embeddings-rate-limiter.php',
         'AIPS_Embeddings_Repository' => __DIR__ . '/../..' . '/includes/class-aips-embeddings-repository.php',
@@ -1453,6 +1459,7 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'Test_AIPS_Authors_List_Table_Query_Count' => __DIR__ . '/../..' . '/tests/Test_AIPS_Authors_List_Table_Query_Count.php',
         'Test_AIPS_Autolink_Policy' => __DIR__ . '/../..' . '/tests/Test_AIPS_Autolink_Policy.php',
         'Test_AIPS_Autolink_Run_Service' => __DIR__ . '/../..' . '/tests/Test_AIPS_Autolink_Run_Service.php',
+        'Test_AIPS_Background_Jobs_Controller' => __DIR__ . '/../..' . '/tests/Test_AIPS_Background_Jobs_Controller.php',
         'Test_AIPS_Background_Processes_Controller' => __DIR__ . '/../..' . '/tests/Test_AIPS_Background_Processes_Controller.php',
         'Test_AIPS_Batch_Queue_Service' => __DIR__ . '/../..' . '/tests/Test_AIPS_Batch_Queue_Service.php',
         'Test_AIPS_Batch_Slicer' => __DIR__ . '/../..' . '/tests/Test_AIPS_Batch_Slicer.php',
@@ -1506,6 +1513,9 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'Test_AIPS_Duplicate_Group_Service' => __DIR__ . '/../..' . '/tests/Test_AIPS_Duplicate_Group_Service.php',
         'Test_AIPS_Editor_Assets' => __DIR__ . '/../..' . '/tests/Test_AIPS_Editor_Assets.php',
         'Test_AIPS_Editor_Controller' => __DIR__ . '/../..' . '/tests/Test_AIPS_Editor_Controller.php',
+        'Test_AIPS_Email_Renderer' => __DIR__ . '/../..' . '/tests/Test_AIPS_Email_Renderer.php',
+        'Test_AIPS_Email_View' => __DIR__ . '/../..' . '/tests/Test_AIPS_Email_View.php',
+        'Test_AIPS_Email_View_Factory' => __DIR__ . '/../..' . '/tests/Test_AIPS_Email_View_Factory.php',
         'Test_AIPS_Embeddings_Rate_Limiter' => __DIR__ . '/../..' . '/tests/Test_AIPS_Embeddings_Rate_Limiter.php',
         'Test_AIPS_Embeddings_Repository' => __DIR__ . '/../..' . '/tests/Test_AIPS_Embeddings_Repository.php',
         'Test_AIPS_Embeddings_Toggle' => __DIR__ . '/../..' . '/tests/Test_AIPS_Embeddings_Toggle.php',
