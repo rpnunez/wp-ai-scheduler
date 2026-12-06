@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed
+- **Diagnostics hub IA:** Default tab is **Overview** (honest status cards, recommended next action, Copy Support Bundle) with Observe / Repair / Lab rail groups. Legacy `aips-status` and `tab=status` open Overview. Repair no longer selects destructive refresh tasks by default; table optimize and wipe sit under Advanced maintenance.
+
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
 - **Generation-Time AI Link Injection:**
   - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.

@@ -23,6 +23,7 @@ foreach ($tabs as $tab_key => $tab) {
 		'description' => !empty($tab['description']) ? $tab['description'] : '',
 		'url'         => $diagnostics_controller->get_tab_url($tab_key),
 		'active'      => ($active_tab === $tab_key),
+		'group'       => !empty($tab['group']) ? $tab['group'] : '',
 	);
 }
 ?>

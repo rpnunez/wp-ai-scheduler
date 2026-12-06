@@ -844,12 +844,12 @@ class AIPS_Admin_Menu {
     /**
      * Render the System Status page.
      *
-     * Delegates rendering to the AIPS_System_Status class.
+     * Redirect the hidden System Status slug to Diagnostics Overview.
      *
      * @return void
      */
     public function render_status_page() {
-        $this->redirect_to_hub('aips-diagnostics', 'status');
+        $this->redirect_to_hub('aips-diagnostics', 'overview');
     }
 
     /**

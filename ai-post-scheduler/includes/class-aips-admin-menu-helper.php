@@ -78,7 +78,7 @@ class AIPS_Admin_Menu_Helper {
 	 * @var array<string, string>
 	 */
 	private static $diagnostics_tabs = array(
-		'system_status'       => 'status',
+		'system_status'       => 'overview',
 		'seeder'              => 'dev-tools',
 		'operations_insights' => 'operations-insights',
 		'dev_tools'           => 'dev-tools',
