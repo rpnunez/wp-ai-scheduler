@@ -405,9 +405,38 @@ class AIPS_Resilience_Service {
 
     /**
      * Save circuit breaker state to transient.
+     *
+     * Uses a TTL longer than the open timeout (at least 7 days) so state
+     * cannot silently evaporate mid-outage.
      */
     private function save_circuit_breaker_state() {
-        set_transient('aips_circuit_breaker_state', $this->circuit_breaker_state, HOUR_IN_SECONDS);
+        $cb_config = $this->config->get_circuit_breaker_config();
+        $timeout   = isset($cb_config['timeout']) ? (int) $cb_config['timeout'] : 300;
+        $ttl       = max(WEEK_IN_SECONDS, $timeout * 4);
+        set_transient('aips_circuit_breaker_state', $this->circuit_breaker_state, $ttl);
+    }
+
+    /**
+     * Non-mutating check for whether the circuit breaker is currently blocking requests.
+     *
+     * Returns true only when the breaker is enabled, in 'open' state, and the
+     * open timeout has not yet elapsed. Does not transition state or write transients.
+     *
+     * @return bool True if requests are currently blocked.
+     */
+    public function is_blocking(): bool {
+        $cb_config = $this->config->get_circuit_breaker_config();
+
+        if (!$cb_config['enabled']) {
+            return false;
+        }
+
+        if ($this->circuit_breaker_state['state'] !== 'open') {
+            return false;
+        }
+
+        $time_since_failure = time() - (int) $this->circuit_breaker_state['last_failure_time'];
+        return $time_since_failure < (int) $cb_config['timeout'];
     }
 
     /**
@@ -433,7 +462,13 @@ class AIPS_Resilience_Service {
 
             // Check if timeout has passed
             if ($time_since_failure >= $timeout) {
+                if (get_transient('aips_cb_half_open_probe_lock')) {
+                    $this->logger->log('Circuit breaker half-open probe already in progress, blocking concurrent request', 'warning');
+                    return false;
+                }
+
                 // Try half-open state
+                set_transient('aips_cb_half_open_probe_lock', 1, 30);
                 $this->circuit_breaker_state['state'] = 'half_open';
                 $this->save_circuit_breaker_state();
                 $this->logger->log('Circuit breaker entering half-open state', 'info');
@@ -462,10 +497,20 @@ class AIPS_Resilience_Service {
 
         // If half-open, close the circuit
         if ($state === 'half_open') {
+            $previous_failures = (int) $this->circuit_breaker_state['failures'];
+            $last_failure_time = (int) $this->circuit_breaker_state['last_failure_time'];
             $this->circuit_breaker_state['state'] = 'closed';
             $this->circuit_breaker_state['failures'] = 0;
+            delete_transient('aips_cb_half_open_probe_lock');
             $this->save_circuit_breaker_state();
             $this->logger->log('Circuit breaker closed after successful request', 'info');
+
+            do_action('aips_circuit_breaker_closed', array(
+                'previous_failures' => $previous_failures,
+                'last_failure_time' => $last_failure_time,
+                'dedupe_key'        => 'circuit_breaker_closed',
+                'dedupe_window'     => 1800,
+            ));
         } elseif ($state === 'closed') {
             // Reset failure count on success
             $this->circuit_breaker_state['failures'] = 0;
@@ -523,6 +568,7 @@ class AIPS_Resilience_Service {
             }
         }
 
+        delete_transient('aips_cb_half_open_probe_lock');
         $this->save_circuit_breaker_state();
     }
 
@@ -537,6 +583,7 @@ class AIPS_Resilience_Service {
             'last_failure_time' => 0,
             'state' => 'closed',
         );
+        delete_transient('aips_cb_half_open_probe_lock');
         $this->save_circuit_breaker_state();
         $this->logger->log('Circuit breaker manually reset', 'info');
         return true;

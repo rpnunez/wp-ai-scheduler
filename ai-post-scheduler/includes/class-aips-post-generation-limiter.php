@@ -214,18 +214,14 @@ class AIPS_Post_Generation_Limiter {
 	 * @return string Date relative expression for WP_Query date_query.
 	 */
 	private function get_period_date_after(string $period): string {
-		switch ($period) {
-			case 'hourly':
-				return '1 hour ago';
-			case 'daily':
-				return '24 hours ago';
-			case 'weekly':
-				return '7 days ago';
-			case 'monthly':
-				return '30 days ago';
-			default:
-				return '24 hours ago';
-		}
+		$offsets = array(
+			'hourly'  => HOUR_IN_SECONDS,
+			'daily'   => DAY_IN_SECONDS,
+			'weekly'  => 7 * DAY_IN_SECONDS,
+			'monthly' => 30 * DAY_IN_SECONDS,
+		);
+		$offset = isset($offsets[$period]) ? $offsets[$period] : DAY_IN_SECONDS;
+		return gmdate('Y-m-d H:i:s', time() - $offset);
 	}
 
 	/**

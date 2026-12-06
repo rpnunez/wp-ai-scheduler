@@ -223,4 +223,43 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 		$this->assertSame( array( 101, 102, 103 ), $progress_post_ids );
 		$this->assertSame( array( 101, 102, 103 ), $completed_hook_ids );
 	}
+
+	/**
+	 * When a batch slice records generation errors, handle_job_slice() must
+	 * return AIPS_Job_Slice_Result::failure() rather than success().
+	 */
+	public function test_handle_job_slice_reports_failure_when_batch_slice_errors() {
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+
+		$repo           = $this->make_repo();
+		$result_handler = $this->make_result_handler();
+		$generator      = $this->make_generator();
+
+		$repo->method( 'get_by_id' )->willReturn( $this->schedule_row( 'daily' ) );
+		$repo->method( 'update_run_state' )->willReturn( true );
+		$result_handler->method( 'get_or_create_schedule_history' )->willReturn( null );
+		$result_handler->method( 'handle_post_execution_cleanup' )->willReturn( null );
+
+		$generator->expects( $this->once() )
+			->method( 'generate_post' )
+			->willReturn( new WP_Error( 'rate_limit_exceeded', '429 Too Many Requests' ) );
+
+		$record = $this->createMock( AIPS_Job_Record::class );
+		$record->method( 'get_job_type' )->willReturn( 'schedule_batch_slice' );
+		$record->method( 'get_payload' )->willReturn( array(
+			'schedule_id'    => 321,
+			'start_index'    => 0,
+			'batch_size'     => 2,
+			'total_quantity' => 4,
+			'correlation_id' => 'test-corr-id',
+		) );
+
+		$context = $this->createMock( AIPS_Job_Context::class );
+		$context->method( 'get_record' )->willReturn( $record );
+
+		$slice_result = $this->build_service( $repo, $this->make_template_repo( $this->template_row() ), $generator, $result_handler )
+			->handle_job_slice( $context );
+
+		$this->assertTrue( $slice_result->is_failed(), 'Failed batch slice must return a failed job slice result.' );
+	}
 }

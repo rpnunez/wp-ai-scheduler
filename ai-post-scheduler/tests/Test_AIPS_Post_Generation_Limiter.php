@@ -450,4 +450,44 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 		$result = $this->limiter->check_limits(false, $arbitrary_context);
 		$this->assertTrue($result);
 	}
+
+	public function test_hourly_window_uses_gmt_cutoff_under_new_york_timezone() {
+		$prev_tz = get_option('timezone_string');
+		update_option('timezone_string', 'America/New_York');
+
+		try {
+			$now = time();
+
+			// Post 30 minutes ago in GMT: must be counted in hourly window.
+			$recent_id = wp_insert_post(array(
+				'post_title'    => 'Recent NY Post',
+				'post_status'   => 'publish',
+				'post_type'     => 'post',
+				'post_date'     => get_date_from_gmt(gmdate('Y-m-d H:i:s', $now - 1800)),
+				'post_date_gmt' => gmdate('Y-m-d H:i:s', $now - 1800),
+			));
+			update_post_meta($recent_id, '_aips_generated_post', '1');
+
+			// Post 2 hours ago in GMT: must NOT be counted in hourly window
+			// even when site timezone is UTC-4/UTC-5 (America/New_York).
+			$old_id = wp_insert_post(array(
+				'post_title'    => 'Old NY Post',
+				'post_status'   => 'publish',
+				'post_type'     => 'post',
+				'post_date'     => get_date_from_gmt(gmdate('Y-m-d H:i:s', $now - 7200)),
+				'post_date_gmt' => gmdate('Y-m-d H:i:s', $now - 7200),
+			));
+			update_post_meta($old_id, '_aips_generated_post', '1');
+
+			$this->limiter->clear_cache();
+			$hourly_count = $this->limiter->get_count_for_period('hourly');
+			$this->assertSame(1, $hourly_count, 'Hourly window must be 60 minutes in GMT even under America/New_York.');
+		} finally {
+			if (false === $prev_tz || '' === $prev_tz) {
+				delete_option('timezone_string');
+			} else {
+				update_option('timezone_string', $prev_tz);
+			}
+		}
+	}
 }
