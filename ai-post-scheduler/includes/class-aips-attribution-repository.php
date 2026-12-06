@@ -39,7 +39,7 @@ class AIPS_Attribution_Repository {
 				'ad_set_id'        => absint( $data['ad_set_id'] ?? 0 ),
 				'event_type'       => sanitize_key( $data['event_type'] ?? 'click' ),
 				'revenue_estimate' => (float) ( $data['revenue_estimate'] ?? 0.0 ),
-				'created_at'       => time(),
+				'created_at'       => AIPS_DateTime::now()->timestamp(),
 			),
 			array( '%d', '%d', '%d', '%s', '%f', '%d' )
 		);
@@ -54,14 +54,14 @@ class AIPS_Attribution_Repository {
 	 * @return object|null
 	 */
 	public function get_summary( $days = 30 ) {
-		$since = time() - ( absint( $days ) * DAY_IN_SECONDS );
+		$since = AIPS_DateTime::now()->timestamp() - ( absint( $days ) * DAY_IN_SECONDS );
 		return $this->wpdb->get_row(
 			$this->wpdb->prepare(
 				"SELECT
 					SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS total_clicks,
 					SUM(CASE WHEN event_type = 'impression' THEN 1 ELSE 0 END) AS total_impressions,
 					SUM(CASE WHEN event_type = 'conversion' THEN 1 ELSE 0 END) AS total_conversions,
-					COALESCE(SUM(revenue_estimate), 0) AS total_revenue
+					COALESCE(SUM(CASE WHEN event_type = 'conversion' THEN revenue_estimate ELSE 0 END), 0) AS total_revenue
 				 FROM {$this->table}
 				 WHERE created_at >= %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$since

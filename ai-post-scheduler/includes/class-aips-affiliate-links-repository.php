@@ -230,8 +230,15 @@ class AIPS_Affiliate_Links_Repository {
 
 		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $v2_field ) {
 			if ( array_key_exists( $v2_field, $data ) ) {
-				$update[ $v2_field ] = 'cloak_slug' === $v2_field ? sanitize_title( $data[ $v2_field ] ) : sanitize_text_field( $data[ $v2_field ] );
-				$format[]            = '%s';
+				if ( 'cloak_slug' === $v2_field ) {
+					$update[ $v2_field ] = sanitize_title( $data[ $v2_field ] );
+				} elseif ( 'injection_mode' === $v2_field ) {
+					$mode                = sanitize_key( $data[ $v2_field ] );
+					$update[ $v2_field ] = in_array( $mode, array( 'ai_only', 'fallback_only', 'hybrid' ), true ) ? $mode : 'hybrid';
+				} else {
+					$update[ $v2_field ] = sanitize_text_field( $data[ $v2_field ] );
+				}
+				$format[] = '%s';
 			}
 		}
 

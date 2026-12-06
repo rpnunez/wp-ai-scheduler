@@ -60,7 +60,7 @@ class AIPS_Ad_Slot_Profile_Repository {
 	 * @return int|false Inserted ID or false on failure.
 	 */
 	public function create( array $data ) {
-		$now  = time();
+		$now  = AIPS_DateTime::now()->timestamp();
 		$name = sanitize_text_field( $data['name'] ?? '' );
 		$slug = ! empty( $data['slug'] ) ? sanitize_title( $data['slug'] ) : sanitize_title( $name );
 
@@ -106,7 +106,7 @@ class AIPS_Ad_Slot_Profile_Repository {
 				'min_post_chars'        => absint( $data['min_post_chars'] ?? 500 ),
 				'allowed_days_of_month' => sanitize_text_field( $data['allowed_days_of_month'] ?? '' ),
 				'placement_position'    => sanitize_key( $data['placement_position'] ?? 'after_paragraphs' ),
-				'updated_at'            => time(),
+				'updated_at'            => AIPS_DateTime::now()->timestamp(),
 			),
 			array( 'id' => absint( $id ) ),
 			array( '%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d' ),
@@ -123,6 +123,8 @@ class AIPS_Ad_Slot_Profile_Repository {
 	 * @return bool
 	 */
 	public function delete( $id ) {
+		$ad_sets_table = $this->wpdb->prefix . 'aips_ad_sets';
+		$this->wpdb->delete( $ad_sets_table, array( 'profile_id' => absint( $id ) ), array( '%d' ) );
 		$result = $this->wpdb->delete( $this->table, array( 'id' => absint( $id ) ), array( '%d' ) );
 		return false !== $result;
 	}

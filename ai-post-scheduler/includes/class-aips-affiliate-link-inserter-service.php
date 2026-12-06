@@ -351,11 +351,12 @@ class AIPS_Affiliate_Link_Inserter_Service {
 	 * Verify <a> tags matching host+path of $affiliate_url and restore exact query parameters
 	 * if the AI model stripped or altered them.
 	 *
-	 * @param string $content       Post HTML content.
-	 * @param string $affiliate_url Canonical affiliate URL.
+	 * @param string $content           Post HTML content.
+	 * @param string $affiliate_url     Canonical affiliate URL.
+	 * @param bool   $enforce_sponsored Whether to enforce rel="nofollow sponsored noopener" and target="_blank".
 	 * @return string
 	 */
-	public function verify_and_restore_query_params( $content, $affiliate_url ) {
+	public function verify_and_restore_query_params( $content, $affiliate_url, $enforce_sponsored = true ) {
 		if ( '' === $content || '' === $affiliate_url || ! class_exists( 'WP_HTML_Tag_Processor' ) ) {
 			return $content;
 		}
@@ -383,8 +384,10 @@ class AIPS_Affiliate_Link_Inserter_Service {
 
 			if ( $href_host === $target_host && $href_path === $target_path ) {
 				$processor->set_attribute( 'href', esc_url_raw( $affiliate_url ) );
-				$processor->set_attribute( 'rel', 'nofollow sponsored noopener' );
-				$processor->set_attribute( 'target', '_blank' );
+				if ( $enforce_sponsored ) {
+					$processor->set_attribute( 'rel', 'nofollow sponsored noopener' );
+					$processor->set_attribute( 'target', '_blank' );
+				}
 			}
 		}
 

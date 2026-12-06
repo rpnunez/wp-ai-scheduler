@@ -284,24 +284,54 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 				foreach ($offers as $offer) {
 					$url      = (string) $offer->affiliate_url;
-					$variants = array_unique(array($url, esc_url_raw($url), esc_url($url), htmlspecialchars($url, ENT_QUOTES, 'UTF-8')));
+					$cloak    = !empty($offer->cloak_slug) ? home_url('/go/' . sanitize_title($offer->cloak_slug)) : '';
+					$mode     = !empty($offer->injection_mode) ? (string) $offer->injection_mode : 'hybrid';
+					$targets  = array_filter(array($url, $cloak));
+					$variants = array();
+					foreach ($targets as $t) {
+						$variants[] = $t;
+						$variants[] = esc_url_raw($t);
+						$variants[] = esc_url($t);
+						$variants[] = htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+					}
+					$variants = array_unique($variants);
 					$found    = false;
-					foreach ($variants as $v) {
-						if ('' !== $v && strpos($content, $v) !== false) {
-							$found = true;
-							break;
+					if ('fallback_only' !== $mode) {
+						foreach ($variants as $v) {
+							if ('' !== $v && strpos($content, $v) !== false) {
+								$found = true;
+								break;
+							}
+						}
+						if (!$found && '' !== $url && class_exists('WP_HTML_Tag_Processor')) {
+							$target_parts = wp_parse_url($url);
+							if (!empty($target_parts['host'])) {
+								$target_host = strtolower($target_parts['host']);
+								$target_path = isset($target_parts['path']) ? untrailingslashit($target_parts['path']) : '';
+								$proc        = new WP_HTML_Tag_Processor($content);
+								while ($proc->next_tag('a')) {
+									$href = $proc->get_attribute('href');
+									if (is_string($href) && '' !== $href) {
+										$hp = wp_parse_url(html_entity_decode($href, ENT_QUOTES, 'UTF-8'));
+										if (!empty($hp['host']) && strtolower($hp['host']) === $target_host && (isset($hp['path']) ? untrailingslashit($hp['path']) : '') === $target_path) {
+											$found = true;
+											break;
+										}
+									}
+								}
+							}
 						}
 					}
 					if ($found) {
 						// AI model successfully embedded the link; normalize rel/target attributes and restore query params.
-						$content = $inserter->verify_and_restore_query_params($content, $url);
+						$content = $inserter->verify_and_restore_query_params($content, $url, $enforce_sponsored);
 						if ($enforce_sponsored) {
 							$content = $inserter->normalize_affiliate_attributes($content, $url);
 						}
 						$has_affiliate_link  = true;
 						$applied_offer_ids[] = (int) $offer->id;
-					} else {
-						// Hybrid Fallback: AI model missed the link; inject CTA or in-content anchor.
+					} elseif ('ai_only' !== $mode) {
+						// Hybrid/Fallback: AI model missed the link; inject CTA or in-content anchor.
 						$updated_content = $inserter->inject_into_content($content, array($offer));
 						if ($updated_content !== $content) {
 							$content             = $updated_content;
@@ -314,6 +344,52 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 				// Apply FTC disclosure notice if enabled.
 				if ($has_affiliate_link) {
 					$content = $inserter->apply_disclosure($content);
+				}
+			}
+		}
+
+		// Generation-time Ad Configuration System injection (must run before create_post).
+		if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_ad_slot_profile_id') && !empty($content)) {
+			$ad_profile_id = absint($context->get_ad_slot_profile_id());
+			if ($ad_profile_id > 0) {
+				$ad_service = new AIPS_Ad_Injection_Service();
+				$content    = $ad_service->inject_for_profile($content, $ad_profile_id);
+			}
+		}
+
+		// Generation-time Unified Monetization Blocks injection (keyword & category matched active blocks).
+		if (!empty($content)) {
+			$block_repo    = new AIPS_Monetization_Block_Repository();
+			$active_blocks = $block_repo->get_all(true);
+			if (!empty($active_blocks)) {
+				$block_service = new AIPS_Monetization_Block_Service($block_repo);
+				$content_lower = strtolower(wp_strip_all_tags($content));
+				$post_cat_id   = ($context instanceof AIPS_Generation_Context) ? (string) $context->get_post_category() : '';
+				foreach ($active_blocks as $m_block) {
+					if (!empty($m_block->category_ids) && '[]' !== $m_block->category_ids && '' !== $post_cat_id) {
+						$cat_ids = json_decode((string) $m_block->category_ids, true);
+						if (is_array($cat_ids) && !empty($cat_ids) && !in_array((int) $post_cat_id, array_map('intval', $cat_ids), true)) {
+							continue;
+						}
+					}
+					if (!empty($m_block->keywords)) {
+						$kws     = array_filter(array_map('trim', explode(',', strtolower($m_block->keywords))));
+						$matched = false;
+						foreach ($kws as $kw) {
+							if ('' !== $kw && strpos($content_lower, $kw) !== false) {
+								$matched = true;
+								break;
+							}
+						}
+						if (!$matched) {
+							continue;
+						}
+					}
+					$rendered = $block_service->render_block($m_block);
+					if ('' !== $rendered) {
+						$pos     = isset($m_block->placement_position) ? (string) $m_block->placement_position : 'append';
+						$content = ('prepend' === $pos) ? ($rendered . "\n" . $content) : ($content . "\n" . $rendered);
+					}
 				}
 			}
 		}
@@ -367,44 +443,6 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		if (!empty($applied_offer_ids)) {
 			update_post_meta($post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values(array_unique($applied_offer_ids)));
-		}
-
-		// Generation-time Ad Configuration System injection.
-		if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_ad_slot_profile_id') && !empty($content)) {
-			$ad_profile_id = absint($context->get_ad_slot_profile_id());
-			if ($ad_profile_id > 0) {
-				$ad_service = new AIPS_Ad_Injection_Service();
-				$content    = $ad_service->inject_for_profile($content, $ad_profile_id);
-			}
-		}
-
-		// Generation-time Unified Monetization Blocks injection (keyword-matched active blocks).
-		if (!empty($content)) {
-			$block_repo    = new AIPS_Monetization_Block_Repository();
-			$active_blocks = $block_repo->get_all(true);
-			if (!empty($active_blocks)) {
-				$block_service = new AIPS_Monetization_Block_Service($block_repo);
-				$content_lower = strtolower(wp_strip_all_tags($content));
-				foreach ($active_blocks as $m_block) {
-					if (!empty($m_block->keywords)) {
-						$kws     = array_filter(array_map('trim', explode(',', strtolower($m_block->keywords))));
-						$matched = false;
-						foreach ($kws as $kw) {
-							if ('' !== $kw && strpos($content_lower, $kw) !== false) {
-								$matched = true;
-								break;
-							}
-						}
-						if (!$matched) {
-							continue;
-						}
-					}
-					$rendered = $block_service->render_block($m_block);
-					if ('' !== $rendered) {
-						$content .= "\n" . $rendered;
-					}
-				}
-			}
 		}
 
 		// Stage 4 & 5: Custom Meta & Media components.

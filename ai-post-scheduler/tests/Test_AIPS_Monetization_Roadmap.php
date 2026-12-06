@@ -107,4 +107,32 @@ class Test_AIPS_Monetization_Roadmap extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Promo Code: RN3005', $instructions );
 		$this->assertStringContainsString( 'Preferred Anchor Phrases: cool product, best tool', $instructions );
 	}
+
+	public function test_db_manager_install_tables_creates_monetization_schema_without_error() {
+		$result = AIPS_DB_Manager::install_tables();
+		$this->assertTrue( $result );
+
+		global $wpdb;
+		$aff_cols = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}aips_affiliate_links", 0 );
+		$this->assertContains( 'promo_code', $aff_cols );
+		$this->assertContains( 'preferred_anchors', $aff_cols );
+		$this->assertContains( 'injection_mode', $aff_cols );
+		$this->assertContains( 'cloak_slug', $aff_cols );
+
+		$tpl_cols = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}aips_templates", 0 );
+		$this->assertContains( 'ad_slot_profile_id', $tpl_cols );
+	}
+
+	public function test_verify_and_restore_query_params_respects_enforce_sponsored_flag() {
+		$inserter = new AIPS_Affiliate_Link_Inserter_Service();
+		$html     = '<p>Check <a href="https://domain.com/deal">this deal</a>.</p>';
+		$url      = 'https://domain.com/deal?ref=123';
+
+		$without_rel = $inserter->verify_and_restore_query_params( $html, $url, false );
+		$this->assertStringContainsString( 'https://domain.com/deal?ref=123', $without_rel );
+		$this->assertStringNotContainsString( 'sponsored', $without_rel );
+
+		$with_rel = $inserter->verify_and_restore_query_params( $html, $url, true );
+		$this->assertStringContainsString( 'rel="nofollow sponsored noopener"', $with_rel );
+	}
 }

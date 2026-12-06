@@ -47,7 +47,7 @@ class AIPS_Ad_Injection_Service {
 		}
 
 		// Condition 1: Minimum post character count.
-		$plain_len = strlen( wp_strip_all_tags( $content ) );
+		$plain_len = function_exists( 'mb_strlen' ) ? mb_strlen( wp_strip_all_tags( $content ), 'UTF-8' ) : strlen( wp_strip_all_tags( $content ) );
 		if ( $plain_len < (int) $profile->min_post_chars ) {
 			return $content;
 		}
@@ -71,17 +71,18 @@ class AIPS_Ad_Injection_Service {
 		$position = (string) $profile->placement_position;
 
 		if ( 'end_of_post' === $position ) {
-			return $content . "\n" . $this->render_ad_set( $ad_sets[0] );
+			return $content . "\n" . $this->render_ad_set( $this->pick_weighted_ad_set( $ad_sets ) );
 		}
 
 		if ( 'mid_post' === $position ) {
-			$parts = preg_split( '/(<\/p>)/i', $content, -1, PREG_SPLIT_DELIM_CAPTURE );
+			$parts   = preg_split( '/(<\/p>)/i', $content, -1, PREG_SPLIT_DELIM_CAPTURE );
 			$total_p = (int) floor( count( $parts ) / 2 );
+			$chosen  = $this->pick_weighted_ad_set( $ad_sets );
 			if ( $total_p < 2 ) {
-				return $content . "\n" . $this->render_ad_set( $ad_sets[0] );
+				return $content . "\n" . $this->render_ad_set( $chosen );
 			}
 			$mid_index = (int) floor( $total_p / 2 ) * 2;
-			array_splice( $parts, $mid_index, 0, array( "\n" . $this->render_ad_set( $ad_sets[0] ) ) );
+			array_splice( $parts, $mid_index, 0, array( "\n" . $this->render_ad_set( $chosen ) ) );
 			return implode( '', $parts );
 		}
 
@@ -105,6 +106,31 @@ class AIPS_Ad_Injection_Service {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * Pick an Ad Set using configured weights.
+	 *
+	 * @param array $ad_sets Non-empty array of Ad Set objects.
+	 * @return object
+	 */
+	private function pick_weighted_ad_set( array $ad_sets ) {
+		if ( 1 === count( $ad_sets ) ) {
+			return $ad_sets[0];
+		}
+		$total_weight = 0;
+		foreach ( $ad_sets as $set ) {
+			$total_weight += max( 1, (int) ( $set->weight ?? 1 ) );
+		}
+		$roll = wp_rand( 1, $total_weight );
+		$acc  = 0;
+		foreach ( $ad_sets as $set ) {
+			$acc += max( 1, (int) ( $set->weight ?? 1 ) );
+			if ( $roll <= $acc ) {
+				return $set;
+			}
+		}
+		return $ad_sets[0];
 	}
 
 	/**

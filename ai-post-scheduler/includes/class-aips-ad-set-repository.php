@@ -55,7 +55,7 @@ class AIPS_Ad_Set_Repository {
 	 * @return int|false
 	 */
 	public function create( array $data ) {
-		$now      = time();
+		$now      = AIPS_DateTime::now()->timestamp();
 		$inserted = $this->wpdb->insert(
 			$this->table,
 			array(

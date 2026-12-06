@@ -43,11 +43,15 @@ class AIPS_Attribution_Controller {
 
 	public function ajax_record_event() {
 		$this->verify_request();
+		$event_type = isset( $_POST['event_type'] ) ? sanitize_key( wp_unslash( $_POST['event_type'] ) ) : 'click';
+		if ( ! in_array( $event_type, array( 'click', 'impression', 'conversion' ), true ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid attribution event type.', 'ai-post-scheduler' ) ) );
+		}
 		$data = array(
 			'offer_id'         => isset( $_POST['offer_id'] ) ? absint( wp_unslash( $_POST['offer_id'] ) ) : 0,
 			'post_id'          => isset( $_POST['post_id'] ) ? absint( wp_unslash( $_POST['post_id'] ) ) : 0,
 			'ad_set_id'        => isset( $_POST['ad_set_id'] ) ? absint( wp_unslash( $_POST['ad_set_id'] ) ) : 0,
-			'event_type'       => isset( $_POST['event_type'] ) ? sanitize_key( wp_unslash( $_POST['event_type'] ) ) : 'click',
+			'event_type'       => $event_type,
 			'revenue_estimate' => isset( $_POST['revenue_estimate'] ) ? (float) wp_unslash( $_POST['revenue_estimate'] ) : 0.0,
 		);
 

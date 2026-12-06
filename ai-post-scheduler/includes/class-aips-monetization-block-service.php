@@ -53,12 +53,12 @@ class AIPS_Monetization_Block_Service {
 		if ( empty( $rows ) ) {
 			return '';
 		}
-		$html = '<div class="aips-monetization-block aips-comparison-table"><h4>' . esc_html( $block->name ) . '</h4><table><thead><tr><th>Product</th><th>Price</th><th>Action</th></tr></thead><tbody>';
+		$html = '<div class="aips-monetization-block aips-comparison-table"><h4>' . esc_html( $block->name ) . '</h4><table><thead><tr><th>' . esc_html__( 'Product', 'ai-post-scheduler' ) . '</th><th>' . esc_html__( 'Price', 'ai-post-scheduler' ) . '</th><th>' . esc_html__( 'Action', 'ai-post-scheduler' ) . '</th></tr></thead><tbody>';
 		foreach ( $rows as $row ) {
 			$title = esc_html( $row['title'] ?? '' );
 			$price = esc_html( $row['price'] ?? '' );
 			$url   = esc_url( $row['url'] ?? '#' );
-			$cta   = esc_html( $row['cta'] ?? 'View Offer' );
+			$cta   = esc_html( $row['cta'] ?? __( 'View Offer', 'ai-post-scheduler' ) );
 			$html .= '<tr><td>' . $title . '</td><td>' . $price . '</td><td><a href="' . $url . '" rel="nofollow sponsored noopener" target="_blank" class="aips-cta-btn">' . $cta . '</a></td></tr>';
 		}
 		$html .= '</tbody></table></div>';

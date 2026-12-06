@@ -162,6 +162,9 @@ class AIPS_Affiliate_Links_Service {
 		);
 
 		foreach ( $offers as $offer ) {
+			if ( isset( $offer->injection_mode ) && 'fallback_only' === $offer->injection_mode ) {
+				continue;
+			}
 			$label    = ! empty( $offer->label ) ? $offer->label : $offer->tag;
 			$url      = $offer->affiliate_url;
 			$guidance = ! empty( $offer->prompt_guidance ) ? $offer->prompt_guidance : "Provide a natural endorsement for {$label}.";

@@ -216,6 +216,7 @@ class AIPS_DB_Manager {
             campaign_id bigint(20) DEFAULT NULL,
             affiliate_links_enabled tinyint(1) DEFAULT 0,
             affiliate_link_override_id bigint(20) DEFAULT 0,
+            ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -251,6 +252,7 @@ class AIPS_DB_Manager {
             season_end_date bigint(20) unsigned DEFAULT NULL,
             dynamic_quantity_rules text DEFAULT NULL,
             campaign_metadata longtext DEFAULT NULL,
+            ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             KEY template_id (template_id),
@@ -679,6 +681,10 @@ class AIPS_DB_Manager {
             category_ids text DEFAULT NULL,
             prompt_guidance text DEFAULT NULL,
             is_global_fallback tinyint(1) NOT NULL DEFAULT 0,
+            promo_code varchar(100) DEFAULT NULL,
+            preferred_anchors text DEFAULT NULL,
+            injection_mode varchar(32) NOT NULL DEFAULT 'hybrid',
+            cloak_slug varchar(191) DEFAULT NULL,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
@@ -881,7 +887,7 @@ class AIPS_DB_Manager {
             KEY updated_at (updated_at)
         ) $charset_collate;";
 
-        $sql .= "CREATE TABLE $table_ad_slot_profiles (
+        $sql[] = "CREATE TABLE $table_ad_slot_profiles (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             name varchar(191) NOT NULL,
             slug varchar(191) NOT NULL,
@@ -896,9 +902,9 @@ class AIPS_DB_Manager {
             PRIMARY KEY  (id),
             KEY slug (slug),
             KEY is_active (is_active)
-        ) $charset_collate;\n";
+        ) $charset_collate;";
 
-        $sql .= "CREATE TABLE $table_ad_sets (
+        $sql[] = "CREATE TABLE $table_ad_sets (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             name varchar(191) NOT NULL,
@@ -914,9 +920,9 @@ class AIPS_DB_Manager {
             PRIMARY KEY  (id),
             KEY profile_id (profile_id),
             KEY is_active (is_active)
-        ) $charset_collate;\n";
+        ) $charset_collate;";
 
-        $sql .= "CREATE TABLE $table_monetization_blocks (
+        $sql[] = "CREATE TABLE $table_monetization_blocks (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             name varchar(191) NOT NULL,
             block_type varchar(32) NOT NULL DEFAULT 'lead_gen',
@@ -930,9 +936,9 @@ class AIPS_DB_Manager {
             PRIMARY KEY  (id),
             KEY block_type (block_type),
             KEY is_active (is_active)
-        ) $charset_collate;\n";
+        ) $charset_collate;";
 
-        $sql .= "CREATE TABLE $table_affiliate_clicks (
+        $sql[] = "CREATE TABLE $table_affiliate_clicks (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             offer_id bigint(20) unsigned NOT NULL DEFAULT 0,
             post_id bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -946,7 +952,7 @@ class AIPS_DB_Manager {
             KEY ad_set_id (ad_set_id),
             KEY event_type (event_type),
             KEY created_at (created_at)
-        ) $charset_collate;\n";
+        ) $charset_collate;";
 
         return $sql;
     }
