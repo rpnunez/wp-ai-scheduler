@@ -75,6 +75,9 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		// One text call for body, one combined JSON call for metadata.
 		$this->assertCount(1, $ai_service->calls);
 		$this->assertCount(1, $ai_service->json_calls);
+		$this->assertSame('content', $ai_service->calls[0]['options']['request_type']);
+		$this->assertSame('post_metadata', $ai_service->json_calls[0]['options']['request_type']);
+		$this->assertSame(1200, $ai_service->json_calls[0]['options']['max_tokens']);
 		$this->assertSame('Implied Title', $post_manager->created_post_data['title']);
 		$this->assertSame('Implied excerpt.', $post_manager->created_post_data['excerpt']);
 	}
@@ -146,6 +149,8 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 
 		$this->assertCount(1, $ai_service->calls);
 		$this->assertCount(1, $ai_service->json_calls);
+		$this->assertSame('content_preview', $ai_service->calls[0]['options']['request_type']);
+		$this->assertSame('post_metadata', $ai_service->json_calls[0]['options']['request_type']);
 		$this->assertSame('Preview Title', $result['title']);
 		$this->assertSame('Preview excerpt.', $result['excerpt']);
 		$this->assertSame('preview-slug', $result['slug']);
@@ -612,6 +617,8 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 
 		// Verified 2 JSON calls: 1 for combined turn, 1 for mini-turn deficit recovery!
 		$this->assertCount(2, $ai_service->json_calls);
+		$this->assertSame('post_image_prompt_recovery', $ai_service->json_calls[1]['options']['request_type']);
+		$this->assertSame(400, $ai_service->json_calls[1]['options']['max_tokens']);
 		$mini_turn_prompt = $ai_service->json_calls[1]['prompt'];
 		$this->assertStringContainsString('missing image descriptions for content image index(es): 2', $mini_turn_prompt);
 	}
