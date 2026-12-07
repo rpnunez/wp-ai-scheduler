@@ -1279,7 +1279,7 @@ class AIPS_Generator {
         if ($template_or_context instanceof AIPS_Generation_Context) {
             $result = $this->generate_post_from_context($template_or_context);
 
-            if (is_wp_error($result) && $template_or_context->get_creation_method() !== 'scheduled') {
+            if (is_wp_error($result) && !in_array($template_or_context->get_creation_method(), array('scheduled', 'catchup'), true)) {
                 $this->emit_generation_failure_notification($template_or_context, $result);
             }
 

@@ -408,8 +408,14 @@ class AIPS_Cron_Registry {
 			),
 			'aips_circuit_breaker_closed' => array(
 				'callback'      => static function () {
-					if ( 'auto' === AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) && ! wp_next_scheduled( 'aips_process_catchup' ) ) {
-						wp_schedule_single_event( time() + 60, 'aips_process_catchup' );
+					if ( 'auto' !== AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) ) {
+						return;
+					}
+					$now           = time();
+					$next          = wp_next_scheduled( 'aips_process_catchup' );
+					$recovery_args = array( 'circuit_breaker_closed' );
+					if ( false === wp_next_scheduled( 'aips_process_catchup', $recovery_args ) && ( false === $next || $next > $now + 90 ) ) {
+						wp_schedule_single_event( $now + 60, 'aips_process_catchup', $recovery_args );
 					}
 				},
 				'accepted_args' => 1,
