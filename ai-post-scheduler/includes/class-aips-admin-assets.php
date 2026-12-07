@@ -1023,6 +1023,8 @@ class AIPS_Admin_Assets {
             'previouslyApproved' => __('Previously Approved', 'ai-post-scheduler'),
             'previouslyRejected' => __('Previously Rejected', 'ai-post-scheduler'),
             'potentialDuplicate' => __('Potential Duplicate', 'ai-post-scheduler'),
+            'failedAttempts' => __('Failed Attempts', 'ai-post-scheduler'),
+            'lastError' => __('Last Error', 'ai-post-scheduler'),
             // Topic count display strings for the filter bar result count
             'topicCountSingular' => __('topic', 'ai-post-scheduler'),
             'topicCountPlural' => __('topics', 'ai-post-scheduler'),

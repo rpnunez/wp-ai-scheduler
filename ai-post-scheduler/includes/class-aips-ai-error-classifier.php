@@ -45,6 +45,10 @@ class AIPS_AI_Error_Classifier {
 		'no_connector',
 		'insufficient_quota',
 		'aips_generation_rate_limit_exceeded',
+		'invalid_api_key',
+		'billing_not_active',
+		'wpai_connector_not_approved',
+		'ai_calls_disabled',
 	);
 
 	/**

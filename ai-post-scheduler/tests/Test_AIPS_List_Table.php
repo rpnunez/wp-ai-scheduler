@@ -68,7 +68,7 @@ class Test_AIPS_List_Table extends WP_UnitTestCase {
 	 * Status column is only shown on the mixed "All" tab.
 	 */
 	public function test_author_topics_status_column_only_on_all_tab() {
-		foreach (array('pending', 'approved', 'rejected', 'posts_generated') as $view) {
+		foreach (array('pending', 'approved', 'rejected', 'posts_generated', 'needs_attention') as $view) {
 			$_GET['topic_status'] = $view;
 			$table = new AIPS_Author_Topics_List_Table(array('author_id' => 1));
 			$this->assertArrayNotHasKey('status', $table->get_columns(), $view);
@@ -112,8 +112,13 @@ class Test_AIPS_List_Table extends WP_UnitTestCase {
 		$approved = $render('approved');
 		$this->assertStringContainsString('class="aips-reject-topic"', $approved);
 
+		$needs_attention = $render('needs_attention');
+		$this->assertStringContainsString('class="aips-approve-topic"', $needs_attention);
+		$this->assertStringContainsString('class="aips-reject-topic"', $needs_attention);
+
 		$this->assertStringNotContainsString('aips-generate-post-now', $pending);
 		$this->assertStringNotContainsString('aips-generate-post-now', $rejected);
+		$this->assertStringNotContainsString('aips-generate-post-now', $needs_attention);
 		$this->assertStringContainsString('aips-generate-post-now', $approved);
 	}
 
@@ -137,5 +142,33 @@ class Test_AIPS_List_Table extends WP_UnitTestCase {
 		$this->assertArrayHasKey('reject_feedback', $bulk_actions);
 		$this->assertArrayHasKey('generate_posts', $bulk_actions);
 		$this->assertArrayHasKey('delete', $bulk_actions);
+	}
+
+	/**
+	 * Needs Attention status must have its own view tab, badge, and bulk actions.
+	 */
+	public function test_author_topics_needs_attention_view_badge_and_bulk_actions() {
+		$_GET['topic_status'] = 'needs_attention';
+		$table = new AIPS_Author_Topics_List_Table(array('author_id' => 1));
+
+		$views_method = new ReflectionMethod($table, 'get_views');
+		$views_method->setAccessible(true);
+		$views = $views_method->invoke($table);
+		$this->assertArrayHasKey('needs_attention', $views);
+		$this->assertStringContainsString('Needs Attention', $views['needs_attention']);
+
+		$status_method = new ReflectionMethod($table, 'column_status');
+		$status_method->setAccessible(true);
+		$badge = $status_method->invoke($table, (object) array('id' => 7, 'status' => 'needs_attention'));
+		$this->assertStringContainsString('Needs Attention', $badge);
+		$this->assertStringNotContainsString('Pending Review', $badge);
+
+		$bulk_method = new ReflectionMethod($table, 'get_bulk_actions');
+		$bulk_method->setAccessible(true);
+		$bulk_actions = $bulk_method->invoke($table);
+		$this->assertArrayHasKey('approve', $bulk_actions);
+		$this->assertArrayHasKey('reject', $bulk_actions);
+		$this->assertArrayHasKey('delete', $bulk_actions);
+		$this->assertArrayNotHasKey('generate_posts', $bulk_actions);
 	}
 }

@@ -1207,4 +1207,37 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 		}
 	}
+
+	/**
+	 * migrate_to_3_8_4() must add attempts, last_error, and status_attempts_id,
+	 * remain idempotent, and return false when the target table is missing.
+	 */
+	public function test_migrate_to_3_8_4_adds_columns_is_idempotent_and_fails_when_table_missing() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$table        = $wpdb->prefix . 'aips_author_topics';
+		$backup_table = $wpdb->prefix . 'aips_author_topics_bak_384';
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX IF EXISTS status_attempts_id" );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS last_error" );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS attempts" );
+
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_4' ) );
+		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'attempts' ) ) );
+		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'last_error' ) ) );
+		$this->assertNotEmpty( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) );
+
+		// Idempotent re-run.
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_4' ) );
+
+		// Missing table must return false so run_upgrade() preserves the old DB version and retries.
+		$wpdb->query( "DROP TABLE IF EXISTS `{$backup_table}`" );
+		$wpdb->query( "RENAME TABLE `{$table}` TO `{$backup_table}`" );
+		try {
+			$this->assertFalse( $this->run_migration_step( 'migrate_to_3_8_4' ) );
+		} finally {
+			$wpdb->query( "RENAME TABLE `{$backup_table}` TO `{$table}`" );
+		}
+	}
 }
