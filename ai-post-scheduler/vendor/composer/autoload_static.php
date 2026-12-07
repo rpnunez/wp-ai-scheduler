@@ -541,7 +541,6 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'Doctrine\\Instantiator\\Exception\\UnexpectedValueException' => __DIR__ . '/..' . '/doctrine/instantiator/src/Doctrine/Instantiator/Exception/UnexpectedValueException.php',
         'Doctrine\\Instantiator\\Instantiator' => __DIR__ . '/..' . '/doctrine/instantiator/src/Doctrine/Instantiator/Instantiator.php',
         'Doctrine\\Instantiator\\InstantiatorInterface' => __DIR__ . '/..' . '/doctrine/instantiator/src/Doctrine/Instantiator/InstantiatorInterface.php',
-        'Meow_MWAI_Query_Text' => __DIR__ . '/../..' . '/tests/Test_AIPS_Meow_AI_Provider.php',
         'Mock_WPDB_Query_Counter' => __DIR__ . '/../..' . '/tests/Test_Template_Repository_Cache.php',
         'Mock_WPDB_Stateful_Voices' => __DIR__ . '/../..' . '/tests/AIPS_Voices_Repository_Test.php',
         'PHPUnit\\Exception' => __DIR__ . '/..' . '/phpunit/phpunit/src/Exception.php',

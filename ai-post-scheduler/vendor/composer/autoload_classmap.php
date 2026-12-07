@@ -506,7 +506,6 @@ return array(
     'Doctrine\\Instantiator\\Exception\\UnexpectedValueException' => $vendorDir . '/doctrine/instantiator/src/Doctrine/Instantiator/Exception/UnexpectedValueException.php',
     'Doctrine\\Instantiator\\Instantiator' => $vendorDir . '/doctrine/instantiator/src/Doctrine/Instantiator/Instantiator.php',
     'Doctrine\\Instantiator\\InstantiatorInterface' => $vendorDir . '/doctrine/instantiator/src/Doctrine/Instantiator/InstantiatorInterface.php',
-    'Meow_MWAI_Query_Text' => $baseDir . '/tests/Test_AIPS_Meow_AI_Provider.php',
     'Mock_WPDB_Query_Counter' => $baseDir . '/tests/Test_Template_Repository_Cache.php',
     'Mock_WPDB_Stateful_Voices' => $baseDir . '/tests/AIPS_Voices_Repository_Test.php',
     'PHPUnit\\Exception' => $vendorDir . '/phpunit/phpunit/src/Exception.php',
