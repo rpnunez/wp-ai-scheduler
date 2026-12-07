@@ -30,6 +30,25 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Build a minimal mock authors repository that permits locking and ignores schedule writes.
+	 *
+	 * @return object
+	 */
+	private function make_mock_authors_repository() {
+		return new class {
+			public function update_post_generation_schedule($author_id, $next_run) {
+				// No-op: avoid DB writes in unit tests.
+			}
+			public function acquire_post_generation_lock(int $author_id, int $lock_ttl = 900): bool {
+				return true;
+			}
+			public function release_post_generation_lock(int $author_id): bool {
+				return true;
+			}
+		};
+	}
+
+	/**
 	 * Manual author runs should use the manual per-run quantity.
 	 *
 	 * @return void
@@ -62,6 +81,7 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 		};
 
 		$this->inject_property($post_generator, 'topics_repository', $topics_repository);
+		$this->inject_property($post_generator, 'authors_repository', $this->make_mock_authors_repository());
 
 		$author = (object) array(
 			'id' => 5,
@@ -108,6 +128,7 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 		};
 
 		$this->inject_property($post_generator, 'topics_repository', $topics_repository);
+		$this->inject_property($post_generator, 'authors_repository', $this->make_mock_authors_repository());
 
 		$author = (object) array(
 			'id' => 9,
