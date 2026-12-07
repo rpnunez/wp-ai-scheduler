@@ -91,6 +91,12 @@ class AIPS_Settings_Manager {
 		};
 		add_action( 'update_option_aips_notif_digest_enabled', $sync_digest_cron );
 		add_action( 'add_option_aips_notif_digest_enabled', $sync_digest_cron );
+
+		$sync_partial_repairs_cron = function() {
+			self::sync_partial_repairs_cron_schedule();
+		};
+		add_action( 'update_option_aips_partial_auto_repair', $sync_partial_repairs_cron );
+		add_action( 'add_option_aips_partial_auto_repair', $sync_partial_repairs_cron );
 	}
 
 	/**
@@ -151,6 +157,31 @@ class AIPS_Settings_Manager {
 					$notifications->flush_digest_queue();
 				}
 			}
+		}
+	}
+
+	/**
+	 * Synchronize the background partial-generation repair cron event with current settings.
+	 *
+	 * @return void
+	 */
+	public static function sync_partial_repairs_cron_schedule() {
+		$hook = 'aips_process_partial_repairs';
+		if ( ! class_exists( 'AIPS_Container' ) ) {
+			return;
+		}
+
+		$container = AIPS_Container::get_instance();
+		if ( ! $container->has( AIPS_Cron_Manager::class ) ) {
+			return;
+		}
+
+		$manager = $container->make( AIPS_Cron_Manager::class );
+		$manager->clear_hook( $hook );
+
+		$enabled = (bool) AIPS_Config::get_instance()->get_option( 'aips_partial_auto_repair', false );
+		if ( $enabled ) {
+			$manager->schedule_recurring( $hook, 'fifteen_minutes', AIPS_DateTime::now()->timestamp() + 900 );
 		}
 	}
 

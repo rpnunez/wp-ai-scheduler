@@ -19,8 +19,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class AIPS_Partial_Generation_Repair_Service {
 
-	public const META_GENERATION_RETRY = '_aips_generation_retry';
-	public const META_GENERATION_STATE = '_aips_generation_state';
+	public const META_GENERATION_RETRY = AIPS_Post_Manager::META_GENERATION_RETRY;
+	public const META_GENERATION_STATE = AIPS_Post_Manager::META_GENERATION_STATE;
 
 	public const STATE_COMPLETE          = 'complete';
 	public const STATE_PARTIAL_RETRYABLE = 'partial_retryable';
@@ -67,7 +67,7 @@ class AIPS_Partial_Generation_Repair_Service {
 	 * @return array|WP_Error Result summary or WP_Error.
 	 */
 	public function repair( int $post_id, bool $force = false ) {
-		$post = get_post( $post_id );
+		$post = $post_id > 0 ? get_post( $post_id ) : null;
 		if ( ! $post ) {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'ai-post-scheduler' ) );
 		}
@@ -102,17 +102,18 @@ class AIPS_Partial_Generation_Repair_Service {
 		$context    = $history_id ? $this->regen_service->get_generation_context( $history_id ) : new WP_Error( 'no_history', __( 'No generation history found for post.', 'ai-post-scheduler' ) );
 
 		if ( is_wp_error( $context ) ) {
+			$this->record_non_systemic_failure( $post_id, $retry_meta, $now, $context->get_error_message(), array_keys( $invalid ) );
 			return $context;
 		}
 
-		$title_valid             = empty( $invalid['post_title'] );
-		$context['post_id']      = $post_id;
-		$context['history_id']   = $history_id;
+		$title_valid                = empty( $invalid['post_title'] );
+		$context['post_id']         = $post_id;
+		$context['history_id']      = $history_id;
 		$context['current_title']   = $title_valid ? (string) $post->post_title : '';
 		$context['current_excerpt'] = empty( $invalid['post_excerpt'] ) ? (string) $post->post_excerpt : '';
 		$context['current_content'] = empty( $invalid['post_content'] ) ? (string) $post->post_content : '';
-		if ( ! $title_valid ) {
-			$context['title_override'] = '';
+		if ( ! empty( $invalid['post_images'] ) ) {
+			$context['preserve_placeholders'] = true;
 		}
 
 		$repaired      = array();
@@ -153,12 +154,11 @@ class AIPS_Partial_Generation_Repair_Service {
 					$errors['post_title'] = $res->get_error_message();
 				}
 			} else {
-				$check = $this->validator->validate_title( (string) $res );
+				$check = $this->validator->validate_title( (string) $res, array( 'min_length' => 1 ) );
 				if ( $check['valid'] ) {
-					$post_updates['post_title']    = $res;
-					$context['current_title']      = $res;
-					$context['title_override']     = null;
-					$repaired[]                    = 'post_title';
+					$post_updates['post_title']     = $res;
+					$context['current_title']       = $res;
+					$repaired[]                     = 'post_title';
 					$status_overrides['post_title'] = true;
 				} else {
 					$errors['post_title'] = sprintf( __( 'Regenerated title failed validation (%s).', 'ai-post-scheduler' ), $check['reason'] );
@@ -195,7 +195,7 @@ class AIPS_Partial_Generation_Repair_Service {
 		$gen_ctx = isset( $context['generation_context'] ) && $context['generation_context'] instanceof AIPS_Generation_Context
 			? $context['generation_context']
 			: null;
-		if ( null === $systemic_err && ! empty( $invalid['post_slug'] ) && $gen_ctx && $gen_ctx->should_generate_slug() ) {
+		if ( null === $systemic_err && $gen_ctx && $gen_ctx->should_generate_slug() && array_key_exists( 'post_slug', $statuses ) && ! $statuses['post_slug'] ) {
 			$res = $this->regen_service->regenerate_slug( $context );
 			if ( is_wp_error( $res ) ) {
 				if ( $this->is_systemic_error( $res ) ) {
@@ -209,6 +209,8 @@ class AIPS_Partial_Generation_Repair_Service {
 					$post_updates['post_name']     = sanitize_title( (string) $res );
 					$repaired[]                    = 'post_slug';
 					$status_overrides['post_slug'] = true;
+				} else {
+					$errors['post_slug'] = sprintf( __( 'Regenerated slug failed validation (%s).', 'ai-post-scheduler' ), $check['reason'] );
 				}
 			}
 		}
@@ -223,13 +225,101 @@ class AIPS_Partial_Generation_Repair_Service {
 					$errors['featured_image'] = $res->get_error_message();
 				}
 			} else {
-				$repaired[]                         = 'featured_image';
-				$status_overrides['featured_image'] = true;
+				$attachment_id = is_array( $res ) && ! empty( $res['attachment_id'] ) ? absint( $res['attachment_id'] ) : 0;
+				if ( $attachment_id > 0 && 'attachment' === get_post_type( $attachment_id ) && 0 === strpos( (string) get_post_mime_type( $attachment_id ), 'image/' ) ) {
+					if ( $this->post_manager->set_featured_image( $post_id, $attachment_id ) ) {
+						$repaired[]                         = 'featured_image';
+						$status_overrides['featured_image'] = true;
+					} else {
+						$errors['featured_image'] = __( 'Failed to attach regenerated featured image to post.', 'ai-post-scheduler' );
+					}
+				} else {
+					$errors['featured_image'] = __( 'Regenerated featured image returned an invalid attachment.', 'ai-post-scheduler' );
+				}
+			}
+		}
+
+		// 6. Content images (only if marked invalid)
+		$post_images_updated = false;
+		$post_images_failed  = false;
+		if ( null === $systemic_err && ! empty( $invalid['post_images'] ) ) {
+			$generated_repo = new AIPS_Post_Images_Generated_Repository();
+			$failed_rows    = array_values( array_filter(
+				(array) $generated_repo->get_by_post_id( $post_id ),
+				static function( $row ) {
+					return is_object( $row ) && isset( $row->status ) && 'failed' === $row->status;
+				}
+			) );
+
+			$target_image_ids = ! empty( $failed_rows )
+				? array_map( static function( $row ) {
+					return (int) $row->id;
+				}, $failed_rows )
+				: array( 'all' );
+
+			foreach ( $target_image_ids as $target_image_id ) {
+				$res = $this->regen_service->regenerate_post_images( $context, $target_image_id );
+				if ( is_wp_error( $res ) ) {
+					if ( $this->is_systemic_error( $res ) ) {
+						$systemic_err = $res;
+						break;
+					}
+					$errors['post_images'] = $res->get_error_message();
+					$post_images_failed    = true;
+					continue;
+				}
+
+				if ( is_array( $res ) && isset( $res['content'] ) && is_string( $res['content'] ) && '' !== $res['content'] ) {
+					$context['current_content']   = $res['content'];
+					$post_updates['post_content'] = $res['content'];
+					$post_images_updated          = true;
+				}
+
+				if ( is_array( $res ) && ! empty( $res['post_images'] ) && is_array( $res['post_images'] ) ) {
+					foreach ( $res['post_images'] as $image_res ) {
+						if ( is_array( $image_res ) && isset( $image_res['status'] ) && 'failed' === $image_res['status'] ) {
+							$post_images_failed    = true;
+							$errors['post_images'] = ! empty( $image_res['error_message'] )
+								? (string) $image_res['error_message']
+								: __( 'One or more content images failed to regenerate.', 'ai-post-scheduler' );
+						}
+					}
+				}
+			}
+
+			if ( ! empty( $context['preserve_placeholders'] ) && isset( $post_updates['post_content'] ) ) {
+				$post_updates['post_content'] = AIPS_Post_Images_Service::strip_unresolved_placeholders( $post_updates['post_content'] );
 			}
 		}
 
 		if ( count( $post_updates ) > 1 ) {
-			wp_update_post( $post_updates );
+			$update_result = wp_update_post( wp_slash( $post_updates ), true );
+			if ( is_wp_error( $update_result ) ) {
+				$errors['post_update'] = $update_result->get_error_message();
+				$post_images_updated   = false;
+				unset(
+					$status_overrides['post_content'],
+					$status_overrides['post_title'],
+					$status_overrides['post_excerpt'],
+					$status_overrides['post_slug']
+				);
+			}
+		}
+
+		if ( $post_images_updated ) {
+			( new AIPS_Post_Images_Service() )->sync_generated_rows_from_content(
+				$post_id,
+				(string) get_post_field( 'post_content', $post_id )
+			);
+		}
+
+		if ( ! empty( $invalid['post_images'] ) && null === $systemic_err && ! $post_images_failed && ! isset( $errors['post_update'] ) && ! isset( $errors['post_images'] ) ) {
+			$remaining_images = ( new AIPS_Post_Images_Generated_Repository() )->get_by_post_id( $post_id );
+			$has_failed_row   = ! empty( $remaining_images ) && in_array( 'failed', wp_list_pluck( $remaining_images, 'status' ), true );
+			if ( ! $has_failed_row ) {
+				$repaired[]                      = 'post_images';
+				$status_overrides['post_images'] = true;
+			}
 		}
 
 		$updated_statuses = $this->post_manager->reconcile_generation_status_meta_from_post( $post_id, $status_overrides );
@@ -254,39 +344,11 @@ class AIPS_Partial_Generation_Repair_Service {
 			);
 		}
 
-		$max_retries = max( 1, (int) apply_filters( 'aips_partial_max_retries', AIPS_Config::get_instance()->get_option( 'aips_partial_max_retries', 3 ) ) );
-		$new_count   = $force ? 1 : ( (int) $retry_meta['count'] + 1 );
-
-		$retry_meta['count']         = $new_count;
-		$retry_meta['last_error']    = ! empty( $errors ) ? implode( '; ', $errors ) : __( 'Component validation still failing.', 'ai-post-scheduler' );
-		$retry_meta['per_component'] = array_keys( $still_invalid );
-
-		if ( $new_count >= $max_retries ) {
-			$retry_meta['next_retry_at'] = 0;
-			update_post_meta( $post_id, self::META_GENERATION_RETRY, $retry_meta );
-			update_post_meta( $post_id, self::META_GENERATION_STATE, self::STATE_PARTIAL_EXHAUSTED );
-
-			do_action( 'aips_partial_generation_exhausted', array(
-				'post_id'       => $post_id,
-				'attempts'      => $new_count,
-				'last_error'    => $retry_meta['last_error'],
-				'dedupe_key'    => 'partial_exhausted_' . $post_id,
-				'dedupe_window' => 3600,
-			) );
-
-			return array(
-				'status'   => self::STATE_PARTIAL_EXHAUSTED,
-				'repaired' => $repaired,
-				'errors'   => $errors,
-			);
-		}
-
-		$retry_meta['next_retry_at'] = $now + $this->backoff_for_attempt( $new_count );
-		update_post_meta( $post_id, self::META_GENERATION_RETRY, $retry_meta );
-		update_post_meta( $post_id, self::META_GENERATION_STATE, self::STATE_PARTIAL_RETRYABLE );
+		$error_message = ! empty( $errors ) ? implode( '; ', $errors ) : __( 'Component validation still failing.', 'ai-post-scheduler' );
+		$final_state   = $this->record_non_systemic_failure( $post_id, $retry_meta, $now, $error_message, array_keys( $still_invalid ) );
 
 		return array(
-			'status'   => self::STATE_PARTIAL_RETRYABLE,
+			'status'   => $final_state,
 			'repaired' => $repaired,
 			'errors'   => $errors,
 		);
@@ -299,18 +361,27 @@ class AIPS_Partial_Generation_Repair_Service {
 	 * @return array{attempted: int, repaired: int, exhausted: int}
 	 */
 	public function process_scheduled_repairs( int $cap = 3 ): array {
+		if ( AIPS_Config::get_instance()->is_scheduled_ai_generation_prevented() ) {
+			return array( 'attempted' => 0, 'repaired' => 0, 'exhausted' => 0 );
+		}
+
 		if ( class_exists( 'AIPS_Recovery_Budget' ) ) {
 			$budget_info = ( new AIPS_Recovery_Budget() )->calculate( $cap );
 			$cap         = (int) $budget_info['budget'];
 			if ( $cap <= 0 ) {
 				return array( 'attempted' => 0, 'repaired' => 0, 'exhausted' => 0 );
 			}
+		} elseif ( $cap <= 0 ) {
+			return array( 'attempted' => 0, 'repaired' => 0, 'exhausted' => 0 );
 		}
 
+		$candidate_limit = max( 25, $cap * 10 );
 		$query = new WP_Query( array(
 			'post_type'              => 'any',
 			'post_status'            => 'draft',
-			'posts_per_page'         => $cap,
+			'posts_per_page'         => $candidate_limit,
+			'orderby'                => 'ID',
+			'order'                  => 'ASC',
 			'fields'                 => 'ids',
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
@@ -341,9 +412,20 @@ class AIPS_Partial_Generation_Repair_Service {
 		$exhausted = 0;
 
 		foreach ( (array) $query->posts as $post_id ) {
-			$res = $this->repair( (int) $post_id, false );
+			$post_id = (int) $post_id;
+			$res     = $this->repair( $post_id, false );
 			if ( is_wp_error( $res ) ) {
 				if ( $this->is_systemic_error( $res ) ) {
+					break;
+				}
+				if ( in_array( (string) $res->get_error_code(), array( 'repair_deferred', 'partial_exhausted', 'post_not_found' ), true ) ) {
+					continue;
+				}
+				$attempted++;
+				if ( self::STATE_PARTIAL_EXHAUSTED === (string) get_post_meta( $post_id, self::META_GENERATION_STATE, true ) ) {
+					$exhausted++;
+				}
+				if ( $attempted >= $cap ) {
 					break;
 				}
 				continue;
@@ -353,6 +435,9 @@ class AIPS_Partial_Generation_Repair_Service {
 				$repaired++;
 			} elseif ( isset( $res['status'] ) && self::STATE_PARTIAL_EXHAUSTED === $res['status'] ) {
 				$exhausted++;
+			}
+			if ( $attempted >= $cap ) {
+				break;
 			}
 		}
 
@@ -385,8 +470,53 @@ class AIPS_Partial_Generation_Repair_Service {
 		if ( array_key_exists( 'featured_image', $statuses ) && ! $statuses['featured_image'] ) {
 			$invalid['featured_image'] = true;
 		}
+		if ( array_key_exists( 'post_images', $statuses ) && ! $statuses['post_images'] ) {
+			$invalid['post_images'] = true;
+		}
 
 		return $invalid;
+	}
+
+	/**
+	 * Record a non-systemic repair failure, advancing retry count/backoff and
+	 * transitioning to partial_exhausted once the max-retry limit is reached.
+	 *
+	 * @param int    $post_id       Post ID.
+	 * @param array  $retry_meta    Current retry metadata.
+	 * @param int    $now           Current Unix timestamp.
+	 * @param string $error_message Failure summary message.
+	 * @param array  $per_component Remaining invalid component keys.
+	 * @return string Resulting generation state (`STATE_PARTIAL_RETRYABLE` or `STATE_PARTIAL_EXHAUSTED`).
+	 */
+	private function record_non_systemic_failure( int $post_id, array $retry_meta, int $now, string $error_message, array $per_component ): string {
+		$max_retries = max( 1, (int) apply_filters( 'aips_partial_max_retries', AIPS_Config::get_instance()->get_option( 'aips_partial_max_retries', 3 ) ) );
+		$new_count   = (int) $retry_meta['count'] + 1;
+
+		$retry_meta['count']         = $new_count;
+		$retry_meta['last_error']    = $error_message;
+		$retry_meta['per_component'] = $per_component;
+
+		if ( $new_count >= $max_retries ) {
+			$retry_meta['next_retry_at'] = 0;
+			update_post_meta( $post_id, self::META_GENERATION_RETRY, $retry_meta );
+			update_post_meta( $post_id, self::META_GENERATION_STATE, self::STATE_PARTIAL_EXHAUSTED );
+
+			do_action( 'aips_partial_generation_exhausted', array(
+				'post_id'       => $post_id,
+				'attempts'      => $new_count,
+				'last_error'    => $retry_meta['last_error'],
+				'dedupe_key'    => 'partial_exhausted_' . $post_id,
+				'dedupe_window' => 3600,
+			) );
+
+			return self::STATE_PARTIAL_EXHAUSTED;
+		}
+
+		$retry_meta['next_retry_at'] = $now + $this->backoff_for_attempt( $new_count );
+		update_post_meta( $post_id, self::META_GENERATION_RETRY, $retry_meta );
+		update_post_meta( $post_id, self::META_GENERATION_STATE, self::STATE_PARTIAL_RETRYABLE );
+
+		return self::STATE_PARTIAL_RETRYABLE;
 	}
 
 	/**
@@ -411,6 +541,10 @@ class AIPS_Partial_Generation_Repair_Service {
 				'post_status' => $intended_status,
 			) );
 		}
+
+		if ( method_exists( $this->history_repo, 'sync_generation_status_for_post' ) ) {
+			$this->history_repo->sync_generation_status_for_post( $post_id, false );
+		}
 	}
 
 	/**
@@ -420,20 +554,9 @@ class AIPS_Partial_Generation_Repair_Service {
 	 * @return int
 	 */
 	private function resolve_history_id_for_post( int $post_id ): int {
-		if ( method_exists( $this->history_repo, 'get_latest_by_post_id' ) ) {
-			$row = $this->history_repo->get_latest_by_post_id( $post_id );
-			if ( $row && ! empty( $row->id ) ) {
-				return (int) $row->id;
-			}
-		}
-
-		$rows = $this->history_repo->get_history( array(
-			'post_id'  => $post_id,
-			'per_page' => 1,
-		) );
-
-		if ( ! empty( $rows['items'][0]->id ) ) {
-			return (int) $rows['items'][0]->id;
+		$row = $this->history_repo->get_by_post_id( $post_id );
+		if ( $row && ! empty( $row->id ) ) {
+			return (int) $row->id;
 		}
 
 		return 0;
