@@ -14,6 +14,20 @@
 
 class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 
+	public function setUp(): void {
+		parent::setUp();
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		delete_option( 'aips_generation_delay_seconds' );
+		AIPS_Config::get_instance()->flush_option_cache();
+	}
+
+	public function tearDown(): void {
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		delete_option( 'aips_generation_delay_seconds' );
+		AIPS_Config::get_instance()->flush_option_cache();
+		parent::tearDown();
+	}
+
 	private function make_repo() {
 		return $this->getMockBuilder( 'AIPS_Schedule_Repository' )
 			->onlyMethods( array( 'get_by_id', 'update_run_state', 'update_batch_progress', 'clear_batch_progress' ) )
@@ -139,6 +153,7 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 	 */
 	public function test_prevent_ai_generation_terminates_with_resumable_cursor() {
 		update_option( 'aips_prevent_scheduled_ai_generation', 1 );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$repo           = $this->make_repo();
 		$result_handler = $this->make_result_handler();
@@ -174,6 +189,7 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 	 */
 	public function test_batch_slice_merges_prior_post_ids_across_slices_and_completion_hook() {
 		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$repo           = $this->make_repo();
 		$result_handler = $this->make_result_handler();
@@ -230,6 +246,7 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 	 */
 	public function test_handle_job_slice_reports_failure_when_batch_slice_errors() {
 		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$repo           = $this->make_repo();
 		$result_handler = $this->make_result_handler();
