@@ -123,7 +123,7 @@ class Test_AIPS_Schedule_Missed_Runs_Repository extends WP_UnitTestCase {
 
 	public function test_safety_sweep_queues_missing_slots_without_generating_posts() {
 		$now          = AIPS_DateTime::now()->timestamp();
-		$last_success = $now - 3 * HOUR_IN_SECONDS;
+		$last_success = $now - 3 * HOUR_IN_SECONDS - 60;
 		$next_run     = $now + HOUR_IN_SECONDS;
 
 		$sched_repo = $this->createMock( AIPS_Schedule_Repository_Interface::class );
@@ -165,8 +165,8 @@ class Test_AIPS_Schedule_Missed_Runs_Repository extends WP_UnitTestCase {
 
 	public function test_safety_sweep_skips_inactive_templates_and_in_flight_slots() {
 		$now          = AIPS_DateTime::now()->timestamp();
-		$last_success = $now - 3 * HOUR_IN_SECONDS;
-		$in_flight    = $now - HOUR_IN_SECONDS;
+		$last_success = $now - 3 * HOUR_IN_SECONDS - 60;
+		$in_flight    = $now - 60;
 		$next_run     = $now + HOUR_IN_SECONDS;
 
 		$sched_repo = $this->createMock( AIPS_Schedule_Repository_Interface::class );
