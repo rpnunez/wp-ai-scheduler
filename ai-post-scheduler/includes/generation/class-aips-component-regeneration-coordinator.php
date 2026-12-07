@@ -190,11 +190,11 @@ class AIPS_Component_Regeneration_Coordinator {
 			$canonical = $component->get_key();
 			if ($canonical === 'post_title') {
 				$session = $this->build_conversation($context, $post_id, false);
-			} elseif ($canonical === 'post_slug') {
-				$session = $this->build_conversation($context, $post_id, true);
-			} elseif ($canonical === 'post_excerpt') {
+			} elseif ($canonical === 'post_slug' || $canonical === 'post_excerpt') {
 				$body_override  = (isset($options['current_content']) && is_string($options['current_content']) && '' !== trim($options['current_content'])) ? $options['current_content'] : null;
-				$title_override = (isset($options['current_title']) && is_string($options['current_title']) && '' !== trim($options['current_title'])) ? $options['current_title'] : null;
+				$title_override = (array_key_exists('current_title', $options) && is_string($options['current_title']))
+					? ('' !== trim($options['current_title']) ? $options['current_title'] : '')
+					: null;
 				$session        = $this->build_conversation($context, $post_id, true, $body_override, $title_override);
 			}
 		}
@@ -240,8 +240,7 @@ class AIPS_Component_Regeneration_Coordinator {
 				if ($conversation->add_exchange($initial_prompt, $body)) {
 					if ($include_title) {
 						$title = is_string($title_override) ? $title_override : (string) get_the_title($post_id);
-						$validator = new AIPS_Generation_Component_Validator();
-						if (trim($title) !== '' && $validator->validate_title($title, array('min_length' => 1))['valid']) {
+						if ($this->is_valid_conversation_title($post_id, $title, $title_override)) {
 							$is_discrete_title_turn = isset($stored_transcript[2], $stored_transcript[3])
 								&& stripos($stored_transcript[2]['text'], 'Now generate a title') !== false
 								&& strpos(trim($stored_transcript[3]['text']), '{') !== 0;
@@ -268,8 +267,7 @@ class AIPS_Component_Regeneration_Coordinator {
 
 		if ($include_title) {
 			$title = is_string($title_override) ? $title_override : (string) get_the_title($post_id);
-			$validator = new AIPS_Generation_Component_Validator();
-			if (trim($title) !== '' && $validator->validate_title($title, array('min_length' => 1))['valid']) {
+			if ($this->is_valid_conversation_title($post_id, $title, $title_override)) {
 				$conversation->add_exchange(
 					$this->post_title_prompt_builder->build_followup($generation_context),
 					$title
@@ -278,5 +276,37 @@ class AIPS_Component_Regeneration_Coordinator {
 		}
 
 		return $conversation;
+	}
+
+	/**
+	 * Determine whether a title should be replayed into a conversation transcript.
+	 *
+	 * Rejects empty titles, known placeholder titles, and (when reading from the
+	 * persisted post rather than an explicit override) titles flagged in post meta
+	 * via AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS.
+	 *
+	 * @param int         $post_id        Post ID.
+	 * @param string      $title          Resolved title string.
+	 * @param string|null $title_override Explicit title override, or null when read from DB.
+	 * @return bool
+	 */
+	private function is_valid_conversation_title(int $post_id, string $title, ?string $title_override): bool {
+		if (trim($title) === '') {
+			return false;
+		}
+
+		$options = array('min_length' => 1);
+		if ($title_override === null && function_exists('get_post_meta')) {
+			$placeholder_raw = get_post_meta($post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, true);
+			$placeholders    = is_string($placeholder_raw) && '' !== $placeholder_raw
+				? json_decode($placeholder_raw, true)
+				: (is_array($placeholder_raw) ? $placeholder_raw : array());
+			if (is_array($placeholders) && !empty($placeholders)) {
+				$options['placeholder_components'] = $placeholders;
+			}
+		}
+
+		$validator = new AIPS_Generation_Component_Validator();
+		return (bool) $validator->validate_title($title, $options)['valid'];
 	}
 }

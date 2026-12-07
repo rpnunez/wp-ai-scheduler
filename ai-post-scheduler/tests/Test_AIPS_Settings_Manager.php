@@ -118,6 +118,22 @@ class Test_AIPS_Settings_Manager extends WP_UnitTestCase {
 
 		$this->assertNotEmpty( has_action( 'update_option_aips_enable_cache_system' ) );
 		$this->assertNotEmpty( has_action( 'update_option_aips_prevent_scheduled_ai_generation' ) );
+		$this->assertNotEmpty( has_action( 'update_option_aips_partial_auto_repair' ) );
+		$this->assertNotEmpty( has_action( 'add_option_aips_partial_auto_repair' ) );
+	}
+
+	public function test_sync_partial_repairs_cron_schedule_toggles_cron_event() {
+		$this->original_options['aips_partial_auto_repair'] = get_option( 'aips_partial_auto_repair', null );
+		$cron_manager = AIPS_Container::get_instance()->make( AIPS_Cron_Manager::class );
+		$cron_manager->clear_hook( 'aips_process_partial_repairs' );
+
+		update_option( 'aips_partial_auto_repair', 1 );
+		AIPS_Settings_Manager::sync_partial_repairs_cron_schedule();
+		$this->assertNotFalse( wp_next_scheduled( 'aips_process_partial_repairs' ) );
+
+		update_option( 'aips_partial_auto_repair', 0 );
+		AIPS_Settings_Manager::sync_partial_repairs_cron_schedule();
+		$this->assertFalse( wp_next_scheduled( 'aips_process_partial_repairs' ) );
 	}
 
 	public function test_render_field_callback_resolves_parent_key() {
