@@ -667,8 +667,12 @@ class Test_AIPS_Schedule_Catchup_Service extends WP_UnitTestCase {
 		$ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
 		$ai_service->method( 'is_available' )->willReturn( false );
 
+		$history_container = $this->createMock( AIPS_History_Container::class );
+		$history_container->method( 'with_session' )->willReturnSelf();
+		$history_container->method( 'get_id' )->willReturn( 1 );
+
 		$history_service = $this->createMock( AIPS_History_Service_Interface::class );
-		$history_service->method( 'create' )->willReturn( $this->createMock( AIPS_History_Container::class ) );
+		$history_service->method( 'create' )->willReturn( $history_container );
 
 		$generator = new AIPS_Generator(
 			$this->createMock( AIPS_Logger_Interface::class ),
