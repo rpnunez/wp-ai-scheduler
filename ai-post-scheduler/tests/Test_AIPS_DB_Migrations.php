@@ -1248,9 +1248,16 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
 		$fail_alter = static function( $query ) use ( $table ) {
-			return str_starts_with( $query, "ALTER TABLE `{$table}` ADD COLUMN `last_success_run`" )
-				? 'INVALID 3.8.4 migration fixture'
-				: $query;
+			// Fail migrate_to_3_8_4()'s backticked ALTER TABLE, and let dbDelta's
+			// ALTER TABLE no-op cleanly so run_upgrade() reaches migrate_to_3_8_4()
+			// with the column still absent.
+			if ( str_starts_with( $query, "ALTER TABLE `{$table}` ADD COLUMN `last_success_run`" ) ) {
+				return 'INVALID 3.8.4 migration fixture';
+			}
+			if ( false !== stripos( $query, 'ALTER TABLE' ) && false !== strpos( $query, $table ) && false !== strpos( $query, 'last_success_run' ) ) {
+				return 'SELECT 1';
+			}
+			return $query;
 		};
 		$previous = $wpdb->suppress_errors( true );
 		add_filter( 'query', $fail_alter );
@@ -1271,5 +1278,21 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
 			'Retry after transient SQL failure must add last_success_run column.'
 		);
+
+		// Missing schedule table must also cause migrate_to_3_8_4() to return false.
+		$missing_table = static function( $query ) {
+			if ( false !== stripos( $query, 'SHOW TABLES LIKE' ) && false !== strpos( $query, 'aips_schedule' ) ) {
+				return 'SELECT NULL';
+			}
+			return $query;
+		};
+		$migration = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_8_4' );
+		$migration->setAccessible( true );
+		add_filter( 'query', $missing_table );
+		try {
+			$this->assertFalse( $migration->invoke( new AIPS_DB_Migrations() ), 'migrate_to_3_8_4 must return false when aips_schedule table is missing.' );
+		} finally {
+			remove_filter( 'query', $missing_table );
+		}
 	}
 }
