@@ -110,6 +110,7 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 			'topic',
 			'next_run',
 			'last_run',
+			'last_success_run',
 			'is_active',
 			'created_at',
 		);

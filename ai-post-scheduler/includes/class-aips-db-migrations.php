@@ -2023,10 +2023,17 @@ class AIPS_DB_Migrations {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'aips_schedule';
-		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
-			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'last_success_run' ) );
-			if ( ! $exists ) {
-				$wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_success_run` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_run`" );
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return false;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists ) {
+			if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_success_run` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_run`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
 			}
 		}
 

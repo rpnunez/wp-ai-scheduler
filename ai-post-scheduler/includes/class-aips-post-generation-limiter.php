@@ -311,9 +311,10 @@ class AIPS_Post_Generation_Limiter {
 	 * @return array<string, array{limit: int, count: int, reached: bool}> Usage data per period.
 	 */
 	public function get_usage(?string $post_type = null): array {
-		$limits = $this->get_limits($post_type);
-		$usage  = array();
-		$reservations = $this->get_active_reservations();
+		$limits         = $this->get_limits($post_type);
+		$usage          = array();
+		$reservations   = $this->get_active_reservations();
+		$is_exempt_type = null !== $post_type && '' !== $post_type && !in_array($post_type, $this->get_counted_post_types(), true);
 
 		foreach ($limits as $period => $limit) {
 			$count          = $this->get_count_for_period($period, $post_type);
@@ -326,7 +327,7 @@ class AIPS_Post_Generation_Limiter {
 			$usage[$period] = array(
 				'limit'   => $limit,
 				'count'   => $count,
-				'reached' => ($limit > 0 && $count >= $limit),
+				'reached' => (!$is_exempt_type && $limit > 0 && $count >= $limit),
 			);
 		}
 

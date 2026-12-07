@@ -65,6 +65,7 @@ class AIPS_Schedule_Result_Handler {
         'ai_unavailable',
         'no_connector',
         'aips_generation_rate_limit_exceeded',
+        'aips_generation_reservation_busy',
     );
 
     /**
@@ -203,25 +204,27 @@ class AIPS_Schedule_Result_Handler {
         ));
 
         // Update the history record
-        $history->record(
-            'activity',
-            sprintf(
-                $is_manual ? __('Manual execution of schedule "%s" failed: %s', 'ai-post-scheduler') : __('Schedule "%s" failed to generate post: %s', 'ai-post-scheduler'),
-                $schedule->name,
-                $error_msg
-            ),
-            array(
-                'event_type' => $is_manual ? 'manual_schedule_failed' : 'schedule_failed',
-                'event_status' => 'failed',
-            ),
-            null,
-            array(
-                'schedule_id' => $schedule->schedule_id,
-                'template_id' => $schedule->template_id,
-                'error' => $error_msg,
-                'frequency' => $schedule->frequency,
-            )
-        );
+        if ($history) {
+            $history->record(
+                'activity',
+                sprintf(
+                    $is_manual ? __('Manual execution of schedule "%s" failed: %s', 'ai-post-scheduler') : __('Schedule "%s" failed to generate post: %s', 'ai-post-scheduler'),
+                    $schedule->name,
+                    $error_msg
+                ),
+                array(
+                    'event_type' => $is_manual ? 'manual_schedule_failed' : 'schedule_failed',
+                    'event_status' => 'failed',
+                ),
+                null,
+                array(
+                    'schedule_id' => $schedule->schedule_id,
+                    'template_id' => $schedule->template_id,
+                    'error' => $error_msg,
+                    'frequency' => $schedule->frequency,
+                )
+            );
+        }
 
         if (!$is_manual) {
             do_action('aips_scheduler_error', array(
@@ -356,6 +359,13 @@ class AIPS_Schedule_Result_Handler {
 
         if (isset($options['run_state']) && is_array($options['run_state'])) {
             $run_state = array_merge($run_state, $options['run_state']);
+        }
+
+        if (!isset($run_state['systemic_attempts']) && !empty($schedule->run_state)) {
+            $prior_run_state = is_string($schedule->run_state) ? json_decode($schedule->run_state, true) : (array) $schedule->run_state;
+            if (is_array($prior_run_state) && isset($prior_run_state['systemic_attempts'])) {
+                $run_state['systemic_attempts'] = (int) $prior_run_state['systemic_attempts'];
+            }
         }
 
         $this->repository->update_run_state($schedule->schedule_id, $run_state);
