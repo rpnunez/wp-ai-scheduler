@@ -135,6 +135,7 @@ class Test_AIPS_Schedule_Timing_Drift extends WP_UnitTestCase {
 		$this->assertSame( $base_timestamp + 3600, $this->step( 'hourly', $base_timestamp ) );
 		$this->assertSame( $base_timestamp + 86400, $this->step( 'daily', $base_timestamp ) );
 		$this->assertSame( $base_timestamp + 604800, $this->step( 'weekly', $base_timestamp ) );
+		$this->assertSame( $base_timestamp + 3600, $this->calculator->calculate_next_timestamp( 'hourly', $base_timestamp ) );
 	}
 
 	/**

@@ -969,6 +969,12 @@ class AIPS_DB_Manager {
                 array( 'last_success_run', false ),
                 array( 'created_at', false ),
             ),
+            'aips_schedule_missed_runs' => array(
+                array( 'slot_time', false ),
+                array( 'next_attempt_at', false ),
+                array( 'claimed_at', false ),
+                array( 'created_at', false ),
+            ),
             'aips_voices' => array(
                 array( 'created_at', false ),
             ),

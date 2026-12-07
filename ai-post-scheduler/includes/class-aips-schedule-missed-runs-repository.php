@@ -59,12 +59,12 @@ class AIPS_Schedule_Missed_Runs_Repository {
 
 		$now                = AIPS_DateTime::now()->timestamp();
 		$remaining_quantity = max( 1, $remaining_quantity );
-		$encoded_posts      = ! empty( $post_ids ) ? wp_json_encode( array_values( array_map( 'absint', $post_ids ) ) ) : null;
+		$encoded_posts      = ! empty( $post_ids ) ? wp_json_encode( array_values( array_map( 'absint', $post_ids ) ) ) : '';
 
 		$this->wpdb->query( $this->wpdb->prepare(
 			"INSERT IGNORE INTO {$this->table_name}
 			(schedule_id, slot_time, reason, remaining_quantity, status, attempts, next_attempt_at, claimed_at, post_ids, created_at)
-			VALUES (%d, %d, %s, %d, 'pending', 0, 0, 0, %s, %d)",
+			VALUES (%d, %d, %s, %d, 'pending', 0, 0, 0, NULLIF(%s, ''), %d)",
 			$schedule_id,
 			$slot_time,
 			sanitize_key( $reason ),
@@ -277,7 +277,10 @@ class AIPS_Schedule_Missed_Runs_Repository {
 			$sets[] = $this->wpdb->prepare( 'remaining_quantity = %d', max( 0, $remaining_quantity ) );
 		}
 		if ( null !== $post_ids ) {
-			$sets[] = $this->wpdb->prepare( 'post_ids = %s', wp_json_encode( array_values( array_unique( array_map( 'absint', $post_ids ) ) ) ) );
+			$encoded_posts = ! empty( $post_ids )
+				? wp_json_encode( array_values( array_unique( array_map( 'absint', $post_ids ) ) ) )
+				: '';
+			$sets[]        = $this->wpdb->prepare( "post_ids = NULLIF(%s, '')", $encoded_posts );
 		}
 
 		$sql = "UPDATE {$this->table_name} SET " . implode( ', ', $sets ) . $this->wpdb->prepare( ' WHERE id = %d', $id );
