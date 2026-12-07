@@ -225,10 +225,18 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 			'post_content' => '<p>Valid body content.</p>',
 			'post_status'  => 'draft',
 		) );
-		$attachment_id = $this->factory->post->create( array(
-			'post_type'      => 'attachment',
-			'post_mime_type' => 'image/jpeg',
-			'post_status'    => 'inherit',
+		$attachment_id = $this->factory->attachment->create_object(
+			'featured.jpg',
+			0,
+			array(
+				'post_mime_type' => 'image/jpeg',
+				'post_status'    => 'inherit',
+			)
+		);
+		update_post_meta( $attachment_id, '_wp_attachment_metadata', array(
+			'width'  => 100,
+			'height' => 100,
+			'file'   => 'featured.jpg',
 		) );
 
 		update_post_meta( $post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode( array(
@@ -320,10 +328,18 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 			'post_content' => '<p>Intro</p><!-- aips-image-placeholder id="1" --><p>Outro</p>',
 			'post_status'  => 'draft',
 		) );
-		$attachment_id = $this->factory->post->create( array(
-			'post_type'      => 'attachment',
-			'post_mime_type' => 'image/png',
-			'post_status'    => 'inherit',
+		$attachment_id = $this->factory->attachment->create_object(
+			'img.png',
+			0,
+			array(
+				'post_mime_type' => 'image/png',
+				'post_status'    => 'inherit',
+			)
+		);
+		update_post_meta( $attachment_id, '_wp_attachment_metadata', array(
+			'width'  => 100,
+			'height' => 100,
+			'file'   => 'img.png',
 		) );
 
 		$generated_repo = new AIPS_Post_Images_Generated_Repository();
@@ -388,7 +404,7 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 
 		$post_id = $this->factory->post->create( array(
 			'post_title'   => 'Optional Slug Repair Post',
-			'post_excerpt' => 'Valid excerpt for optional slug test.',
+			'post_excerpt' => '',
 			'post_content' => '<p>Valid body content.</p>',
 			'post_status'  => 'draft',
 		) );
@@ -406,7 +422,7 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 
 		update_post_meta( $post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode( array(
 			'post_title'     => true,
-			'post_excerpt'   => true,
+			'post_excerpt'   => false,
 			'featured_image' => true,
 			'post_content'   => true,
 			'post_slug'      => false,
@@ -422,6 +438,9 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 		$regen_service->method( 'get_generation_context' )->willReturn( array(
 			'generation_context' => $gen_ctx,
 		) );
+		$regen_service->expects( $this->once() )
+			->method( 'regenerate_excerpt' )
+			->willReturn( 'Valid repaired excerpt for optional slug test.' );
 		// Invalid slug returned (unresolved placeholder) -> error recorded, yet post still completes.
 		$regen_service->expects( $this->once() )
 			->method( 'regenerate_slug' )
@@ -436,6 +455,7 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 
 		$res = $service->repair( $post_id, false );
 		$this->assertSame( AIPS_Partial_Generation_Repair_Service::STATE_COMPLETE, $res['status'] );
+		$this->assertContains( 'post_excerpt', $res['repaired'] );
 		$this->assertArrayHasKey( 'post_slug', $res['errors'] );
 		$this->assertSame( 'completed', $real_history_repo->get_by_id( $history_id )->status );
 	}
