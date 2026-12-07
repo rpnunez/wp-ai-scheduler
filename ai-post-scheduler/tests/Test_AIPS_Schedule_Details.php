@@ -73,7 +73,7 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 	/**
 	 * Create a template schedule linked to a fresh history container.
 	 *
-	 * @return array{schedule_id:int, history_id:int}
+	 * @return array{schedule_id:int, history_id:int, template_id:int}
 	 */
 	private function create_template_schedule() {
 		$history_id = $this->history_repo->create(array(
@@ -81,9 +81,10 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 			'creation_method' => 'scheduled',
 		));
 
+		$template_id   = 0;
 		$schedule_repo = new AIPS_Schedule_Repository();
 		$schedule_id   = $schedule_repo->create(array(
-			'template_id' => 0,
+			'template_id' => $template_id,
 			'title'       => 'Details Test Schedule',
 			'frequency'   => 'daily',
 			'next_run'    => time() + DAY_IN_SECONDS,
@@ -91,7 +92,11 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		));
 		$schedule_repo->update($schedule_id, array('schedule_history_id' => $history_id));
 
-		return array('schedule_id' => (int) $schedule_id, 'history_id' => (int) $history_id);
+		return array(
+			'schedule_id' => (int) $schedule_id,
+			'history_id'  => (int) $history_id,
+			'template_id' => $template_id,
+		);
 	}
 
 	/**
