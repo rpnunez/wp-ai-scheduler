@@ -272,7 +272,7 @@ class AIPS_Generation_Component_Validator {
 	 * @return int
 	 */
 	private function count_words( string $plain_text ): int {
-		$count = preg_match_all( '/\p{Han}|\p{Hiragana}|\p{Katakana}|\p{Hangul}|[\p{L}\p{N}\'_’-]+/u', $plain_text );
+		$count = preg_match_all( '/\p{Han}|\p{Hiragana}|\p{Katakana}|\p{Hangul}|[\p{L}\p{N}]+(?:[\'_’-][\p{L}\p{N}]+)*/u', $plain_text );
 		if ( false === $count ) {
 			return str_word_count( $plain_text );
 		}
@@ -281,13 +281,24 @@ class AIPS_Generation_Component_Validator {
 	}
 
 	/**
-	 * Strip leading and trailing quotation marks from a string.
+	 * Strip leading and trailing quotation marks and surrounding whitespace from a string.
 	 *
 	 * @param string $text Input text.
 	 * @return string
 	 */
 	private function strip_wrapping_quotes( string $text ): string {
-		$trimmed = trim( $text );
-		return trim( $trimmed, "\"'`\xE2\x80\x9C\xE2\x80\x9D\xE2\x80\x98\xE2\x80\x99" );
+		$stripped = preg_replace( '/^[\s"\'`\x{201C}\x{201D}\x{2018}\x{2019}]+|[\s"\'`\x{201C}\x{201D}\x{2018}\x{2019}]+$/u', '', $text );
+		if ( null === $stripped ) {
+			$quote_chars = "\"'`\xE2\x80\x9C\xE2\x80\x9D\xE2\x80\x98\xE2\x80\x99";
+			$current     = trim( $text );
+			do {
+				$previous = $current;
+				$current  = trim( trim( $current, $quote_chars ) );
+			} while ( $current !== $previous );
+
+			return $current;
+		}
+
+		return $stripped;
 	}
 }
