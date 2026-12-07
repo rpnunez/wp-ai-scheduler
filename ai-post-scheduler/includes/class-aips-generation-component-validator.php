@@ -92,9 +92,13 @@ class AIPS_Generation_Component_Validator {
 			return array( 'valid' => false, 'reason' => 'unresolved_placeholders' );
 		}
 
-		$cleaned = trim( wp_strip_all_tags( $raw ) );
+		$cleaned = $this->strip_wrapping_quotes( trim( wp_strip_all_tags( $raw ) ) );
 		if ( '' === $cleaned ) {
 			return array( 'valid' => false, 'reason' => 'empty' );
+		}
+
+		if ( $this->is_refusal_text( $cleaned ) ) {
+			return array( 'valid' => false, 'reason' => 'refusal_text' );
 		}
 
 		if ( isset( $options['title'] ) ) {
@@ -148,7 +152,7 @@ class AIPS_Generation_Component_Validator {
 			: (int) apply_filters( 'aips_validator_content_min_words', 50 );
 
 		if ( $min_words > 0 ) {
-			$word_count = str_word_count( $plain );
+			$word_count = $this->count_words( $plain );
 			if ( $word_count < $min_words ) {
 				return array( 'valid' => false, 'reason' => 'too_short' );
 			}
@@ -192,7 +196,7 @@ class AIPS_Generation_Component_Validator {
 	 * @return bool
 	 */
 	public function has_unresolved_placeholders( string $text ): bool {
-		return (bool) preg_match( '/\{\{.*?\}\}/s', $text );
+		return (bool) preg_match( '/\{\{[^{}]+\}\}/', $text );
 	}
 
 	/**
@@ -207,7 +211,7 @@ class AIPS_Generation_Component_Validator {
 			return false;
 		}
 
-		if ( preg_match( '/^(?:AIPS|AI)\s+Generated\s+Post(?:\s*[:\-]|$|\s*\(\d+\)$)/i', $trimmed ) ) {
+		if ( preg_match( '/^(?:AIPS|AI)\s+Generated\s+Post(?:\s*[:\-]|$|\s*\(\d+\))/i', $trimmed ) ) {
 			return true;
 		}
 
@@ -217,7 +221,7 @@ class AIPS_Generation_Component_Validator {
 		) ) );
 
 		foreach ( $localized_prefixes as $prefix ) {
-			if ( 0 === mb_stripos( $trimmed, $prefix ) ) {
+			if ( preg_match( '/^' . preg_quote( $prefix, '/' ) . '(?:\s*[:\-]|$|\s*\(\d+\))/iu', $trimmed ) ) {
 				return true;
 			}
 		}
@@ -233,9 +237,9 @@ class AIPS_Generation_Component_Validator {
 	 */
 	public function is_refusal_text( string $plain_text ): bool {
 		$patterns = array(
-			'/^\s*(?:I\'m sorry|I am sorry),?\s+(?:but\s+)?I\s+(?:can\'t|cannot|am unable to)\b/i',
-			'/^\s*I\s+(?:cannot|can\'t|am unable to)\s+(?:fulfill|assist|complete|generate|write|comply)\b/i',
-			'/^\s*As an AI(?:\s+language\s+model)?,?\s+I\s+(?:can\'t|cannot|don\'t|do not)\b/i',
+			'/^\s*(?:I[\'’]m sorry|I am sorry),?\s+(?:but\s+)?I\s+(?:can[\'’]t|cannot|am unable to)\b/iu',
+			'/^\s*I\s+(?:cannot|can[\'’]t|am unable to)\s+(?:fulfill|assist|complete|generate|write|comply)\b/iu',
+			'/^\s*As an AI(?:\s+language\s+model)?,?\s+I\s+(?:can[\'’]t|cannot|don[\'’]t|do not)\b/iu',
 		);
 
 		foreach ( $patterns as $pattern ) {
@@ -262,13 +266,39 @@ class AIPS_Generation_Component_Validator {
 	}
 
 	/**
-	 * Strip leading and trailing quotation marks from a string.
+	 * Count words across Latin, non-Latin, and CJK/Hangul scripts.
+	 *
+	 * @param string $plain_text Plain text without HTML tags.
+	 * @return int
+	 */
+	private function count_words( string $plain_text ): int {
+		$count = preg_match_all( '/\p{Han}|\p{Hiragana}|\p{Katakana}|\p{Hangul}|[\p{L}\p{N}]+(?:[\'_’-][\p{L}\p{N}]+)*/u', $plain_text );
+		if ( false === $count ) {
+			return str_word_count( $plain_text );
+		}
+
+		return (int) $count;
+	}
+
+	/**
+	 * Strip leading and trailing quotation marks and surrounding whitespace from a string.
 	 *
 	 * @param string $text Input text.
 	 * @return string
 	 */
 	private function strip_wrapping_quotes( string $text ): string {
-		$trimmed = trim( $text );
-		return trim( $trimmed, "\"'`\xE2\x80\x9C\xE2\x80\x9D\xE2\x80\x98\xE2\x80\x99" );
+		$stripped = preg_replace( '/^[\s"\'`\x{201C}\x{201D}\x{2018}\x{2019}]+|[\s"\'`\x{201C}\x{201D}\x{2018}\x{2019}]+$/u', '', $text );
+		if ( null === $stripped ) {
+			$quote_chars = "\"'`\xE2\x80\x9C\xE2\x80\x9D\xE2\x80\x98\xE2\x80\x99";
+			$current     = trim( $text );
+			do {
+				$previous = $current;
+				$current  = trim( trim( $current, $quote_chars ) );
+			} while ( $current !== $previous );
+
+			return $current;
+		}
+
+		return $stripped;
 	}
 }

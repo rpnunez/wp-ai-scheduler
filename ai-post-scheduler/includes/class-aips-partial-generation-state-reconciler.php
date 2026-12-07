@@ -116,6 +116,8 @@ class AIPS_Partial_Generation_State_Reconciler {
 			$excerpt_options = array('min_length' => 1);
 			if (array_key_exists('title', $components)) {
 				$excerpt_options['title'] = (string) $components['title'];
+			} elseif (function_exists('get_post_field')) {
+				$excerpt_options['title'] = (string) get_post_field('post_title', $post_id);
 			}
 			$excerpt_check = $validator->validate_excerpt((string) $components['excerpt'], $excerpt_options);
 			$overrides['post_excerpt'] = $excerpt_check['valid'];

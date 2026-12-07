@@ -391,4 +391,155 @@ class Test_History_Template extends WP_UnitTestCase {
         $this->assertStringNotContainsString('aips-history-col-logtype', $html);
         $this->assertStringNotContainsString('aips-history-log-type-code', $html);
     }
+
+    public function test_history_row_shows_retry_button_for_partial_and_author_topic_rows() {
+        $now = AIPS_DateTime::now()->timestamp();
+        $base = array(
+            'id'               => 10,
+            'post_id'          => 0,
+            'post_type'        => 'post',
+            'template_id'      => 0,
+            'template_name'    => '',
+            'author_id'        => 0,
+            'topic_id'         => 0,
+            'status'           => 'failed',
+            'effective_status' => 'failed',
+            'generated_title'  => 'Test Item',
+            'prompt'           => '',
+            'creation_method'  => 'manual',
+            'created_at'       => $now,
+            'last_activity_at' => $now,
+            'error_count'      => 0,
+            'warning_count'    => 0,
+            'ai_call_count'    => 0,
+            'duration_label'   => '',
+            'latest_message'   => '',
+            'relative_date'    => 'now',
+            'formatted_date'   => 'now',
+        );
+
+        $render = static function ( $item ) {
+            ob_start();
+            include AIPS_PLUGIN_DIR . 'templates/partials/history-row.php';
+            return (string) ob_get_clean();
+        };
+
+        // 1. Failed author-topic row (template_id = 0, author_id + topic_id set) -> Retry visible.
+        $author_failed = $render( (object) array_merge( $base, array( 'author_id' => 3, 'topic_id' => 7 ) ) );
+        $this->assertStringContainsString( 'aips-retry-generation', $author_failed );
+
+        // 2. Partial row with post_id -> Retry visible.
+        $partial_with_post = $render( (object) array_merge( $base, array( 'status' => 'partial', 'effective_status' => 'partial', 'post_id' => 55 ) ) );
+        $this->assertStringContainsString( 'aips-retry-generation', $partial_with_post );
+
+        // 3. Failed row with neither template_id nor author+topic -> Retry hidden.
+        $unrecoverable_failed = $render( (object) $base );
+        $this->assertStringNotContainsString( 'aips-retry-generation', $unrecoverable_failed );
+    }
+
+    public function test_ajax_retry_generation_returns_error_on_incomplete_repair_and_sets_trigger_context() {
+        $admin_user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+        wp_set_current_user( $admin_user_id );
+
+        $post_id = $this->factory->post->create( array(
+            'post_title'  => 'Partial Post',
+            'post_status' => 'draft',
+        ) );
+
+        $history_repo = new AIPS_History_Repository();
+        $partial_history_id = $history_repo->create( array(
+            'post_id'         => $post_id,
+            'creation_method' => 'manual',
+            'status'          => 'partial',
+            'record_kind'     => 'generation',
+        ) );
+
+        $mock_repair = $this->createMock( AIPS_Partial_Generation_Repair_Service::class );
+        $mock_repair->expects( $this->once() )
+            ->method( 'repair' )
+            ->with( $post_id, true )
+            ->willReturn( array(
+                'status'   => AIPS_Partial_Generation_Repair_Service::STATE_PARTIAL_RETRYABLE,
+                'repaired' => array(),
+                'errors'   => array( 'post_title' => 'Title regeneration failed' ),
+            ) );
+
+        $history = new class( $mock_repair ) extends AIPS_History {
+            private $mock_repair;
+            public function __construct( $mock_repair ) {
+                parent::__construct();
+                $this->mock_repair = $mock_repair;
+            }
+            protected function make_repair_service() {
+                return $this->mock_repair;
+            }
+        };
+
+        $_POST = array(
+            'nonce'      => wp_create_nonce( 'aips_ajax_nonce' ),
+            'history_id' => $partial_history_id,
+        );
+        $_REQUEST = $_POST;
+
+        // Even with META_GENERATION_INCOMPLETE unset, status === 'partial' triggers repair(), and non-complete status returns error.
+        $resp = $this->capture_ajax_response( array( $history, 'ajax_retry_generation' ) );
+        $this->assertIsArray( $resp );
+        $this->assertFalse( $resp['success'] );
+        $this->assertSame( 'Title regeneration failed', $resp['data']['message'] );
+        $this->assertSame( AIPS_Partial_Generation_Repair_Service::STATE_PARTIAL_RETRYABLE, $resp['data']['status'] );
+
+        // Now test rebuilt context retry sets trigger_context on AIPS_Topic_Context.
+        $failed_history_id = $history_repo->create( array(
+            'author_id'       => 2,
+            'topic_id'        => 9,
+            'creation_method' => 'author_post_gen',
+            'status'          => 'failed',
+            'record_kind'     => 'generation',
+        ) );
+
+        $topic_ctx = new AIPS_Topic_Context(
+            (object) array( 'id' => 2, 'name' => 'Author', 'field_niche' => 'Tech' ),
+            (object) array( 'id' => 9, 'topic_title' => 'Testing Trigger Context' )
+        );
+
+        $mock_regen = $this->createMock( AIPS_Component_Regeneration_Service::class );
+        $mock_regen->method( 'get_generation_context' )->with( $failed_history_id )->willReturn( array(
+            'generation_context' => $topic_ctx,
+        ) );
+
+        $mock_gen = $this->createMock( AIPS_Generator::class );
+        $mock_gen->expects( $this->once() )
+            ->method( 'generate_post' )
+            ->with( $this->callback( function ( $ctx ) use ( $failed_history_id ) {
+                $tc = $ctx->get_trigger_context();
+                return isset( $tc['detail'] ) && false !== strpos( $tc['detail'], '#' . $failed_history_id );
+            } ) )
+            ->willReturn( 777 );
+
+        $retry_history = new class( $mock_regen, $mock_gen ) extends AIPS_History {
+            private $mock_regen;
+            private $mock_gen;
+            public function __construct( $mock_regen, $mock_gen ) {
+                parent::__construct();
+                $this->mock_regen = $mock_regen;
+                $this->mock_gen   = $mock_gen;
+            }
+            protected function make_regen_service() {
+                return $this->mock_regen;
+            }
+            protected function make_generator() {
+                return $this->mock_gen;
+            }
+        };
+
+        $_POST = array(
+            'nonce'      => wp_create_nonce( 'aips_ajax_nonce' ),
+            'history_id' => $failed_history_id,
+        );
+        $_REQUEST = $_POST;
+
+        $retry_resp = $this->capture_ajax_response( array( $retry_history, 'ajax_retry_generation' ) );
+        $this->assertTrue( $retry_resp['success'] );
+        $this->assertSame( 777, $retry_resp['data']['post_id'] );
+    }
 }

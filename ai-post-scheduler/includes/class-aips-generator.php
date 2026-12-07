@@ -1940,6 +1940,7 @@ class AIPS_Generator {
 		}
 
 		$content = $this->normalize_generated_content_for_wordpress($content);
+		$content = $this->strip_leading_title_block_from_content($content);
 
 		if ($content !== '' && null === $content_error) {
 			$validator          = new AIPS_Generation_Component_Validator();
@@ -2132,7 +2133,9 @@ class AIPS_Generator {
 
 		if ($metadata !== null) {
 			// The metadata turn already answered; do not spend another AI call if it left the slug blank.
-			$slug         = isset($metadata['slug']) ? sanitize_title((string) $metadata['slug']) : '';
+			$raw_slug     = isset($metadata['slug']) ? (string) $metadata['slug'] : '';
+			$validator    = new AIPS_Generation_Component_Validator();
+			$slug         = ($raw_slug !== '' && !$validator->has_unresolved_placeholders($raw_slug)) ? sanitize_title($raw_slug) : '';
 			$slug_success = ($slug !== '');
 		} else {
 			$slug = $this->generate_slug_from_context($context, $content, $title, array(), $slug_success);
@@ -2316,6 +2319,11 @@ class AIPS_Generator {
 
 		$generation_success = true;
 		$slug = trim($result);
+		if ((new AIPS_Generation_Component_Validator())->has_unresolved_placeholders($slug)) {
+			$generation_success = false;
+			return '';
+		}
+
 		$slug = preg_replace('/^["\']|["\']$/', '', $slug);
 
 		return sanitize_title($slug);
@@ -2411,17 +2419,7 @@ class AIPS_Generator {
 		if ($metadata !== null) {
 			$excerpt         = self::truncate_excerpt(isset($metadata['excerpt']) ? $metadata['excerpt'] : '');
 			$excerpt_success = ($excerpt !== '');
-			if ($excerpt_success) {
-				if ($this->current_history) {
-					$this->current_history->record(
-						'ai_response',
-						'Post excerpt generated successfully',
-						null,
-						$excerpt,
-						array('component' => 'excerpt')
-					);
-				}
-			} else {
+			if (!$excerpt_success) {
 				$this->logger->log('Metadata turn returned empty excerpt; falling back to separate excerpt generation.', 'warning');
 				if ($this->current_history) {
 					$this->current_history->record(
@@ -2446,6 +2444,23 @@ class AIPS_Generator {
 				'min_length' => 1,
 			));
 			$excerpt_success = $excerpt_validation['valid'];
+
+			if ($excerpt_success && $metadata !== null && $this->current_history) {
+				$this->current_history->record(
+					'ai_response',
+					'Post excerpt generated successfully',
+					null,
+					$excerpt,
+					array('component' => 'excerpt')
+				);
+			} elseif (!$excerpt_success) {
+				$warning_message = sprintf('Generated excerpt failed validation (%s); clearing invalid excerpt.', $excerpt_validation['reason']);
+				$this->logger->log($warning_message, 'warning', array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				if ($this->current_history) {
+					$this->current_history->record('warning', $warning_message, null, null, array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				}
+				$excerpt = '';
+			}
 		}
 
 		return array(

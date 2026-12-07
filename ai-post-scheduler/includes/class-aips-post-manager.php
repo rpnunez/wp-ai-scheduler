@@ -35,6 +35,8 @@ class AIPS_Post_Manager {
 	public const META_SCHEDULE_ID                            = '_aips_schedule_id';
 	public const META_SCHEDULE_SLOT                          = '_aips_schedule_slot';
 	public const META_PLACEHOLDER_COMPONENTS                 = '_aips_placeholder_components';
+	public const META_GENERATION_RETRY                       = '_aips_generation_retry';
+	public const META_GENERATION_STATE                       = '_aips_generation_state';
 	public const CANONICAL_PLUGIN_POST_META_KEYS            = array(
 		self::META_GENERATED_POST,
 		self::META_GENERATION_COMPONENT_STATUSES,
@@ -52,6 +54,8 @@ class AIPS_Post_Manager {
 		self::META_SCHEDULE_ID,
 		self::META_SCHEDULE_SLOT,
 		self::META_PLACEHOLDER_COMPONENTS,
+		self::META_GENERATION_RETRY,
+		self::META_GENERATION_STATE,
 	);
 
     /**
@@ -538,6 +542,9 @@ class AIPS_Post_Manager {
             } else {
                 update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
             }
+        } elseif (in_array($title_check['reason'], array('fallback_title', 'unresolved_placeholders'), true) && !in_array('post_title', $placeholder_components, true)) {
+            $placeholder_components[] = 'post_title';
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
         }
 
         $excerpt_check = $validator->validate_excerpt((string) $post->post_excerpt, array(
