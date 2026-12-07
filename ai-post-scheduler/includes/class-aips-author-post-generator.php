@@ -62,14 +62,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	 *
 	 * @var string[]
 	 */
-	const SYSTEMIC_ERROR_CODES = array(
-		'rate_limit_exceeded',
-		'circuit_breaker_open',
-		'ai_unavailable',
-		'no_connector',
-		'insufficient_quota',
-		'aips_generation_rate_limit_exceeded',
-	);
+	const SYSTEMIC_ERROR_CODES = AIPS_AI_Error_Classifier::SYSTEMIC_ERROR_CODES;
 
 	/**
 	 * Resolve the underlying cause code of a generation error.
@@ -97,6 +90,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			return false;
 		}
 
+		$base_codes = (array) apply_filters('aips_systemic_generation_error_codes', self::SYSTEMIC_ERROR_CODES);
+
 		/**
 		 * Filters the error codes that stop an author post batch early.
 		 *
@@ -104,9 +99,9 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		 *
 		 * @param string[] $codes Error codes.
 		 */
-		$codes = (array) apply_filters('aips_author_batch_stop_error_codes', self::SYSTEMIC_ERROR_CODES);
+		$codes = (array) apply_filters('aips_author_batch_stop_error_codes', $base_codes);
 
-		return in_array($cause, $codes, true) || AIPS_AI_Error_Classifier::is_systemic_generation_error($error);
+		return in_array($cause, $codes, true);
 	}
 
 	/**
@@ -583,8 +578,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			if (is_wp_error($post_id)) {
 				$this->logger->log("Failed to generate post for topic {$topic->id}: " . $post_id->get_error_message(), 'error');
 
-				if (self::is_systemic_generation_error($post_id)) {
-					// Systemic errors do not consume topic retry attempts.
+				if ($allow_regenerate || self::is_systemic_generation_error($post_id)) {
+					// Systemic errors and post regenerations do not consume topic retry attempts.
 					$this->topics_repository->release_topic_claim((int) $topic->id);
 				} else {
 					$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
@@ -684,8 +679,12 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		} catch (Exception $e) {
 			$this->logger->log("Exception generating post for topic {$topic->id}: " . $e->getMessage(), 'error');
 
-			$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
-			$this->topics_repository->record_generation_failure((int) $topic->id, $e->getMessage(), $max_attempts);
+			if ($allow_regenerate) {
+				$this->topics_repository->release_topic_claim((int) $topic->id);
+			} else {
+				$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
+				$this->topics_repository->record_generation_failure((int) $topic->id, $e->getMessage(), $max_attempts);
+			}
 
 			$payload = array(
 				'resource_label'  => sprintf(__('author topic "%s"', 'ai-post-scheduler'), $topic->topic_title),
