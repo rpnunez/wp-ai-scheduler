@@ -226,8 +226,9 @@ class AIPS_Title_Post_Component extends AIPS_Abstract_Post_Component {
 			return false;
 		}
 
-		$title = (string) get_the_title($post_id);
-		return '' !== trim(wp_strip_all_tags($title));
+		$title = (string) get_post_field('post_title', $post_id);
+		$check = (new AIPS_Generation_Component_Validator())->validate_title($title, array('min_length' => 1));
+		return $check['valid'];
 	}
 
 	/**
