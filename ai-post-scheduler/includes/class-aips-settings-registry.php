@@ -2989,6 +2989,35 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'absint',
 			),
 			array(
+				'key'          => 'aips_partial_auto_repair',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_retry_section',
+				'label'        => __( 'Auto-Repair Partial Posts', 'ai-post-scheduler' ),
+				'description'  => __( 'Automatically retry and repair invalid components on partially generated draft posts every 15 minutes.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_partial_max_retries',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 3,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_retry_section',
+				'label'        => __( 'Max Partial Repair Attempts', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum automatic repair attempts per partial post before requiring manual retry.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array(
+					'min'  => 1,
+					'max'  => 20,
+					'step' => 1,
+				),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, min( 20, absint( $v ) ) );
+				},
+			),
+			array(
 				'key'          => 'aips_enable_rate_limiting',
 				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
 				'default'      => false,

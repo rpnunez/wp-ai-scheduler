@@ -33,6 +33,8 @@ class AIPS_Post_Manager {
 	public const META_TOKENS_USED                            = '_aips_tokens_used';
 	public const META_AI_EDIT_OVERRIDES                     = '_aips_ai_edit_overrides';
 	public const META_PLACEHOLDER_COMPONENTS                 = '_aips_placeholder_components';
+	public const META_GENERATION_RETRY                       = '_aips_generation_retry';
+	public const META_GENERATION_STATE                       = '_aips_generation_state';
 	public const CANONICAL_PLUGIN_POST_META_KEYS            = array(
 		self::META_GENERATED_POST,
 		self::META_GENERATION_COMPONENT_STATUSES,
@@ -48,6 +50,8 @@ class AIPS_Post_Manager {
 		self::META_TOKENS_USED,
 		self::META_AI_EDIT_OVERRIDES,
 		self::META_PLACEHOLDER_COMPONENTS,
+		self::META_GENERATION_RETRY,
+		self::META_GENERATION_STATE,
 	);
 
     /**

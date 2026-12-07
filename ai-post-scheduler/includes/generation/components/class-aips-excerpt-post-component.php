@@ -149,10 +149,10 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		$title     = isset($options['current_title']) ? (string) $options['current_title'] : '';
 		$content   = isset($options['current_content']) ? (string) $options['current_content'] : '';
 
-		if ($title === '' && $post_id) {
+		if (!array_key_exists('current_title', $options) && $post_id) {
 			$title = (string) get_the_title($post_id);
 		}
-		if ($content === '' && $post_id) {
+		if (!array_key_exists('current_content', $options) && $post_id) {
 			$content = (string) get_post_field('post_content', $post_id);
 		}
 
