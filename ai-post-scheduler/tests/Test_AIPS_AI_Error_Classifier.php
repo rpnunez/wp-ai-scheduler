@@ -192,4 +192,34 @@ class Test_AIPS_AI_Error_Classifier extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'sk-***[REDACTED_API_KEY]***', $report );
 		$this->assertStringNotContainsString( 'sk-123456789012345678901234567890', $report );
 	}
+
+	/**
+	 * Test systemic generation error detection for site-wide config and kill-switch codes.
+	 */
+	public function test_is_systemic_generation_error_includes_site_wide_config_and_kill_switch_codes() {
+		$systemic_codes = array(
+			'rate_limit_exceeded',
+			'circuit_breaker_open',
+			'ai_unavailable',
+			'no_connector',
+			'insufficient_quota',
+			'aips_generation_rate_limit_exceeded',
+			'invalid_api_key',
+			'billing_not_active',
+			'wpai_connector_not_approved',
+			'ai_calls_disabled',
+		);
+
+		foreach ( $systemic_codes as $code ) {
+			$direct  = new WP_Error( $code, 'Systemic failure: ' . $code );
+			$wrapped = new WP_Error( 'aips_generation_missing_required_content', 'Wrapped', array( 'cause_code' => $code ) );
+
+			$this->assertTrue( AIPS_AI_Error_Classifier::is_systemic_generation_error( $direct ), "Direct code {$code} must be systemic." );
+			$this->assertTrue( AIPS_AI_Error_Classifier::is_systemic_generation_error( $wrapped ), "Wrapped cause_code {$code} must be systemic." );
+			$this->assertSame( $code, AIPS_AI_Error_Classifier::get_generation_error_cause( $wrapped ) );
+		}
+
+		$this->assertFalse( AIPS_AI_Error_Classifier::is_systemic_generation_error( new WP_Error( 'content_policy', 'Policy rejected topic' ) ) );
+		$this->assertFalse( AIPS_AI_Error_Classifier::is_systemic_generation_error( 'not_a_wp_error' ) );
+	}
 }

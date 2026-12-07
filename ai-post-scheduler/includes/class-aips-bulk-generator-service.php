@@ -277,6 +277,7 @@ class AIPS_Bulk_Generator_Service {
 	 * @return AIPS_Bulk_Generation_Result
 	 */
 	public function run( array $items, callable $generate_fn, array $options = array() ): AIPS_Bulk_Generation_Result {
+		$items          = array_values( $items );
 		$limit_filter   = isset( $options['limit_filter'] ) ? (string) $options['limit_filter'] : 'aips_bulk_run_now_limit';
 		$limit_default  = isset( $options['limit_default'] ) ? (int) $options['limit_default'] : self::DEFAULT_LIMIT;
 		$limit_mode     = isset( $options['limit_mode'] ) ? (string) $options['limit_mode'] : 'hard';
@@ -563,7 +564,7 @@ class AIPS_Bulk_Generator_Service {
 	 */
 	public function handle_generation_slice( AIPS_Job_Context $context ): AIPS_Job_Slice_Result {
 		$payload    = $context->get_payload();
-		$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? $payload['items'] : array();
+		$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? array_values( $payload['items'] ) : array();
 		$total      = count( $items );
 		$cursor     = $context->get_cursor_id();
 		$batch_size = isset( $payload['batch_size'] ) ? max( 1, (int) $payload['batch_size'] ) : 5;
@@ -616,6 +617,40 @@ class AIPS_Bulk_Generator_Service {
 						null,
 						array( 'item' => $item, 'error_code' => $res->get_error_code() )
 					);
+
+					if ( AIPS_AI_Error_Classifier::is_systemic_generation_error( $res ) ) {
+						$cause_code      = AIPS_AI_Error_Classifier::get_generation_error_cause( $res );
+						$remaining_count = max( 0, $total - $cursor - 1 );
+						if ( $remaining_count > 0 ) {
+							$history->record(
+								'warning',
+								sprintf(
+									/* translators: 1: skipped count, 2: error code */
+									__( 'Bulk generation stopped early due to systemic error (%2$s); %1$d remaining items skipped.', 'ai-post-scheduler' ),
+									$remaining_count,
+									$cause_code
+								),
+								null,
+								null,
+								array(
+									'skipped_count' => $remaining_count,
+									'error_code'    => $cause_code,
+								)
+							);
+						}
+						$history->complete_failure(
+							sprintf( __( 'Batch slice stopped early due to systemic error (%s)', 'ai-post-scheduler' ), $cause_code ),
+							array( 'success_count' => $processed, 'failed_count' => $failed )
+						);
+						return AIPS_Job_Slice_Result::failure(
+							array( $res->get_error_message() ),
+							$cursor,
+							$processed,
+							$failed,
+							array( 'post_ids' => $results ),
+							true
+						);
+					}
 				} else {
 					$processed++;
 					$post_id_val = is_array( $res ) ? $res : (int) $res;
@@ -662,7 +697,7 @@ class AIPS_Bulk_Generator_Service {
 	 */
 	public function handle_publish_slice( AIPS_Job_Context $context ): AIPS_Job_Slice_Result {
 		$payload    = $context->get_payload();
-		$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? $payload['items'] : array();
+		$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? array_values( $payload['items'] ) : array();
 		$total      = count( $items );
 		$cursor     = $context->get_cursor_id();
 		$batch_size = isset( $payload['batch_size'] ) ? max( 1, (int) $payload['batch_size'] ) : 25;
