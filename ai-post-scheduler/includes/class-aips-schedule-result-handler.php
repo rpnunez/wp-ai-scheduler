@@ -65,6 +65,7 @@ class AIPS_Schedule_Result_Handler {
         'ai_unavailable',
         'no_connector',
         'aips_generation_rate_limit_exceeded',
+        'aips_generation_reservation_busy',
     );
 
     /**
@@ -181,14 +182,26 @@ class AIPS_Schedule_Result_Handler {
 			// last_success_run when at least one post was actually created.
 			$this->repository->update_last_run($schedule->schedule_id, $now);
 			if ($is_success && !empty($result)) {
-				$this->repository->update_last_success_run($schedule->schedule_id, $now);
-			} elseif (!$is_success && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+				$success_ts = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
+					? (int) $schedule->slot_time
+					: $now;
+				$this->repository->update_last_success_run($schedule->schedule_id, $success_ts);
+			} elseif (!$is_success && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
 				$slot_time = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
 					? (int) $schedule->slot_time
 					: $now;
-				$remaining = isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1;
+				$error_data = $result instanceof WP_Error ? $result->get_error_data() : array();
+				$remaining  = is_array($error_data) && isset($error_data['remaining_quantity'])
+					? max(1, (int) $error_data['remaining_quantity'])
+					: (isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1);
+				$post_ids   = is_array($error_data) && !empty($error_data['post_ids']) && is_array($error_data['post_ids'])
+					? array_values(array_map('absint', $error_data['post_ids']))
+					: array();
+				$reason     = ($result instanceof WP_Error && 'failed_batch_slice' === $result->get_error_code())
+					? 'failed_batch_slice'
+					: 'failed_run';
 				$missed_repo = new AIPS_Schedule_Missed_Runs_Repository();
-				$missed_repo->record_missed_slot((int) $schedule->schedule_id, $slot_time, 'failed_run', $remaining);
+				$missed_repo->record_missed_slot((int) $schedule->schedule_id, $slot_time, $reason, $remaining, $post_ids);
 			}
 		}
 	}
@@ -210,25 +223,27 @@ class AIPS_Schedule_Result_Handler {
         ));
 
         // Update the history record
-        $history->record(
-            'activity',
-            sprintf(
-                $is_manual ? __('Manual execution of schedule "%s" failed: %s', 'ai-post-scheduler') : __('Schedule "%s" failed to generate post: %s', 'ai-post-scheduler'),
-                $schedule->name,
-                $error_msg
-            ),
-            array(
-                'event_type' => $is_manual ? 'manual_schedule_failed' : 'schedule_failed',
-                'event_status' => 'failed',
-            ),
-            null,
-            array(
-                'schedule_id' => $schedule->schedule_id,
-                'template_id' => $schedule->template_id,
-                'error' => $error_msg,
-                'frequency' => $schedule->frequency,
-            )
-        );
+        if ($history) {
+            $history->record(
+                'activity',
+                sprintf(
+                    $is_manual ? __('Manual execution of schedule "%s" failed: %s', 'ai-post-scheduler') : __('Schedule "%s" failed to generate post: %s', 'ai-post-scheduler'),
+                    $schedule->name,
+                    $error_msg
+                ),
+                array(
+                    'event_type' => $is_manual ? 'manual_schedule_failed' : 'schedule_failed',
+                    'event_status' => 'failed',
+                ),
+                null,
+                array(
+                    'schedule_id' => $schedule->schedule_id,
+                    'template_id' => $schedule->template_id,
+                    'error' => $error_msg,
+                    'frequency' => $schedule->frequency,
+                )
+            );
+        }
 
         if (!$is_manual) {
             do_action('aips_scheduler_error', array(
@@ -363,6 +378,13 @@ class AIPS_Schedule_Result_Handler {
 
         if (isset($options['run_state']) && is_array($options['run_state'])) {
             $run_state = array_merge($run_state, $options['run_state']);
+        }
+
+        if (!isset($run_state['systemic_attempts']) && !empty($schedule->run_state)) {
+            $prior_run_state = is_string($schedule->run_state) ? json_decode($schedule->run_state, true) : (array) $schedule->run_state;
+            if (is_array($prior_run_state) && isset($prior_run_state['systemic_attempts'])) {
+                $run_state['systemic_attempts'] = (int) $prior_run_state['systemic_attempts'];
+            }
         }
 
         $this->repository->update_run_state($schedule->schedule_id, $run_state);

@@ -2029,10 +2029,17 @@ class AIPS_DB_Migrations {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'aips_schedule';
-		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
-			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'last_success_run' ) );
-			if ( ! $exists ) {
-				$wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_success_run` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_run`" );
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return false;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists ) {
+			if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_success_run` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_run`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
 			}
 		}
 
@@ -2042,12 +2049,21 @@ class AIPS_DB_Migrations {
 	/**
 	 * Migration for version 3.8.5.
 	 *
-	 * Installs the `aips_schedule_missed_runs` ledger table.
+	 * Installs the `aips_schedule_missed_runs` ledger table and syncs recurring
+	 * WP-Cron schedules so `aips_missed_runs_sweep` is registered on upgrades.
 	 *
 	 * @return bool
 	 */
 	private function migrate_to_3_8_5(): bool {
-		$this->db_manager->install_tables();
+		$install_result = AIPS_DB_Manager::install_tables();
+		if ( is_wp_error( $install_result ) ) {
+			return false;
+		}
+
+		if ( class_exists( 'AIPS_Cron_Manager' ) ) {
+			( new AIPS_Cron_Manager() )->sync_recurring_schedules();
+		}
+
 		return true;
 	}
 

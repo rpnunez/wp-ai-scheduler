@@ -1207,4 +1207,98 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 		}
 	}
+
+	public function test_migrate_to_3_8_4_adds_last_success_run_and_is_idempotent() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table = $wpdb->prefix . 'aips_schedule';
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_success_run`" );
+		}
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
+			'Pre-condition: last_success_run column should be absent before 3.8.4 migration.'
+		);
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertNotNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
+			'migrate_to_3_8_4 must add last_success_run column to aips_schedule.'
+		);
+
+		// Idempotent re-run must succeed with no DB errors.
+		$migration = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_8_4' );
+		$migration->setAccessible( true );
+		$this->assertTrue( $migration->invoke( new AIPS_DB_Migrations() ) );
+		$this->assertSame( '', $wpdb->last_error );
+	}
+
+	public function test_migrate_to_3_8_4_failure_preserves_version_and_retries() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table = $wpdb->prefix . 'aips_schedule';
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_success_run`" );
+		}
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
+		$fail_alter = static function( $query ) use ( $table ) {
+			return str_starts_with( $query, "ALTER TABLE `{$table}` ADD COLUMN `last_success_run`" )
+				? 'INVALID 3.8.4 migration fixture'
+				: $query;
+		};
+		$previous = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail_alter );
+		try {
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( '3.8.3', get_option( 'aips_db_version' ), 'Failed 3.8.4 migration must preserve prior db version for retry.' );
+			$this->assertSame( '3.8.3', AIPS_Config::get_instance()->get_option( 'aips_db_version' ) );
+		} finally {
+			remove_filter( 'query', $fail_alter );
+			$wpdb->suppress_errors( $previous );
+			// Recover schema even if assertions above fail.
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
+			AIPS_DB_Migrations::check_and_run();
+		}
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertNotNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
+			'Retry after transient SQL failure must add last_success_run column.'
+		);
+	}
+
+	public function test_migrate_to_3_8_5_installs_missed_runs_table_and_schedules_sweep_cron() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$missed_table = $wpdb->prefix . 'aips_schedule_missed_runs';
+		$wpdb->query( "DROP TABLE IF EXISTS `{$missed_table}`" );
+		wp_clear_scheduled_hook( 'aips_missed_runs_sweep' );
+
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
+			'Pre-condition: missed runs table should be absent before 3.8.5 migration.'
+		);
+		$this->assertFalse( wp_next_scheduled( 'aips_missed_runs_sweep' ) );
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertSame(
+			$missed_table,
+			$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
+			'migrate_to_3_8_5 must install aips_schedule_missed_runs table.'
+		);
+		$this->assertNotFalse(
+			wp_next_scheduled( 'aips_missed_runs_sweep' ),
+			'migrate_to_3_8_5 must schedule aips_missed_runs_sweep on upgrades.'
+		);
+	}
 }
