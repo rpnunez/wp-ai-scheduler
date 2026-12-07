@@ -1280,12 +1280,8 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		);
 
 		// Missing schedule table must also cause migrate_to_3_8_4() to return false.
-		$missing_table = static function( $query ) use ( $wpdb, $table ) {
-			$escaped_table = $wpdb->esc_like( $table );
-			if (
-				false !== stripos( $query, 'SHOW TABLES LIKE' )
-				&& ( false !== strpos( $query, $escaped_table ) || false !== strpos( $query, $table ) )
-			) {
+		$missing_table = static function( $query ) {
+			if ( false !== stripos( $query, 'SHOW TABLES LIKE' ) && false !== strpos( $query, 'schedule' ) ) {
 				return 'SELECT NULL';
 			}
 			return $query;
