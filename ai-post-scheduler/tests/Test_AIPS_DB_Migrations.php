@@ -1298,30 +1298,37 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 	public function test_migrate_to_3_8_5_installs_missed_runs_table_and_schedules_sweep_cron() {
 		global $wpdb;
-		AIPS_DB_Manager::install_tables();
-
 		$missed_table = $wpdb->prefix . 'aips_schedule_missed_runs';
-		$wpdb->query( "DROP TABLE IF EXISTS `{$missed_table}`" );
-		wp_clear_scheduled_hook( 'aips_missed_runs_sweep' );
 
-		$this->assertNull(
-			$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
-			'Pre-condition: missed runs table should be absent before 3.8.5 migration.'
-		);
-		$this->assertFalse( wp_next_scheduled( 'aips_missed_runs_sweep' ) );
+		$wpdb->query( "DROP TEMPORARY TABLE IF EXISTS `{$missed_table}`" );
+		$this->disable_wp_table_rewrites();
+		try {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$missed_table}`" );
+			wp_clear_scheduled_hook( 'aips_missed_runs_sweep' );
 
-		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
-		AIPS_DB_Migrations::check_and_run();
+			$this->assertNull(
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
+				'Pre-condition: missed runs table should be absent before 3.8.5 migration.'
+			);
+			$this->assertFalse( wp_next_scheduled( 'aips_missed_runs_sweep' ) );
 
-		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
-		$this->assertSame(
-			$missed_table,
-			$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
-			'migrate_to_3_8_5 must install aips_schedule_missed_runs table.'
-		);
-		$this->assertNotFalse(
-			wp_next_scheduled( 'aips_missed_runs_sweep' ),
-			'migrate_to_3_8_5 must schedule aips_missed_runs_sweep on upgrades.'
-		);
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
+			AIPS_DB_Migrations::check_and_run();
+
+			$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+			$this->assertSame(
+				$missed_table,
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
+				'migrate_to_3_8_5 must install aips_schedule_missed_runs table.'
+			);
+			$this->assertNotFalse(
+				wp_next_scheduled( 'aips_missed_runs_sweep' ),
+				'migrate_to_3_8_5 must schedule aips_missed_runs_sweep on upgrades.'
+			);
+		} finally {
+			AIPS_DB_Manager::install_tables();
+			$this->enable_wp_table_rewrites();
+			wp_clear_scheduled_hook( 'aips_missed_runs_sweep' );
+		}
 	}
 }
