@@ -127,7 +127,7 @@ class AIPS_Schedule_Catchup_Service {
 	public function preview( ?int $schedule_id = null ): array {
 		$pending = $schedule_id
 			? $this->missed_repo->get_pending_for_schedule( $schedule_id )
-			: $this->missed_repo->get_pending( 100 );
+			: $this->missed_repo->get_pending( 200, null, true );
 
 		$total_posts = 0;
 		foreach ( $pending as $row ) {
@@ -158,7 +158,7 @@ class AIPS_Schedule_Catchup_Service {
 	public function skip_slots( ?int $schedule_id = null ): int {
 		$pending = $schedule_id
 			? $this->missed_repo->get_pending_for_schedule( $schedule_id )
-			: $this->missed_repo->get_pending( 200, PHP_INT_MAX );
+			: $this->missed_repo->get_pending( 200, null, true );
 
 		$skipped = 0;
 		foreach ( $pending as $row ) {

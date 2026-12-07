@@ -586,4 +586,45 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 		$this->assertFalse((new AIPS_Content_Post_Component())->reconcile_status($post_id));
 		$this->assertTrue((new AIPS_Slug_Post_Component())->reconcile_status($post_id));
 	}
+
+	/**
+	 * Placeholder title notice requires edit_post capability for the target post.
+	 */
+	public function test_render_placeholder_title_notice_requires_edit_post_capability() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'  => 'AIPS Generated Post: Placeholder Notice',
+			'post_status' => 'draft',
+		));
+		update_post_meta($post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, wp_json_encode(array('post_title')));
+
+		$prev_get = $_GET;
+		$prev_screen = isset($GLOBALS['current_screen']) ? $GLOBALS['current_screen'] : null;
+
+		try {
+			$_GET['post'] = $post_id;
+			set_current_screen('post');
+
+			// Subscriber without edit_post capability must not see the notice.
+			$subscriber_id = $this->factory->user->create(array('role' => 'subscriber'));
+			wp_set_current_user($subscriber_id);
+
+			ob_start();
+			$this->reconciler->render_placeholder_title_notice();
+			$subscriber_output = ob_get_clean();
+			$this->assertSame('', $subscriber_output);
+
+			// Administrator with edit_post capability sees the warning notice.
+			$admin_id = $this->factory->user->create(array('role' => 'administrator'));
+			wp_set_current_user($admin_id);
+
+			ob_start();
+			$this->reconciler->render_placeholder_title_notice();
+			$admin_output = ob_get_clean();
+			$this->assertStringContainsString('notice-warning', $admin_output);
+			$this->assertStringContainsString('fallback placeholder title', $admin_output);
+		} finally {
+			$_GET = $prev_get;
+			$GLOBALS['current_screen'] = $prev_screen;
+		}
+	}
 }

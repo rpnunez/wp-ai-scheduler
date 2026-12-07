@@ -121,15 +121,27 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	}
 
 	/**
-	 * Get due pending ledger rows ready for catch-up execution.
+	 * Get pending ledger rows ready for catch-up execution (or all pending rows when $include_deferred is true).
 	 *
-	 * @param int      $limit Maximum rows to return.
-	 * @param int|null $now   Optional UTC Unix timestamp.
+	 * @param int      $limit            Maximum rows to return.
+	 * @param int|null $now              Optional UTC Unix timestamp.
+	 * @param bool     $include_deferred Whether to include backed-off rows with next_attempt_at > $now.
 	 * @return array
 	 */
-	public function get_pending( int $limit = 20, ?int $now = null ): array {
-		$now   = $now ?? AIPS_DateTime::now()->timestamp();
+	public function get_pending( int $limit = 20, ?int $now = null, bool $include_deferred = false ): array {
 		$limit = max( 1, $limit );
+
+		if ( $include_deferred ) {
+			return $this->wpdb->get_results( $this->wpdb->prepare(
+				"SELECT * FROM {$this->table_name}
+				WHERE status = 'pending'
+				ORDER BY slot_time ASC, id ASC
+				LIMIT %d",
+				$limit
+			) );
+		}
+
+		$now = $now ?? AIPS_DateTime::now()->timestamp();
 
 		return $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT * FROM {$this->table_name}

@@ -692,22 +692,28 @@ class AIPS_Generated_Posts_Controller {
 			AIPS_Ajax_Response::error(__('No post IDs provided.', 'ai-post-scheduler'));
 		}
 
-		$service  = new AIPS_Partial_Generation_Repair_Service();
-		$repaired = 0;
-		$failed   = 0;
+		$service      = new AIPS_Partial_Generation_Repair_Service();
+		$repaired     = 0;
+		$failed       = 0;
+		$repaired_ids = array();
+		$failed_ids   = array();
 
 		foreach ($post_ids as $post_id) {
 			$res = $service->repair($post_id, true);
 			if (is_wp_error($res) || (isset($res['status']) && 'complete' !== $res['status'])) {
 				$failed++;
+				$failed_ids[] = $post_id;
 			} else {
 				$repaired++;
+				$repaired_ids[] = $post_id;
 			}
 		}
 
 		AIPS_Ajax_Response::success(array(
-			'repaired' => $repaired,
-			'failed'   => $failed,
+			'repaired'     => $repaired,
+			'failed'       => $failed,
+			'repaired_ids' => $repaired_ids,
+			'failed_ids'   => $failed_ids,
 		));
 	}
 }

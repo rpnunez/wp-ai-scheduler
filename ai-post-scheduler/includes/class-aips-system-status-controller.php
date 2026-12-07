@@ -36,16 +36,26 @@ class AIPS_System_Status_Controller {
 	 */
 	private $container;
 
-	public function __construct() {
+	/**
+	 * Constructor.
+	 *
+	 * @param AIPS_System_Diagnostics_Service|null $diagnostics_service Optional diagnostics service.
+	 * @param AIPS_Resilience_Service|null         $resilience_service  Optional resilience service.
+	 */
+	public function __construct($diagnostics_service = null, $resilience_service = null) {
 		$this->container = AIPS_Container::get_instance();
 
-		$this->resilience_service = $this->container->has(AIPS_Resilience_Service::class)
-			? $this->container->make(AIPS_Resilience_Service::class)
-			: (class_exists('AIPS_Resilience_Service') ? new AIPS_Resilience_Service() : null);
+		$this->resilience_service = $resilience_service ?: (
+			$this->container->has(AIPS_Resilience_Service::class)
+				? $this->container->make(AIPS_Resilience_Service::class)
+				: (class_exists('AIPS_Resilience_Service') ? new AIPS_Resilience_Service() : null)
+		);
 
-		$this->diagnostics_service = $this->container->has(AIPS_System_Diagnostics_Service::class)
-			? $this->container->make(AIPS_System_Diagnostics_Service::class)
-			: new AIPS_System_Diagnostics_Service();
+		$this->diagnostics_service = $diagnostics_service ?: (
+			$this->container->has(AIPS_System_Diagnostics_Service::class)
+				? $this->container->make(AIPS_System_Diagnostics_Service::class)
+				: new AIPS_System_Diagnostics_Service()
+		);
 
 		add_action('wp_ajax_aips_reset_circuit_breaker', array($this, 'ajax_reset_circuit_breaker'));
 		add_action('wp_ajax_aips_status_reschedule_missed_cron', array($this, 'ajax_reschedule_missed_cron'));

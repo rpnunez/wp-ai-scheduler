@@ -175,7 +175,37 @@
 				},
 				function(response) {
 					if (response && response.success) {
-						$result.text(l10n.resetSuccess || 'Circuit reset. Reload the page to confirm.').show();
+						var baseMsg      = l10n.resetSuccess || 'Circuit reset.';
+						var data         = response.data || {};
+						var pendingSlots = parseInt(data.catchup_pending || 0, 10);
+						var pendingPosts = parseInt(data.catchup_posts || 0, 10);
+
+						$result.empty();
+						if (pendingSlots > 0) {
+							var catchupTpl = l10n.resetCatchupPending || '%1$d missed catch-up slot(s) (%2$d post(s)) pending.';
+							var catchupMsg = catchupTpl.replace('%1$d', pendingSlots).replace('%2$d', pendingPosts);
+							var fullMsg    = baseMsg + ' ' + catchupMsg;
+
+							$result.append($('<span>').text(fullMsg + ' '));
+							var schedulesUrl = l10n.schedulesUrl || (window.aipsAjax && aipsAjax.schedulePageUrl) || '';
+							if (schedulesUrl) {
+								$result.append(
+									$('<a>')
+										.attr('href', schedulesUrl)
+										.text(l10n.viewSchedules || 'View Schedules')
+								);
+							}
+							$result.show();
+
+							if (AIPS.Utilities && AIPS.Utilities.showToast) {
+								AIPS.Utilities.showToast(fullMsg, 'info');
+							}
+						} else {
+							$result.text(baseMsg).show();
+							if (AIPS.Utilities && AIPS.Utilities.showToast) {
+								AIPS.Utilities.showToast(baseMsg, 'success');
+							}
+						}
 						$btn.hide();
 					} else {
 						var msg = (response && response.data && response.data.message)

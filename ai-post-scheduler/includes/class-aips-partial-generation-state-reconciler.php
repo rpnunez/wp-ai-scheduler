@@ -220,7 +220,7 @@ class AIPS_Partial_Generation_State_Reconciler {
 			return;
 		}
 		$post_id = isset($_GET['post']) ? absint($_GET['post']) : 0;
-		if (!$post_id) {
+		if (!$post_id || !current_user_can('edit_post', $post_id)) {
 			return;
 		}
 

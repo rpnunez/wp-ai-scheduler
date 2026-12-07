@@ -281,6 +281,20 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		$this->assertSame('Provider timed out', $details['health']['last_error']['message']);
 	}
 
+	public function test_get_details_for_template_reports_half_open_circuit_recovery() {
+		$fixture = $this->create_template_schedule();
+
+		$schedule_repo = new AIPS_Schedule_Repository();
+		$schedule_repo->update($fixture['schedule_id'], array('circuit_state' => 'half_open'));
+
+		$service = new AIPS_Unified_Schedule_Service();
+		$details = $service->get_details($fixture['schedule_id'], AIPS_Unified_Schedule_Service::TYPE_TEMPLATE);
+
+		$this->assertSame('warning', $details['health']['state']);
+		$this->assertSame('Recovering', $details['health']['label']);
+		$this->assertNotContains('reset_circuit', $details['health']['actions']);
+	}
+
 	public function test_get_details_hides_old_error_when_schedule_is_healthy() {
 		$fixture = $this->create_template_schedule();
 		$this->insert_log($fixture['history_id'], 'schedule_failed', time() - (90 * DAY_IN_SECONDS), array('message' => 'Old failure'), AIPS_History_Type::ERROR);
