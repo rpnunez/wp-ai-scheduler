@@ -118,6 +118,47 @@ class Test_AIPS_Settings_Manager extends WP_UnitTestCase {
 
 		$this->assertNotEmpty( has_action( 'update_option_aips_enable_cache_system' ) );
 		$this->assertNotEmpty( has_action( 'update_option_aips_prevent_scheduled_ai_generation' ) );
+		$this->assertNotEmpty( has_action( 'update_option_aips_catchup_mode' ) );
+		$this->assertNotEmpty( has_action( 'add_option_aips_catchup_mode' ) );
+		$this->assertNotEmpty( has_action( 'delete_option_aips_catchup_mode' ) );
+	}
+
+	public function test_catchup_mode_option_changes_sync_cron_schedule() {
+		$intervals_filter = function( $schedules ) {
+			return AIPS_Scheduler::instance()->add_cron_intervals( $schedules );
+		};
+		add_filter( 'cron_schedules', $intervals_filter );
+		wp_unschedule_hook( 'aips_process_catchup' );
+		delete_option( 'aips_catchup_mode' );
+		AIPS_Config::get_instance()->flush_option_cache();
+		AIPS_Settings_Manager::register_runtime_hooks();
+
+		try {
+			// Prime config cache with default ('off') to ensure add/update hooks are immune to stale L1 cache.
+			$this->assertSame( 'off', AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) );
+
+			update_option( 'aips_catchup_mode', 'auto' );
+			$event = wp_get_scheduled_event( 'aips_process_catchup' );
+			$this->assertNotFalse( $event );
+			$this->assertSame( 'fifteen_minutes', $event->schedule );
+
+			// Also schedule a single recovery event and verify switching away from 'auto' clears both.
+			wp_schedule_single_event( time() + 60, 'aips_process_catchup', array( 'circuit_breaker_closed' ) );
+			update_option( 'aips_catchup_mode', 'manual' );
+			$this->assertFalse( wp_next_scheduled( 'aips_process_catchup' ) );
+			$this->assertFalse( wp_next_scheduled( 'aips_process_catchup', array( 'circuit_breaker_closed' ) ) );
+
+			// Switching back to 'auto' and then deleting the option clears the cron again.
+			update_option( 'aips_catchup_mode', 'auto' );
+			$this->assertNotFalse( wp_next_scheduled( 'aips_process_catchup' ) );
+			delete_option( 'aips_catchup_mode' );
+			$this->assertFalse( wp_next_scheduled( 'aips_process_catchup' ) );
+		} finally {
+			wp_unschedule_hook( 'aips_process_catchup' );
+			delete_option( 'aips_catchup_mode' );
+			AIPS_Config::get_instance()->flush_option_cache();
+			remove_filter( 'cron_schedules', $intervals_filter );
+		}
 	}
 
 	public function test_render_field_callback_resolves_parent_key() {

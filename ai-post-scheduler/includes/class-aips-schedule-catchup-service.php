@@ -45,8 +45,22 @@ class AIPS_Schedule_Catchup_Service {
 	/** @var AIPS_Logger_Interface */
 	private $logger;
 
+	/** @var AIPS_Template_Type_Selector */
+	private $template_type_selector;
+
 	/**
 	 * Constructor.
+	 *
+	 * @param AIPS_Schedule_Missed_Runs_Repository|null $missed_repo            Missed-runs repository.
+	 * @param AIPS_Schedule_Repository_Interface|null   $schedule_repo          Schedule repository.
+	 * @param AIPS_Template_Repository|null             $template_repo          Template repository.
+	 * @param AIPS_Generator|null                       $generator              Post generator.
+	 * @param AIPS_Resilience_Service|null              $resilience             Resilience service.
+	 * @param AIPS_Post_Manager|null                    $post_manager           Post manager.
+	 * @param AIPS_Interval_Calculator|null             $interval_calculator    Interval calculator.
+	 * @param AIPS_Recovery_Budget|null                 $budget                 Recovery budget.
+	 * @param AIPS_Logger_Interface|null                $logger                 Logger.
+	 * @param AIPS_Template_Type_Selector|null          $template_type_selector Template type selector.
 	 */
 	public function __construct(
 		?AIPS_Schedule_Missed_Runs_Repository $missed_repo = null,
@@ -57,18 +71,20 @@ class AIPS_Schedule_Catchup_Service {
 		?AIPS_Post_Manager $post_manager = null,
 		?AIPS_Interval_Calculator $interval_calculator = null,
 		?AIPS_Recovery_Budget $budget = null,
-		?AIPS_Logger_Interface $logger = null
+		?AIPS_Logger_Interface $logger = null,
+		?AIPS_Template_Type_Selector $template_type_selector = null
 	) {
-		$container                 = AIPS_Container::get_instance();
-		$this->missed_repo         = $missed_repo ?: new AIPS_Schedule_Missed_Runs_Repository();
-		$this->schedule_repo       = $schedule_repo ?: ( $container->has( AIPS_Schedule_Repository_Interface::class ) ? $container->make( AIPS_Schedule_Repository_Interface::class ) : new AIPS_Schedule_Repository() );
-		$this->template_repo       = $template_repo ?: new AIPS_Template_Repository();
-		$this->generator           = $generator ?: new AIPS_Generator();
-		$this->resilience          = $resilience ?: ( $container->has( AIPS_Resilience_Service::class ) ? $container->make( AIPS_Resilience_Service::class ) : new AIPS_Resilience_Service() );
-		$this->post_manager        = $post_manager ?: new AIPS_Post_Manager();
-		$this->interval_calculator = $interval_calculator ?: new AIPS_Interval_Calculator();
-		$this->budget              = $budget ?: new AIPS_Recovery_Budget( $this->resilience );
-		$this->logger              = $logger ?: ( $container->has( AIPS_Logger_Interface::class ) ? $container->make( AIPS_Logger_Interface::class ) : new AIPS_Logger() );
+		$container                    = AIPS_Container::get_instance();
+		$this->missed_repo            = $missed_repo ?: new AIPS_Schedule_Missed_Runs_Repository();
+		$this->schedule_repo          = $schedule_repo ?: ( $container->has( AIPS_Schedule_Repository_Interface::class ) ? $container->make( AIPS_Schedule_Repository_Interface::class ) : new AIPS_Schedule_Repository() );
+		$this->template_repo          = $template_repo ?: new AIPS_Template_Repository();
+		$this->generator              = $generator ?: new AIPS_Generator();
+		$this->resilience             = $resilience ?: ( $container->has( AIPS_Resilience_Service::class ) ? $container->make( AIPS_Resilience_Service::class ) : new AIPS_Resilience_Service() );
+		$this->post_manager           = $post_manager ?: new AIPS_Post_Manager();
+		$this->interval_calculator    = $interval_calculator ?: new AIPS_Interval_Calculator();
+		$this->budget                 = $budget ?: new AIPS_Recovery_Budget( $this->resilience );
+		$this->logger                 = $logger ?: ( $container->has( AIPS_Logger_Interface::class ) ? $container->make( AIPS_Logger_Interface::class ) : new AIPS_Logger() );
+		$this->template_type_selector = $template_type_selector ?: new AIPS_Template_Type_Selector();
 	}
 
 	/**
@@ -94,9 +110,9 @@ class AIPS_Schedule_Catchup_Service {
 	 * @return array Summary of tick execution.
 	 */
 	public function run_manual_catchup( ?int $schedule_id = null ): array {
-		$mode = (string) AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' );
-		if ( 'off' === $mode ) {
-			return array( 'status' => 'skipped', 'reason' => 'mode_off', 'posts_created' => 0 );
+		$mode = sanitize_key( (string) AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) );
+		if ( ! in_array( $mode, array( 'manual', 'auto' ), true ) ) {
+			return array( 'status' => 'skipped', 'reason' => 'mode_' . ( '' !== $mode ? $mode : 'off' ), 'posts_created' => 0 );
 		}
 
 		return $this->run_tick( $schedule_id );
@@ -142,7 +158,7 @@ class AIPS_Schedule_Catchup_Service {
 	public function skip_slots( ?int $schedule_id = null ): int {
 		$pending = $schedule_id
 			? $this->missed_repo->get_pending_for_schedule( $schedule_id )
-			: $this->missed_repo->get_pending( 200 );
+			: $this->missed_repo->get_pending( 200, PHP_INT_MAX );
 
 		$skipped = 0;
 		foreach ( $pending as $row ) {
@@ -162,7 +178,16 @@ class AIPS_Schedule_Catchup_Service {
 	 */
 	public function run_tick( ?int $schedule_id = null ): array {
 		$lock_result = AIPS_Lock::with_lock( 'aips_catchup', function () use ( $schedule_id ) {
-			return $this->do_run_tick( $schedule_id );
+			$previous_corr = AIPS_Correlation_ID::get();
+			AIPS_Correlation_ID::generate();
+			try {
+				return $this->do_run_tick( $schedule_id );
+			} finally {
+				AIPS_Correlation_ID::reset();
+				if ( null !== $previous_corr ) {
+					AIPS_Correlation_ID::set( $previous_corr );
+				}
+			}
 		}, 300 );
 
 		if ( is_wp_error( $lock_result ) ) {
@@ -179,6 +204,13 @@ class AIPS_Schedule_Catchup_Service {
 	 * @return array
 	 */
 	private function do_run_tick( ?int $schedule_id = null ): array {
+		$config = AIPS_Config::get_instance();
+
+		if ( $config->is_scheduled_ai_generation_prevented() ) {
+			$this->logger->log( 'AI generation is prevented by global setting; skipping catch-up tick.', 'info' );
+			return array( 'status' => 'ai_calls_disabled', 'posts_created' => 0 );
+		}
+
 		$now = AIPS_DateTime::now()->timestamp();
 
 		// Regular due schedules have priority over catch-up.
@@ -188,7 +220,6 @@ class AIPS_Schedule_Catchup_Service {
 			return array( 'status' => 'deferred_for_regular', 'posts_created' => 0 );
 		}
 
-		$config         = AIPS_Config::get_instance();
 		$max_per_tick   = max( 1, (int) $config->get_option( 'aips_catchup_max_posts_per_tick', 3 ) );
 		$max_age_hours  = max( 1, (int) $config->get_option( 'aips_catchup_max_age_hours', 168 ) );
 		$max_attempts   = max( 1, (int) $config->get_option( 'aips_catchup_max_attempts', 3 ) );
@@ -215,7 +246,7 @@ class AIPS_Schedule_Catchup_Service {
 		$delay_seconds      = (int) $config->get_generation_delay_seconds();
 
 		foreach ( $pending as $slot ) {
-			if ( $remaining <= 0 ) {
+			if ( $remaining <= 0 || $this->budget->is_time_exhausted() ) {
 				break;
 			}
 
@@ -241,7 +272,11 @@ class AIPS_Schedule_Catchup_Service {
 			}
 
 			$template = $this->template_repo->get_by_id( $schedule->template_id );
-			if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
+			if ( ! $template ) {
+				$this->missed_repo->update_status( (int) $slot->id, 'skipped' );
+				continue;
+			}
+			if ( isset( $template->is_active ) && ! $template->is_active ) {
 				continue;
 			}
 
@@ -254,11 +289,12 @@ class AIPS_Schedule_Catchup_Service {
 			}
 
 			$handled_schedules[ $sid ] = true;
-			$slot_result               = $this->run_catchup_slot( $slot, $schedule, $template, $remaining, $max_attempts, $delay_seconds );
+			$delay_before_first        = $posts_created > 0;
+			$slot_result               = $this->run_catchup_slot( $slot, $schedule, $template, $remaining, $max_attempts, $delay_seconds, $delay_before_first );
 			$posts_created            += $slot_result['created'];
 			$remaining                -= $slot_result['created'];
 
-			if ( ! empty( $slot_result['systemic_stop'] ) ) {
+			if ( ! empty( $slot_result['systemic_stop'] ) || ! empty( $slot_result['time_exhausted'] ) ) {
 				break;
 			}
 		}
@@ -292,13 +328,14 @@ class AIPS_Schedule_Catchup_Service {
 	 * Never calls `process_single_schedule()`. Checks `_aips_schedule_slot` before
 	 * generating each post index for crash-after-insert idempotency.
 	 *
-	 * @param object $slot          Ledger row.
-	 * @param object $schedule      Schedule row.
-	 * @param object $template      Template row.
-	 * @param int    $max_to_create Budget remaining for this tick.
-	 * @param int    $max_attempts  Max non-systemic attempts.
-	 * @param int    $delay_seconds Delay between posts.
-	 * @return array{created: int, systemic_stop: bool}
+	 * @param object $slot               Ledger row.
+	 * @param object $schedule           Schedule row.
+	 * @param object $template           Template row.
+	 * @param int    $max_to_create      Budget remaining for this tick.
+	 * @param int    $max_attempts       Max non-systemic attempts.
+	 * @param int    $delay_seconds      Delay between posts.
+	 * @param bool   $delay_before_first Whether an earlier post in this tick requires delay before the first generated post.
+	 * @return array{created: int, systemic_stop: bool, time_exhausted: bool}
 	 */
 	public function run_catchup_slot(
 		object $slot,
@@ -306,19 +343,22 @@ class AIPS_Schedule_Catchup_Service {
 		object $template,
 		int $max_to_create,
 		int $max_attempts = 3,
-		int $delay_seconds = 0
+		int $delay_seconds = 0,
+		bool $delay_before_first = false
 	): array {
 		$slot_id     = (int) $slot->id;
 		$schedule_id = (int) $schedule->id;
 		$slot_time   = (int) $slot->slot_time;
 
 		if ( ! $this->missed_repo->claim_slot( $slot_id, 900 ) ) {
-			return array( 'created' => 0, 'systemic_stop' => false );
+			return array( 'created' => 0, 'systemic_stop' => false, 'time_exhausted' => false );
 		}
 
 		$existing_post_ids = ! empty( $slot->post_ids ) ? json_decode( (string) $slot->post_ids, true ) : array();
 		if ( ! is_array( $existing_post_ids ) ) {
 			$existing_post_ids = array();
+		} else {
+			$existing_post_ids = array_values( array_filter( array_map( 'absint', $existing_post_ids ) ) );
 		}
 
 		$remaining_qty = max( 1, (int) $slot->remaining_quantity );
@@ -329,17 +369,22 @@ class AIPS_Schedule_Catchup_Service {
 		$schedule_obj->schedule_id = $schedule_id;
 		$schedule_obj->name        = $template->name;
 
+		$selected_structure_id = $this->template_type_selector->select_structure( $schedule_obj );
+		$article_structure_id  = $selected_structure_id ? (int) $selected_structure_id : null;
+
 		$template_entry = AIPS_Template_Entry::from_template_and_overrides(
 			(int) $schedule->template_id,
 			$schedule_obj,
 			$total_qty,
-			isset( $schedule->article_structure_id ) ? (int) $schedule->article_structure_id : 0
+			$article_structure_id
 		);
 
 		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
 		$context = new AIPS_Template_Context( $template_entry, null, $topic, 'catchup' );
 
+		$config            = AIPS_Config::get_instance();
 		$created_this_tick = 0;
+		$time_exhausted    = false;
 		$now               = AIPS_DateTime::now()->timestamp();
 
 		for ( $i = $start_index; $i < $total_qty; $i++ ) {
@@ -347,14 +392,37 @@ class AIPS_Schedule_Catchup_Service {
 				break;
 			}
 
-			$slot_key = sprintf( '%d:%d:%d', $schedule_id, $slot_time, $i );
-			if ( $this->post_manager->has_post_for_slot( $slot_key ) ) {
+			if ( $this->budget->is_time_exhausted() ) {
+				$time_exhausted = true;
+				$this->logger->log( 'PHP execution time nearly exhausted during catch-up; deferring remaining slot posts.', 'info' );
+				break;
+			}
+
+			$slot_key      = sprintf( '%d:%d:%d', $schedule_id, $slot_time, $i );
+			$found_post_id = $this->post_manager->get_post_id_for_slot( $slot_key );
+			if ( $found_post_id > 0 ) {
+				if ( ! in_array( $found_post_id, $existing_post_ids, true ) ) {
+					$existing_post_ids[] = $found_post_id;
+				}
 				$remaining_qty = max( 0, $remaining_qty - 1 );
 				continue;
 			}
 
-			if ( $created_this_tick > 0 && $delay_seconds > 0 ) {
-				sleep( $delay_seconds );
+			if ( $config->is_scheduled_ai_generation_prevented() ) {
+				$this->logger->log( 'AI generation prevented by global setting during catch-up slot; deferring remaining posts.', 'info' );
+				$this->missed_repo->defer_slot( $slot_id, $now, false, $remaining_qty, $existing_post_ids );
+				if ( $created_this_tick > 0 ) {
+					$this->template_type_selector->invalidate_count_cache( $schedule_id );
+				}
+				return array( 'created' => $created_this_tick, 'systemic_stop' => true, 'time_exhausted' => false );
+			}
+
+			if ( $created_this_tick > 0 || $delay_before_first ) {
+				AIPS_Cache::reset_request_cache();
+				if ( $delay_seconds > 0 && ! $this->budget->is_time_exhausted( $delay_seconds + 15 ) ) {
+					sleep( $delay_seconds );
+				}
+				$delay_before_first = false;
 			}
 
 			$context->set_trigger_context( array(
@@ -376,11 +444,15 @@ class AIPS_Schedule_Catchup_Service {
 				if ( $is_systemic ) {
 					$backoff = $this->calculate_backoff_seconds( max( 1, (int) $slot->attempts + 1 ) );
 					$this->missed_repo->defer_slot( $slot_id, $now + $backoff, false, $remaining_qty, $existing_post_ids );
-					return array( 'created' => $created_this_tick, 'systemic_stop' => true );
+					if ( $created_this_tick > 0 ) {
+						$this->template_type_selector->invalidate_count_cache( $schedule_id );
+					}
+					return array( 'created' => $created_this_tick, 'systemic_stop' => true, 'time_exhausted' => false );
 				}
 
 				$new_attempts = (int) $slot->attempts + 1;
 				if ( $new_attempts >= $max_attempts ) {
+					$this->missed_repo->defer_slot( $slot_id, $now, true, $remaining_qty, $existing_post_ids );
 					$this->missed_repo->update_status( $slot_id, 'failed' );
 					do_action( 'aips_catchup_failed', array(
 						'schedule_id'   => $schedule_id,
@@ -393,12 +465,19 @@ class AIPS_Schedule_Catchup_Service {
 					$backoff = $this->calculate_backoff_seconds( $new_attempts );
 					$this->missed_repo->defer_slot( $slot_id, $now + $backoff, true, $remaining_qty, $existing_post_ids );
 				}
-				return array( 'created' => $created_this_tick, 'systemic_stop' => false );
+				if ( $created_this_tick > 0 ) {
+					$this->template_type_selector->invalidate_count_cache( $schedule_id );
+				}
+				return array( 'created' => $created_this_tick, 'systemic_stop' => false, 'time_exhausted' => false );
 			}
 
 			$existing_post_ids[] = (int) $result;
 			$created_this_tick++;
 			$remaining_qty = max( 0, $remaining_qty - 1 );
+		}
+
+		if ( $created_this_tick > 0 ) {
+			$this->template_type_selector->invalidate_count_cache( $schedule_id );
 		}
 
 		if ( $remaining_qty <= 0 ) {
@@ -411,7 +490,7 @@ class AIPS_Schedule_Catchup_Service {
 			$this->missed_repo->defer_slot( $slot_id, $now, false, $remaining_qty, $existing_post_ids );
 		}
 
-		return array( 'created' => $created_this_tick, 'systemic_stop' => false );
+		return array( 'created' => $created_this_tick, 'systemic_stop' => false, 'time_exhausted' => $time_exhausted );
 	}
 
 	/**
@@ -465,6 +544,7 @@ class AIPS_Schedule_Catchup_Service {
 			'ai_unavailable',
 			'no_connector',
 			'aips_generation_rate_limit_exceeded',
+			'aips_generation_reservation_busy',
 		);
 
 		$code = (string) $error->get_error_code();

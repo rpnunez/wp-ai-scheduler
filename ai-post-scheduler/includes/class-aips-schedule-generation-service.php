@@ -265,19 +265,36 @@ class AIPS_Schedule_Generation_Service {
 	 * Check whether the post generation safety limiter is already at capacity.
 	 *
 	 * Uses the non-reserving get_usage() check so due schedules are not claimed
-	 * when headroom is exhausted.
+	 * when headroom is exhausted. Respects post-type exemptions and per-post-type
+	 * overrides when a target post type is supplied.
 	 *
-	 * @return bool True if any configured global limit is reached.
+	 * @param string|null $post_type Optional target post type slug.
+	 * @return bool True if any applicable configured limit is reached.
 	 */
-	private function is_limiter_at_cap(): bool {
+	private function is_limiter_at_cap( ?string $post_type = null ): bool {
 		$limiter = $this->get_post_generation_limiter();
 		if ( ! $limiter->is_enabled() ) {
 			return false;
 		}
 
+		if ( null !== $post_type && '' !== $post_type ) {
+			$counted_types = $limiter->get_counted_post_types();
+			if ( ! empty( $counted_types ) && ! in_array( $post_type, $counted_types, true ) ) {
+				return false;
+			}
+		}
+
 		foreach ( $limiter->get_usage() as $period_usage ) {
 			if ( ! empty( $period_usage['reached'] ) ) {
 				return true;
+			}
+		}
+
+		if ( null !== $post_type && '' !== $post_type ) {
+			foreach ( $limiter->get_usage( $post_type ) as $period_usage ) {
+				if ( ! empty( $period_usage['reached'] ) ) {
+					return true;
+				}
 			}
 		}
 
@@ -322,7 +339,10 @@ class AIPS_Schedule_Generation_Service {
 				}
 				return AIPS_Job_Slice_Result::failure( array( $slice_result->get_error_message() ) );
 			}
-			return AIPS_Job_Slice_Result::success( $batch_size );
+			if ( null === $slice_result ) {
+				return AIPS_Job_Slice_Result::complete( 0, 0, array( 'already_handled' => true ) );
+			}
+			return AIPS_Job_Slice_Result::success( (int) $slice_result );
 		}
 
 		$schedule_id       = isset( $payload['schedule_id'] ) ? (int) $payload['schedule_id'] : 0;
@@ -343,7 +363,7 @@ class AIPS_Schedule_Generation_Service {
 				if ( $existing ) {
 					$run_state = $this->get_decoded_run_state( $existing );
 					$status    = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
-					if ( in_array( $status, array( 'failed', 'partial' ), true ) ) {
+					if ( in_array( $status, array( 'failed', 'partial', 'deferred' ), true ) ) {
 						$msg = ! empty( $run_state['error_message'] )
 							? (string) $run_state['error_message']
 							: __( 'Schedule execution already failed on a previous attempt.', 'ai-post-scheduler' );
@@ -437,7 +457,7 @@ class AIPS_Schedule_Generation_Service {
 		$current_run_state = $this->get_decoded_run_state( $schedule );
 		if ( $this->should_skip_batch_slice( $schedule_id, $current_run_state ) ) {
 			$status = isset( $current_run_state['status'] ) ? (string) $current_run_state['status'] : '';
-			if ( in_array( $status, array( 'failed', 'partial' ), true ) ) {
+			if ( in_array( $status, array( 'failed', 'partial', 'deferred' ), true ) ) {
 				$msg = ! empty( $current_run_state['error_message'] )
 					? (string) $current_run_state['error_message']
 					: __( 'Batch slice skipped because an earlier slice failed.', 'ai-post-scheduler' );
@@ -462,6 +482,25 @@ class AIPS_Schedule_Generation_Service {
 		$schedule_obj->schedule_id = $schedule->id;
 		$schedule_obj->name        = $actual_template_model->name;
 
+		$is_manual_batch = ! empty( $current_run_state['is_manual'] );
+		$dispatched_at   = isset( $current_run_state['dispatched_at'] ) ? (int) $current_run_state['dispatched_at'] : AIPS_DateTime::now()->timestamp();
+		$corr_id         = isset( $current_run_state['correlation_id'] ) && '' !== $current_run_state['correlation_id']
+			? (string) $current_run_state['correlation_id']
+			: (string) AIPS_Correlation_ID::get();
+		$slot_time       = isset( $current_run_state['slot_time'] ) && (int) $current_run_state['slot_time'] > 0
+			? (int) $current_run_state['slot_time']
+			: ( $is_manual_batch ? 0 : ( isset( $current_run_state['dispatched_at'] ) && (int) $current_run_state['dispatched_at'] > 0 ? (int) $current_run_state['dispatched_at'] : 0 ) );
+
+		$schedule_obj->slot_time = $slot_time;
+
+		$batch_meta = array();
+		if ( $slot_time > 0 ) {
+			$batch_meta['slot_time'] = $slot_time;
+		}
+		if ( $is_manual_batch ) {
+			$batch_meta['is_manual'] = true;
+		}
+
 		$article_structure_id = $this->template_type_selector->select_structure( $schedule_obj );
 
 		$template = AIPS_Template_Entry::from_template_and_overrides(
@@ -478,10 +517,6 @@ class AIPS_Schedule_Generation_Service {
 		$config        = AIPS_Config::get_instance();
 		$history       = $this->result_handler->get_or_create_schedule_history( $schedule_id );
 		$delay_seconds = $config->get_generation_delay_seconds();
-		$dispatched_at = isset( $current_run_state['dispatched_at'] ) ? (int) $current_run_state['dispatched_at'] : AIPS_DateTime::now()->timestamp();
-		$corr_id       = isset( $current_run_state['correlation_id'] ) && '' !== $current_run_state['correlation_id']
-			? (string) $current_run_state['correlation_id']
-			: (string) AIPS_Correlation_ID::get();
 
 		// Prevent AI Generation turned on before this slice ran: terminate and mark resumable.
 		if ( $config->is_scheduled_ai_generation_prevented() ) {
@@ -502,14 +537,14 @@ class AIPS_Schedule_Generation_Service {
 					'event_type' => AIPS_History_Event_Type::BATCH_SLICE_TERMINATED,
 					'total'      => $total_quantity,
 					'completed'  => max( 0, $start_index ),
-					'run_state'  => array(
+					'run_state'  => $this->with_preserved_systemic_attempts( array_merge( array(
 						'completed'      => max( 0, $start_index ),
 						'total'          => $total_quantity,
 						'dispatched_at'  => $dispatched_at,
 						'correlation_id' => $corr_id,
 						'resumable'      => true,
 						'resume_index'   => max( 0, $start_index ),
-					),
+					), $batch_meta ), $current_run_state ),
 				)
 			);
 			return new WP_Error(
@@ -519,14 +554,14 @@ class AIPS_Schedule_Generation_Service {
 			);
 		}
 
-		$this->repository->update_run_state( $schedule_id, array(
+		$this->repository->update_run_state( $schedule_id, $this->with_preserved_systemic_attempts( array_merge( array(
 			'status'         => 'batch_processing',
 			'completed'      => $start_index,
 			'total'          => $total_quantity,
 			'dispatched_at'  => $dispatched_at,
 			'correlation_id' => $corr_id,
 			'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-		) );
+		), $batch_meta ), $current_run_state ) );
 
 		$prior_progress      = $this->repository->get_batch_progress( $schedule_id );
 		$prior_post_ids      = ( is_array( $prior_progress ) && ! empty( $prior_progress['post_ids'] ) && is_array( $prior_progress['post_ids'] ) )
@@ -562,17 +597,21 @@ class AIPS_Schedule_Generation_Service {
 						'event_type' => AIPS_History_Event_Type::BATCH_SLICE_TERMINATED,
 						'total'      => $total_quantity,
 						'completed'  => $resume_index,
-						'run_state'  => array(
+						'run_state'  => $this->with_preserved_systemic_attempts( array_merge( array(
 							'completed'      => $resume_index,
 							'total'          => $total_quantity,
 							'dispatched_at'  => $dispatched_at,
 							'correlation_id' => $corr_id,
 							'resumable'      => true,
 							'resume_index'   => $resume_index,
-						),
+						), $batch_meta ), $current_run_state ),
 					)
 				);
-				return;
+				return new WP_Error(
+					'ai_calls_disabled',
+					__( 'Batch slice terminated due to AI generation prevention.', 'ai-post-scheduler' ),
+					array( 'completed' => count( $successful_post_ids ) )
+				);
 			}
 
 			if ( $i > 0 ) {
@@ -580,6 +619,13 @@ class AIPS_Schedule_Generation_Service {
 				if ( $delay_seconds > 0 && ! $this->is_time_exhausted( $delay_seconds + self::MIN_TIME_BUDGET_MARGIN ) ) {
 					sleep( $delay_seconds );
 				}
+			}
+
+			if ( $slot_time > 0 && method_exists( $context, 'set_trigger_context' ) ) {
+				$trigger_ctx                  = method_exists( $context, 'get_trigger_context' ) ? (array) $context->get_trigger_context() : array();
+				$trigger_ctx['slot_time']     = $slot_time;
+				$trigger_ctx['schedule_slot'] = sprintf( '%d:%d:%d', $schedule_id, $slot_time, $post_index );
+				$context->set_trigger_context( $trigger_ctx );
 			}
 
 			$post_id = $this->generator->generate_post( $context );
@@ -611,23 +657,28 @@ class AIPS_Schedule_Generation_Service {
 				);
 			}
 
-			$completed_so_far = $start_index + count( $successful_post_ids );
-			$all_post_ids     = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
+			$completed_so_far  = $start_index + count( $successful_post_ids );
+			$all_post_ids      = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
 			$this->repository->update_batch_progress( $schedule_id, $completed_so_far, $total_quantity, $completed_so_far - 1, $all_post_ids );
-			$this->repository->update_run_state( $schedule_id, array(
-				'status'         => ( $completed_so_far >= $total_quantity ) ? 'success' : 'batch_processing',
+			$is_slice_complete = ( $completed_so_far >= $total_quantity );
+			$progress_state    = array_merge( array(
+				'status'         => $is_slice_complete ? 'success' : 'batch_processing',
 				'completed'      => $completed_so_far,
 				'total'          => $total_quantity,
 				'dispatched_at'  => $dispatched_at,
 				'correlation_id' => $corr_id,
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-			) );
+			), $batch_meta );
+			if ( ! $is_slice_complete ) {
+				$progress_state = $this->with_preserved_systemic_attempts( $progress_state, $current_run_state );
+			}
+			$this->repository->update_run_state( $schedule_id, $progress_state );
 		}
 
 		$total_completed = $start_index + count( $successful_post_ids );
 
 		if ( ! empty( $errors ) ) {
-			$this->repository->update_run_state( $schedule_id, array(
+			$this->repository->update_run_state( $schedule_id, $this->with_preserved_systemic_attempts( array_merge( array(
 				'status'         => $total_completed > 0 ? 'partial' : 'failed',
 				'error_code'     => $errors[0]->get_error_code(),
 				'error_message'  => $errors[0]->get_error_message(),
@@ -636,19 +687,19 @@ class AIPS_Schedule_Generation_Service {
 				'dispatched_at'  => $dispatched_at,
 				'correlation_id' => $corr_id,
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-			) );
-			$remaining_qty = max( 1, $total_quantity - $total_completed );
-			$slot_time     = isset( $current_run_state['slot_time'] ) && (int) $current_run_state['slot_time'] > 0
-				? (int) $current_run_state['slot_time']
-				: $dispatched_at;
-			$all_post_ids  = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
-			$this->get_missed_runs_repository()->record_missed_slot(
-				$schedule_id,
-				$slot_time,
-				'failed_batch_slice',
-				$remaining_qty,
-				$all_post_ids
-			);
+			), $batch_meta ), $current_run_state ) );
+			$all_post_ids = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
+			if ( ! $is_manual_batch && 'once' !== $schedule_obj->frequency && $slot_time > 0 ) {
+				$remaining_qty = max( 1, $total_quantity - $total_completed );
+				$this->get_missed_runs_repository()->record_missed_slot(
+					$schedule_id,
+					$slot_time,
+					'failed_batch_slice',
+					$remaining_qty,
+					$all_post_ids
+				);
+			}
+			$schedule_obj->missed_run_recorded = true;
 			$this->result_handler->handle_post_execution_cleanup( $schedule_obj, $errors[0] );
 			return $errors[0];
 		}
@@ -660,14 +711,14 @@ class AIPS_Schedule_Generation_Service {
 			);
 
 			$this->repository->clear_batch_progress( $schedule_id );
-			$this->repository->update_run_state( $schedule_id, array(
+			$this->repository->update_run_state( $schedule_id, array_merge( array(
 				'status'         => 'success',
 				'completed'      => $total_quantity,
 				'total'          => $total_quantity,
 				'dispatched_at'  => $dispatched_at,
 				'correlation_id' => $corr_id,
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-			) );
+			), $batch_meta ) );
 
 			if ( $history ) {
 				$history->record(
@@ -750,6 +801,21 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
+	 * Preserve `systemic_attempts` from a prior run_state payload when writing
+	 * an intermediate or failure run_state so retries do not reset the counter.
+	 *
+	 * @param array $state           New run_state fields to persist.
+	 * @param array $prior_run_state Previously decoded run_state payload.
+	 * @return array
+	 */
+	private function with_preserved_systemic_attempts( array $state, array $prior_run_state ): array {
+		if ( isset( $prior_run_state['systemic_attempts'] ) ) {
+			$state['systemic_attempts'] = (int) $prior_run_state['systemic_attempts'];
+		}
+		return $state;
+	}
+
+	/**
 	 * Check if a batch slice should be skipped.
 	 *
 	 * @param int   $schedule_id
@@ -758,7 +824,7 @@ class AIPS_Schedule_Generation_Service {
 	 */
 	private function should_skip_batch_slice( int $schedule_id, array $run_state ): bool {
 		$status = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
-		if ( in_array( $status, array( 'partial', 'failed', 'success', 'completed', 'cancelled', AIPS_History_Event_Status::TERMINATED ), true ) ) {
+		if ( in_array( $status, array( 'partial', 'failed', 'deferred', 'success', 'completed', 'cancelled', AIPS_History_Event_Status::TERMINATED ), true ) ) {
 			$this->logger->log(
 				sprintf(
 					'Batch slice: schedule %d is marked as %s — skipping slice.',
@@ -958,7 +1024,13 @@ class AIPS_Schedule_Generation_Service {
 			AIPS_Correlation_ID::reset();
 		}
 
-		if ( is_wp_error( $result ) && $advance_schedule && 'once' !== $schedule->frequency && null !== $original_next_run ) {
+		if (
+			is_wp_error( $result )
+			&& 'ai_calls_disabled' !== $result->get_error_code()
+			&& $advance_schedule
+			&& 'once' !== $schedule->frequency
+			&& null !== $original_next_run
+		) {
 			$this->repository->update( $schedule->id, array( 'next_run' => $original_next_run ) );
 		}
 
@@ -983,7 +1055,8 @@ class AIPS_Schedule_Generation_Service {
 					return;
 				}
 
-				if ( $this->is_limiter_at_cap() ) {
+				$post_type = ! empty( $schedule->post_type ) ? (string) $schedule->post_type : null;
+				if ( $this->is_limiter_at_cap( $post_type ) ) {
 					$this->logger->log( 'Post generation safety limiter reached; skipping claim for schedule ' . $schedule->schedule_id . '.', 'warning' );
 					$execution_result = new WP_Error( 'aips_generation_rate_limit_exceeded', __( 'Post generation safety limiter reached; schedule execution deferred.', 'ai-post-scheduler' ) );
 					return;
@@ -1035,18 +1108,13 @@ class AIPS_Schedule_Generation_Service {
 					)
 				);
 
+				$is_yielded_resume          = isset( $run_state['status'] ) && self::RUN_STATE_YIELDED === $run_state['status'];
 				$schedule->claimed_next_run = (int) $new_next_run;
-				$schedule->slot_time        = (int) $original_next_run;
+				$schedule->slot_time        = ( $is_yielded_resume && ! empty( $run_state['slot_time'] ) && (int) $run_state['slot_time'] > 0 )
+					? (int) $run_state['slot_time']
+					: (int) $original_next_run;
 
-				$is_yielded_resume = isset( $run_state['status'] ) && self::RUN_STATE_YIELDED === $run_state['status'];
-				if ( ! $is_yielded_resume && 'once' !== $schedule->frequency && (int) $original_next_run > 0 ) {
-					$expected_next = (int) $this->interval_calculator->calculate_next_timestamp( $schedule->frequency, (int) $original_next_run );
-					if ( $expected_next > (int) $original_next_run && (int) $new_next_run > $expected_next ) {
-						$this->record_cron_gap_slots( $schedule, $expected_next, (int) $new_next_run );
-					}
-				}
-
-				$execution_result = $this->execute_schedule_logic( $schedule, false, null, true, (int) $original_next_run );
+				$execution_result = $this->execute_schedule_logic( $schedule, false, null, true, (int) $original_next_run, $is_yielded_resume );
 			},
 			'schedule_execution',
 			array( 'schedule_id' => $schedule->schedule_id ),
@@ -1104,9 +1172,10 @@ class AIPS_Schedule_Generation_Service {
 	 * @param int|null $quantity_override
 	 * @param bool     $advance_schedule
 	 * @param int|null $restore_next_run
+	 * @param bool     $is_yielded_resume
 	 * @return mixed
 	 */
-	private function execute_schedule_logic( $schedule, $is_manual = false, $quantity_override = null, $advance_schedule = true, $restore_next_run = null ) {
+	private function execute_schedule_logic( $schedule, $is_manual = false, $quantity_override = null, $advance_schedule = true, $restore_next_run = null, $is_yielded_resume = false ) {
 		$config = AIPS_Config::get_instance();
 
 		if ( $config->is_scheduled_ai_generation_prevented() ) {
@@ -1117,6 +1186,22 @@ class AIPS_Schedule_Generation_Service {
 				$restore_next_run,
 				$config
 			);
+		}
+
+		if (
+			! $is_manual
+			&& ! $is_yielded_resume
+			&& ! empty( $schedule->frequency )
+			&& 'once' !== $schedule->frequency
+			&& isset( $schedule->slot_time, $schedule->claimed_next_run )
+			&& (int) $schedule->slot_time > 0
+		) {
+			$slot_base     = (int) $schedule->slot_time;
+			$claimed_next  = (int) $schedule->claimed_next_run;
+			$expected_next = (int) $this->interval_calculator->calculate_next_timestamp( $schedule->frequency, $slot_base );
+			if ( $expected_next > $slot_base && $claimed_next > $expected_next ) {
+				$this->record_cron_gap_slots( $schedule, $expected_next, $claimed_next );
+			}
 		}
 
 		if ( ! $is_manual ) {
@@ -1185,6 +1270,15 @@ class AIPS_Schedule_Generation_Service {
 
 		if ( ! $is_manual ) {
 			$this->result_handler->handle_post_execution_cleanup( $schedule, $overall_result );
+			if (
+				! empty( $schedule->frequency )
+				&& 'once' !== $schedule->frequency
+				&& null !== $restore_next_run
+				&& is_wp_error( $overall_result )
+				&& $this->result_handler->is_systemic_error( $overall_result )
+			) {
+				$this->repository->update( $schedule->schedule_id, array( 'next_run' => (int) $restore_next_run ) );
+			}
 		} else {
 			$this->template_type_selector->invalidate_count_cache( $schedule->schedule_id );
 
@@ -1232,12 +1326,22 @@ class AIPS_Schedule_Generation_Service {
 				: $resume_at + HOUR_IN_SECONDS;
 		}
 
-		$run_state = array(
+		$prior_run_state = $this->get_decoded_run_state( $schedule );
+		$slot_time       = isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0
+			? (int) $schedule->slot_time
+			: ( isset( $prior_run_state['slot_time'] ) && (int) $prior_run_state['slot_time'] > 0
+				? (int) $prior_run_state['slot_time']
+				: 0 );
+		$run_state_data  = array(
 			'status'    => self::RUN_STATE_YIELDED,
 			'completed' => isset( $data['completed'] ) ? (int) $data['completed'] : 0,
 			'total'     => isset( $data['total'] ) ? (int) $data['total'] : 0,
 			'timestamp' => AIPS_DateTime::now()->toIso8601(),
 		);
+		if ( $slot_time > 0 ) {
+			$run_state_data['slot_time'] = $slot_time;
+		}
+		$run_state       = $this->with_preserved_systemic_attempts( $run_state_data, $prior_run_state );
 
 		if ( $claimed > $resume_at ) {
 			$run_state['resume_next_run'] = $claimed;
@@ -1366,8 +1470,19 @@ class AIPS_Schedule_Generation_Service {
 			return null;
 		}
 
-		$now            = AIPS_DateTime::now()->timestamp();
-		$correlation_id = (string) AIPS_Correlation_ID::get();
+		$now             = AIPS_DateTime::now()->timestamp();
+		$correlation_id  = (string) AIPS_Correlation_ID::get();
+		$prior_run_state = $this->get_decoded_run_state( $schedule );
+		$slot_time       = ( ! $is_manual && isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0 )
+			? (int) $schedule->slot_time
+			: ( $is_manual ? 0 : $now );
+		$batch_meta      = array();
+		if ( $slot_time > 0 ) {
+			$batch_meta['slot_time'] = $slot_time;
+		}
+		if ( $is_manual ) {
+			$batch_meta['is_manual'] = true;
+		}
 
 		$dispatch_summary = $batch_service->dispatch(
 			(int) $schedule->schedule_id,
@@ -1377,7 +1492,7 @@ class AIPS_Schedule_Generation_Service {
 		);
 
 		if ( is_wp_error( $dispatch_summary ) ) {
-			$this->repository->update_run_state( $schedule->schedule_id, array(
+			$this->repository->update_run_state( $schedule->schedule_id, $this->with_preserved_systemic_attempts( array_merge( array(
 				'status'         => 'failed',
 				'error_code'     => $dispatch_summary->get_error_code(),
 				'error_message'  => $dispatch_summary->get_error_message(),
@@ -1385,7 +1500,7 @@ class AIPS_Schedule_Generation_Service {
 				'total'          => $post_quantity,
 				'correlation_id' => $correlation_id,
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-			) );
+			), $batch_meta ), $prior_run_state ) );
 
 			$this->logger->log(
 				'Batch queue dispatch failed for schedule ' . $schedule->schedule_id . ': ' . $dispatch_summary->get_error_message(),
@@ -1409,25 +1524,20 @@ class AIPS_Schedule_Generation_Service {
 				);
 			}
 
-			if ( $is_manual ) {
-				return $dispatch_summary;
+			if ( ! $is_manual ) {
+				$this->result_handler->handle_post_execution_cleanup( $schedule, $dispatch_summary );
 			}
-			return null;
+			return $dispatch_summary;
 		}
 
-		$slot_time = isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0
-			? (int) $schedule->slot_time
-			: $now;
-
-		$this->repository->update_run_state( $schedule->schedule_id, array(
+		$this->repository->update_run_state( $schedule->schedule_id, $this->with_preserved_systemic_attempts( array_merge( array(
 			'status'         => 'batch_queued',
 			'completed'      => 0,
 			'total'          => $post_quantity,
-			'slot_time'      => $slot_time,
 			'dispatched_at'  => $now,
 			'correlation_id' => $correlation_id,
 			'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-		) );
+		), $batch_meta ), $prior_run_state ) );
 
 		$this->logger->log(
 			sprintf(
@@ -1489,8 +1599,9 @@ class AIPS_Schedule_Generation_Service {
 		$generated_ids          = array();
 		$errors                 = array();
 
-		$schedule_id    = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
-		$start_index    = 0;
+		$schedule_id     = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
+		$prior_run_state = $this->get_decoded_run_state( $schedule );
+		$start_index     = 0;
 		$previous_posts = 0;
 		$previous_ids   = array();
 
@@ -1557,14 +1668,18 @@ class AIPS_Schedule_Generation_Service {
 				$errors[] = $result;
 				if ( ! $is_manual ) {
 					$completed_so_far = $previous_posts + count( $generated_ids );
-					$this->repository->update_run_state( $schedule_id, array(
+					$failure_state    = array(
 						'status'        => $completed_so_far > 0 ? 'partial' : 'failed',
 						'error_code'    => $result->get_error_code(),
 						'error_message' => $result->get_error_message(),
 						'completed'     => $completed_so_far,
 						'total'         => $post_quantity,
 						'timestamp'     => AIPS_DateTime::now()->toIso8601(),
-					) );
+					);
+					if ( isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0 ) {
+						$failure_state['slot_time'] = (int) $schedule->slot_time;
+					}
+					$this->repository->update_run_state( $schedule_id, $this->with_preserved_systemic_attempts( $failure_state, $prior_run_state ) );
 				}
 				break;
 			}
@@ -1596,18 +1711,34 @@ class AIPS_Schedule_Generation_Service {
 			}
 			$overall_result = count( $all_post_ids ) > 1 ? $all_post_ids : ( $all_post_ids[0] ?? null );
 		} elseif ( ! empty( $errors ) ) {
+			$completed_count    = $previous_posts + count( $generated_ids );
+			$remaining_quantity = max( 1, $post_quantity - $completed_count );
+			$first_error        = $errors[0];
+			$error_data         = array(
+				'remaining_quantity' => $remaining_quantity,
+				'post_ids'           => $all_post_ids,
+				'completed'          => $completed_count,
+				'total'              => $post_quantity,
+				'cause_code'         => $first_error->get_error_code(),
+			);
+			$first_data         = $first_error->get_error_data();
+			if ( is_array( $first_data ) && ! empty( $first_data['cause_code'] ) ) {
+				$error_data['cause_code'] = (string) $first_data['cause_code'];
+			}
+
 			$overall_result = ! empty( $all_post_ids )
 				? new WP_Error(
 					'batch_partially_failed',
 					sprintf(
 						/* translators: 1: completed count, 2: total, 3: error message */
 						__( '%1$d of %2$d posts generated before error: %3$s', 'ai-post-scheduler' ),
-						$previous_posts + count( $generated_ids ),
+						$completed_count,
 						$post_quantity,
-						$errors[0]->get_error_message()
-					)
+						$first_error->get_error_message()
+					),
+					$error_data
 				)
-				: $errors[0];
+				: $first_error;
 		}
 
 		return array( $overall_result, $batch_finished );
@@ -1656,19 +1787,25 @@ class AIPS_Schedule_Generation_Service {
 	 * @return int Number of missed slots queued.
 	 */
 	public function run_missed_runs_sweep(): int {
-		$active_schedules = $this->repository->get_active_schedules();
+		$active_schedules = $this->repository->get_all( true );
 		if ( empty( $active_schedules ) ) {
 			return 0;
 		}
 
-		$now          = AIPS_DateTime::now()->timestamp();
-		$cap          = max( 1, (int) apply_filters( 'aips_missed_runs_sweep_cap', 50 ) );
-		$missed_repo  = $this->get_missed_runs_repository();
-		$post_manager = new AIPS_Post_Manager();
-		$queued       = 0;
+		$now           = AIPS_DateTime::now()->timestamp();
+		$cap           = max( 1, (int) apply_filters( 'aips_missed_runs_sweep_cap', 50 ) );
+		$missed_repo   = $this->get_missed_runs_repository();
+		$post_manager  = new AIPS_Post_Manager();
+		$batch_service = $this->get_batch_queue_service();
+		$queued        = 0;
 
 		foreach ( $active_schedules as $schedule ) {
 			if ( empty( $schedule->frequency ) || 'once' === $schedule->frequency ) {
+				continue;
+			}
+
+			$template = isset( $schedule->template_id ) ? $this->template_repository->get_by_id( $schedule->template_id ) : null;
+			if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
 				continue;
 			}
 
@@ -1684,6 +1821,20 @@ class AIPS_Schedule_Generation_Service {
 				continue;
 			}
 
+			$run_state      = $this->get_decoded_run_state( $schedule );
+			$status         = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
+			$in_flight_slot = 0;
+			if ( ! empty( $run_state['slot_time'] ) && (int) $run_state['slot_time'] > 0 ) {
+				$is_active_batch   = ( 'batch_queued' === $status || 'batch_processing' === $status )
+					&& $this->should_skip_batch_redispatch( $schedule, $batch_service );
+				$is_yielded        = ( self::RUN_STATE_YIELDED === $status );
+				$is_resumable_term = ( AIPS_History_Event_Status::TERMINATED === $status && ! empty( $run_state['resumable'] ) );
+
+				if ( $is_active_batch || $is_yielded || $is_resumable_term ) {
+					$in_flight_slot = (int) $run_state['slot_time'];
+				}
+			}
+
 			$expected_slots = $this->interval_calculator->get_missed_occurrences(
 				(string) $schedule->frequency,
 				$from_slot,
@@ -1691,10 +1842,13 @@ class AIPS_Schedule_Generation_Service {
 				$cap
 			);
 
-			$schedule_id = (int) $schedule->id;
+			$schedule_id = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
 			$quantity    = $this->resolve_post_quantity( $schedule );
 
 			foreach ( $expected_slots as $slot_time ) {
+				if ( $in_flight_slot > 0 && $in_flight_slot === (int) $slot_time ) {
+					continue;
+				}
 				if ( $missed_repo->has_slot( $schedule_id, (int) $slot_time ) ) {
 					continue;
 				}

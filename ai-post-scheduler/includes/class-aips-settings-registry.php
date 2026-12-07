@@ -3178,7 +3178,10 @@ class AIPS_Settings_Registry {
 						'auto'   => __( 'Automatic (Background catch-up)', 'ai-post-scheduler' ),
 					),
 				),
-				'sanitize_callback' => 'sanitize_key',
+				'sanitize_callback' => static function( $value ) {
+					$value = is_scalar( $value ) ? sanitize_key( (string) $value ) : '';
+					return in_array( $value, array( 'off', 'manual', 'auto' ), true ) ? $value : 'off';
+				},
 			),
 			array(
 				'key'          => 'aips_catchup_max_age_hours',
@@ -3188,7 +3191,10 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_resilience_catchup_section',
 				'label'        => __( 'Catch-Up Max Age (Hours)', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
+				'control_options' => array( 'min' => 1, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, absint( $v ) );
+				},
 			),
 			array(
 				'key'          => 'aips_catchup_max_posts_per_tick',
@@ -3198,7 +3204,10 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_resilience_catchup_section',
 				'label'        => __( 'Max Catch-Up Posts Per Tick', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
+				'control_options' => array( 'min' => 1, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, absint( $v ) );
+				},
 			),
 			array(
 				'key'          => 'aips_catchup_max_attempts',
@@ -3208,7 +3217,10 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_resilience_catchup_section',
 				'label'        => __( 'Max Catch-Up Attempts Per Slot', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
+				'control_options' => array( 'min' => 1, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, absint( $v ) );
+				},
 			),
 			array(
 				'key'          => 'aips_catchup_include_paused',
@@ -3234,7 +3246,10 @@ class AIPS_Settings_Registry {
 						'stagger_future' => __( 'Stagger Future (Reserved)', 'ai-post-scheduler' ),
 					),
 				),
-				'sanitize_callback' => 'sanitize_key',
+				'sanitize_callback' => static function( $value ) {
+					$value = is_scalar( $value ) ? sanitize_key( (string) $value ) : '';
+					return in_array( $value, array( 'now', 'stagger_future' ), true ) ? $value : 'now';
+				},
 			),
 
 			// -----------------------------------------------------------------

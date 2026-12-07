@@ -249,4 +249,32 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$this->assertTrue( $registry->has_definition( 'aips_db_prune_interval' ) );
 		$this->assertArrayNotHasKey( 'aips_cache_monitor_section', $registry->get_sections_by_tab( 'settings-cache' ) );
 	}
+
+	public function test_catchup_settings_sanitization_and_bounds() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$mode_def = $registry->get_definition( 'aips_catchup_mode' );
+		$this->assertNotNull( $mode_def );
+		$this->assertSame( 'off', $mode_def->sanitize( 'off' ) );
+		$this->assertSame( 'manual', $mode_def->sanitize( 'manual' ) );
+		$this->assertSame( 'auto', $mode_def->sanitize( 'auto' ) );
+		$this->assertSame( 'off', $mode_def->sanitize( 'invalid_mode' ) );
+		$this->assertSame( 'off', $mode_def->sanitize( array( 'auto' ) ) );
+
+		$pub_def = $registry->get_definition( 'aips_catchup_publish_mode' );
+		$this->assertNotNull( $pub_def );
+		$this->assertSame( 'now', $pub_def->sanitize( 'now' ) );
+		$this->assertSame( 'stagger_future', $pub_def->sanitize( 'stagger_future' ) );
+		$this->assertSame( 'now', $pub_def->sanitize( 'invalid_publish_mode' ) );
+
+		foreach ( array( 'aips_catchup_max_age_hours', 'aips_catchup_max_posts_per_tick', 'aips_catchup_max_attempts' ) as $num_key ) {
+			$def = $registry->get_definition( $num_key );
+			$this->assertNotNull( $def );
+			$this->assertSame( 1, $def->get_control_option( 'min' ) );
+			$this->assertSame( 1, $def->sanitize( 0 ) );
+			$this->assertSame( 1, $def->sanitize( '0' ) );
+			$this->assertSame( 5, $def->sanitize( -5 ) );
+			$this->assertSame( 10, $def->sanitize( '10' ) );
+		}
+	}
 }

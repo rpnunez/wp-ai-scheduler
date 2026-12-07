@@ -612,26 +612,38 @@ class AIPS_Post_Manager {
      * @return bool
      */
     public function has_post_for_slot(string $slot_key): bool {
+        return $this->get_post_id_for_slot($slot_key) > 0;
+    }
+
+    /**
+     * Retrieve the post ID matching a given schedule slot key, or 0 if none exists.
+     *
+     * Queries `$wpdb->postmeta` joined with `$wpdb->posts` directly so custom
+     * post types marked `exclude_from_search => true` and custom post statuses
+     * are not skipped by `WP_Query('any')` or altered by `pre_get_posts` hooks.
+     *
+     * @param string $slot_key Slot key formatted as "<schedule_id>:<slot_time>:<index>".
+     * @return int Post ID or 0.
+     */
+    public function get_post_id_for_slot(string $slot_key): int {
         if ('' === $slot_key) {
-            return false;
+            return 0;
         }
 
-        $query = new WP_Query(array(
-            'post_type'              => 'any',
-            'post_status'            => 'any',
-            'posts_per_page'         => 1,
-            'fields'                 => 'ids',
-            'no_found_rows'          => true,
-            'update_post_meta_cache' => false,
-            'update_post_term_cache' => false,
-            'meta_query'             => array(
-                array(
-                    'key'   => self::META_SCHEDULE_SLOT,
-                    'value' => $slot_key,
-                ),
-            ),
+        global $wpdb;
+
+        $existing_id = $wpdb->get_var($wpdb->prepare(
+            "SELECT p.ID
+            FROM {$wpdb->postmeta} pm
+            INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+            WHERE pm.meta_key = %s
+            AND pm.meta_value = %s
+            AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
+            LIMIT 1",
+            self::META_SCHEDULE_SLOT,
+            $slot_key
         ));
 
-        return !empty($query->posts);
+        return !empty($existing_id) ? (int) $existing_id : 0;
     }
 }

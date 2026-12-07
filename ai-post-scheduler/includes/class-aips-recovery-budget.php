@@ -110,7 +110,7 @@ class AIPS_Recovery_Budget {
 	 * @param int $safety_margin_seconds Minimum remaining seconds required.
 	 * @return bool
 	 */
-	private function is_time_exhausted( int $safety_margin_seconds = 15 ): bool {
+	public function is_time_exhausted( int $safety_margin_seconds = 15 ): bool {
 		$max_execution_time = (int) ini_get( 'max_execution_time' );
 		if ( $max_execution_time <= 0 ) {
 			return false;

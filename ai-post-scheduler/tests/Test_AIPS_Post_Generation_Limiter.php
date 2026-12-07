@@ -490,4 +490,19 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 			}
 		}
 	}
+
+	public function test_get_usage_marks_exempt_post_type_not_reached() {
+		update_option('aips_generation_limit_hourly', 1);
+		update_option('aips_generation_limiter_post_types', array('post'));
+
+		$this->create_test_post('publish', '', true, 'post');
+		$this->create_test_post('publish', '', true, 'page');
+		$this->limiter->clear_cache();
+
+		$global_usage = $this->limiter->get_usage();
+		$this->assertTrue($global_usage['hourly']['reached']);
+
+		$exempt_usage = $this->limiter->get_usage('page');
+		$this->assertFalse($exempt_usage['hourly']['reached'], 'Exempt post type must not report reached=true in get_usage().');
+	}
 }
