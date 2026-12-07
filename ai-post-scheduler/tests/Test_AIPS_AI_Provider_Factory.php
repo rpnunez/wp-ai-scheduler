@@ -86,5 +86,42 @@ class Test_AIPS_AI_Provider_Factory extends WP_UnitTestCase {
         $all = AIPS_AI_Provider_Factory::all_providers();
         $this->assertArrayHasKey('meow', $all);
         $this->assertArrayHasKey('wp_ai_client', $all);
+        $this->assertArrayHasKey('openai', $all);
+        $this->assertArrayHasKey('gemini', $all);
+    }
+
+    public function test_explicit_id_returns_direct_http_providers() {
+        $this->assertInstanceOf('AIPS_OpenAI_AI_Provider', AIPS_AI_Provider_Factory::create('openai'));
+        $this->assertInstanceOf('AIPS_Gemini_AI_Provider', AIPS_AI_Provider_Factory::create('gemini'));
+    }
+
+    public function test_autodetect_still_prefers_meow_when_an_api_key_is_configured() {
+        global $mwai;
+        $original = $mwai;
+        $mwai = new stdClass();
+        AIPS_Config::get_instance()->set_option('aips_openai_api_key', AIPS_Secret_Encryption::encrypt('sk-test'));
+
+        try {
+            $this->assertInstanceOf('AIPS_Meow_AI_Provider', AIPS_AI_Provider_Factory::create());
+        } finally {
+            $mwai = $original;
+            delete_option('aips_openai_api_key');
+        }
+    }
+
+    public function test_autodetect_selects_direct_provider_when_it_is_the_only_backend() {
+        global $mwai;
+        $original = $mwai;
+        $mwai = null;
+        AIPS_Config::get_instance()->set_option('aips_gemini_api_key', AIPS_Secret_Encryption::encrypt('gemini-test'));
+
+        try {
+            $provider = AIPS_AI_Provider_Factory::create();
+            $this->assertInstanceOf('AIPS_Gemini_AI_Provider', $provider);
+            $this->assertTrue($provider->is_available());
+        } finally {
+            $mwai = $original;
+            delete_option('aips_gemini_api_key');
+        }
     }
 }

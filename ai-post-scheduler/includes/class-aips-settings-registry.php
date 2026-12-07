@@ -700,7 +700,14 @@ class AIPS_Settings_Registry {
 						return $choices;
 					},
 				),
-				'sanitize_callback' => 'sanitize_text_field',
+				'sanitize_callback' => static function( $value ) {
+					$value = sanitize_text_field( (string) $value );
+					if ( '' === $value || ! class_exists( 'AIPS_AI_Provider_Factory' ) ) {
+						return $value;
+					}
+					// Unknown ids fall back to auto-detect.
+					return array_key_exists( $value, AIPS_AI_Provider_Factory::all_providers() ) ? $value : '';
+				},
 			),
 			array(
 				'key'          => 'aips_ai_model',
@@ -709,7 +716,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-ai',
 				'section'      => 'aips_ai_provider_section',
 				'label'        => __( 'AI Model', 'ai-post-scheduler' ),
-				'description'  => __( 'Model identifier used for content generation.', 'ai-post-scheduler' ),
+				'description'  => __( 'Overrides the selected provider\'s model for content generation. Leave blank to use the provider default (for OpenAI and Gemini, the model set below).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
 				'sanitize_callback' => 'sanitize_text_field',
 			),
@@ -722,6 +729,47 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'AI Environment ID', 'ai-post-scheduler' ),
 				'description'  => __( 'Environment identifier (e.g. Meow AI Engine environment).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_openai_model',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_provider_section',
+				'label'        => __( 'OpenAI Model', 'ai-post-scheduler' ),
+				/* translators: %s: default model id. */
+				'description'  => sprintf( __( 'Model used by the OpenAI API provider when AI Model is blank. Default: %s.', 'ai-post-scheduler' ), AIPS_OpenAI_AI_Provider::DEFAULT_MODEL ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'control_options' => array( 'placeholder' => AIPS_OpenAI_AI_Provider::DEFAULT_MODEL ),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_openai_base_url',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => AIPS_OpenAI_AI_Provider::DEFAULT_BASE_URL,
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_provider_section',
+				'label'        => __( 'OpenAI API Base URL', 'ai-post-scheduler' ),
+				'description'  => __( 'Change this to use an OpenAI-compatible endpoint such as OpenRouter, Azure OpenAI, Groq, Ollama or LM Studio. For servers that need no key, enter any placeholder key.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'control_options' => array( 'placeholder' => AIPS_OpenAI_AI_Provider::DEFAULT_BASE_URL ),
+				'sanitize_callback' => static function( $value ) {
+					$value = esc_url_raw( trim( (string) $value ), array( 'http', 'https' ) );
+					return '' !== $value ? untrailingslashit( $value ) : AIPS_OpenAI_AI_Provider::DEFAULT_BASE_URL;
+				},
+			),
+			array(
+				'key'          => 'aips_gemini_model',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_provider_section',
+				'label'        => __( 'Gemini Model', 'ai-post-scheduler' ),
+				/* translators: %s: default model id. */
+				'description'  => sprintf( __( 'Model used by the Google Gemini API provider when AI Model is blank. Default: %s.', 'ai-post-scheduler' ), AIPS_Gemini_AI_Provider::DEFAULT_MODEL ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'control_options' => array( 'placeholder' => AIPS_Gemini_AI_Provider::DEFAULT_MODEL ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
 			array(
@@ -3385,6 +3433,18 @@ class AIPS_Settings_Registry {
 				'control_type' => AIPS_Setting_Definition::CONTROL_SECRET,
 				'sanitize_callback' => 'sanitize_text_field',
 			),
+			$this->build_provider_api_key_definition(
+				'aips_openai_api_key',
+				'AIPS_OPENAI_API_KEY',
+				__( 'OpenAI API Key', 'ai-post-scheduler' ),
+				__( 'Used by the OpenAI API provider (Settings → AI Engine). Stored encrypted.', 'ai-post-scheduler' )
+			),
+			$this->build_provider_api_key_definition(
+				'aips_gemini_api_key',
+				'AIPS_GEMINI_API_KEY',
+				__( 'Google Gemini API Key', 'ai-post-scheduler' ),
+				__( 'Used by the Google Gemini API provider (Settings → AI Engine). Stored encrypted.', 'ai-post-scheduler' )
+			),
 
 			// -----------------------------------------------------------------
 			// Tab: Developers ('settings-developers')
@@ -3432,5 +3492,46 @@ class AIPS_Settings_Registry {
 		);
 
 		$this->register_many( $definitions );
+	}
+
+	/**
+	 * Build the definition for a direct HTTP AI provider's API key.
+	 *
+	 * The key is stored encrypted and never echoed back into the page. When the
+	 * matching wp-config.php constant is defined it takes precedence, and the
+	 * input is disabled (disabled inputs are not posted, so saving the tab cannot
+	 * overwrite the stored value).
+	 *
+	 * @param string $key         Option name.
+	 * @param string $constant    Overriding wp-config.php constant.
+	 * @param string $label       Field label.
+	 * @param string $description Field description.
+	 * @return array Definition args.
+	 */
+	private function build_provider_api_key_definition( $key, $constant, $label, $description ) {
+		$from_constant = defined( $constant ) && is_string( constant( $constant ) ) && '' !== trim( constant( $constant ) );
+
+		if ( $from_constant ) {
+			/* translators: %s: PHP constant name. */
+			$description = sprintf( __( 'Defined in wp-config.php (%s), which overrides this field.', 'ai-post-scheduler' ), $constant );
+		}
+
+		return array(
+			'key'          => $key,
+			'type'         => AIPS_Setting_Definition::TYPE_STRING,
+			'default'      => '',
+			'tab'          => 'settings-api-keys',
+			'section'      => 'aips_api_keys_section',
+			'label'        => $label,
+			'description'  => $description,
+			'control_type' => AIPS_Setting_Definition::CONTROL_SECRET,
+			'control_options' => array(
+				'mask_stored' => true,
+				'disabled'    => $from_constant,
+			),
+			'sanitize_callback' => static function( $value ) use ( $key ) {
+				return AIPS_Secret_Encryption::sanitize_secret_option( $value, $key );
+			},
+		);
 	}
 }

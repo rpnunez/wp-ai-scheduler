@@ -4,6 +4,13 @@
 - **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
 
 ### Added
+- **Built-in OpenAI and Google Gemini providers:** AIPS can now call the OpenAI Chat Completions and Gemini `generateContent` APIs directly with a site API key, so Meow Apps AI Engine and the WordPress AI Client are no longer required (both remain available). Select **OpenAI API** or **Google Gemini API** under Settings → AI Engine and add the key under Settings → API Keys (or define `AIPS_OPENAI_API_KEY` / `AIPS_GEMINI_API_KEY` in `wp-config.php`).
+  - Supports text, native structured JSON and conversation history. Image generation and embeddings are not supported yet.
+  - Keys are stored encrypted and never written back into the settings page. Submitting the field empty keeps the saved key, and **Remove saved key** deletes it.
+  - The OpenAI provider accepts a custom API base URL for OpenAI-compatible endpoints (OpenRouter, Azure OpenAI, Groq, Ollama, LM Studio).
+  - Upstream errors map to the existing resilience codes. Upstream throttling uses a new retryable `provider_rate_limited` code rather than the local limiter's `rate_limit_exceeded`, so it is retried and counted by the circuit breaker.
+  - Shared base class `AIPS_Abstract_HTTP_AI_Provider`; filters `aips_http_ai_request_body`, `aips_http_ai_request_timeout`, `aips_openai_default_model`, `aips_gemini_default_model`, `aips_openai_native_json`, `aips_openai_max_tokens_field`, `aips_openai_reasoning_effort`, `aips_openai_is_reasoning_model`.
+  - The AI Provider setting now rejects unknown provider ids (they fall back to auto-detect).
 - **Post generation ceilings:** Added configurable hourly, daily, weekly, and 30-day limits for selected post types and statuses. Atomic in-flight reservations ensure overlapping scheduled runs cannot both consume the final available slot.
 - **Diagnostics Logs Viewer:**
   - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).

@@ -333,19 +333,49 @@ class AIPS_Settings_Form_Renderer {
 		$val_str     = is_scalar( $value ) ? (string) $value : '';
 		$has_value   = ! empty( $val_str );
 		$placeholder = ! empty( $opts['placeholder'] ) ? $opts['placeholder'] : ( $has_value ? '••••••••••••••••' : '' );
+		$disabled    = ! empty( $opts['disabled'] );
+		$clear_html  = '';
+
+		// mask_stored: the stored (encrypted) secret is never written into the
+		// page. The input starts empty; submitting it empty keeps the stored value
+		// (see AIPS_Secret_Encryption::sanitize_secret_option()).
+		if ( ! empty( $opts['mask_stored'] ) ) {
+			$val_str = '';
+
+			if ( $has_value && empty( $opts['placeholder'] ) ) {
+				$plain       = AIPS_Secret_Encryption::decrypt( (string) $value );
+				$placeholder = '' !== $plain
+					/* translators: %s: last four characters of the saved key. */
+					? sprintf( __( '•••••••• saved (ends in %s)', 'ai-post-scheduler' ), substr( $plain, -4 ) )
+					: __( 'Saved key cannot be decrypted. Enter it again.', 'ai-post-scheduler' );
+			}
+
+			if ( $has_value && ! $disabled ) {
+				$clear_html = sprintf(
+					'<button type="button" class="button-link aips-secret-clear" data-target="%1$s" data-sentinel="%2$s" data-cleared-label="%3$s">%4$s</button>',
+					esc_attr( $id ),
+					esc_attr( AIPS_Secret_Encryption::CLEAR_SENTINEL ),
+					esc_attr__( 'The saved key will be removed when you save.', 'ai-post-scheduler' ),
+					esc_html__( 'Remove saved key', 'ai-post-scheduler' )
+				);
+			}
+		}
 
 		return sprintf(
 			'<div class="aips-secret-field-container">' .
-			'<input type="password" name="%1$s" id="%2$s" value="%3$s" class="regular-text" autocomplete="new-password" placeholder="%4$s">' .
-			'<button type="button" class="button button-secondary aips-secret-toggle" data-target="%2$s" aria-label="%5$s">' .
+			'<input type="password" name="%1$s" id="%2$s" value="%3$s" class="regular-text" autocomplete="new-password" placeholder="%4$s"%6$s>' .
+			'<button type="button" class="button button-secondary aips-secret-toggle" data-target="%2$s" aria-label="%5$s"%6$s>' .
 			'<span class="dashicons dashicons-visibility" aria-hidden="true"></span>' .
 			'</button>' .
+			'%7$s' .
 			'</div>',
 			esc_attr( $name ),
 			esc_attr( $id ),
 			esc_attr( $val_str ),
 			esc_attr( $placeholder ),
-			esc_attr__( 'Show or hide secret', 'ai-post-scheduler' )
+			esc_attr__( 'Show or hide secret', 'ai-post-scheduler' ),
+			$disabled ? ' disabled' : '',
+			$clear_html
 		);
 	}
 
