@@ -394,19 +394,25 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			}
 		}
 
+		$placeholder_components = array();
+		if (empty($component_statuses['post_title'])) {
+			$placeholder_components[] = 'post_title';
+		}
+
 		// Stage 3: Persistence.
 		$post_creation_data = array(
-			'title'                 => $title,
-			'slug'                  => $slug,
-			'content'               => $content,
-			'excerpt'               => $excerpt,
-			'context'               => $context,
-			'post_status'           => $initial_post_status,
-			'focus_keyword'         => $context->get_topic() ? $context->get_topic() : $title,
-			'meta_description'      => $excerpt,
-			'seo_title'             => $title,
-			'generation_incomplete' => $generation_incomplete,
-			'component_statuses'    => $component_statuses,
+			'title'                  => $title,
+			'slug'                   => $slug,
+			'content'                => $content,
+			'excerpt'                => $excerpt,
+			'context'                => $context,
+			'post_status'            => $initial_post_status,
+			'focus_keyword'          => $context->get_topic() ? $context->get_topic() : $title,
+			'meta_description'       => $excerpt,
+			'seo_title'              => $title,
+			'generation_incomplete'  => $generation_incomplete,
+			'component_statuses'     => $component_statuses,
+			'placeholder_components' => $placeholder_components,
 		);
 
 		do_action('aips_post_generation_before_post_create', $post_creation_data);

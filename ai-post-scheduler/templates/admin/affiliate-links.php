@@ -479,13 +479,13 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		$('#aips-afl-cta-match-text').val(isEdit ? item.cta_match_text : '');
 		$('#aips-afl-max-insertions').val(isEdit ? item.cta_max_insertions : 1);
 		$('#aips-afl-ai-injection').prop('checked', !isEdit || item.use_ai_injection == 1);
-		$('#aips-afl-modal').show();
+		$('#aips-afl-modal').removeClass('aips-is-hidden').show();
 		$('#aips-afl-tag').focus();
 	}
 
 	function closeModal() {
-		$('#aips-afl-modal').hide();
-		$('#aips-afl-replace-modal').hide();
+		$('#aips-afl-modal').addClass('aips-is-hidden');
+		$('#aips-afl-replace-modal').addClass('aips-is-hidden');
 	}
 
 	$(document).on('change', '#aips-afl-cta-position', function() {
@@ -570,7 +570,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 						var count = res.data.count;
 						var msg = '<?php echo esc_js( __( 'This affiliate URL is currently present in %d published post(s). Would you like to automatically replace the old URL with the new URL across all affected posts via background process?', 'ai-post-scheduler' ) ); ?>'.replace('%d', count);
 						$('#aips-afl-replace-message').text(msg);
-						$('#aips-afl-replace-modal').show();
+						$('#aips-afl-replace-modal').removeClass('aips-is-hidden').show();
 						return;
 					}
 					executeSaveOffer(data);
@@ -588,7 +588,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 			executeSaveOffer(pendingSavePayload.data);
 			pendingSavePayload = null;
 		}
-		$('#aips-afl-replace-modal').hide();
+		$('#aips-afl-replace-modal').addClass('aips-is-hidden');
 	});
 
 	$(document).on('click', '#aips-afl-replace-confirm-btn', function() {
@@ -598,7 +598,7 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 
 		aflRequest('aips_affiliate_url_replace_start', { old_url: payload.old_url, new_url: payload.new_url }, function(res) {
 			btn.prop('disabled', false).text('<?php echo esc_js( __( 'Yes, Update All Posts', 'ai-post-scheduler' ) ); ?>');
-			$('#aips-afl-replace-modal').hide();
+			$('#aips-afl-replace-modal').addClass('aips-is-hidden');
 			if (res && res.success) {
 				executeSaveOffer(payload.data);
 				alert('<?php echo esc_js( __( 'Background URL update process started! Check progress in Diagnostics -> Background Processes.', 'ai-post-scheduler' ) ); ?>');

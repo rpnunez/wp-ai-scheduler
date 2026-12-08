@@ -62,6 +62,15 @@ class AIPS_Settings {
 	}
 
 	/**
+	 * Synchronize the background missed-run catch-up cron event with current settings.
+	 *
+	 * @return void
+	 */
+	public static function sync_catchup_cron_schedule() {
+		AIPS_Settings_Manager::sync_catchup_cron_schedule();
+	}
+
+	/**
 	 * Queue a batch-resume sweep when AI generation is re-enabled.
 	 *
 	 * @param mixed $old_value Previous option value.

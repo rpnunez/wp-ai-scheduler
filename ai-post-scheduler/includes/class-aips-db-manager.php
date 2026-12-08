@@ -11,6 +11,7 @@ class AIPS_DB_Manager {
         'aips_campaigns',
         'aips_templates',
         'aips_schedule',
+        'aips_schedule_missed_runs',
         'aips_voices',
         'aips_article_structures',
         'aips_prompt_sections',
@@ -85,6 +86,7 @@ class AIPS_DB_Manager {
         $table_campaigns = $tables['aips_campaigns'];
         $table_templates = $tables['aips_templates'];
         $table_schedule = $tables['aips_schedule'];
+        $table_schedule_missed_runs = $tables['aips_schedule_missed_runs'];
         $table_voices = $tables['aips_voices'];
         $table_structures = $tables['aips_article_structures'];
         $table_sections = $tables['aips_prompt_sections'];
@@ -234,6 +236,7 @@ class AIPS_DB_Manager {
             topic TEXT DEFAULT NULL,
             next_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_run bigint(20) unsigned NOT NULL DEFAULT 0,
+            last_success_run bigint(20) unsigned NOT NULL DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             status varchar(20) DEFAULT 'active',
             schedule_history_id bigint(20) DEFAULT NULL,
@@ -267,6 +270,23 @@ class AIPS_DB_Manager {
             KEY circuit_state (circuit_state),
             KEY campaign_mode (campaign_mode),
             KEY season_end_date (season_end_date)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_schedule_missed_runs (
+            id bigint(20) NOT NULL AUTO_INCREMENT,
+            schedule_id bigint(20) NOT NULL,
+            slot_time bigint(20) unsigned NOT NULL,
+            reason varchar(50) NOT NULL DEFAULT 'failed_run',
+            remaining_quantity int unsigned NOT NULL DEFAULT 1,
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            attempts int unsigned NOT NULL DEFAULT 0,
+            next_attempt_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            claimed_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            post_ids longtext DEFAULT NULL,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            UNIQUE KEY schedule_slot (schedule_id, slot_time),
+            KEY status_next_attempt (status, next_attempt_at)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_voices (
@@ -405,6 +425,8 @@ class AIPS_DB_Manager {
             status varchar(20) DEFAULT 'pending',
             score int DEFAULT 50,
             metadata longtext,
+            attempts int unsigned NOT NULL DEFAULT 0,
+            last_error text DEFAULT NULL,
             claimed_at bigint(20) unsigned NOT NULL DEFAULT 0,
             generated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             reviewed_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -413,7 +435,8 @@ class AIPS_DB_Manager {
             KEY claimed_at (claimed_at),
             KEY generated_at (generated_at),
             KEY author_id_status_score (author_id, status, score),
-            KEY status_score_reviewed (status, score, reviewed_at)
+            KEY status_score_reviewed (status, score, reviewed_at),
+            KEY status_attempts_id (status, attempts, id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_author_topic_logs (
@@ -1027,6 +1050,13 @@ class AIPS_DB_Manager {
             'aips_schedule' => array(
                 array( 'next_run', false ),
                 array( 'last_run', false ),
+                array( 'last_success_run', false ),
+                array( 'created_at', false ),
+            ),
+            'aips_schedule_missed_runs' => array(
+                array( 'slot_time', false ),
+                array( 'next_attempt_at', false ),
+                array( 'claimed_at', false ),
                 array( 'created_at', false ),
             ),
             'aips_voices' => array(
