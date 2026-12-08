@@ -32,6 +32,7 @@ class AIPS_Partial_Generation_State_Reconciler {
 		add_action('wp_after_insert_post', array($this, 'on_after_insert_post'), 20, 4);
 		add_action('aips_post_components_updated', array($this, 'on_post_components_updated'), 10, 3);
 		add_action('aips_partial_generation_state_reconciled', array($this, 'sync_history_status'), 10, 2);
+		add_action('admin_notices', array($this, 'render_placeholder_title_notice'));
 	}
 
 	/**
@@ -202,5 +203,33 @@ class AIPS_Partial_Generation_State_Reconciler {
 		if (is_array($statuses)) {
 			do_action('aips_partial_generation_state_reconciled', $post_id, $statuses, $source);
 		}
+	}
+
+	/**
+	 * Display an editor warning notice when the current post still has a
+	 * placeholder title recorded in `_aips_placeholder_components`.
+	 *
+	 * @return void
+	 */
+	public function render_placeholder_title_notice() {
+		if (!function_exists('get_current_screen')) {
+			return;
+		}
+		$screen = get_current_screen();
+		if (!$screen || 'post' !== $screen->base) {
+			return;
+		}
+		$post_id = isset($_GET['post']) ? absint($_GET['post']) : 0;
+		if (!$post_id || !current_user_can('edit_post', $post_id)) {
+			return;
+		}
+
+		$raw = get_post_meta($post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, true);
+		$placeholders = is_string($raw) && '' !== $raw ? json_decode($raw, true) : (is_array($raw) ? $raw : array());
+		if (!is_array($placeholders) || !in_array('post_title', $placeholders, true)) {
+			return;
+		}
+
+		echo '<div class="notice notice-warning"><p>' . esc_html__('This post currently has a fallback placeholder title generated during a failed AI title turn. Please update or regenerate the title before publishing.', 'ai-post-scheduler') . '</p></div>';
 	}
 }
