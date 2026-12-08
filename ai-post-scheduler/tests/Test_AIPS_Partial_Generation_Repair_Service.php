@@ -7,6 +7,73 @@
 
 class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 
+	/** @dataProvider repair_throwables */
+	public function test_repair_converts_throwables_and_releases_lock( $throwable ) {
+		$post_id = $this->factory->post->create();
+		$manager = $this->createMock( AIPS_Post_Manager::class );
+		$manager->method( 'reconcile_generation_status_meta_from_post' )->willThrowException( $throwable );
+		$service = new AIPS_Partial_Generation_Repair_Service( null, null, $manager );
+		$result = $service->repair( $post_id, true );
+		$this->assertWPError( $result );
+		$this->assertSame( 'repair_failed', $result->get_error_code() );
+		$this->assertSame( $throwable->getMessage(), $result->get_error_message() );
+		$this->assertSame( $throwable, $result->get_error_data()['exception'] );
+		$this->assertFalse( get_option( 'aips_lock_partial_repair_' . $post_id ) );
+		$this->assertTrue( AIPS_Lock::acquire( 'partial_repair_' . $post_id ) );
+		AIPS_Lock::release( 'partial_repair_' . $post_id );
+	}
+
+	public static function repair_throwables(): array {
+		return array( array( new Exception( 'Repair exception' ) ), array( new Error( 'Repair error' ) ) );
+	}
+
+	public function test_force_does_not_bypass_active_repair_lock() {
+		$post_id = $this->factory->post->create();
+		$key = 'partial_repair_' . $post_id;
+		$manager = $this->createMock( AIPS_Post_Manager::class );
+		$manager->expects( $this->never() )->method( 'reconcile_generation_status_meta_from_post' );
+		$service = new AIPS_Partial_Generation_Repair_Service( null, null, $manager );
+		$this->assertTrue( AIPS_Lock::acquire( $key ) );
+		try {
+			$result = $service->repair( $post_id, true );
+			$this->assertSame( 'repair_in_progress', $result->get_error_code() );
+			$this->assertTrue( AIPS_Lock::is_locked( $key ) );
+		} finally {
+			AIPS_Lock::release( $key );
+		}
+	}
+
+	public function test_expired_repair_lock_is_reclaimed_and_error_return_releases_it() {
+		$post_id = $this->factory->post->create();
+		$key = 'aips_lock_partial_repair_' . $post_id;
+		add_option( $key, array( 'token' => 'dead-worker', 'expires_at' => time() - 1 ), '', false );
+		$manager = $this->createMock( AIPS_Post_Manager::class );
+		$manager->expects( $this->once() )->method( 'reconcile_generation_status_meta_from_post' )->willReturn( null );
+		$service = new AIPS_Partial_Generation_Repair_Service( null, null, $manager );
+		$result = $service->repair( $post_id );
+		$this->assertSame( 'reconcile_failed', $result->get_error_code() );
+		$this->assertFalse( get_option( $key ) );
+	}
+
+	public function test_scheduled_repairs_skip_locked_candidate_without_consuming_budget() {
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		$locked = $this->factory->post->create( array( 'post_status' => 'draft' ) );
+		$available = $this->factory->post->create( array( 'post_status' => 'draft' ) );
+		foreach ( array( $locked, $available ) as $post_id ) {
+			update_post_meta( $post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true' );
+		}
+		$manager = $this->createMock( AIPS_Post_Manager::class );
+		$manager->expects( $this->once() )->method( 'reconcile_generation_status_meta_from_post' )->with( $available )->willReturn( null );
+		$service = new AIPS_Partial_Generation_Repair_Service( null, null, $manager );
+		$this->assertTrue( AIPS_Lock::acquire( 'partial_repair_' . $locked ) );
+		try {
+			$summary = $service->process_scheduled_repairs( 1 );
+			$this->assertSame( 1, $summary['attempted'] );
+		} finally {
+			AIPS_Lock::release( 'partial_repair_' . $locked );
+		}
+	}
+
 	public function tearDown(): void {
 		delete_option( 'aips_prevent_scheduled_ai_generation' );
 		parent::tearDown();
@@ -62,6 +129,7 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 
 		$this->assertSame( AIPS_Partial_Generation_Repair_Service::STATE_COMPLETE, $result['status'] );
 		$this->assertSame( array( 'post_title' ), $result['repaired'] );
+		$this->assertFalse( get_option( 'aips_lock_partial_repair_' . $post_id ) );
 		$this->assertSame( 'false', get_post_meta( $post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true ) );
 		$this->assertSame( 'publish', get_post_status( $post_id ) );
 		$this->assertSame( 'Hardening WordPress Cron Against Outages', get_the_title( $post_id ) );
