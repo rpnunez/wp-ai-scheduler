@@ -149,10 +149,10 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		$title     = isset($options['current_title']) ? (string) $options['current_title'] : '';
 		$content   = isset($options['current_content']) ? (string) $options['current_content'] : '';
 
-		if ($title === '' && $post_id) {
+		if (!array_key_exists('current_title', $options) && $post_id) {
 			$title = (string) get_the_title($post_id);
 		}
-		if ($content === '' && $post_id) {
+		if (!array_key_exists('current_content', $options) && $post_id) {
 			$content = (string) get_post_field('post_content', $post_id);
 		}
 
@@ -234,7 +234,12 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$excerpt = (string) get_post_field('post_excerpt', $post_id);
-		return '' !== trim(wp_strip_all_tags($excerpt));
+		$title   = (string) get_post_field('post_title', $post_id);
+		$check   = (new AIPS_Generation_Component_Validator())->validate_excerpt($excerpt, array(
+			'title'      => $title,
+			'min_length' => 1,
+		));
+		return $check['valid'];
 	}
 
 	/**

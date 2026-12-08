@@ -306,7 +306,7 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 			'action' => 'aips_save_post_components',
 			'post_id' => $post_id,
 			'components' => array(
-				'title' => 'AI Generated Post: New Title',
+				'title' => 'Updated AI Edit Title',
 				'excerpt' => 'New excerpt',
 				'content' => 'New content',
 				'slug' => 'brand-new-slug',
@@ -337,7 +337,7 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 		
 		// Verify post was updated
 		$updated_post = get_post($post_id);
-		$this->assertEquals('AI Generated Post: New Title', $updated_post->post_title);
+		$this->assertEquals('Updated AI Edit Title', $updated_post->post_title);
 		$this->assertEquals('New excerpt', $updated_post->post_excerpt);
 		$this->assertEquals('New content', $updated_post->post_content);
 		$this->assertEquals('brand-new-slug', $updated_post->post_name);

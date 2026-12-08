@@ -277,4 +277,20 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 			$this->assertSame( 10, $def->sanitize( '10' ) );
 		}
 	}
+
+	public function test_partial_repair_options_are_registered_in_resilience_retry_section() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$auto_repair = $registry->get_definition( 'aips_partial_auto_repair' );
+		$this->assertNotNull( $auto_repair );
+		$this->assertFalse( $auto_repair->get_default() );
+		$this->assertSame( 'settings-resilience', $auto_repair->get_tab() );
+		$this->assertSame( 'aips_resilience_retry_section', $auto_repair->get_section() );
+
+		$max_retries = $registry->get_definition( 'aips_partial_max_retries' );
+		$this->assertNotNull( $max_retries );
+		$this->assertSame( 3, $max_retries->get_default() );
+		$this->assertSame( 'settings-resilience', $max_retries->get_tab() );
+		$this->assertSame( 'aips_resilience_retry_section', $max_retries->get_section() );
+	}
 }

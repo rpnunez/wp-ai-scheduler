@@ -415,6 +415,8 @@ class AIPS_DB_Manager {
             status varchar(20) DEFAULT 'pending',
             score int DEFAULT 50,
             metadata longtext,
+            attempts int unsigned NOT NULL DEFAULT 0,
+            last_error text DEFAULT NULL,
             claimed_at bigint(20) unsigned NOT NULL DEFAULT 0,
             generated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             reviewed_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -423,7 +425,8 @@ class AIPS_DB_Manager {
             KEY claimed_at (claimed_at),
             KEY generated_at (generated_at),
             KEY author_id_status_score (author_id, status, score),
-            KEY status_score_reviewed (status, score, reviewed_at)
+            KEY status_score_reviewed (status, score, reviewed_at),
+            KEY status_attempts_id (status, attempts, id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_author_topic_logs (
