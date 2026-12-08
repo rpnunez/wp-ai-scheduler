@@ -34,6 +34,33 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey('failed_components', $history_service->container->failure_data);
 		$this->assertFalse($history_service->container->failure_data['component_statuses']['post_content']);
 		$this->assertFalse($history_service->container->failure_data['component_statuses']['post_title']);
+
+		// The provider's reason is kept on the error and the History run.
+		$this->assertSame('content_failed', $result->get_error_data()['cause_code']);
+		$this->assertStringContainsString('Content generation failed.', $result->get_error_message());
+		$this->assertSame('content_failed', $history_service->container->failure_data['cause_code']);
+		$this->assertStringContainsString('Content generation failed.', $history_service->container->failure_message);
+	}
+
+	public function test_empty_content_failure_reports_empty_content_cause() {
+		$ai_service      = new AIPS_Test_Generator_Required_Content_AI_Service(array(''));
+		$history_service = new AIPS_Test_Generator_Required_Content_History_Service();
+
+		$generator = new AIPS_Generator(
+			null,
+			$ai_service,
+			null,
+			null,
+			null,
+			new AIPS_Test_Generator_Required_Content_Post_Manager(),
+			$history_service
+		);
+
+		$result = $generator->generate_post($this->make_context());
+
+		$this->assertWPError($result);
+		$this->assertSame('aips_generation_missing_required_content', $result->get_error_code());
+		$this->assertSame('empty_content', $result->get_error_data()['cause_code']);
 	}
 
 	public function test_title_generation_failure_saves_content_as_partial_generation() {
@@ -64,6 +91,11 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 		$this->assertTrue($post_manager->created_post_data['generation_incomplete']);
 		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_title']);
 		$this->assertTrue($post_manager->created_post_data['component_statuses']['post_content']);
+
+		// An incomplete generation is recorded as partial, never as completed.
+		$this->assertFalse($history_service->container->success_called);
+		$this->assertTrue($history_service->container->partial_data['generation_incomplete']);
+		$this->assertSame(999, $history_service->container->partial_data['post_id']);
 	}
 
 	public function test_generated_leading_title_is_removed_before_post_creation() {
@@ -219,6 +251,8 @@ class AIPS_Test_Generator_Required_Content_History_Service implements AIPS_Histo
 
 class AIPS_Test_Generator_Required_Content_History_Container {
 	public $failure_data = array();
+	public $partial_data = array();
+	public $success_called = false;
 
 	public function get_id() {
 		return 1;
@@ -237,10 +271,19 @@ class AIPS_Test_Generator_Required_Content_History_Container {
 	}
 
 	public function complete_success($result_data = array()) {
+		$this->success_called = true;
 		return true;
 	}
 
+	public function complete_partial($message = '', $result_data = array()) {
+		$this->partial_data = $result_data;
+		return true;
+	}
+
+	public $failure_message = '';
+
 	public function complete_failure($error_message, $error_data = array()) {
+		$this->failure_message = $error_message;
 		$this->failure_data = $error_data;
 		return true;
 	}

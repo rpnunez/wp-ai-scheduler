@@ -28,7 +28,7 @@ The script verifies Docker is running, builds the image (retrying transient Dock
 Things to know:
 
 - **Per-checkout identity.** The first run writes a unique instance id, container names and free host ports into `.env`, so several checkouts or git worktrees can run at once. Use `make urls` to see this instance's URLs and ports.
-- **Google API key.** The stack always uses the WP AI Client with the Google connector. If `GOOGLE_API_KEY` is empty or still the placeholder, the script prompts for it (hidden input) and saves it to your gitignored `.env`. Without a terminal it fails fast; `AIPS_SKIP_API_KEY_CHECK=1` starts anyway.
+- **AI provider for the development stack.** The stack provisions the WordPress AI Client with its Google connector. `start-dev.sh` prompts for `GOOGLE_API_KEY` if it is empty or still the placeholder and saves it to your gitignored `.env`. This describes the default local development environment; the plugin itself supports more than one provider. Set `AIPS_SKIP_API_KEY_CHECK=1` to start the stack without a Google key.
 - **Run log.** Every run's full output is saved to `.artifacts/start-dev-<instance>-<id>.log` (gitignored).
 - **Existing data.** `./start-dev.sh --import-sql dump.sql` seeds the database; see [Starting with existing data](#starting-with-existing-data-sql-import).
 - **Docker Hub outages.** Build and pulls are retried; cached images are reused. If the build still fails with `auth.docker.io` 5xx errors, retry later.
@@ -87,7 +87,7 @@ WP_IMAGE_TAG=7.1-php8.3-apache
 # DB_IMAGE=mariadb:10.6
 ```
 
-Ports are auto-assigned on first run (first free port at or above 8080 / 8082 / 3307 / 9003) and stored as `WP_PORT`, `PHPMYADMIN_PORT`, `MYSQL_PORT`, `XDEBUG_PORT`; edit them if you want specific ones.
+Ports are dynamically validated and assigned on startup (using free randomized ports from non-conflicting bands if occupied) and stored as `WP_PORT`, `PHPMYADMIN_PORT`, `MYSQL_PORT`, `XDEBUG_PORT`. You can edit them, or run `./start-dev.sh --random-ports` to force new random ports.
 
 The complete variable reference (every variable, its default and what it does) is in the [README](../README.md#environment-variables).
 
@@ -206,10 +206,11 @@ The `[xdebug]` block was removed from `dev-php.ini` — Xdebug config now comes 
 
 ### Canonical workflow (Docker, recommended)
 
-With the dev stack running (`./start-dev.sh`), run the suite inside the `web` container. No host PHP, Composer or svn needed:
+Follow the [Agent test protocol](../TESTING.md#agent-test-protocol-mandatory-for-ai-agents-and-humans-alike). With the stack provisioned once (`./start-dev.sh`), run the suite inside the `web` container. No host PHP, Composer or svn needed:
 
 ```bash
-make test                                  # whole suite (or: bash scripts/run-docker-test.sh)
+make test-session ARGS="tests/Test_A.php tests/Test_B.php"   # preferred: stops what it started
+make test                                  # whole suite (leaves the stack up)
 make test ARGS="tests/Test_AIPS_DB_Migrations.php"   # one file
 make test ARGS="--fresh"                   # recreate the wp_tests database first
 make test-coverage                         # text coverage report (enables Xdebug coverage)
@@ -297,7 +298,25 @@ make start-dev ARGS="--import-sql path/to/dump.sql"
 
 ---
 
+## AI provider setup
+
+AI Post Scheduler uses an AI provider abstraction. Available integrations depend on the WordPress installation and the provider plugins or connectors configured there. The local Docker development stack is provisioned with the WordPress AI Client and Google connector as a convenient default; this is a development setup choice, not a requirement that production sites use that provider. Configure the provider and credentials required by your chosen integration in WordPress, then select the available provider in AI Post Scheduler settings.
+
+For the plugin's option keys and defaults, see the [settings reference](SETTINGS.md).
+
 ## Troubleshooting
+
+### Sources fetching and archive retention
+
+Each active Source chooses its own automatic fetch interval, or disables automatic fetching. The plugin schedules one WordPress single event for the earliest due Source. Existing recurring fetch events are replaced without resetting Source intervals or due times. Manual fetching shares the same worker lease; if busy, retry after the current worker finishes (a crashed worker's lease expires after five minutes).
+
+Runs process up to ten Sources and check a 20-second soft budget between requests. One HTTP request may take up to 15 seconds. Remaining overdue work continues after 60 seconds. Deactivation clears fetch and maintenance events.
+
+WordPress cron depends on site traffic. On low-traffic sites, configure an external scheduler to run `wp cron event run --due-now --path=/absolute/path/to/wordpress` every minute as the site account. Disable traffic-triggered cron with `define('DISABLE_WP_CRON', true);` in `wp-config.php` only after the external scheduler works. Actual execution still depends on the host and HTTP response times.
+
+Enable Sources on a template or author only after selecting Source Groups. Empty group selection never selects every Source. Existing configurations without groups still generate without references and report a configuration warning. Source references are untrusted input; enabling them does not guarantee that the AI will cite or use them. Only successful nonempty snapshots matching the Source's current URL are eligible. Editing a URL retains previous archives for inspection while excluding them from future reference selection. Previewing does not change usage counters.
+
+Under **Settings → General → Source Archive Retention**, zero days keeps all archives. Review eligible snapshots for a proposed cutoff before saving a nonzero value (1–3650 days). Cleanup runs daily in batches of 100 and preserves the newest usable snapshot for each current Source URL. Old-URL rows can expire. Generation history retains snapshot metadata, but deleted full content cannot be reopened. Keep retention disabled until fetching, selection, archive edits, and upgrade behavior have been validated on the target installation.
 
 | Symptom | Fix |
 |---------|-----|

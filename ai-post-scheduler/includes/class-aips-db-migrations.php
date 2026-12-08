@@ -72,9 +72,19 @@ class AIPS_DB_Migrations {
 	 */
 	public static function critical_tables_exist(): bool {
 		global $wpdb;
-		$required_table = $wpdb->prefix . 'aips_embeddings';
-		$found          = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $required_table ) );
-		return ( $found === $required_table );
+		// A missing critical table forces a reinstall (dbDelta) even when the
+		// stored version already equals AIPS_VERSION — this is what lets a site
+		// that received new schema without a version bump self-heal. aips_jobs
+		// (the unified job store) is included so it is created on sites that
+		// predate it. See #2419.
+		foreach ( array( 'aips_embeddings', 'aips_jobs' ) as $table ) {
+			$required_table = $wpdb->prefix . $table;
+			$found          = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $required_table ) );
+			if ( $found !== $required_table ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -208,7 +218,134 @@ class AIPS_DB_Migrations {
 		if ( version_compare( $from_version, '3.7.8', '<' ) ) {
 			$this->migrate_to_3_7_8();
 		}
-    
+
+		// migrate_to_3_7_12() closes History rows that one-shot event containers
+		// left in 'processing'. It reads the indexed event_status log column, so it
+		// runs after the Layer-1 schema apply.
+		if ( version_compare( $from_version, '3.7.12', '<' ) ) {
+			$this->migrate_to_3_7_12();
+		}
+
+		// migrate_to_3_7_13() reads post meta, so it also runs after the schema apply.
+		if ( version_compare( $from_version, '3.7.13', '<' ) ) {
+			$this->migrate_to_3_7_13();
+		}
+
+		// migrate_to_3_7_14() adds post_generation_lock to aips_authors and
+		// claimed_at to aips_author_topics for claim-first mutual exclusion.
+		if ( version_compare( $from_version, '3.7.14', '<' ) ) {
+			$this->migrate_to_3_7_14();
+		}
+
+		// migrate_to_3_7_15() fills aips_history.post_type for generation runs written
+		// before the write path populated it, so History filters and the Pending Review
+		// and Partial Generations tabs can rely on it.
+		if ( version_compare( $from_version, '3.7.15', '<' ) ) {
+			$this->migrate_to_3_7_15();
+		}
+
+		// migrate_to_3_7_16() repairs History statuses the sync wrote to the wrong row
+		// (a post's content_indexing row instead of its generation run). It reads post
+		// meta, so it runs after the schema apply.
+		if ( version_compare( $from_version, '3.7.16', '<' ) && ! $this->migrate_to_3_7_16() ) {
+			// Return without stamping the version so the next request retries the repair.
+			return;
+		}
+
+		// migrate_to_3_7_17() classifies existing History rows now that record_kind exists
+		// (added with the default 'event' by the schema apply above), then re-runs the
+		// post_type and status repairs, whose queries filter on record_kind.
+		if ( version_compare( $from_version, '3.7.17', '<' ) && ! $this->migrate_to_3_7_17() ) {
+			// Return without stamping the version so the next request retries.
+			return;
+		}
+
+		// migrate_to_3_7_18() backfills the topic_auto_approval_min_relevance
+		// column added by install_tables() above, so it runs after the
+		// Layer-1 schema apply.
+		if ( version_compare( $from_version, '3.7.18', '<' ) ) {
+			$this->migrate_to_3_7_18();
+		}
+
+		if ( version_compare( $from_version, '3.7.19', '<' ) && ! $this->migrate_to_3_7_19() ) {
+			// install_tables() has already stamped the schema version. Restore the
+			// previous gate so a failed structural ALTER is retried next request.
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Source attempt-state migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.7.20', '<' ) && ! $this->migrate_to_3_7_20() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'AI errors index migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_7_22() consolidates redundant indexes, strips cached
+		// embeddings, clears the embeddings cache group, and deletes orphaned
+		// history_log rows. It stays below the slug migration and the post-image
+		// migration. It reads the schema install_tables() has just normalised,
+		// so it runs after the Layer-1 apply. A false return leaves the version
+		// unstamped so the next request retries.
+		if ( version_compare( $from_version, '3.7.22', '<' ) && ! $this->migrate_to_3_7_22() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Index consolidation migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_7_23() adds generate_slug and slug_prompt to templates and
+		// authors. It is gated above 3.7.22 so a site already stamped with main's
+		// index-consolidation release still receives the slug columns. The ALTERs
+		// are idempotent when dbDelta has already added the columns.
+		if ( version_compare( $from_version, '3.7.23', '<' ) && ! $this->migrate_to_3_7_23() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Slug settings migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_7_24() adds the author featured-image columns and confirms
+		// the post-image tables. It is gated above 3.7.23 so a site already
+		// stamped 3.7.22 (main) or 3.7.23 (slug) still receives this schema. A
+		// gate below 3.7.21 would never run on those sites. The ALTERs are
+		// idempotent when dbDelta has already applied the schema.
+		if ( version_compare( $from_version, '3.7.24', '<' ) && ! $this->migrate_to_3_7_24() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Post images migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_8_0() copies pending/processing/paused bulk and background-process
+		// rows into aips_jobs while retaining the legacy source tables (Issue #2390).
+		if ( version_compare( $from_version, '3.8.0', '<' ) && ! $this->migrate_to_3_8_0() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Bulk batch jobs migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// Telemetry / Cache Monitor removal is stamped as 3.8.1 so sites already
+		// on main's 3.8.0 still receive the DROP TABLE pass. The helper remains
+		// migrate_to_3_7_26() (idempotent IF EXISTS / delete_option / clear hook).
+		if ( version_compare( $from_version, '3.8.1', '<' ) && ! $this->migrate_to_3_7_26() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Telemetry and Cache Monitor removal failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_8_2() gives auto-link runs that 3.8.0 copied as bulk
+		// generation jobs their autolink_run type back (idempotent: it only
+		// touches bulk_post_generation rows whose strategy is autolink_run).
+		if ( version_compare( $from_version, '3.8.2', '<' ) && ! $this->migrate_to_3_8_2() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Auto-link run repair migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.8.3', '<' ) && ! $this->migrate_to_3_8_3() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Affiliate marketing schema migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -1213,6 +1350,126 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
+	 * Migration for version 3.7.18.
+	 *
+	 * Consolidates Author Topic Auto-Approval onto one option family:
+	 *  - Authors in `similarity` mode stored their relevance % in
+	 *    `topic_auto_approval_min_score`; copy it into the new dedicated
+	 *    `topic_auto_approval_min_relevance` column. Explicit modes and every
+	 *    other column are left unchanged.
+	 *  - Authors with mode `manual` (the old column default) are set to `inherit`.
+	 *  - The global fallback value `reject` becomes `rejected`.
+	 *  - The hidden, UI-less option family that nothing could configure is deleted.
+	 *
+	 * @return void
+	 */
+	private function migrate_to_3_7_18() {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_authors';
+
+		$column = $wpdb->get_var( $wpdb->prepare(
+			"SHOW COLUMNS FROM `{$table}` LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			'topic_auto_approval_min_relevance'
+		) );
+		if ( $column ) {
+			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"UPDATE `{$table}` SET topic_auto_approval_min_relevance = topic_auto_approval_min_score
+				WHERE topic_auto_approval_mode IN ('similarity', 'embeddings')
+				AND topic_auto_approval_min_score BETWEEN 1 AND 100"
+			);
+		}
+
+		// Existing authors on the old `manual` column default are switched to
+		// `inherit` so they follow the global Settings → Authors policy. Authors
+		// with an explicit non-manual mode are left alone.
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"UPDATE `{$table}` SET topic_auto_approval_mode = 'inherit'
+			WHERE topic_auto_approval_mode IS NULL
+			OR topic_auto_approval_mode IN ('', 'manual')"
+		);
+
+		if ( 'reject' === get_option( 'aips_author_topic_auto_approval_fallback' ) ) {
+			update_option( 'aips_author_topic_auto_approval_fallback', 'rejected' );
+		}
+
+		foreach ( array(
+			'aips_author_topic_auto_approval_enabled',
+			'aips_author_topic_approval_mode',
+			'aips_author_topic_min_relevance',
+			'aips_author_topic_max_duplicate',
+			'aips_author_topic_fallback_action',
+		) as $option_name ) {
+			delete_option( $option_name );
+		}
+
+		$this->logger->log( 'Migration 3.7.18: Consolidated author topic auto-approval options and backfilled min_relevance.', 'info' );
+	}
+
+	/**
+	 * Adds slug-generation settings as part of the 3.7.23 schema upgrade.
+	 *
+	 * Adds generate_slug and slug_prompt to aips_templates and aips_authors.
+	 * Numbered after 3.7.22 because 3.7.20 is the history_type_ts index migration.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_7_23() {
+		global $wpdb;
+
+		$table_templates = $wpdb->prefix . 'aips_templates';
+		$table_authors   = $wpdb->prefix . 'aips_authors';
+
+		// 1. Templates table: generate_slug and slug_prompt
+		$templates_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_templates ) );
+		if ( $templates_table_exists !== $table_templates ) {
+			return false;
+		}
+
+		$has_gen_slug = $wpdb->get_row( $wpdb->prepare(
+				"SHOW COLUMNS FROM `{$table_templates}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'generate_slug'
+			) );
+		if ( ! $has_gen_slug && false === $wpdb->query( "ALTER TABLE `{$table_templates}` ADD COLUMN generate_slug tinyint(1) DEFAULT 0 AFTER generate_featured_image" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		$has_slug_prompt = $wpdb->get_row( $wpdb->prepare(
+				"SHOW COLUMNS FROM `{$table_templates}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'slug_prompt'
+			) );
+		if ( ! $has_slug_prompt && false === $wpdb->query( "ALTER TABLE `{$table_templates}` ADD COLUMN slug_prompt text DEFAULT NULL AFTER title_prompt" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		// 2. Authors table: generate_slug and slug_prompt
+		$authors_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_authors ) );
+		if ( $authors_table_exists !== $table_authors ) {
+			return false;
+		}
+
+		$has_author_gen_slug = $wpdb->get_row( $wpdb->prepare(
+				"SHOW COLUMNS FROM `{$table_authors}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'generate_slug'
+			) );
+		if ( ! $has_author_gen_slug && false === $wpdb->query( "ALTER TABLE `{$table_authors}` ADD COLUMN generate_slug tinyint(1) DEFAULT 0 AFTER generate_featured_image" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		$has_author_slug_prompt = $wpdb->get_row( $wpdb->prepare(
+				"SHOW COLUMNS FROM `{$table_authors}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'slug_prompt'
+			) );
+		if ( ! $has_author_slug_prompt && false === $wpdb->query( "ALTER TABLE `{$table_authors}` ADD COLUMN slug_prompt text DEFAULT NULL AFTER generate_slug" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		$this->logger->log( 'Migration 3.7.23: Added generate_slug and slug_prompt to templates and authors.', 'info' );
+
+		return true;
+	}
+
+	/**
 	 * Migration for version 3.7.8.
 	 *
 	 * Drops the `history_id` and `history_id_type` indexes on aips_history_log.
@@ -1249,6 +1506,213 @@ class AIPS_DB_Migrations {
 		}
 
 		$this->logger->log( 'Migration 3.7.8: Dropped redundant aips_history_log indexes covered by history_type_timestamp.', 'info' );
+	}
+
+	/**
+	 * Migration for version 3.7.12.
+	 *
+	 * Review-queue actions, topic-generation wrappers and notifications created a
+	 * History container (always opened as 'processing') and never closed it, so
+	 * they showed as in progress forever. Close them from their logged outcome,
+	 * then close any other row that has had no activity for a day. Persistent
+	 * lifecycle containers are never touched.
+	 *
+	 * @return void
+	 */
+	private function migrate_to_3_7_12() {
+		$repository = AIPS_History_Repository::instance();
+
+		$orphans = $repository->close_orphaned_event_rows(
+			array( 'post_review_action', 'topic_post_generation', 'notification_sent' )
+		);
+
+		// 'post_review_action' is a lifecycle method but was handled above; the other
+		// lifecycle containers are intentionally long-lived.
+		$stale = $repository->close_stale_processing_rows(
+			DAY_IN_SECONDS,
+			array_diff( AIPS_History_Event_Recorder::lifecycle_creation_methods(), array( 'post_review_action' ) )
+		);
+
+		$this->logger->log(
+			sprintf( 'Migration 3.7.12: Closed %d orphaned event rows and %d abandoned in-progress rows in History.', $orphans, $stale ),
+			'info'
+		);
+	}
+
+	/**
+	 * Migration for version 3.7.13.
+	 *
+	 * Generations that finished with missing components used to be stored as
+	 * 'completed'. They are now 'partial', so mark each post's newest generation row
+	 * as partial when the post is flagged incomplete.
+	 *
+	 * @return void
+	 */
+	private function migrate_to_3_7_13() {
+		$changed = AIPS_History_Repository::instance()->backfill_partial_generation_status();
+
+		$this->logger->log(
+			sprintf( 'Migration 3.7.13: Marked %d incomplete generations as partial in History.', $changed ),
+			'info'
+		);
+	}
+
+	/**
+	 * Migration for version 3.7.14.
+	 *
+	 * Adds `post_generation_lock` to `aips_authors` and `claimed_at` to `aips_author_topics`
+	 * for claim-first atomic locking and mutual exclusion during post generation.
+	 *
+	 * Both statements are guarded with SHOW COLUMNS checks so they are
+	 * safe no-ops on fresh installs where dbDelta already created the schema.
+	 *
+	 * @return void
+	 */
+	private function migrate_to_3_7_14() {
+		global $wpdb;
+
+		$table_authors = $wpdb->prefix . 'aips_authors';
+		$table_topics  = $wpdb->prefix . 'aips_author_topics';
+
+		// 1. Author table: post_generation_lock
+		$authors_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_authors ) );
+		if ( $authors_table_exists === $table_authors ) {
+			$has_lock_col = $wpdb->get_row( $wpdb->prepare(
+				"SHOW COLUMNS FROM `{$table_authors}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'post_generation_lock'
+			) );
+
+			if ( ! $has_lock_col ) {
+				$wpdb->query( "ALTER TABLE `{$table_authors}` ADD COLUMN post_generation_lock bigint(20) unsigned NOT NULL DEFAULT 0 AFTER post_generation_is_active, ADD KEY post_generation_lock (post_generation_lock)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			}
+		}
+
+		// 2. Author topics table: claimed_at
+		$topics_table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_topics ) );
+		if ( $topics_table_exists === $table_topics ) {
+			$has_claimed_col = $wpdb->get_row( $wpdb->prepare(
+				"SHOW COLUMNS FROM `{$table_topics}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'claimed_at'
+			) );
+
+			if ( ! $has_claimed_col ) {
+				$wpdb->query( "ALTER TABLE `{$table_topics}` ADD COLUMN claimed_at bigint(20) unsigned NOT NULL DEFAULT 0 AFTER metadata, ADD KEY claimed_at (claimed_at)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			}
+		}
+
+		$this->logger->log( 'Migration 3.7.14: Added post_generation_lock to authors and claimed_at to author_topics.', 'info' );
+	}
+
+	/**
+	 * Migration for version 3.7.15.
+	 *
+	 * Backfills the NULL post_type on generation-run History rows created after the
+	 * column was introduced (3.4.0) but before the write path set it. Event rows and
+	 * rows whose post no longer exists are left alone; existing values are never
+	 * overwritten.
+	 *
+	 * @return void
+	 */
+	private function migrate_to_3_7_15() {
+		$changed = AIPS_History_Repository::instance()->backfill_post_type();
+
+		$this->logger->log(
+			sprintf( 'Migration 3.7.15: Backfilled post_type on %d History rows.', $changed ),
+			'info'
+		);
+	}
+
+	/**
+	 * Migration for version 3.7.16.
+	 *
+	 * The status sync and the 3.7.13 backfill updated each post's newest non-event row,
+	 * which for an indexed post is its content_indexing row. Reset those rows and put
+	 * the status back on the generation run. Idempotent, so a failed attempt can simply
+	 * run again.
+	 *
+	 * @return bool True when every statement succeeded; false leaves the version unstamped.
+	 */
+	private function migrate_to_3_7_16() {
+		$repaired = AIPS_History_Repository::instance()->repair_generation_statuses();
+
+		if ( $repaired['errors'] > 0 ) {
+			$this->logger->log(
+				sprintf( 'Migration 3.7.16: %d History repair statement(s) failed; will retry on the next request.', $repaired['errors'] ),
+				'error'
+			);
+
+			return false;
+		}
+
+		$this->logger->log(
+			sprintf(
+				'Migration 3.7.16: Reset %d content-indexing rows from partial, marked %d runs partial and %d runs completed in History.',
+				$repaired['jobs_reset'],
+				$repaired['marked_partial'],
+				$repaired['marked_completed']
+			),
+			'info'
+		);
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.7.17.
+	 *
+	 * Adds the record_kind column (via the schema apply) and classifies existing rows as
+	 * generation runs or background jobs; everything else stays an event. The 3.7.15
+	 * post_type backfill and the 3.7.16 status repair select rows by record_kind, so on a
+	 * site upgrading from an older version they ran before any row was classified and
+	 * did nothing; run both again here. All three steps are idempotent, so a failed
+	 * attempt can simply run again.
+	 *
+	 * @return bool True when every statement succeeded; false leaves the version unstamped.
+	 */
+	private function migrate_to_3_7_17() {
+		$history = AIPS_History_Repository::instance();
+
+		$classified = $history->backfill_record_kind();
+		$post_types = $history->backfill_post_type();
+		$repaired   = $history->repair_generation_statuses();
+
+		$errors = (int) $classified['errors'] + (int) $repaired['errors'];
+		if ( $errors > 0 ) {
+			$this->logger->log(
+				sprintf( 'Migration 3.7.17: %d History statement(s) failed; will retry on the next request.', $errors ),
+				'error'
+			);
+
+			return false;
+		}
+
+		$this->logger->log(
+			sprintf(
+				'Migration 3.7.17: Classified %d History rows as generation runs and %d as background jobs, backfilled post_type on %d rows, repaired %d run statuses.',
+				$classified['generation'],
+				$classified['job'],
+				$post_types,
+				$repaired['jobs_reset'] + $repaired['marked_partial'] + $repaired['marked_completed']
+			),
+			'info'
+		);
+
+		if ( ! empty( $classified['unclassified'] ) ) {
+			$listed = array();
+			foreach ( $classified['unclassified'] as $method => $count ) {
+				$listed[] = sprintf( '%s (%d)', $method, $count );
+			}
+
+			$this->logger->log(
+				sprintf(
+					'Migration 3.7.17: History rows that carry a post were left as events because their creation_method is not a known run, job or event type: %s. If any are generation runs, add them with the aips_generation_run_creation_methods filter and run AIPS_History_Repository::backfill_record_kind().',
+					implode( ', ', $listed )
+				),
+				'warning'
+			);
+		}
+
+		return true;
 	}
 
 	/**
@@ -1435,5 +1899,879 @@ class AIPS_DB_Migrations {
 			'info'
 		);
 	}
+	/** Guarded attempt-state addition; legacy attempt status remains unknown. @return bool */
+	private function migrate_to_3_7_19() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_sources';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return false;
+		}
+		$schedule_column = $wpdb->get_row( "SHOW COLUMNS FROM `$table` LIKE 'next_fetch_at'" );
+		if ( ! $schedule_column ) {
+			return false;
+		}
+		if ( 'YES' !== $schedule_column->Null ) {
+			if ( false === $wpdb->query( "ALTER TABLE `$table` MODIFY COLUMN `next_fetch_at` bigint(20) unsigned DEFAULT NULL" ) ) {
+				return false;
+			}
+		}
+		$columns = array(
+			'last_fetch_attempt_at' => 'bigint(20) unsigned DEFAULT NULL',
+			'last_fetch_status' => 'varchar(20) DEFAULT NULL',
+			'last_fetch_error' => 'text DEFAULT NULL',
+		);
+		foreach ( $columns as $column => $definition ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `$table` LIKE %s", $column ) ) ) {
+				if ( false === $wpdb->query( "ALTER TABLE `$table` ADD COLUMN `$column` $definition" ) ) {
+					return false;
+				}
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `$table` LIKE %s", $column ) ) ) {
+				return false;
+			}
+		}
+		$schedule_column = $wpdb->get_row( "SHOW COLUMNS FROM `$table` LIKE 'next_fetch_at'" );
+		return $schedule_column && 'YES' === $schedule_column->Null;
+	}
+
+	/**
+	 * Migration to 3.7.20:
+	 * Adds composite index `history_type_ts` (history_type_id, timestamp) to `aips_history_log`.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_7_20() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history_log';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+			$has_index = $wpdb->get_row(
+				"SHOW INDEX FROM `{$table}` WHERE Key_name = 'history_type_ts'"
+			);
+			if ( ! $has_index ) {
+				$wpdb->query( "ALTER TABLE `{$table}` ADD KEY history_type_ts (history_type_id, timestamp)" );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration to 3.8.3:
+	 * Ensures multi-factor columns and index exist on `aips_affiliate_links`,
+	 * and `affiliate_link_override_id` exists on `aips_templates` and `aips_authors`.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_3(): bool {
+		global $wpdb;
+
+		$aff_table = $wpdb->prefix . 'aips_affiliate_links';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $aff_table ) ) === $aff_table ) {
+			$columns = array(
+				'keywords'           => 'text DEFAULT NULL',
+				'category_ids'       => 'text DEFAULT NULL',
+				'prompt_guidance'    => 'text DEFAULT NULL',
+				'is_global_fallback' => 'tinyint(1) NOT NULL DEFAULT 0',
+			);
+			foreach ( $columns as $column => $def ) {
+				$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$aff_table}` LIKE %s", $column ) );
+				if ( ! $exists ) {
+					$wpdb->query( "ALTER TABLE `{$aff_table}` ADD COLUMN `{$column}` {$def}" );
+				}
+			}
+			$has_fallback_idx = $wpdb->get_row(
+				"SHOW INDEX FROM `{$aff_table}` WHERE Key_name = 'is_global_fallback'"
+			);
+			if ( ! $has_fallback_idx ) {
+				$wpdb->query( "ALTER TABLE `{$aff_table}` ADD KEY is_global_fallback (is_global_fallback)" );
+			}
+		}
+
+		$tpl_table = $wpdb->prefix . 'aips_templates';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $tpl_table ) ) === $tpl_table ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$tpl_table}` LIKE %s", 'affiliate_link_override_id' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$tpl_table}` ADD COLUMN `affiliate_link_override_id` bigint(20) DEFAULT 0" );
+			}
+		}
+
+		$author_table = $wpdb->prefix . 'aips_authors';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $author_table ) ) === $author_table ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$author_table}` LIKE %s", 'affiliate_link_override_id' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$author_table}` ADD COLUMN `affiliate_link_override_id` bigint(20) DEFAULT 0" );
+			}
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Migration for version 3.7.24.
+	 *
+	 * Adds the author featured-image columns (image_prompt,
+	 * featured_image_unsplash_keywords, featured_image_media_ids) and confirms
+	 * the post-image tables created by install_tables(). Numbered after 3.7.23
+	 * because that gate belongs to slug settings. Idempotent: each column and
+	 * table is checked with SHOW COLUMNS / SHOW TABLES before any ALTER.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_7_24() {
+		global $wpdb;
+
+		$authors_table = $wpdb->prefix . 'aips_authors';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $authors_table ) ) !== $authors_table ) {
+			return false;
+		}
+
+		$author_columns = array(
+			'image_prompt'                     => 'text DEFAULT NULL',
+			'featured_image_unsplash_keywords' => 'text DEFAULT NULL',
+			'featured_image_media_ids'         => 'text DEFAULT NULL',
+		);
+		foreach ( $author_columns as $column => $definition ) {
+			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$authors_table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$authors_table}` ADD COLUMN `{$column}` {$definition}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$authors_table}` LIKE %s", $wpdb->esc_like( $column ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		$required_tables = array(
+			$wpdb->prefix . 'aips_post_images',
+			$wpdb->prefix . 'aips_post_images_generated',
+		);
+		foreach ( $required_tables as $table ) {
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+				return false;
+			}
+		}
+
+		$post_images = $wpdb->prefix . 'aips_post_images';
+		$generated   = $wpdb->prefix . 'aips_post_images_generated';
+		$required_columns = array(
+			$post_images => array( 'entity_type', 'entity_id', 'image_order', 'source', 'placement' ),
+			$generated   => array( 'post_id', 'history_id', 'config_image_id', 'image_index', 'attachment_id', 'status' ),
+		);
+		foreach ( $required_columns as $table => $columns ) {
+			foreach ( $columns as $column ) {
+				if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					return false;
+				}
+			}
+		}
+
+		$this->logger->log( 'Migration 3.7.24: Added author featured-image columns and confirmed post-image tables.', 'info' );
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.7.26.
+	 *
+	 * Removes the Telemetry and Cache Monitor subsystems:
+	 *   1. Drops the subsystem tables (aips_telemetry, aips_cache_index,
+	 *      aips_cache_events). They are also removed from get_schema() so the
+	 *      Layer-1 dbDelta apply no longer recreates them.
+	 *   2. Renames aips_telemetry_prune_interval to aips_db_prune_interval. That
+	 *      option drives the recurrence for aips_database_prune_cleanup (history
+	 *      logs, orphans — not telemetry alone), so its value is preserved to keep
+	 *      the remaining retention cron on the operator's chosen schedule, then the
+	 *      prune schedule is resynced so the running event picks up the new option.
+	 *   3. Deletes the orphaned Telemetry / Cache Monitor settings.
+	 *   4. Clears the aips_cache_monitor_maintenance cron hook.
+	 *
+	 * Every step is an idempotent IF EXISTS / delete_option / wp_clear_scheduled_hook
+	 * no-op once applied and on fresh installs. Returns false if a DROP TABLE
+	 * fails so run_upgrade() can leave the stored version unchanged and retry.
+	 *
+	 * @return bool True when every retired table is gone.
+	 */
+	private function migrate_to_3_7_26() {
+		global $wpdb;
+
+		// 1. Drop the subsystem tables.
+		foreach ( array( 'aips_telemetry', 'aips_cache_index', 'aips_cache_events' ) as $table ) {
+			$full_table = $wpdb->prefix . $table;
+			// Table name cannot be parameterised; it is built from the trusted
+			// prefix and a hard-coded literal, so interpolation is safe here.
+			$result = $wpdb->query( "DROP TABLE IF EXISTS `{$full_table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			if ( false === $result ) {
+				$this->logger->log( 'Migration 3.7.26: Failed to drop ' . $full_table . ': ' . $wpdb->last_error, 'error' );
+				return false;
+			}
+
+			$like          = $wpdb->esc_like( $full_table );
+			$still_present = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
+			if ( $full_table === $still_present ) {
+				$this->logger->log( 'Migration 3.7.26: ' . $full_table . ' still exists after DROP TABLE.', 'error' );
+				return false;
+			}
+		}
+
+		// 2. Preserve the prune-interval value under its new option name. The old
+		// option only needs copying when it was explicitly stored; a missing option
+		// leaves aips_db_prune_interval on its 'daily' default.
+		$sentinel          = '__aips_missing__';
+		$legacy_interval   = get_option( 'aips_telemetry_prune_interval', $sentinel );
+		$interval_migrated = false;
+		if ( $sentinel !== $legacy_interval ) {
+			if ( false === get_option( 'aips_db_prune_interval', false ) ) {
+				$copied = sanitize_key( (string) $legacy_interval );
+				if ( ! in_array( $copied, array( 'daily', 'twicedaily', 'weekly' ), true ) ) {
+					$copied = 'daily';
+				}
+				update_option( 'aips_db_prune_interval', $copied );
+				$interval_migrated = true;
+			}
+			delete_option( 'aips_telemetry_prune_interval' );
+		}
+
+		// 3. Delete the orphaned Telemetry / Cache Monitor settings.
+		$removed_options = array(
+			'aips_enable_telemetry',
+			'aips_telemetry_retention_value',
+			'aips_telemetry_retention_unit',
+			'aips_cache_monitor_enabled',
+			'aips_cache_monitor_index_enabled',
+			'aips_cache_monitor_metrics_enabled',
+			'aips_cache_monitor_event_retention_days',
+			'aips_cache_monitor_max_index_entries',
+			'aips_cache_monitor_preview_length',
+			'aips_cache_monitor_full_value_debug_only',
+			'aips_cache_monitor_live_refresh_enabled',
+			'aips_cache_monitor_live_refresh_interval',
+		);
+		foreach ( $removed_options as $option ) {
+			delete_option( $option );
+		}
+
+		// 4. Clear the Cache Monitor maintenance cron hook.
+		wp_clear_scheduled_hook( 'aips_cache_monitor_maintenance' );
+
+		// Resync the remaining database-prune cron so a running event adopts the
+		// renamed option. Guarded in case Settings is not loaded in this context.
+		if ( $interval_migrated && class_exists( 'AIPS_Settings' ) ) {
+			AIPS_Settings::sync_prune_cron_schedule();
+		}
+
+		$this->logger->log( 'Migration 3.7.26: Removed Telemetry and Cache Monitor subsystems (tables, options, cron) and renamed the prune-interval option.', 'info' );
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.0 (Issue #2390).
+	 *
+	 * Copies uncompleted rows from wp_aips_bulk_batch_jobs and wp_aips_background_processes
+	 * into wp_aips_jobs while retaining the legacy source tables.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_0(): bool {
+		global $wpdb;
+
+		$legacy_table = $wpdb->prefix . 'aips_bulk_batch_jobs';
+		$jobs_table   = $wpdb->prefix . 'aips_jobs';
+
+		// Ensure target jobs table exists before migrating either legacy source table.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $jobs_table ) ) !== $jobs_table ) {
+			return false;
+		}
+
+		$has_bulk_table = ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $legacy_table ) ) === $legacy_table );
+		$active_rows    = $has_bulk_table
+			? $wpdb->get_results( "SELECT * FROM `{$legacy_table}` WHERE `status` IN ('pending', 'processing', 'paused')" )
+			: array();
+
+		if ( ! empty( $active_rows ) ) {
+			foreach ( $active_rows as $row ) {
+				// Auto-link runs shared the legacy bulk table but are driven by
+				// AIPS_Autolink_Run_Service on its own tick hook, keyed by job_id.
+				// They must keep their type and ID, never become bulk generation.
+				if ( AIPS_Autolink_Run_Service::JOB_TYPE === $row->job_type ) {
+					if ( ! $this->copy_legacy_autolink_run( $jobs_table, $row ) ) {
+						return false;
+					}
+					continue;
+				}
+
+				$job_type = ( 'review_publish' === $row->job_type )
+					? 'bulk_post_publish'
+					: 'bulk_post_generation';
+
+				$items   = json_decode( $row->items_json, true );
+				$options = json_decode( $row->options_json, true );
+
+				$job_id = (string) $row->job_id;
+				if ( strlen( $job_id ) > 36 ) {
+					$payload_legacy_id = $job_id;
+					$job_id            = wp_generate_uuid4();
+				} else {
+					$payload_legacy_id = '';
+				}
+
+				$payload = array_merge(
+					is_array( $options ) ? $options : array(),
+					array(
+						'items'          => is_array( $items ) ? $items : array(),
+						'strategy'       => $row->job_type,
+						'queue_job_type' => $row->job_type,
+					)
+				);
+				if ( '' !== $payload_legacy_id ) {
+					$payload['legacy_job_id'] = $payload_legacy_id;
+				}
+
+				$status = ( 'processing' === $row->status || 'running' === $row->status ) ? 'pending' : $row->status;
+
+				$replaced = $wpdb->replace(
+					$jobs_table,
+					array(
+						'job_id'       => $job_id,
+						'job_type'     => $job_type,
+						'group_name'   => 'aips-bulk-batch',
+						'status'       => $status,
+						'total'        => (int) $row->total,
+						'processed'    => (int) $row->processed,
+						'failed'       => 0,
+						'cursor_id'    => (int) $row->processed,
+						'payload_json' => wp_json_encode( $payload ),
+						'max_retries'  => 3,
+						'created_at'   => (int) $row->created_at,
+						'updated_at'   => (int) $row->updated_at,
+					)
+				);
+
+				if ( false === $replaced ) {
+					$this->logger->log(
+						sprintf( 'migrate_to_3_8_0: failed to copy bulk job %s', (string) $row->job_id ),
+						'error'
+					);
+					return false;
+				}
+
+				if ( 'pending' === $status ) {
+					$this->schedule_migrated_job( $job_id );
+				}
+			}
+
+			$this->logger->log(
+				sprintf( 'migrate_to_3_8_0: migrated %d active rows from %s to %s', count( $active_rows ), $legacy_table, $jobs_table ),
+				'info'
+			);
+		}
+
+		if ( ! $this->migrate_background_processes_to_jobs( $jobs_table ) ) {
+			return false;
+		}
+
+		// NOTE: The legacy tables (`aips_bulk_batch_jobs`, `aips_background_processes`)
+		// are intentionally retained in 3.8.0. Data is copied forward into `aips_jobs`
+		// above, but the source tables are NOT dropped here so that the new unified job
+		// path can be proven in production before the historical data is discarded.
+		// A dedicated follow-up migration will drop them once the new path is validated.
+		// See the deferred-table-drop decision for #2391.
+
+		return true;
+	}
+
+	/**
+	 * Copy in-flight background-process rows onto wp_aips_jobs and schedule a tick.
+	 *
+	 * @param string $jobs_table Prefixed jobs table.
+	 * @return bool
+	 */
+	private function migrate_background_processes_to_jobs( string $jobs_table ): bool {
+		global $wpdb;
+
+		$bg_table = $wpdb->prefix . 'aips_background_processes';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $bg_table ) ) !== $bg_table ) {
+			return true;
+		}
+
+		$known_groups = array(
+			'author_topic_embeddings' => AIPS_Job_Registry::GROUP_EMBEDDINGS,
+			'internal_links_indexing' => AIPS_Job_Registry::GROUP_EMBEDDINGS,
+			'relationships_recompute' => AIPS_Job_Registry::GROUP_INDEXER,
+			'link_index_scan'         => AIPS_Job_Registry::GROUP_INDEXER,
+		);
+
+		$rows = $wpdb->get_results(
+			"SELECT * FROM `{$bg_table}` WHERE `status` IN ('pending', 'running', 'processing', 'paused', 'cooldown', 'waiting_quota')"
+		);
+
+		if ( empty( $rows ) ) {
+			return true;
+		}
+
+		foreach ( $rows as $row ) {
+			$key = isset( $row->process_key ) ? (string) $row->process_key : '';
+			if ( ! isset( $known_groups[ $key ] ) ) {
+				$this->logger->log( sprintf( 'migrate_to_3_8_0: skipping background process %s', $key ), 'info' );
+				continue;
+			}
+
+			// Idempotency guard: skip if an open job of this type already exists in wp_aips_jobs.
+			$existing_open = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT job_id FROM `{$jobs_table}` WHERE job_type = %s AND status IN ('pending', 'running', 'paused') LIMIT 1",
+					$key
+				)
+			);
+			if ( ! empty( $existing_open ) ) {
+				continue;
+			}
+
+			$options = array();
+			if ( ! empty( $row->options_json ) ) {
+				$decoded = json_decode( $row->options_json, true );
+				$options = is_array( $decoded ) ? $decoded : array();
+			}
+
+			$status = ( 'paused' === $row->status ) ? 'paused' : 'pending';
+			$job_id = wp_generate_uuid4();
+			$now    = time();
+
+			$replaced = $wpdb->replace(
+				$jobs_table,
+				array(
+					'job_id'       => $job_id,
+					'job_type'     => $key,
+					'group_name'   => $known_groups[ $key ],
+					'status'       => $status,
+					'total'        => isset( $row->total ) ? (int) $row->total : 0,
+					'processed'    => isset( $row->processed ) ? (int) $row->processed : 0,
+					'failed'       => isset( $row->failed ) ? (int) $row->failed : 0,
+					'cursor_id'    => isset( $row->cursor_id ) ? (int) $row->cursor_id : 0,
+					'payload_json' => wp_json_encode( $options ),
+					'max_retries'  => 3,
+					'created_at'   => $now,
+					'updated_at'   => $now,
+				)
+			);
+
+			if ( false === $replaced ) {
+				$this->logger->log( sprintf( 'migrate_to_3_8_0: failed to copy background process %s', $key ), 'error' );
+				return false;
+			}
+
+			if ( 'pending' === $status ) {
+				$this->schedule_migrated_job( $job_id );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Queue a migrated job on the unified tick hook.
+	 *
+	 * @param string $job_id
+	 * @return void
+	 */
+	/**
+	 * Copy one in-flight legacy auto-link run onto wp_aips_jobs as an autolink_run job.
+	 *
+	 * The run's current-state option references the job by ID, so the ID is
+	 * kept. No aips_job_tick is scheduled: the run advances on
+	 * AIPS_Autolink_Run_Service::TICK_HOOK, which the service re-queues itself.
+	 *
+	 * @param string $jobs_table Prefixed jobs table.
+	 * @param object $row        Legacy aips_bulk_batch_jobs row.
+	 * @return bool
+	 */
+	private function copy_legacy_autolink_run( string $jobs_table, $row ): bool {
+		global $wpdb;
+
+		$job_id = (string) $row->job_id;
+		if ( strlen( $job_id ) > 36 ) {
+			// Cannot keep the ID the run state points at; the service retires the run.
+			$this->logger->log( sprintf( 'migrate_to_3_8_0: skipping auto-link run %s (ID too long)', $job_id ), 'info' );
+			return true;
+		}
+
+		$items   = json_decode( (string) $row->items_json, true );
+		$options = json_decode( (string) $row->options_json, true );
+		$items   = is_array( $items ) ? array_values( $items ) : array();
+		$status  = ( 'paused' === $row->status ) ? AIPS_Job_Record::STATUS_PAUSED : AIPS_Job_Record::STATUS_RUNNING;
+
+		$replaced = $wpdb->replace(
+			$jobs_table,
+			array(
+				'job_id'       => $job_id,
+				'job_type'     => AIPS_Autolink_Run_Service::JOB_TYPE,
+				'group_name'   => AIPS_Job_Registry::GROUP_INDEXER,
+				'status'       => $status,
+				'total'        => count( $items ),
+				'processed'    => (int) $row->processed,
+				'failed'       => 0,
+				'cursor_id'    => (int) $row->processed,
+				'payload_json' => wp_json_encode(
+					array(
+						'items' => $items,
+						'scope' => ( is_array( $options ) && isset( $options['scope'] ) ) ? (string) $options['scope'] : AIPS_Autolink_Run_Service::SCOPE_ORPHANS,
+					)
+				),
+				'max_retries'  => 0,
+				'created_at'   => (int) $row->created_at,
+				'updated_at'   => (int) $row->updated_at,
+			)
+		);
+
+		if ( false === $replaced ) {
+			$this->logger->log( sprintf( 'migrate_to_3_8_0: failed to copy auto-link run %s', $job_id ), 'error' );
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.2.
+	 *
+	 * Repairs auto-link runs that migrate_to_3_8_0() copied as
+	 * bulk_post_generation jobs before it knew about them. Those rows were
+	 * ticked by AIPS_Bulk_Generator_Service (failing every item as an unknown
+	 * strategy) while the auto-link run state still said "running", so the Link
+	 * Report showed a run that could not be paused, cancelled or replaced.
+	 *
+	 * Each hijacked row gets its autolink_run type and indexer group back, and
+	 * its stray aips_job_tick is cleared. The run the Link Report still tracks
+	 * is restored as paused at the progress the run itself recorded, so the
+	 * admin can resume or cancel it; any other copy is cancelled.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_2(): bool {
+		global $wpdb;
+
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $jobs_table ) ) !== $jobs_table ) {
+			return true;
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT job_id, payload_json FROM `{$jobs_table}` WHERE job_type = %s AND payload_json LIKE %s",
+				AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+				'%' . $wpdb->esc_like( AIPS_Autolink_Run_Service::JOB_TYPE ) . '%'
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			return true;
+		}
+
+		$current = get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION, array() );
+		$current = is_array( $current ) ? $current : array();
+		$now     = time();
+
+		foreach ( $rows as $row ) {
+			$payload  = json_decode( (string) $row->payload_json, true );
+			$payload  = is_array( $payload ) ? $payload : array();
+			$strategy = isset( $payload['strategy'] ) ? (string) $payload['strategy'] : ( isset( $payload['queue_job_type'] ) ? (string) $payload['queue_job_type'] : '' );
+			if ( AIPS_Autolink_Run_Service::JOB_TYPE !== $strategy ) {
+				continue;
+			}
+
+			$job_id = (string) $row->job_id;
+			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+
+			$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? array_values( $payload['items'] ) : array();
+			$is_current = isset( $current['job_id'], $current['status'] )
+				&& $current['job_id'] === $job_id
+				&& in_array( $current['status'], array( 'pending', 'running', 'processing', 'paused' ), true );
+			$processed  = $is_current ? min( count( $items ), max( 0, (int) ( $current['processed'] ?? 0 ) ) ) : 0;
+
+			$fields = array(
+				'job_type'      => AIPS_Autolink_Run_Service::JOB_TYPE,
+				'group_name'    => AIPS_Job_Registry::GROUP_INDEXER,
+				'status'        => $is_current ? AIPS_Job_Record::STATUS_PAUSED : AIPS_Job_Record::STATUS_CANCELLED,
+				'total'         => count( $items ),
+				'processed'     => $processed,
+				'failed'        => 0,
+				'cursor_id'     => $processed,
+				'payload_json'  => wp_json_encode(
+					array(
+						'items' => $items,
+						'scope' => isset( $payload['scope'] ) ? (string) $payload['scope'] : AIPS_Autolink_Run_Service::SCOPE_ORPHANS,
+					)
+				),
+				'error_message' => null,
+				'attempts'      => 0,
+				'max_retries'   => 0,
+				'finished_at'   => $is_current ? 0 : $now,
+				'updated_at'    => $now,
+			);
+
+			if ( false === $wpdb->update( $jobs_table, $fields, array( 'job_id' => $job_id ) ) ) {
+				$this->logger->log( sprintf( 'migrate_to_3_8_2: failed to repair auto-link run %s', $job_id ), 'error' );
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private function schedule_migrated_job( string $job_id ): void {
+		if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
+			return;
+		}
+
+		if ( ! wp_next_scheduled( 'aips_job_tick', array( $job_id ) ) ) {
+			wp_schedule_single_event( time(), 'aips_job_tick', array( $job_id ) );
+		}
+	}
+
+	/**
+	 * Migration for version 3.7.22.
+	 *
+	 * Index consolidation that already shipped on main. Author featured-image
+	 * columns and the post-image tables are 3.7.24, above the 3.7.23 slug
+	 * migration, so a site stamped 3.7.22 or 3.7.23 still receives them. A
+	 * site already stamped 3.7.21 still runs this gate.
+	 *
+	 * Three storage/efficiency fixes surfaced by a production DB audit:
+	 *   1. Consolidates redundant single-column indexes that are left-prefixes of
+	 *      existing composites on aips_history and aips_author_topics, and adds
+	 *      author_id_status_score so the per-author topic claim no longer
+	 *      filesorts on score.
+	 *   2. Strips the cached candidate embedding vector out of every
+	 *      aips_author_topics.metadata payload — a ~50 KB-per-row float array that
+	 *      the duplicate/auto-approval pipeline no longer persists (the vector is
+	 *      transient and also lives canonically in aips_embeddings).
+	 *   3. Deletes aips_history_log rows whose parent aips_history row is gone.
+	 *   4. Clears the aips_embeddings cache group out of aips_cache (~42 MB of
+	 *      decoded float arrays that duplicate the compact binary vectors in
+	 *      aips_embeddings; the plugin no longer persists them).
+	 *
+	 * Every step is guarded (covering-index presence / SHOW INDEX / SHOW TABLES)
+	 * so it is a safe, idempotent no-op once applied and on fresh installs.
+	 *
+	 * The latin1 -> utf8mb4 table conversion the audit also surfaced is handled
+	 * separately: this site sets DB_CHARSET=latin1, so the latin1 AIPS columns
+	 * hold raw UTF-8 bytes and a plain CONVERT TO would double-encode them. That
+	 * conversion needs byte-level verification and a DB_CHARSET change, so it is
+	 * deliberately out of scope here.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_7_22() {
+		$this->consolidate_history_indexes();
+		$this->consolidate_author_topic_indexes();
+		$this->strip_author_topic_metadata_embeddings();
+		$this->cleanup_orphaned_history_log();
+		$this->cleanup_embeddings_cache();
+
+		return true;
+	}
+
+	/**
+	 * Drop the decoded-embedding rows from the aips_cache 'aips_embeddings' group.
+	 *
+	 * These cached ~30 KB float arrays duplicate the compact float32 blobs in
+	 * aips_embeddings (~5x larger) and are no longer written by the repository.
+	 * Deleting them reclaims the space immediately; anything still needed is
+	 * regenerated in-memory on demand. Guarded and safe to re-run.
+	 *
+	 * @return void
+	 */
+	private function cleanup_embeddings_cache() {
+		global $wpdb;
+		$cache = $wpdb->prefix . 'aips_cache';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $cache ) ) !== $cache ) {
+			return;
+		}
+
+		$deleted = $wpdb->query( $wpdb->prepare(
+			"DELETE FROM `{$cache}` WHERE cache_group = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			'aips_embeddings'
+		) );
+
+		if ( $deleted ) {
+			$this->logger->log( sprintf( 'Migration 3.7.22: Cleared %d decoded-embedding rows from the aips_cache embeddings group.', (int) $deleted ), 'info' );
+		}
+	}
+
+	/**
+	 * Drop the redundant single-/multi-column indexes on aips_history that are
+	 * left-prefixes of an existing composite.
+	 *
+	 * @return void
+	 */
+	private function consolidate_history_indexes() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return;
+		}
+
+		// Redundant index => the composite that makes it a left-prefix. Each is
+		// dropped only when its covering composite is present.
+		$redundant = array(
+			'status'      => 'status_created',
+			'template_id' => 'template_created',
+			'post_id'     => 'post_status',
+		);
+
+		foreach ( $redundant as $index_name => $covering_index ) {
+			$this->drop_redundant_index( $table, $index_name, $covering_index );
+		}
+	}
+
+	/**
+	 * Add the (author_id, status, score) covering index on aips_author_topics and
+	 * drop the now-redundant author_id / author_id_status / status indexes.
+	 *
+	 * The covering index lets the per-author topic claim filter and sort from one
+	 * index instead of filesorting on score. install_tables() also adds it from
+	 * the schema, but it is added here so the drops never depend on dbDelta.
+	 *
+	 * @return void
+	 */
+	private function consolidate_author_topic_indexes() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_author_topics';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return;
+		}
+
+		$has_new = $wpdb->get_row(
+			"SHOW INDEX FROM `{$table}` WHERE Key_name = 'author_id_status_score'" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+		);
+		if ( ! $has_new ) {
+			$wpdb->query( "ALTER TABLE `{$table}` ADD KEY author_id_status_score (author_id, status, score)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+		}
+
+		$this->drop_redundant_index( $table, 'author_id', 'author_id_status_score' );
+		$this->drop_redundant_index( $table, 'author_id_status', 'author_id_status_score' );
+		$this->drop_redundant_index( $table, 'status', 'status_score_reviewed' );
+	}
+
+	/**
+	 * Drop an index, but only once the covering index that replaces it exists.
+	 *
+	 * @param string $table          Full table name.
+	 * @param string $index_name     Index to drop.
+	 * @param string $covering_index Index that must be present first.
+	 * @return void
+	 */
+	private function drop_redundant_index( $table, $index_name, $covering_index ) {
+		global $wpdb;
+
+		$covering = $wpdb->get_row( $wpdb->prepare(
+			"SHOW INDEX FROM `{$table}` WHERE Key_name = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$covering_index
+		) );
+		if ( ! $covering ) {
+			return;
+		}
+
+		$exists = $wpdb->get_row( $wpdb->prepare(
+			"SHOW INDEX FROM `{$table}` WHERE Key_name = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$index_name
+		) );
+		if ( $exists ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+		}
+	}
+
+	/**
+	 * Remove the cached `embedding` vector from existing aips_author_topics
+	 * metadata payloads.
+	 *
+	 * The duplicate/auto-approval pipeline used to persist the full candidate
+	 * embedding (a ~1,536-float array, ~50 KB of JSON) in each topic's metadata.
+	 * It is transient — only reused within the generating request — and the
+	 * canonical vector lives in aips_embeddings, so it is stripped here to reclaim
+	 * the space. Only the `embedding` key is removed; every other metadata field
+	 * (scores, duplicate flags, approval notes) is preserved. Processed in indexed
+	 * id batches and safe to re-run (rows without the key are skipped).
+	 *
+	 * @return void
+	 */
+	private function strip_author_topic_metadata_embeddings() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_author_topics';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return;
+		}
+
+		$batch_size = 200;
+		$last_id    = 0;
+		$updated    = 0;
+
+		do {
+			$rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT id, metadata FROM `{$table}`
+				WHERE id > %d AND metadata LIKE %s
+				ORDER BY id LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$last_id,
+				'%"embedding"%',
+				$batch_size
+			) );
+
+			foreach ( $rows as $row ) {
+				$last_id = (int) $row->id;
+
+				$meta = json_decode( (string) $row->metadata, true );
+				if ( ! is_array( $meta ) || ! array_key_exists( 'embedding', $meta ) ) {
+					continue;
+				}
+
+				unset( $meta['embedding'] );
+
+				$wpdb->update(
+					$table,
+					array( 'metadata' => wp_json_encode( $meta ) ),
+					array( 'id' => (int) $row->id ),
+					array( '%s' ),
+					array( '%d' )
+				);
+				++$updated;
+			}
+		} while ( ! empty( $rows ) );
+
+		if ( $updated ) {
+			$this->logger->log( sprintf( 'Migration 3.7.22: Stripped cached embeddings from %d aips_author_topics metadata rows.', $updated ), 'info' );
+		}
+	}
+
+	/**
+	 * Delete aips_history_log rows whose parent aips_history row no longer exists.
+	 *
+	 * @return void
+	 */
+	private function cleanup_orphaned_history_log() {
+		global $wpdb;
+		$log  = $wpdb->prefix . 'aips_history_log';
+		$hist = $wpdb->prefix . 'aips_history';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $log ) ) !== $log ) {
+			return;
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $hist ) ) !== $hist ) {
+			return;
+		}
+
+		$deleted = $wpdb->query(
+			"DELETE l FROM `{$log}` l
+			LEFT JOIN `{$hist}` h ON h.id = l.history_id
+			WHERE h.id IS NULL" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+		);
+
+		if ( $deleted ) {
+			$this->logger->log( sprintf( 'Migration 3.7.22: Deleted %d orphaned aips_history_log rows.', (int) $deleted ), 'info' );
+		}
+	}
+
 }
 

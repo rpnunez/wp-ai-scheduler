@@ -1,37 +1,21 @@
+---
+name: generation-changes
+description: Implement or modify AI post generation, component regeneration, prompt builders, generation contexts, retry resilience, and partial-generation recovery flows in wp-ai-scheduler.
+---
+
 # Generation Changes Skill
 
-Use this skill for post generation/regeneration workflows, prompts, and scheduling execution logic.
+Canonical cross-agent skill specification: [`.agents/skills/generation-changes/SKILL.md`](../../../.agents/skills/generation-changes/SKILL.md)
 
-## Scope
-- Generation context architecture, prompt builders, generation orchestration, and recovery flows.
+Use this skill for post generation, component regeneration, prompt builders, generation contexts, and scheduled generation execution logic in `wp-ai-scheduler`.
 
 ## Required workflow
-1. **Use context-based generation**
-   - Prefer `AIPS_Generation_Context` + factory (`AIPS_Generation_Context_Factory`).
-   - Avoid introducing new raw-template-only paths when context abstractions apply.
-2. **Prompt assembly discipline**
-   - Reuse shared/specialized builders (`AIPS_Prompt_Builder*`).
-   - Keep prompt composition isolated from transport/execution code.
-3. **Lifecycle observability**
-   - Record meaningful operations via `AIPS_History_Service` and generation logging.
-   - Use structured logs and correlation IDs where relevant.
-4. **Resilience and cron safety**
-   - Use `AIPS_Resilience_Service::retry_with_backoff()` for retryable operations.
-   - Ensure cron handlers remain idempotent for slice/batch retries.
-5. **Validation**
-   - Cover happy path + failure/retry + partial-generation recovery where affected.
 
-## Guardrails
-- Keep scheduling orchestration in services/schedulers.
-- Keep SQL in repositories.
-- Respect existing batch queue/job slicing patterns.
+Follow [`.agents/skills/generation-changes/SKILL.md`](../../../.agents/skills/generation-changes/SKILL.md):
 
-## Useful files
-- `ai-post-scheduler/includes/class-aips-generation-context-factory.php`
-- `ai-post-scheduler/includes/class-aips-generator.php`
-- `ai-post-scheduler/includes/class-aips-author-post-generator.php`
-- `ai-post-scheduler/includes/class-aips-resilience-service.php`
-- `ai-post-scheduler/includes/class-aips-partial-generation-state-reconciler.php`
+1. **Use contexts & prompt builders**: Route inputs through `AIPS_Generation_Context_Factory` (`AIPS_Generation_Context`, `AIPS_Template_Context`, `AIPS_Topic_Context`) and assemble prompts exclusively via `AIPS_Prompt_Builder*` classes.
+2. **Maintain observability & resilience**: Record lifecycle traces via `AIPS_History_Service`, `AIPS_Generation_Logger`, `AIPS_Logger`, and `AIPS_Correlation_Id`; wrap retryable AI calls with `AIPS_Resilience_Service::retry_with_backoff()`; handle missing Meow Apps AI Engine and partial-generation state cleanly.
+3. **Validate**: Run `php -l` and targeted PHPUnit tests covering happy, error/retry, and partial-recovery paths via `make test-session ARGS="..."` per `TESTING.md`.
 
 ## Useful agents
-- `.claude/agents/generation-pipeline-reviewer.md` — review pass after implementation
+- `.claude/agents/generation-pipeline-reviewer.md` — review pass across contexts, prompts, providers, entry points, and recovery

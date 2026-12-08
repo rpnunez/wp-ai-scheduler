@@ -282,6 +282,11 @@ $site_ctx = AIPS_Site_Context::get();
                     <option value="manual"><?php esc_html_e('Manual Review (Disabled)', 'ai-post-scheduler'); ?></option>
                 </select>
                 <p class="description"><?php esc_html_e('Configure how generated topics for this author are evaluated for approval or rejection.', 'ai-post-scheduler'); ?></p>
+                <p class="description" id="aips-auto-approval-effective-policy" style="display: none;">
+                    <strong><?php esc_html_e('Effective policy:', 'ai-post-scheduler'); ?></strong>
+                    <?php echo esc_html(AIPS_Author_Topic_Approval_Policy::describe_global()); ?>
+                    (<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings')); ?>"><?php esc_html_e('Settings > Authors', 'ai-post-scheduler'); ?></a>)
+                </p>
             </div>
 
             <div class="form-group" id="aips-auto-approval-score-group" style="display: none;">
@@ -291,13 +296,13 @@ $site_ctx = AIPS_Site_Context::get();
             </div>
 
             <div class="form-group" id="aips-auto-approval-similarity-group" style="display: none;">
-                <label for="topic_auto_approval_relevance_pct"><?php esc_html_e('Minimum Niche Relevance (%)', 'ai-post-scheduler'); ?></label>
-                <input type="number" id="topic_auto_approval_min_score_rel" name="topic_auto_approval_min_score" value="65" min="1" max="100">
+                <label for="topic_auto_approval_min_relevance"><?php esc_html_e('Minimum Niche Relevance (%)', 'ai-post-scheduler'); ?></label>
+                <input type="number" id="topic_auto_approval_min_relevance" name="topic_auto_approval_min_relevance" value="65" min="1" max="100">
                 <p class="description"><?php esc_html_e('Topic must have at least this semantic relevance percentage to this author persona, bio, and published articles (1–100%).', 'ai-post-scheduler'); ?></p>
 
                 <label for="topic_auto_approval_max_similarity" style="margin-top: 12px; display: block;"><?php esc_html_e('Maximum Duplicate Similarity Threshold', 'ai-post-scheduler'); ?></label>
-                <input type="number" id="topic_auto_approval_max_similarity" name="topic_auto_approval_max_similarity" value="0.80" min="0.10" max="0.99" step="0.01">
-                <p class="description"><?php esc_html_e('Topic duplicate similarity against existing published articles and topics must remain below this threshold (e.g. 0.80 = 80%). Topics meeting or exceeding this are auto-rejected.', 'ai-post-scheduler'); ?></p>
+                <input type="number" id="topic_auto_approval_max_similarity" name="topic_auto_approval_max_similarity" value="0.85" min="0.50" max="0.99" step="0.01">
+                <p class="description"><?php esc_html_e('Topic duplicate similarity against existing published articles and topics must remain below this threshold (e.g. 0.85 = 85%). Topics meeting or exceeding this are auto-rejected.', 'ai-post-scheduler'); ?></p>
             </div>
 
             <div class="form-group" id="aips-auto-approval-fallback-group" style="display: none;">
@@ -340,7 +345,7 @@ $site_ctx = AIPS_Site_Context::get();
                     <input type="checkbox" id="author_include_sources" name="include_sources" value="1">
                     <?php esc_html_e('Include Sources?', 'ai-post-scheduler'); ?>
                 </label>
-                <p class="description"><?php esc_html_e('When enabled, active sources from the selected Source Groups will be injected into the topic generation prompt for this author.', 'ai-post-scheduler'); ?></p>
+                <p class="description"><?php esc_html_e('When enabled, active sources from the selected Source Groups will be injected into the topic generation prompt for this author. Select at least one group. Only successful snapshots matching each source URL are eligible. References do not guarantee that the AI will use or cite them.', 'ai-post-scheduler'); ?></p>
             </div>
 
             <div id="author-source-groups-selector" style="display:none;">
@@ -379,7 +384,7 @@ $site_ctx = AIPS_Site_Context::get();
                         sprintf(
                             /* translators: %s: link to Affiliate Links page */
                             __( 'When enabled, affiliate link mappings matching post tags will be injected into posts generated for this author. Manage mappings on the %s page.', 'ai-post-scheduler' ),
-                            '<a href="' . esc_url( admin_url( 'admin.php?page=aips-affiliate-links' ) ) . '" target="_blank">' . esc_html__( 'Affiliate Links', 'ai-post-scheduler' ) . '</a>'
+                            '<a href="' . esc_url( AIPS_Admin_Menu_Helper::get_page_url( 'affiliate_links' ) ) . '" target="_blank">' . esc_html__( 'Affiliate Links', 'ai-post-scheduler' ) . '</a>'
                         ),
                         array(
                             'a' => array(
@@ -390,6 +395,78 @@ $site_ctx = AIPS_Site_Context::get();
                     );
                     ?>
                 </p>
+            </div>
+
+            <?php
+            $aips_affiliate_repo = AIPS_Container::get_instance()->make( AIPS_Affiliate_Links_Repository::class );
+            $aips_affiliate_offers = $aips_affiliate_repo->get_all( false );
+            ?>
+            <div class="form-group" id="author_affiliate_link_override_row" style="margin-top: 10px;">
+                <label for="author_affiliate_link_override_id"><strong><?php esc_html_e('Pinned Affiliate Offer (Optional):', 'ai-post-scheduler'); ?></strong></label>
+                <select id="author_affiliate_link_override_id" name="affiliate_link_override_id" class="aips-form-select" style="max-width: 100%;">
+                    <option value=""><?php esc_html_e('— None (Auto-match via tags/keywords/categories) —', 'ai-post-scheduler'); ?></option>
+                    <?php foreach ($aips_affiliate_offers as $offer): ?>
+                        <option value="<?php echo esc_attr($offer->id); ?>">
+                            <?php echo esc_html((!empty($offer->label) ? $offer->label : $offer->tag) . ' (' . $offer->affiliate_url . ')'); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <p class="description"><?php esc_html_e('Pin a specific offer to always be prioritized for posts generated for this author persona.', 'ai-post-scheduler'); ?></p>
+            </div>
+
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="author_generate_slug" name="generate_slug" value="1">
+                    <?php esc_html_e('Generate Post Slug?', 'ai-post-scheduler'); ?>
+                </label>
+                <p class="description"><?php esc_html_e('When enabled, an SEO-friendly URL slug will be generated for posts written by this author.', 'ai-post-scheduler'); ?></p>
+            </div>
+
+            <div class="form-group" id="author-slug-prompt-group" style="display: none;">
+                <label for="author_slug_prompt"><?php esc_html_e('Slug Prompt', 'ai-post-scheduler'); ?></label>
+                <textarea id="author_slug_prompt" name="slug_prompt" rows="3" placeholder="<?php esc_attr_e('Leave empty for standard SEO-optimized slug', 'ai-post-scheduler'); ?>"></textarea>
+                <p class="description"><?php esc_html_e('Optional custom instructions for post slug generation.', 'ai-post-scheduler'); ?></p>
+            </div>
+
+            <!-- Images Configuration Section (Featured Image & Post Content Images) -->
+            <div class="aips-form-section" style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--aips-gray-200);">
+                <h4><?php esc_html_e('Featured Image Options', 'ai-post-scheduler'); ?></h4>
+                <div class="form-group">
+                    <label class="aips-checkbox-label">
+                        <input type="checkbox" id="author_generate_featured_image" name="generate_featured_image" value="1">
+                        <?php esc_html_e('Generate Featured Image?', 'ai-post-scheduler'); ?>
+                    </label>
+                    <p class="description"><?php esc_html_e('If checked, a featured image will be attached to posts generated for this author.', 'ai-post-scheduler'); ?></p>
+                </div>
+
+                <div class="aips-featured-image-settings aips-author-featured-image-settings" style="display: none;">
+                    <?php
+                    $image_field_name_prefix = 'featured_image';
+                    $image_field_id_prefix   = 'author_featured_image';
+                    $image_values            = array();
+                    $is_post_image           = false;
+                    include AIPS_PLUGIN_DIR . 'templates/admin/partials/image-settings-field.php';
+                    ?>
+                </div>
+
+                <div class="aips-post-images-section-container">
+                    <div class="aips-post-images-header-row">
+                        <div>
+                            <h4 style="margin: 0;"><?php esc_html_e('Post Content Images', 'ai-post-scheduler'); ?></h4>
+                            <p class="description"><?php esc_html_e('Configure images to be generated and distributed throughout your post content for this author.', 'ai-post-scheduler'); ?></p>
+                        </div>
+                        <button type="button" class="aips-btn aips-btn-secondary aips-btn-sm aips-add-post-image-btn" id="aips-author-add-post-image-btn" data-container="#aips-author-post-images-list" data-prefix="author_post_images" data-max-limit="<?php echo esc_attr(AIPS_Config::get_instance()->get_max_post_images_limit()); ?>">
+                            <span class="dashicons dashicons-plus-alt2" style="vertical-align: text-top;"></span>
+                            <?php esc_html_e('Add Post Image', 'ai-post-scheduler'); ?>
+                        </button>
+                    </div>
+                    <div class="aips-post-images-list" id="aips-author-post-images-list" data-context="author">
+                        <div class="aips-post-images-empty-state">
+                            <span class="dashicons dashicons-format-image" style="font-size: 32px; width: 32px; height: 32px; color: var(--aips-gray-400); margin-bottom: 8px;"></span>
+                            <p><?php esc_html_e('No post content images configured. Click "Add Post Image" to generate images within article sections.', 'ai-post-scheduler'); ?></p>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="aips-modal-footer">
@@ -707,4 +784,5 @@ $site_ctx = AIPS_Site_Context::get();
 <span class="aips-suggestion-meta-row"><strong>{{label}}:</strong> {{value}}</span>
 </script>
 
+	<?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/post-image-card-template.php'; ?>
 	<?php include AIPS_PLUGIN_DIR . 'templates/partials/ai-assistance.php'; ?>

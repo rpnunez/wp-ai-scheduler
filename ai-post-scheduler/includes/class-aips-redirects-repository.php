@@ -41,12 +41,19 @@ class AIPS_Redirects_Repository {
 	 * @return bool
 	 */
 	public function table_exists(): bool {
-		static $exists = null;
-		if ($exists === null) {
-			$found  = $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->table));
-			$exists = ($found === $this->table);
+		// Keyed by table name (the static is shared by every instance) and only a
+		// positive result is memoized, so a table created later in this request
+		// by a migration is still picked up.
+		static $known = array();
+		if (!empty($known[$this->table])) {
+			return true;
 		}
-		return (bool) $exists;
+		$found = $this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $this->table));
+		if ($found === $this->table) {
+			$known[$this->table] = true;
+			return true;
+		}
+		return false;
 	}
 
 	/**
@@ -92,6 +99,54 @@ class AIPS_Redirects_Repository {
 	 */
 	public function delete(int $id): bool {
 		return $this->table_exists() && (bool) $this->wpdb->delete($this->table, array('id' => $id), array('%d'));
+	}
+
+	/**
+	 * Deactivate redirect rules pointing to a specific post ID.
+	 *
+	 * Sets target_post_id to 0 and enabled to 0 to prevent 404 redirection loops.
+	 *
+	 * @param int $post_id Target post ID.
+	 * @return int Number of affected rows.
+	 */
+	public function disable_target_post(int $post_id): int {
+		if (!$this->table_exists() || $post_id <= 0) {
+			return 0;
+		}
+
+		$result = $this->wpdb->update(
+			$this->table,
+			array(
+				'enabled'        => 0,
+				'target_post_id' => 0,
+				'updated_at'     => AIPS_DateTime::now()->timestamp(),
+			),
+			array('target_post_id' => $post_id),
+			array('%d', '%d', '%d'),
+			array('%d')
+		);
+
+		return false === $result ? 0 : (int) $result;
+	}
+
+	/**
+	 * Delete redirect rules that originated from a specific post (e.g. consolidation).
+	 *
+	 * @param int $post_id Origin post ID.
+	 * @return int Number of deleted rows.
+	 */
+	public function delete_by_origin_ref(int $post_id): int {
+		if (!$this->table_exists() || $post_id <= 0) {
+			return 0;
+		}
+
+		$result = $this->wpdb->delete(
+			$this->table,
+			array('origin_ref' => $post_id),
+			array('%d')
+		);
+
+		return false === $result ? 0 : (int) $result;
 	}
 
 	/**

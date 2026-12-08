@@ -37,6 +37,7 @@ The generation pipeline produces WordPress posts using AI. It supports both temp
 - Featured image generation via AI (DALL-E / Meow AI Engine) or Unsplash
 - Template variable processing (see [Content Management](#2-content-management))
 - Retry logic with exponential backoff and circuit breaker for API failures
+- Configurable hourly, daily, weekly, and 30-day post generation ceilings, with atomic in-flight reservations to protect overlapping scheduled runs
 
 ### Context Architecture
 Generation is abstracted through a context interface, making the pipeline provider-agnostic:
@@ -227,7 +228,7 @@ Extracted from `AIPS_AI_Service` to separate reliability concerns:
 - Rate limiter (request-per-minute cap)
 - Retry logic with exponential backoff
 
-### AI Assistance — Component Editing (`AIPS_AI_Edit_Controller`, `AIPS_Component_Regeneration_Service`)
+### AI Edit — Component Editing (`AIPS_AI_Edit_Controller`, `AIPS_Component_Regeneration_Service`)
 Post-generation editing via AI:
 
 - Regenerate individual post components: title, content, excerpt, or featured image

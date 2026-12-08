@@ -8,7 +8,9 @@
 /* Controls and fields hidden by script must stay hidden despite button display rules. */
 .aips-bg-controls [hidden],
 .aips-bg-item [hidden],
-.aips-bg-table [hidden] {
+.aips-bg-table [hidden],
+.aips-jobs-panel [hidden],
+#aips-job-detail-modal [hidden] {
 	display: none !important;
 }
 
@@ -28,12 +30,12 @@
 }
 
 .aips-stat-card.aips-bg-active {
-	border-color: #2271b1;
+	border-color: var(--aips-primary);
 	animation: aips-bg-pulse 2s ease-out infinite;
 }
 
 .aips-stat-card.aips-bg-paused {
-	border-color: #dba617;
+	border-color: var(--aips-warning);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -60,7 +62,7 @@
 	gap: 6px;
 	margin: 0 0 8px;
 	font-size: 12px;
-	color: #50575e;
+	color: var(--aips-gray-600);
 }
 
 .aips-bg-controls .aips-bg-buttons {
@@ -73,15 +75,15 @@
 	display: inline-block;
 	padding: 1px 8px;
 	border-radius: 10px;
-	background: #f0f0f1;
-	color: #50575e;
+	background: var(--aips-gray-50);
+	color: var(--aips-gray-600);
 	font-size: 11px;
 	font-weight: 600;
 }
 
 [data-aips-bg-status="running"] .aips-bg-chip {
 	background: #e5f1fa;
-	color: #135e96;
+	color: var(--aips-primary-hover);
 }
 
 [data-aips-bg-status="waiting_quota"] .aips-bg-chip,
@@ -94,26 +96,30 @@
 /* -------------------------------------------------------
    Diagnostics tab
 ------------------------------------------------------- */
-.aips-bg-table .aips-bg-progress {
+.aips-bg-table .aips-bg-progress,
+.aips-jobs-table .aips-bg-progress {
 	min-width: 160px;
 }
 
-.aips-bg-table .aips-bg-progress-bar {
+.aips-bg-table .aips-bg-progress-bar,
+.aips-jobs-table .aips-bg-progress-bar {
 	height: 6px;
 	border-radius: 3px;
-	background: #dcdcde;
+	background: var(--aips-gray-100);
 	overflow: hidden;
 	margin-top: 4px;
 }
 
-.aips-bg-table .aips-bg-progress-bar > span {
+.aips-bg-table .aips-bg-progress-bar > span,
+.aips-jobs-table .aips-bg-progress-bar > span {
 	display: block;
 	height: 100%;
-	background: #2271b1;
+	background: var(--aips-primary);
 	transition: width 0.4s ease;
 }
 
-.aips-bg-table tr.aips-bg-active .aips-bg-progress-bar > span {
+.aips-bg-table tr.aips-bg-active .aips-bg-progress-bar > span,
+.aips-jobs-table tr.aips-bg-active .aips-bg-progress-bar > span {
 	background-image: linear-gradient(45deg, rgba(255, 255, 255, 0.25) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, 0.25) 50%, rgba(255, 255, 255, 0.25) 75%, transparent 75%);
 	background-size: 16px 16px;
 }
@@ -122,13 +128,382 @@
 	display: block;
 	margin-top: 2px;
 	font-size: 12px;
-	color: #646970;
+	color: var(--aips-gray-500);
 }
 
-.aips-bg-table .aips-bg-actions {
+.aips-bg-table .aips-bg-actions,
+.aips-jobs-table .aips-bg-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+}
+
+/* Stack process details and recent runs within the phone viewport. */
+@media screen and (max-width: 782px) {
+	.aips-background-processes-page .aips-table,
+	.aips-background-processes-page .aips-table tbody,
+	.aips-background-processes-page .aips-table tbody tr,
+	.aips-background-processes-page .aips-table tbody td {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+	}
+
+	/* Keep column headings available to assistive technology. */
+	.aips-background-processes-page .aips-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.aips-background-processes-page .aips-table tbody tr {
+		padding: 12px 0;
+		border-bottom: 1px solid var(--aips-gray-200);
+	}
+
+	.aips-background-processes-page .aips-table tbody td {
+		padding: 8px 16px;
+		border-bottom: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	.aips-background-processes-page .aips-table tbody td::before {
+		content: attr(data-label);
+		display: block;
+		margin-bottom: 4px;
+		font-weight: 600;
+		color: var(--aips-gray-600);
+	}
+
+	/* Full-width message rows (Loading…, no jobs) have no column label. */
+	.aips-background-processes-page .aips-table tbody tr.aips-jobs-empty td::before {
+		display: none;
+	}
+
+	.aips-background-processes-page .aips-bg-actions .aips-btn {
+		min-height: 44px;
+		max-width: 100%;
+		white-space: normal;
+	}
+}
+
+/* -------------------------------------------------------
+   Jobs panel (Diagnostics → Background Processes)
+------------------------------------------------------- */
+.aips-bg-table .aips-jobs-view-link {
+	display: inline-block;
+	margin-top: 4px;
+	font-size: 12px;
+}
+
+.aips-jobs-heading h2 {
+	margin: 0;
+}
+
+.aips-jobs-subtitle {
+	margin: 2px 0 0;
+	font-size: 12px;
+	color: var(--aips-gray-500);
+}
+
+.aips-jobs-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px 16px;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--aips-gray-100);
+}
+
+.aips-jobs-pills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.aips-jobs-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px;
+	border: 1px solid var(--aips-gray-200);
+	border-radius: var(--aips-radius-full);
+	background: #fff;
+	color: var(--aips-gray-700);
+	font-size: 12px;
+	line-height: 1.6;
+	cursor: pointer;
+}
+
+.aips-jobs-pill:hover,
+.aips-jobs-pill:focus-visible {
+	border-color: var(--aips-primary);
+	color: var(--aips-primary-hover);
+}
+
+.aips-jobs-pill.is-active {
+	border-color: var(--aips-primary);
+	background: var(--aips-primary);
+	color: #fff;
+}
+
+.aips-jobs-pill-count {
+	min-width: 1.5em;
+	padding: 0 5px;
+	border-radius: var(--aips-radius-full);
+	background: var(--aips-gray-50);
+	color: var(--aips-gray-600);
+	font-size: 11px;
+	font-weight: 600;
+	text-align: center;
+}
+
+.aips-jobs-pill-count:empty {
+	display: none;
+}
+
+.aips-jobs-pill.is-active .aips-jobs-pill-count {
+	background: rgba(255, 255, 255, 0.25);
+	color: #fff;
+}
+
+.aips-jobs-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.aips-jobs-filters select,
+.aips-jobs-search {
+	min-height: 30px;
+	font-size: 13px;
+}
+
+.aips-jobs-search {
+	min-width: 200px;
+}
+
+.aips-jobs-process-filter {
+	display: flex;
+	flex-basis: 100%;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	color: var(--aips-gray-700);
+}
+
+.aips-jobs-panel.is-loading .aips-jobs-table tbody {
+	opacity: 0.55;
+	transition: opacity 0.15s ease;
+}
+
+/* The Diagnostics rail leaves little width: scroll the table instead of clipping it. */
+.aips-jobs-panel .aips-panel-body {
+	overflow-x: auto;
+}
+
+.aips-jobs-table td {
+	vertical-align: top;
+}
+
+.aips-jobs-table .aips-jobs-col-job {
+	min-width: 150px;
+}
+
+.aips-jobs-table .aips-bg-progress {
+	min-width: 130px;
+}
+
+/* Stack row actions so the column stays narrow next to the Diagnostics rail. */
+.aips-jobs-table .aips-bg-actions {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+}
+
+.aips-jobs-sub {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	color: var(--aips-gray-500);
+}
+
+.aips-jobs-error {
+	max-width: 260px;
+	overflow: hidden;
+	color: var(--aips-error-dark, #8a2424);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.aips-jobs-failed {
+	color: var(--aips-error-dark, #8a2424);
+}
+
+.aips-jobs-id {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	margin-top: 2px;
+}
+
+.aips-jobs-id code {
+	font-family: var(--aips-font-mono, monospace);
+	font-size: 11px;
+}
+
+.aips-jobs-icon-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--aips-radius-sm);
+	background: transparent;
+	color: var(--aips-gray-500);
+	cursor: pointer;
+}
+
+.aips-jobs-icon-btn:hover,
+.aips-jobs-icon-btn:focus-visible {
+	background: var(--aips-gray-50);
+	color: var(--aips-primary-hover);
+}
+
+.aips-jobs-icon-btn .dashicons {
+	width: 16px;
+	height: 16px;
+	font-size: 16px;
+}
+
+.aips-jobs-times {
+	min-width: 150px;
+	font-size: 12px;
+}
+
+.aips-jobs-table tr[data-aips-job-status="running"] .aips-jobs-chip,
+.aips-jobs-table tr[data-aips-job-status="pending"] .aips-jobs-chip {
+	background: #e5f1fa;
+	color: var(--aips-primary-hover);
+}
+
+.aips-jobs-table tr[data-aips-job-status="paused"] .aips-jobs-chip {
+	background: #fcf3d7;
+	color: #7a5b00;
+}
+
+.aips-jobs-table tr[data-aips-job-status="failed"] .aips-jobs-chip {
+	background: var(--aips-error-bg, #fcf0f1);
+	color: var(--aips-error-dark, #8a2424);
+}
+
+.aips-jobs-table tr[data-aips-job-status="completed"] .aips-jobs-chip {
+	background: #edfaef;
+	color: #1e6b2e;
+}
+
+.aips-jobs-readonly {
+	align-self: center;
+	font-size: 12px;
+	color: var(--aips-gray-500);
+	cursor: help;
+}
+
+.aips-jobs-empty td {
+	padding: 16px;
+	color: var(--aips-gray-500);
+	text-align: center;
+}
+
+.aips-jobs-pagination {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 10px 16px;
+	border-top: 1px solid var(--aips-gray-100);
+	font-size: 12px;
+	color: var(--aips-gray-600);
+}
+
+.aips-jobs-pager {
+	display: flex;
+	gap: 6px;
+	margin-left: auto;
+}
+
+.aips-jobs-detail-grid {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 6px 16px;
+	margin: 0 0 16px;
+	font-size: 13px;
+}
+
+.aips-jobs-detail-grid dt {
+	font-weight: 600;
+	color: var(--aips-gray-700);
+}
+
+.aips-jobs-detail-grid dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.aips-jobs-detail-section h3 {
+	margin: 16px 0 6px;
+	font-size: 13px;
+}
+
+.aips-jobs-readonly-note {
+	padding: 8px 12px;
+	border-radius: var(--aips-radius-md);
+	background: var(--aips-gray-50);
+	font-size: 13px;
+}
+
+.aips-jobs-pre {
+	max-height: 280px;
+	margin: 0;
+	padding: 10px 12px;
+	overflow: auto;
+	border: 1px solid var(--aips-gray-100);
+	border-radius: var(--aips-radius-md);
+	background: var(--aips-gray-50);
+	font-family: var(--aips-font-mono, monospace);
+	font-size: 12px;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+@media screen and (max-width: 782px) {
+	.aips-jobs-toolbar,
+	.aips-jobs-filters {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.aips-jobs-search {
+		min-width: 0;
+	}
+
+	.aips-jobs-detail-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.aips-jobs-detail-grid dt {
+		margin-top: 6px;
+	}
 }
 
 /* -------------------------------------------------------
@@ -149,7 +524,7 @@
 	height: 8px;
 	margin-left: 6px;
 	border-radius: 50%;
-	background: #00a32a;
+	background: var(--aips-success);
 	vertical-align: middle;
 }
 
@@ -189,7 +564,7 @@
 	letter-spacing: 0.05em;
 	text-transform: uppercase;
 	font-weight: 600;
-	color: #f0f0f1;
+	color: var(--aips-gray-50);
 }
 
 /* Compact row: [play/pause] label ........ 14 / 578 · Paused, thin progress bar underneath. */
@@ -213,7 +588,7 @@
 	white-space: nowrap;
 	font-size: 12px;
 	line-height: 1.4;
-	color: #f0f0f1;
+	color: var(--aips-gray-50);
 }
 
 #wpadminbar .aips-bg-item-status,
@@ -221,7 +596,7 @@
 #wpadminbar .aips-bg-none {
 	font-size: 12px;
 	line-height: 1.4;
-	color: #a7aaad;
+	color: var(--aips-gray-300);
 }
 
 #wpadminbar .aips-bg-item-meta {
@@ -262,7 +637,7 @@
 #wpadminbar .aips-bg-toggle:hover,
 #wpadminbar .aips-bg-toggle:focus {
 	background: rgba(255, 255, 255, 0.18);
-	color: #fff;
+	color: var(--aips-white);
 }
 
 #wpadminbar .aips-bg-toggle .dashicons {
@@ -307,16 +682,16 @@
 	max-width: 360px;
 	padding: 10px 14px;
 	border-radius: 4px;
-	background: #1d2327;
-	color: #fff;
+	background: var(--aips-gray-900);
+	color: var(--aips-white);
 	font-size: 13px;
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 .aips-bg-toast-error {
-	background: #d63638;
+	background: var(--aips-error);
 }
 
 .aips-bg-toast-success {
-	background: #00a32a;
+	background: var(--aips-success);
 }

@@ -52,13 +52,11 @@ class AIPS_Admin_Assets {
 	private const PAGE_SOURCES = 'aips-sources';
 	private const PAGE_SOURCE_DATA = 'aips-source-data';
 	private const PAGE_SETTINGS = 'aips-settings';
-	private const PAGE_TELEMETRY = 'aips-telemetry';
 	private const PAGE_INTERNAL_LINKS = 'aips-internal-links';
 	private const PAGE_CONTENT_INTELLIGENCE = 'aips-content-intelligence';
 	private const PAGE_POST_CLUSTERS = 'aips-post-clusters';
 	private const PAGE_CANNIBALIZATION = 'aips-cannibalization';
 	private const PAGE_CONTENT_INDEXER = 'aips-content-indexer';
-	private const PAGE_CACHE_MONITOR  = 'aips-cache-monitor';
 	private const PAGE_STRESS_TEST    = 'aips-stress-test';
 
     /**
@@ -134,6 +132,9 @@ class AIPS_Admin_Assets {
         if (!$this->is_plugin_admin_page($hook, $page)) {
             if ($this->is_native_post_admin_page($hook)) {
                 $this->enqueue_history_modal_opener_assets();
+                if ('edit.php' === $hook) {
+                    $this->enqueue_ai_edit_assets();
+                }
             }
 			return;
 		}
@@ -145,6 +146,7 @@ class AIPS_Admin_Assets {
 		}
 
         if (self::PAGE_AUTHORS === $page || self::PAGE_AUTHOR_TOPICS === $page || $this->hook_contains($hook, self::PAGE_AUTHORS) || $this->hook_contains($hook, self::PAGE_AUTHOR_TOPICS) || $this->is_automations_tab($page, 'authors') || $this->is_automations_tab($page, AIPS_Automations_Controller::TAB_AUTHOR_TOPICS)) {
+			wp_enqueue_media();
 			$this->enqueue_authors_assets($hook);
 		}
 
@@ -153,6 +155,7 @@ class AIPS_Admin_Assets {
             || $this->hook_contains($hook, self::PAGE_STUDIO)
             || in_array($page, array(self::PAGE_TEMPLATES, self::PAGE_VOICES, self::PAGE_STRUCTURES, self::PAGE_POST_SLICES), true)
         ) {
+			wp_enqueue_media();
 			$this->enqueue_templates_assets();
 			$this->enqueue_voices_assets();
 			$this->enqueue_structures_assets();
@@ -204,7 +207,7 @@ class AIPS_Admin_Assets {
 		}
 
 		if ($this->is_diagnostics_tab($page, 'background-processes')) {
-			AIPS_Background_Process_Assets::enqueue();
+			AIPS_Background_Process_Assets::enqueue_jobs();
 		}
 
 		if (self::PAGE_STATUS === $page || $this->hook_contains($hook, self::PAGE_STATUS) || $this->is_diagnostics_tab($page, 'status') || $this->is_diagnostics_tab($page, 'system-info') || $this->is_diagnostics_tab($page, 'health') || $this->is_diagnostics_tab($page, 'operations')) {
@@ -222,10 +225,6 @@ class AIPS_Admin_Assets {
 
         if (self::PAGE_SETTINGS === $page || $this->hook_contains($hook, self::PAGE_SETTINGS)) {
 			$this->enqueue_settings_assets();
-		}
-
-		if ((self::PAGE_TELEMETRY === $page || $this->hook_contains($hook, self::PAGE_TELEMETRY) || $this->is_diagnostics_tab($page, 'telemetry')) && AIPS_Config::get_instance()->get_option('aips_enable_telemetry')) {
-			$this->enqueue_telemetry_assets();
 		}
 
         if (self::PAGE_INTERNAL_LINKS === $page || $this->hook_contains($hook, self::PAGE_INTERNAL_LINKS) || $this->is_automations_tab($page, 'internal-links')) {
@@ -248,12 +247,16 @@ class AIPS_Admin_Assets {
 			$this->enqueue_consolidation_assets();
 		}
 
-        if (self::PAGE_CACHE_MONITOR === $page || $this->hook_contains($hook, self::PAGE_CACHE_MONITOR) || $this->is_diagnostics_tab($page, 'cache-monitor')) {
-			$this->enqueue_cache_monitor_assets();
-		}
-
 		if (self::PAGE_STRESS_TEST === $page || $this->hook_contains($hook, self::PAGE_STRESS_TEST) || $this->is_diagnostics_tab($page, 'stress-test')) {
 			$this->enqueue_stress_test_assets();
+		}
+
+		if ($this->is_diagnostics_tab($page, 'ai-errors')) {
+			$this->enqueue_ai_errors_tab_assets();
+		}
+
+		if ($this->is_diagnostics_tab($page, 'logs')) {
+			$this->enqueue_logs_tab_assets();
 		}
 
 	}
@@ -280,7 +283,8 @@ class AIPS_Admin_Assets {
 		);
 
 		wp_localize_script('aips-admin-stress-test', 'aipsStressTest', array(
-			'nonce' => wp_create_nonce(AIPS_Stress_Test_Controller::NONCE_ACTION),
+			'nonce'                    => wp_create_nonce(AIPS_Stress_Test_Controller::NONCE_ACTION),
+			'nonceCleanStressTestData' => wp_create_nonce('aips_status_clean_stress_test_data'),
 			'i18n'  => array(
 				'running'               => __('Running…', 'ai-post-scheduler'),
 				'notRun'                => __('Not run', 'ai-post-scheduler'),
@@ -314,7 +318,81 @@ class AIPS_Admin_Assets {
 				/* translators: %d: number of selected test cases */
 				'runSelectedCount'      => __('Run Selected (%d)', 'ai-post-scheduler'),
 				'selectAtLeastOne'      => __('Please select at least one test case to run.', 'ai-post-scheduler'),
+				'runDetails'            => __('Stress Test Run Details', 'ai-post-scheduler'),
+				'comparisonDiff'        => __('Stress Test Comparison & Diff', 'ai-post-scheduler'),
+				'selectTwoRunsToCompare'=> __('Please select exactly 2 runs to compare.', 'ai-post-scheduler'),
 			),
+		));
+	}
+
+	/**
+	 * Enqueue assets for the AI Errors diagnostics tab.
+	 *
+	 * @return void
+	 */
+	private function enqueue_ai_errors_tab_assets() {
+		$this->enqueue_history_modal_opener_script();
+
+		wp_enqueue_script(
+			'aips-admin-ai-errors',
+			AIPS_PLUGIN_URL . 'assets/js/admin-ai-errors.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script', 'aips-admin-history'),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script('aips-admin-ai-errors', 'aipsAiErrorsL10n', array(
+			'loading'             => __('Loading error logs…', 'ai-post-scheduler'),
+			'loadingDetails'      => __('Loading error details…', 'ai-post-scheduler'),
+			'noErrorsFound'       => __('No errors found matching the current filters.', 'ai-post-scheduler'),
+			'errorLoading'        => __('Failed to load error logs.', 'ai-post-scheduler'),
+			'errorLoadingDetails' => __('Failed to load error details.', 'ai-post-scheduler'),
+			'copied'              => __('Copied!', 'ai-post-scheduler'),
+			'copyDiagnostic'      => __('Copy Diagnostic Info', 'ai-post-scheduler'),
+			'copyPrompt'          => __('Copy Prompt', 'ai-post-scheduler'),
+			'runLabel'            => __('Run #%d', 'ai-post-scheduler'),
+			'viewDetails'         => __('View Details', 'ai-post-scheduler'),
+			'colDateTime'         => __('Date / Time', 'ai-post-scheduler'),
+			'colComponent'        => __('Component', 'ai-post-scheduler'),
+			'colError'            => __('Error Message', 'ai-post-scheduler'),
+			'colRun'              => __('Associated Run / Post', 'ai-post-scheduler'),
+			'colActions'          => __('Actions', 'ai-post-scheduler'),
+			'promptEmpty'         => __('No prompt recorded for this error.', 'ai-post-scheduler'),
+			'optionsEmpty'        => __('No request parameters recorded.', 'ai-post-scheduler'),
+			'copySupportReport'   => __('Copy Support Report', 'ai-post-scheduler'),
+			'pinging'             => __('Testing Connection…', 'ai-post-scheduler'),
+			'pingSuccess'         => __('Connection OK: %dms', 'ai-post-scheduler'),
+			'pingFailed'          => __('Connection Failed', 'ai-post-scheduler'),
+			'exportFailed'        => __('Failed to export error logs.', 'ai-post-scheduler'),
+			'nonce'               => wp_create_nonce('aips_ajax_nonce'),
+		));
+	}
+
+	/**
+	 * Enqueue assets for the Logs diagnostics tab.
+	 *
+	 * @return void
+	 */
+	private function enqueue_logs_tab_assets() {
+		wp_enqueue_script(
+			'aips-admin-logs',
+			AIPS_PLUGIN_URL . 'assets/js/admin-logs.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script('aips-admin-logs', 'aipsLogsL10n', array(
+			'ajaxUrl'             => admin_url('admin-ajax.php'),
+			'nonce'               => wp_create_nonce('aips_ajax_nonce'),
+			'loadingLogs'         => __('Loading log entries…', 'ai-post-scheduler'),
+			'noLogsFound'         => __('No log entries found.', 'ai-post-scheduler'),
+			'errorLoading'        => __('Failed to load log entries.', 'ai-post-scheduler'),
+			'confirmEmpty'        => __('Are you sure you want to empty this log file? All contents will be cleared.', 'ai-post-scheduler'),
+			'confirmDelete'       => __('Are you sure you want to permanently delete this log file? This cannot be undone.', 'ai-post-scheduler'),
+			'copiedToClipboard'   => __('Log copied to clipboard!', 'ai-post-scheduler'),
+			'copyFailed'          => __('Failed to copy to clipboard.', 'ai-post-scheduler'),
+			'activeFileIndicator' => __('(Active)', 'ai-post-scheduler'),
 		));
 	}
 
@@ -438,9 +516,16 @@ class AIPS_Admin_Assets {
         // Global Admin Styles and Scripts
 
         wp_enqueue_style(
+            'aips-design-tokens',
+            AIPS_PLUGIN_URL . 'assets/css/design-tokens.css',
+            array(),
+            AIPS_VERSION
+        );
+
+        wp_enqueue_style(
             'aips-admin-style',
             AIPS_PLUGIN_URL . 'assets/css/admin.css',
-            array(),
+            array('aips-design-tokens'),
             AIPS_VERSION
         );
 
@@ -453,9 +538,17 @@ class AIPS_Admin_Assets {
 		);
 
 		wp_enqueue_script(
+			'aips-templates-script',
+			AIPS_PLUGIN_URL . 'assets/js/templates.js',
+			array('jquery'),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_enqueue_script(
 			'aips-utilities-script',
 			AIPS_PLUGIN_URL . 'assets/js/utilities.js',
-			array('jquery', 'aips-datetime-script'),
+			array('jquery', 'aips-datetime-script', 'aips-templates-script'),
 			AIPS_VERSION,
 			true
 		);
@@ -472,14 +565,6 @@ class AIPS_Admin_Assets {
             'minutes'                  => __('%d minutes', 'ai-post-scheduler'),
             'minutesSeconds'           => __('%dm %ds', 'ai-post-scheduler'),
         ));
-
-        wp_enqueue_script(
-            'aips-templates-script',
-            AIPS_PLUGIN_URL . 'assets/js/templates.js',
-            array('jquery'),
-            AIPS_VERSION,
-            true
-        );
 
         wp_enqueue_script(
             'aips-admin-script',
@@ -520,6 +605,7 @@ class AIPS_Admin_Assets {
             'noneOption'          => __('None', 'ai-post-scheduler'),
             // Table filter persistence
             'persistTableFilters' => (bool) AIPS_Config::get_instance()->get_option('aips_persist_table_filters'),
+            'hasUnsplashAccessKey' => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
         ));
     }
 
@@ -531,9 +617,16 @@ class AIPS_Admin_Assets {
      */
     private function enqueue_history_modal_opener_assets() {
         wp_enqueue_style(
+            'aips-design-tokens',
+            AIPS_PLUGIN_URL . 'assets/css/design-tokens.css',
+            array(),
+            AIPS_VERSION
+        );
+
+        wp_enqueue_style(
             'aips-admin-style',
             AIPS_PLUGIN_URL . 'assets/css/admin.css',
-            array(),
+            array('aips-design-tokens'),
             AIPS_VERSION
         );
 
@@ -546,9 +639,17 @@ class AIPS_Admin_Assets {
         );
 
         wp_enqueue_script(
+            'aips-templates-script',
+            AIPS_PLUGIN_URL . 'assets/js/templates.js',
+            array('jquery'),
+            AIPS_VERSION,
+            true
+        );
+
+        wp_enqueue_script(
             'aips-utilities-script',
             AIPS_PLUGIN_URL . 'assets/js/utilities.js',
-            array('jquery', 'aips-datetime-script'),
+            array('jquery', 'aips-datetime-script', 'aips-templates-script'),
             AIPS_VERSION,
             true
         );
@@ -628,14 +729,115 @@ class AIPS_Admin_Assets {
                         <div id="aips-history-modal-actions" class="aips-history-modal-header-links"></div>
                     </div>
                     <div class="aips-history-modal-header-side">
-                        <div id="aips-history-modal-status"></div>
-                        <button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
+                        <div class="aips-history-modal-header-tools">
+                            <div id="aips-history-modal-status"></div>
+                            <button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
+                        </div>
                     </div>
                 </div>
                 <div class="aips-modal-body" id="aips-history-modal-content" style="white-space: normal;"></div>
             </div>
         </div>
         <?php
+    }
+
+    /**
+     * Enqueue AI Edit modal assets and register footer scaffold.
+     *
+     * @return void
+     */
+    public function enqueue_ai_edit_assets() {
+        wp_register_style('aips-design-tokens', AIPS_PLUGIN_URL . 'assets/css/design-tokens.css', array(), AIPS_VERSION);
+
+        wp_enqueue_style(
+            'aips-admin-ai-edit',
+            AIPS_PLUGIN_URL . 'assets/css/admin-ai-edit.css',
+            array('dashicons', 'aips-design-tokens'),
+            AIPS_VERSION
+        );
+
+        if (!wp_script_is('aips-utilities-script', 'registered')) {
+            $this->enqueue_history_modal_opener_assets();
+        }
+
+        if (!wp_script_is('aips-admin-script', 'registered')) {
+            wp_register_script(
+                'aips-admin-script',
+                AIPS_PLUGIN_URL . 'assets/js/admin.js',
+                array('jquery', 'aips-utilities-script'),
+                AIPS_VERSION,
+                true
+            );
+            wp_localize_script('aips-admin-script', 'aipsAjax', array(
+                'ajaxUrl' => admin_url('admin-ajax.php'),
+                'nonce'   => wp_create_nonce('aips_ajax_nonce'),
+            ));
+        }
+
+        wp_enqueue_script(
+            'aips-admin-ai-edit',
+            AIPS_PLUGIN_URL . 'assets/js/admin-ai-edit.js',
+            array('jquery', 'aips-utilities-script', 'aips-admin-script'),
+            AIPS_VERSION,
+            true
+        );
+
+        wp_localize_script('aips-admin-ai-edit', 'aipsAIEditL10n', array(
+            'ajaxUrl'              => admin_url('admin-ajax.php'),
+            'nonce'                => wp_create_nonce('aips_ajax_nonce'),
+            'regenerate'           => __('Re-generate', 'ai-post-scheduler'),
+            'regenerating'         => __('Regenerating...', 'ai-post-scheduler'),
+            'regenerateAll'        => __('Regenerate All', 'ai-post-scheduler'),
+            'regeneratingAll'      => __('Regenerating all components...', 'ai-post-scheduler'),
+            'regenerateAllSuccess' => __('Components regenerated successfully.', 'ai-post-scheduler'),
+            'regenerateAllError'   => __('Failed to regenerate all components.', 'ai-post-scheduler'),
+            'regenerateSuccess'    => __('Component regenerated successfully!', 'ai-post-scheduler'),
+            'regenerateError'      => __('Failed to regenerate component.', 'ai-post-scheduler'),
+            'save'                 => __('Save Changes', 'ai-post-scheduler'),
+            'saving'               => __('Saving...', 'ai-post-scheduler'),
+            'saveSuccess'          => __('Post updated successfully!', 'ai-post-scheduler'),
+            'saveError'            => __('Failed to update post.', 'ai-post-scheduler'),
+            'loadError'            => __('Failed to load post components.', 'ai-post-scheduler'),
+            'confirmClose'         => __('You have unsaved changes. Are you sure you want to close?', 'ai-post-scheduler'),
+            'noChanges'            => __('No changes to save.', 'ai-post-scheduler'),
+            'acceptAndReplace'     => __('Accept & Replace', 'ai-post-scheduler'),
+            'discard'              => __('Discard', 'ai-post-scheduler'),
+            'acceptAll'            => __('Accept All Regenerations', 'ai-post-scheduler'),
+            'currentVersion'       => __('Current Version', 'ai-post-scheduler'),
+            'regeneratedVersion'   => __('Regenerated Draft', 'ai-post-scheduler'),
+            'stagedForSave'        => __('Staged for Save', 'ai-post-scheduler'),
+            'regenerated'          => __('Regenerated', 'ai-post-scheduler'),
+            'modified'             => __('Modified', 'ai-post-scheduler'),
+            'revisionAiGenerated'  => __('AI Generated', 'ai-post-scheduler'),
+            'revisionManualEdit'   => __('Manual Edit', 'ai-post-scheduler'),
+            'revisionRestored'     => __('Restored Version', 'ai-post-scheduler'),
+            'revisionOriginal'     => __('Original Version', 'ai-post-scheduler'),
+            'revisionUnknown'      => __('Revision', 'ai-post-scheduler'),
+            'imageStatusCompleted' => __('Completed', 'ai-post-scheduler'),
+            'imageStatusFailed'    => __('Failed', 'ai-post-scheduler'),
+            'imageStatusPending'   => __('Pending', 'ai-post-scheduler'),
+            'noImage'              => __('No image', 'ai-post-scheduler'),
+        ));
+
+        static $scaffold_registered = false;
+        if (!$scaffold_registered) {
+            add_action('admin_footer', array($this, 'render_ai_edit_modal_scaffold'));
+            $scaffold_registered = true;
+        }
+    }
+
+    /**
+     * Render the AI Edit modal scaffold HTML in the admin footer.
+     *
+     * @return void
+     */
+    public function render_ai_edit_modal_scaffold() {
+        static $rendered = false;
+        if ($rendered) {
+            return;
+        }
+        $rendered = true;
+        include AIPS_PLUGIN_DIR . 'templates/partials/ai-edit-modal.php';
     }
 
     /**
@@ -879,33 +1081,61 @@ class AIPS_Admin_Assets {
               true
           );
 
-          wp_enqueue_style(
-              'aips-ai-assistance-style',
-              AIPS_PLUGIN_URL . 'assets/css/ai-assistance.css',
-              array('aips-admin-style'),
-              AIPS_VERSION
-          );
+          $this->enqueue_ai_assistance_assets( array( 'aips-authors-script' ), 'authors' );
+    }
 
-          wp_enqueue_script(
-              'aips-ai-assistance-script',
-              AIPS_PLUGIN_URL . 'assets/js/ai-assistance.js',
-              array('jquery', 'aips-utilities-script', 'aips-templates-script', 'aips-authors-script'),
-              AIPS_VERSION,
-              true
-          );
+    /**
+     * Enqueue the shared AI Assistance (per-field ✨ suggest / 🕐 history)
+     * CSS/JS, gated to users who can actually call its AJAX endpoints.
+     * Shared by every admin page that wires a form into AI Assistance, so
+     * the manage_options gate and dependency list live in exactly one place.
+     *
+     * wp_enqueue_style()/wp_enqueue_script() are idempotent (re-registering
+     * the same handle is a no-op), so this is safe to call from more than
+     * one enqueue_*_assets() method without double-enqueuing.
+     *
+     * @param array $extra_script_deps Extra script handles ai-assistance.js
+     *                                 should depend on for this page (e.g.
+     *                                 the page's own form script), in
+     *                                 addition to jquery/utilities/templates.
+     */
+    private function enqueue_ai_assistance_assets( array $extra_script_deps = array(), $context = 'authors' ) {
+        if ( ! current_user_can( 'manage_options' ) || ! AIPS_Settings::is_ai_assistance_enabled_for( $context ) ) {
+            return;
+        }
 
-          wp_localize_script('aips-ai-assistance-script', 'aipsAIAssistanceL10n', array(
-              'nonce'           => wp_create_nonce('aips_ajax_nonce'),
-              'loading'         => __('Loading...', 'ai-post-scheduler'),
-              'suggesting'      => __('Suggesting...', 'ai-post-scheduler'),
-              'suggested'       => __('AI suggestion applied.', 'ai-post-scheduler'),
-              'errorSuggesting' => __('Could not get AI suggestion. Please try again.', 'ai-post-scheduler'),
-              'valueApplied'    => __('Value applied from history.', 'ai-post-scheduler'),
-              'noHistory'       => __('No AI suggestions found for this field yet.', 'ai-post-scheduler'),
-              'aiUnavailable'   => __('AI Engine is not available.', 'ai-post-scheduler'),
-              'thisSession'     => __('This Session', 'ai-post-scheduler'),
-              'allTime'         => __('All Time', 'ai-post-scheduler'),
-          ));
+        wp_enqueue_style(
+            'aips-ai-assistance-style',
+            AIPS_PLUGIN_URL . 'assets/css/ai-assistance.css',
+            array('aips-admin-style'),
+            AIPS_VERSION
+        );
+
+        wp_enqueue_script(
+            'aips-ai-assistance-script',
+            AIPS_PLUGIN_URL . 'assets/js/ai-assistance.js',
+            array_merge( array('jquery', 'aips-utilities-script', 'aips-templates-script'), $extra_script_deps ),
+            AIPS_VERSION,
+            true
+        );
+
+        wp_localize_script('aips-ai-assistance-script', 'aipsAIAssistanceL10n', array(
+            'nonce'           => wp_create_nonce('aips_ajax_nonce'),
+            'loading'         => __('Loading...', 'ai-post-scheduler'),
+            'suggesting'      => __('Suggesting...', 'ai-post-scheduler'),
+            'suggested'       => __('AI suggestion applied.', 'ai-post-scheduler'),
+            'errorSuggesting' => __('Could not get AI suggestion. Please try again.', 'ai-post-scheduler'),
+            'valueApplied'    => __('Value applied from history.', 'ai-post-scheduler'),
+            'noHistory'       => __('No AI suggestions found for this field yet.', 'ai-post-scheduler'),
+            'aiUnavailable'   => __('AI Engine is not available.', 'ai-post-scheduler'),
+            'thisSession'     => __('This Session', 'ai-post-scheduler'),
+            'allTime'         => __('All Time', 'ai-post-scheduler'),
+			'policy'          => AIPS_Settings::get_ai_assistance_policy(),
+			'previewTitle'    => __('Review AI suggestion', 'ai-post-scheduler'),
+			'apply'           => __('Apply suggestion', 'ai-post-scheduler'),
+			'keepCurrent'     => __('Keep current value', 'ai-post-scheduler'),
+			'regenerate'      => __('Regenerate', 'ai-post-scheduler'),
+		));
     }
 
     /**
@@ -950,6 +1180,8 @@ class AIPS_Admin_Assets {
      * Enqueue assets for the templates page.
      */
     private function enqueue_templates_assets() {
+            $this->enqueue_ai_assistance_assets( array( 'aips-admin-script' ), 'templates' );
+
             wp_enqueue_script(
                 'aips-admin-integrations',
                 AIPS_PLUGIN_URL . 'assets/js/admin-integrations.js',
@@ -990,6 +1222,9 @@ class AIPS_Admin_Assets {
                 'featuredImageNo'         => __('No', 'ai-post-scheduler'),
                 /* translators: %s: featured image source name */
                 'featuredImageYes'        => __('Yes (%s)', 'ai-post-scheduler'),
+                'slugNo'                  => __('No', 'ai-post-scheduler'),
+                'slugYesStandard'         => __('Yes (SEO Standard)', 'ai-post-scheduler'),
+                'slugYesCustom'           => __('Yes (Custom Prompt)', 'ai-post-scheduler'),
                 // AI variable tag tooltip
                 'clickToCopy'             => __('Click to copy', 'ai-post-scheduler'),
                 // Template content preview
@@ -999,6 +1234,7 @@ class AIPS_Admin_Assets {
                 // Per-post-type category/tag taxonomy support, used to hide the
                 // Categories/Tags fields for post types that don't support them.
                 'postTypeTaxonomySupport' => AIPS_Utilities::get_selectable_post_types(),
+                'hasUnsplashAccessKey'    => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
             ));
     }
 
@@ -1126,8 +1362,23 @@ class AIPS_Admin_Assets {
                 'viewHistory'                    => __('View history', 'ai-post-scheduler'),
                 'systemStatus'                   => __('System status', 'ai-post-scheduler'),
                 'notifications'                  => __('Notifications', 'ai-post-scheduler'),
-                'telemetry'                      => __('Telemetry', 'ai-post-scheduler'),
+                // Schedules table details row (assets/js/admin-schedules-table.js)
+                'detailsLoadFailed'              => __('Could not load schedule details.', 'ai-post-scheduler'),
+                /* translators: %d: number of recent items shown */
+                'recentOutputTitle'              => __('Last %d generated', 'ai-post-scheduler'),
+                'recentKindPost'                 => __('Post', 'ai-post-scheduler'),
+                'recentKindTopic'                => __('Topic', 'ai-post-scheduler'),
+                'resetCircuit'                   => __('Reset circuit & retry', 'ai-post-scheduler'),
+                'resumeBatch'                    => __('Resume batch', 'ai-post-scheduler'),
             ));
+
+            wp_enqueue_script(
+                'aips-admin-schedules-table',
+                AIPS_PLUGIN_URL . 'assets/js/admin-schedules-table.js',
+                array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+                AIPS_VERSION,
+                true
+            );
     }
 
     /**
@@ -1289,7 +1540,7 @@ class AIPS_Admin_Assets {
             wp_enqueue_script(
                 'aips-admin-post-review',
                 AIPS_PLUGIN_URL . 'assets/js/admin-post-review.js',
-                array('aips-admin-script', 'aips-admin-view-session'),
+                array('aips-admin-script'),
                 AIPS_VERSION,
                 true
             );
@@ -1323,6 +1574,7 @@ class AIPS_Admin_Assets {
                 'confirmBulkRegenerate' => __('Are you sure you want to regenerate %d selected post(s)? The current posts will be deleted.', 'ai-post-scheduler'),
                 'publishSuccess' => __('Post published successfully!', 'ai-post-scheduler'),
                 'bulkPublishSuccess' => __('%d posts published successfully!', 'ai-post-scheduler'),
+                'bulkPublishQueued' => __('Publishing %d posts in the background. They will go live shortly.', 'ai-post-scheduler'),
                 'deleteSuccess' => __('Post deleted successfully!', 'ai-post-scheduler'),
                 'bulkDeleteSuccess' => __('%d posts deleted successfully!', 'ai-post-scheduler'),
                 'regenerateSuccess' => __('Post regeneration started!', 'ai-post-scheduler'),
@@ -1338,58 +1590,26 @@ class AIPS_Admin_Assets {
                 'regenerating' => __('Regenerating...', 'ai-post-scheduler'),
                 'regenerate' => __('Re-generate', 'ai-post-scheduler'),
                 'noPostsSelected' => __('Please select at least one post.', 'ai-post-scheduler'),
+                'noActionSelected' => __('Please select a bulk action.', 'ai-post-scheduler'),
                 'noDraftPosts' => __('No Draft Posts', 'ai-post-scheduler'),
                 'noDraftPostsDesc' => __('There are no draft posts waiting for review.', 'ai-post-scheduler'),
+                'noPostsFound' => __('No Posts Found', 'ai-post-scheduler'),
+                'noPostsFoundDesc' => __('No draft posts match your search criteria. Try a different search term.', 'ai-post-scheduler'),
+                'fetchError' => __('Failed to load posts.', 'ai-post-scheduler'),
                 'previewTitle' => __('Post Preview', 'ai-post-scheduler'),
                 'loadingPreview' => __('Loading preview...', 'ai-post-scheduler'),
                 'previewError' => __('Failed to load preview.', 'ai-post-scheduler'),
             ));
 
-            // AI Edit Modal (for Generated Posts page)
-            wp_enqueue_script(
-                'aips-admin-ai-edit',
-                AIPS_PLUGIN_URL . 'assets/js/admin-ai-edit.js',
-                array('jquery', 'aips-admin-script'),
-                AIPS_VERSION,
-                true
-            );
-
-            wp_enqueue_style(
-                'aips-admin-ai-edit',
-                AIPS_PLUGIN_URL . 'assets/css/admin-ai-edit.css',
-                array('aips-admin-style'),
-                AIPS_VERSION
-            );
-
-            wp_localize_script('aips-admin-ai-edit', 'aipsAIEditL10n', array(
-                'ajaxUrl' => admin_url('admin-ajax.php'),
-                'nonce' => wp_create_nonce('aips_ajax_nonce'),
-                'regenerate' => __('Re-generate', 'ai-post-scheduler'),
-                'regenerating' => __('Regenerating...', 'ai-post-scheduler'),
-                'regenerateAll' => __('Regenerate All', 'ai-post-scheduler'),
-                'regeneratingAll' => __('Regenerating all components...', 'ai-post-scheduler'),
-                'regenerateAllSuccess' => __('Components regenerated successfully.', 'ai-post-scheduler'),
-                'regenerateAllError' => __('Failed to regenerate all components.', 'ai-post-scheduler'),
-                'regenerateSuccess' => __('Component regenerated successfully!', 'ai-post-scheduler'),
-                'regenerateError' => __('Failed to regenerate component.', 'ai-post-scheduler'),
-                'save' => __('Save Changes', 'ai-post-scheduler'),
-                'saving' => __('Saving...', 'ai-post-scheduler'),
-                'saveSuccess' => __('Post updated successfully!', 'ai-post-scheduler'),
-                'saveError' => __('Failed to update post.', 'ai-post-scheduler'),
-                'loadError' => __('Failed to load post components.', 'ai-post-scheduler'),
-                'confirmClose' => __('You have unsaved changes. Are you sure you want to close?', 'ai-post-scheduler'),
-                'noChanges' => __('No changes to save.', 'ai-post-scheduler'),
-                'revisionAiGenerated' => __('AI Generated', 'ai-post-scheduler'),
-                'revisionManualEdit' => __('Manual Edit', 'ai-post-scheduler'),
-                'revisionRestored' => __('Restored Version', 'ai-post-scheduler'),
-                'revisionUnknown' => __('Revision', 'ai-post-scheduler'),
-            ));
+            // AI Edit Modal
+            $this->enqueue_ai_edit_assets();
     }
 
     /**
      * Enqueue assets for the history page.
      */
     private function enqueue_history_assets() {
+            $this->enqueue_ai_edit_assets();
             wp_enqueue_script(
                 'aips-admin-view-session',
                 AIPS_PLUGIN_URL . 'assets/js/admin-view-session.js',
@@ -1489,6 +1709,8 @@ class AIPS_Admin_Assets {
      * Enqueue assets for the onboarding page.
      */
     private function enqueue_onboarding_assets() {
+            $this->enqueue_ai_assistance_assets( array( 'aips-admin-onboarding' ), 'content_strategy' );
+
             wp_enqueue_script(
                 'aips-admin-onboarding',
                 AIPS_PLUGIN_URL . 'assets/js/onboarding.js',
@@ -1678,6 +1900,8 @@ class AIPS_Admin_Assets {
      * Enqueue assets for the sources page.
      */
     private function enqueue_sources_assets() {
+            $this->enqueue_ai_assistance_assets( array( 'aips-admin-sources' ), 'sources' );
+
             wp_enqueue_script(
                 'aips-admin-sources',
                 AIPS_PLUGIN_URL . 'assets/js/admin-sources.js',
@@ -1715,6 +1939,8 @@ class AIPS_Admin_Assets {
      * Enqueue assets for the settings page.
      */
     private function enqueue_settings_assets() {
+            $this->enqueue_ai_assistance_assets( array( 'aips-admin-settings' ), 'content_strategy' );
+
             wp_enqueue_script(
                 'aips-admin-settings',
                 AIPS_PLUGIN_URL . 'assets/js/admin-settings.js',
@@ -1756,7 +1982,7 @@ class AIPS_Admin_Assets {
             wp_enqueue_script(
                 'aips-admin-system-status',
                 AIPS_PLUGIN_URL . 'assets/js/admin-system-status.js',
-                array('aips-admin-script'),
+                array('aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
                 AIPS_VERSION,
                 true
             );
@@ -1769,11 +1995,20 @@ class AIPS_Admin_Assets {
                 'nonceCleanupStaleJobsCache'            => wp_create_nonce('aips_status_cleanup_stale_jobs_cache'),
                 'nonceRebuildCaches'                  => wp_create_nonce('aips_rebuild_caches'),
                 'nonceRefreshSystem'                    => wp_create_nonce('aips_status_refresh_system'),
-                'nonceCacheMaintenance'                 => wp_create_nonce('aips_status_cache_maintenance'),
                 'nonceClearEmbeddingsCache'             => wp_create_nonce('aips_status_clear_embeddings_cache'),
                 'nonceCleanupNotifications'             => wp_create_nonce('aips_status_cleanup_notifications'),
                 'nonceResetResilience'                  => wp_create_nonce('aips_status_reset_resilience'),
                 'nonceRepairDatetime'                   => wp_create_nonce('aips_status_repair_datetime'),
+                'noncePruneHistoryLogs'                 => wp_create_nonce('aips_status_prune_history_logs'),
+                'nonceCleanEmbeddings'                  => wp_create_nonce('aips_status_clean_orphaned_embeddings'),
+                'nonceOptimizeTable'                    => wp_create_nonce('aips_status_optimize_table'),
+                'nonceGetTables'                        => wp_create_nonce('aips_status_get_tables'),
+                'confirmPruneHistoryLogs'               => __('Prune generation logs older than configured retention period?', 'ai-post-scheduler'),
+                'confirmCleanEmbeddings'                => __('Clean orphaned embeddings for posts that no longer exist?', 'ai-post-scheduler'),
+                'confirmOptimizeTable'                  => __('Run OPTIMIZE TABLE on this table? This can briefly lock the table on large sites.', 'ai-post-scheduler'),
+                'confirmRefreshSystemDestructive'       => __('This includes one or more tasks that permanently delete data (e.g. history-log pruning, orphaned embeddings cleanup). Continue?', 'ai-post-scheduler'),
+                'tableOptimized'                        => __('Table optimized successfully.', 'ai-post-scheduler'),
+                'tablesRefreshed'                       => __('Table sizes refreshed.', 'ai-post-scheduler'),
                 'refreshRunning'                        => __('Refreshing system…', 'ai-post-scheduler'),
                 'refreshDone'                           => __('System refresh complete.', 'ai-post-scheduler'),
                 'refreshPartial'                        => __('System refresh finished with some failures.', 'ai-post-scheduler'),
@@ -1824,106 +2059,6 @@ class AIPS_Admin_Assets {
 			'chartUnavailable'     => __('Chart library failed to load.', 'ai-post-scheduler'),
 		));
 	}
-
-    /**
-     * Enqueue assets for the telemetry page.
-     */
-    private function enqueue_telemetry_assets() {
-            wp_enqueue_style(
-                'aips-telemetry-style',
-                AIPS_PLUGIN_URL . 'assets/css/telemetry.css',
-                array('aips-admin-style'),
-                AIPS_VERSION
-            );
-
-            wp_enqueue_script(
-                'aips-chartjs',
-                apply_filters(
-                    'aips_chartjs_src',
-                    AIPS_PLUGIN_URL . 'assets/js/vendor/chart.umd.min.js'
-                ),
-                array(),
-                '4.4.2',
-                true
-            );
-
-            wp_enqueue_script(
-                'aips-telemetry-script',
-                AIPS_PLUGIN_URL . 'assets/js/telemetry.js',
-				array('jquery', 'aips-admin-script', 'aips-templates-script', 'aips-chartjs', 'aips-datetime-script'),
-                AIPS_VERSION,
-                true
-            );
-
-            wp_localize_script('aips-telemetry-script', 'aipsTelemetryL10n', array(
-                'nonce'                => wp_create_nonce('aips_get_telemetry'),
-                'detailsNonce'         => wp_create_nonce('aips_get_telemetry_details'),
-                'loading'              => __('Loading…', 'ai-post-scheduler'),
-                'loadingDetails'       => __('Loading telemetry details…', 'ai-post-scheduler'),
-                'filterLabel'          => __('Filter', 'ai-post-scheduler'),
-                'resetFiltersLabel'    => __('Reset Filters', 'ai-post-scheduler'),
-                'requestFailed'        => __('Request failed. Please try again.', 'ai-post-scheduler'),
-                'detailsRequestFailed' => __('Failed to load telemetry details. Please try again.', 'ai-post-scheduler'),
-                'telemetryPage'        => __('Page %1$s of %2$s', 'ai-post-scheduler'),
-                'telemetryTotal'       => __('%s records', 'ai-post-scheduler'),
-                'telemetryNoRecords'   => __('No telemetry records found for the selected range.', 'ai-post-scheduler'),
-                'chartQueriesTitle'    => __('Queries Executed per Day', 'ai-post-scheduler'),
-                'chartMemoryTitle'     => __('Peak Memory per Day', 'ai-post-scheduler'),
-                'chartElapsedTitle'    => __('Average Elapsed Time per Day', 'ai-post-scheduler'),
-                'chartRequestsTitle'   => __('Requests Logged per Day', 'ai-post-scheduler'),
-                'chartQueriesLabel'    => __('Queries', 'ai-post-scheduler'),
-                'chartMemoryLabel'     => __('Peak Memory (MB)', 'ai-post-scheduler'),
-                'chartElapsedLabel'    => __('Average Elapsed (ms)', 'ai-post-scheduler'),
-                'chartRequestsLabel'   => __('Requests', 'ai-post-scheduler'),
-                'chartUnavailable'     => __('Chart library failed to load.', 'ai-post-scheduler'),
-                'rangeSummary'         => __('Showing telemetry from %1$s to %2$s.', 'ai-post-scheduler'),
-                'refreshLabel'         => __('Refresh', 'ai-post-scheduler'),
-                'refreshing'           => __('Refreshing…', 'ai-post-scheduler'),
-                'viewDetails'          => __('View Details', 'ai-post-scheduler'),
-                'detailsTitle'         => __('Telemetry Details #%s', 'ai-post-scheduler'),
-                'detailsIdLabel'       => __('ID', 'ai-post-scheduler'),
-                'detailsTypeLabel'     => __('Type', 'ai-post-scheduler'),
-                'detailsPageLabel'     => __('Page', 'ai-post-scheduler'),
-                'detailsCategoriesLabel' => __('Categories', 'ai-post-scheduler'),
-                'detailsMethodLabel'   => __('Method', 'ai-post-scheduler'),
-                'detailsUserIdLabel'   => __('User ID', 'ai-post-scheduler'),
-                'detailsEventsLabel'   => __('Events', 'ai-post-scheduler'),
-                'detailsCacheCallsLabel' => __('Cache Calls', 'ai-post-scheduler'),
-                'detailsCacheHitsLabel' => __('Cache Hits', 'ai-post-scheduler'),
-                'detailsCacheMissesLabel' => __('Cache Misses', 'ai-post-scheduler'),
-                'detailsQueriesLabel'  => __('Queries', 'ai-post-scheduler'),
-                'detailsSlowQueriesLabel' => __('Slow Queries', 'ai-post-scheduler'),
-                'detailsDuplicateQueriesLabel' => __('Duplicate Queries', 'ai-post-scheduler'),
-                'detailsPeakMemoryLabel' => __('Peak Memory', 'ai-post-scheduler'),
-                'detailsElapsedLabel'  => __('Elapsed', 'ai-post-scheduler'),
-                'detailsInsertedLabel' => __('Inserted At', 'ai-post-scheduler'),
-                'detailsEventsSection' => __('Events', 'ai-post-scheduler'),
-                'detailsEventSummarySection' => __('Event Summary', 'ai-post-scheduler'),
-                'detailsCacheSummarySection' => __('Cache Summary', 'ai-post-scheduler'),
-                'detailsQuerySummarySection' => __('Query Summary', 'ai-post-scheduler'),
-                'detailsEventsHelp'    => __('The full event list can be long. Expand to inspect each nested event object.', 'ai-post-scheduler'),
-                'detailsEventSummaryHelp' => __('High-level telemetry counts grouped by bucket and event type.', 'ai-post-scheduler'),
-                'detailsCacheSummaryHelp' => __('Cache activity grouped by operation and result.', 'ai-post-scheduler'),
-                'detailsQuerySummaryHelp' => __('Query totals, slow queries, and duplicate query counts.', 'ai-post-scheduler'),
-                'detailsRawPayloadLabel' => __('Raw Payload JSON', 'ai-post-scheduler'),
-                'detailsRawPayloadHelp' => __('Review the structured payload summaries above, or expand the raw JSON below for the original object.', 'ai-post-scheduler'),
-                'detailsEventItemLabel' => __('Event %s', 'ai-post-scheduler'),
-                'detailsItemLabel'      => __('Item %s', 'ai-post-scheduler'),
-                'locale'               => get_locale(),
-                'expandLabel'          => __('Expand', 'ai-post-scheduler'),
-                'collapseLabel'        => __('Collapse', 'ai-post-scheduler'),
-                'insertedJustNow'      => __('just now', 'ai-post-scheduler'),
-                'insertedMinutesAgo'   => __('%s minutes ago', 'ai-post-scheduler'),
-                'insertedMinuteAgo'    => __('1 minute ago', 'ai-post-scheduler'),
-                'insertedHoursAgo'     => __('%s hours ago', 'ai-post-scheduler'),
-                'insertedHourAgo'      => __('1 hour ago', 'ai-post-scheduler'),
-                'insertedHoursMinutesAgo' => __('%1$s hours and %2$s minutes ago', 'ai-post-scheduler'),
-                'insertedYesterdayAt'  => __('yesterday at %s', 'ai-post-scheduler'),
-                'insertedAbsoluteDate'  => __('%1$s %2$s', 'ai-post-scheduler'),
-                'payloadEmpty'         => __('No payload was stored for this telemetry row.', 'ai-post-scheduler'),
-                'eventsEmpty'          => __('[]', 'ai-post-scheduler'),
-            ));
-    }
 
     /**
      * Enqueue assets for the internal-links page.
@@ -1998,7 +2133,18 @@ class AIPS_Admin_Assets {
                 'chipOutbound'             => __('Outbound', 'ai-post-scheduler'),
                 'chipOutboundTip'          => __('Suggested as a link going out of the source post.', 'ai-post-scheduler'),
                 'anchorLabel'              => __('Anchor', 'ai-post-scheduler'),
-                'optionLabel'              => __('Option', 'ai-post-scheduler'),
+                'confirmBulkDelete'        => __('Delete the selected suggestions? This cannot be undone.', 'ai-post-scheduler'),
+                'bulkDeleteTitle'          => __('Delete Suggestions', 'ai-post-scheduler'),
+                'bulkFailed'               => __('The bulk action failed. Please try again.', 'ai-post-scheduler'),
+                'bulkAccepted'             => __('Accepted %d suggestion(s).', 'ai-post-scheduler'),
+                'bulkRejected'             => __('Rejected %d suggestion(s).', 'ai-post-scheduler'),
+                'bulkDeleted'              => __('Deleted %d suggestion(s).', 'ai-post-scheduler'),
+                'bulkSkipped'              => __('%d selected suggestion(s) were skipped because the action does not apply to them.', 'ai-post-scheduler'),
+                'selectedCount'            => __('%d selected', 'ai-post-scheduler'),
+                'selectRow'                => __('Select suggestion', 'ai-post-scheduler'),
+                'cancel'                   => __('Cancel', 'ai-post-scheduler'),
+                'delete'                   => __('Delete', 'ai-post-scheduler'),
+                'optionLabel'             => __('Option', 'ai-post-scheduler'),
                 // Preview insertion flow strings
                 'updatePostBtn'            => __('Update Post with Inserted Links', 'ai-post-scheduler'),
                 'updating'                 => __('Updating…', 'ai-post-scheduler'),
@@ -2130,7 +2276,8 @@ class AIPS_Admin_Assets {
                 'statusPaused'          => __('Paused', 'ai-post-scheduler'),
                 'statusCompleted'       => __('Completed', 'ai-post-scheduler'),
                 'statusCancelled'       => __('Cancelled', 'ai-post-scheduler'),
-                'statusUndone'          => __('Undone', 'ai-post-scheduler'),
+                'statusFailed'          => __('Interrupted', 'ai-post-scheduler'),
+                'statusUndone'        => __('Undone', 'ai-post-scheduler'),
                 /* translators: 1: processed posts, 2: total posts */
                 'progress'            => __('%1$d of %2$d posts processed.', 'ai-post-scheduler'),
             )
@@ -2391,45 +2538,6 @@ class AIPS_Admin_Assets {
                 'confirmDelete'      => __('Delete this rule? Its links disappear from your posts right away.', 'ai-post-scheduler'),
             )
         );
-    }
-
-    /**
-     * Enqueue assets for the Cache Monitor page.
-     *
-     * @return void
-     */
-    private function enqueue_cache_monitor_assets() {
-        wp_enqueue_script(
-            'aips-cache-monitor',
-            AIPS_PLUGIN_URL . 'assets/js/cache-monitor.js',
-            array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
-            AIPS_VERSION,
-            true
-        );
-        wp_localize_script('aips-cache-monitor', 'aipsCacheMonitor', array(
-            'nonce'       => wp_create_nonce('aips_cache_monitor'),
-            'actionNonce' => wp_create_nonce('aips_cache_monitor_action'),
-            'i18n'        => array(
-                'loading'          => __('Loading…', 'ai-post-scheduler'),
-                'never'            => __('Never', 'ai-post-scheduler'),
-                'noEntries'        => __('No entries found.', 'ai-post-scheduler'),
-                'noOps'            => __('No operations found.', 'ai-post-scheduler'),
-                'selectEntry'      => __('Select cache entry', 'ai-post-scheduler'),
-                'noEvents'         => __('No events found.', 'ai-post-scheduler'),
-                'noneSelected'     => __('No entries selected.', 'ai-post-scheduler'),
-                'requestFailed'    => __('Request failed. Please try again.', 'ai-post-scheduler'),
-                'inspect'          => __('Inspect', 'ai-post-scheduler'),
-                'delete'           => __('Delete', 'ai-post-scheduler'),
-                'preview'          => __('Preview', 'ai-post-scheduler'),
-                'prev'             => __('Prev', 'ai-post-scheduler'),
-                'next'             => __('Next', 'ai-post-scheduler'),
-                'confirmFlushAll'  => __('This will flush ALL plugin-owned cache. Are you absolutely sure?', 'ai-post-scheduler'),
-                'flushAllTitle'    => __('Flush All Plugin Cache', 'ai-post-scheduler'),
-                'confirmBtn'       => __('Confirm Flush', 'ai-post-scheduler'),
-                'flushGroupTitle'  => __('Flush Cache Group', 'ai-post-scheduler'),
-                'flushGroupBtn'    => __('Flush Group', 'ai-post-scheduler'),
-            ),
-        ));
     }
 
 }

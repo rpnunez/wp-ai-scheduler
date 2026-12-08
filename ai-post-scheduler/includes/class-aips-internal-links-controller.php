@@ -55,6 +55,11 @@ class AIPS_Internal_Links_Controller {
 	private $job_scheduler;
 
 	/**
+	 * @var AIPS_Cron_Backend_Interface
+	 */
+	private $cron_backend;
+
+	/**
 	 * Initialize the controller and register AJAX hooks.
 	 *
 	 * @param AIPS_Internal_Links_Service|null          $service          Internal links service.
@@ -63,6 +68,7 @@ class AIPS_Internal_Links_Controller {
 	 * @param AIPS_Logger|null                          $logger           Logger instance.
 	 * @param AIPS_Internal_Link_Inserter_Service|null  $inserter_service Link inserter service.
 	 * @param AIPS_Job_Scheduler|null                   $job_scheduler    Job scheduler service.
+	 * @param AIPS_Cron_Backend_Interface|null          $cron_backend     Cron backend adapter.
 	 */
 	public function __construct(
 		$service = null,
@@ -70,7 +76,8 @@ class AIPS_Internal_Links_Controller {
 		$embeddings_repo = null,
 		$logger = null,
 		$inserter_service = null,
-		$job_scheduler = null
+		$job_scheduler = null,
+		$cron_backend = null
 	) {
 		$container              = AIPS_Container::get_instance();
 		$this->service          = $service          ?: new AIPS_Internal_Links_Service();
@@ -79,6 +86,7 @@ class AIPS_Internal_Links_Controller {
 		$this->logger           = $logger           ?: new AIPS_Logger();
 		$this->inserter_service = $inserter_service ?: new AIPS_Internal_Link_Inserter_Service();
 		$this->job_scheduler    = $job_scheduler    ?: new AIPS_Job_Scheduler();
+		$this->cron_backend     = $cron_backend     ?: ($container->has(AIPS_Cron_Backend_Interface::class) ? $container->make(AIPS_Cron_Backend_Interface::class) : AIPS_Cron_Backend_Resolver::resolve());
 
 		// AJAX endpoints — suggestion management
 		add_action('wp_ajax_aips_internal_links_get_suggestions', array($this, 'ajax_get_suggestions'));
@@ -86,6 +94,7 @@ class AIPS_Internal_Links_Controller {
 		add_action('wp_ajax_aips_internal_links_update_status', array($this, 'ajax_update_status'));
 		add_action('wp_ajax_aips_internal_links_update_anchor', array($this, 'ajax_update_anchor'));
 		add_action('wp_ajax_aips_internal_links_delete', array($this, 'ajax_delete'));
+		add_action('wp_ajax_aips_internal_links_bulk_action', array($this, 'ajax_bulk_action'));
 		add_action('wp_ajax_aips_internal_links_start_indexing', array($this, 'ajax_start_indexing'));
 		add_action('wp_ajax_aips_internal_links_get_status', array($this, 'ajax_get_status'));
 		add_action('wp_ajax_aips_internal_links_reindex_post', array($this, 'ajax_reindex_post'));
@@ -143,6 +152,20 @@ class AIPS_Internal_Links_Controller {
 
 		$items = $this->links_repo->get_paginated($per_page, $page, $status, $search, $origin);
 		$total = $this->links_repo->get_paginated_count($status, $search, $origin);
+
+		$post_ids = array();
+		foreach ($items as $item) {
+			if (!empty($item->source_post_id)) {
+				$post_ids[] = (int) $item->source_post_id;
+			}
+			if (!empty($item->target_post_id)) {
+				$post_ids[] = (int) $item->target_post_id;
+			}
+		}
+
+		if (!empty($post_ids) && function_exists('_prime_post_caches')) {
+			_prime_post_caches(array_unique($post_ids), false, true);
+		}
 
 		// Enrich items with edit URLs
 		foreach ($items as $item) {
@@ -306,6 +329,45 @@ class AIPS_Internal_Links_Controller {
 	}
 
 	/**
+	 * AJAX: Apply one action (accept / reject / delete) to several suggestions.
+	 *
+	 * @return void
+	 */
+	public function ajax_bulk_action() {
+		if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+			AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+		}
+
+		if (!current_user_can('manage_options')) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$bulk_action = isset($_POST['bulk_action']) ? sanitize_key(wp_unslash($_POST['bulk_action'])) : '';
+		$raw_ids     = isset($_POST['ids']) ? (array) wp_unslash($_POST['ids']) : array();
+		$ids         = array_values(array_unique(array_filter(array_map('absint', $raw_ids))));
+
+		if (empty($ids) || count($ids) > 200 || !in_array($bulk_action, array('accept', 'reject', 'delete'), true)) {
+			AIPS_Ajax_Response::error(array('message' => __('Invalid parameters.', 'ai-post-scheduler')));
+		}
+
+		if ($bulk_action === 'delete') {
+			$result = $this->links_repo->delete_bulk($ids);
+		} else {
+			$result = $this->links_repo->update_status_bulk($ids, $bulk_action === 'accept' ? 'accepted' : 'rejected', array('pending'));
+		}
+
+		if ($result === false) {
+			AIPS_Ajax_Response::error(array('message' => __('Bulk action failed.', 'ai-post-scheduler')));
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'ids'    => $ids,
+			'action' => $bulk_action,
+			'count'  => (int) $result,
+		));
+	}
+
+	/**
 	 * AJAX: Start background indexing of all unindexed posts.
 	 *
 	 * Schedules the first cron batch and returns immediately.
@@ -325,11 +387,11 @@ class AIPS_Internal_Links_Controller {
 			AIPS_Ajax_Response::error(array('message' => __('Embeddings are not available. Please configure AI Engine.', 'ai-post-scheduler')));
 		}
 
-		// The indexing job runs under the background process manager, which
-		// applies the embeddings rate limits and supports pause/resume/stop.
+		// The indexing job runs under AIPS_Job_Manager via AIPS_Background_Processes_Controller,
+		// which applies the embeddings rate limits and supports pause/resume/stop.
 		$result = AIPS_Container::get_instance()
-			->make(AIPS_Background_Process_Manager::class)
-			->control(AIPS_Internal_Links_Indexing_Process::KEY, AIPS_Background_Process_Manager::ACTION_START);
+			->make(AIPS_Background_Processes_Controller::class)
+			->control(AIPS_Internal_Links_Indexing_Service::KEY, AIPS_Background_Processes_Controller::ACTION_START);
 
 		if (is_wp_error($result)) {
 			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
@@ -737,11 +799,10 @@ class AIPS_Internal_Links_Controller {
 	 */
 	private function get_indexing_process_snapshot() {
 		try {
-			$process = AIPS_Container::get_instance()
-				->make(AIPS_Background_Process_Manager::class)
-				->get(AIPS_Internal_Links_Indexing_Process::KEY);
+			$controller = AIPS_Container::get_instance()
+				->make(AIPS_Background_Processes_Controller::class);
 
-			return $process ? $process->get_snapshot() : array();
+			return $controller ? $controller->get_snapshot(AIPS_Internal_Links_Indexing_Service::KEY) : array();
 		} catch (\Throwable $e) {
 			return array();
 		}
@@ -772,21 +833,11 @@ class AIPS_Internal_Links_Controller {
 
 		$timestamp = time() + 5;
 
-		if (function_exists('as_schedule_single_action')) {
-			as_schedule_single_action($timestamp, 'aips_index_posts_batch', array($args), 'aips-internal-links');
-		} else {
-			// Use centralized job scheduler
-			$this->job_scheduler->schedule_simple(
-				'aips_index_posts_batch',
-				$timestamp,
-				array($args),
-				array(
-					'job_type'      => 'internal_links_indexing',
-					'retry_options' => array(
-						'max_attempts' => 3,
-					),
-				)
-			);
-		}
+		$this->cron_backend->schedule_single(
+			$timestamp,
+			'aips_index_posts_batch',
+			array($args),
+			AIPS_Cron_Registry::GROUP_INTERNAL_LINKS
+		);
 	}
 }

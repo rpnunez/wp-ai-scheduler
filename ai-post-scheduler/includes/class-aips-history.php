@@ -71,7 +71,49 @@ class AIPS_History {
             'research_run'            => __( 'Research Run', 'ai-post-scheduler' ),
             'source_fetch'            => __( 'Source Fetch', 'ai-post-scheduler' ),
             'gsc_sync'                => __( 'Search Console Sync', 'ai-post-scheduler' ),
+            'post_review_action'      => __( 'Post Review', 'ai-post-scheduler' ),
+            'review_publish'          => __( 'Bulk Publish from Review', 'ai-post-scheduler' ),
+            'topic_post_generation'   => __( 'Topic Post Generation', 'ai-post-scheduler' ),
+            'manual_generation'       => __( 'Manual Generation', 'ai-post-scheduler' ),
+            'manual_regeneration'     => __( 'Manual Regeneration', 'ai-post-scheduler' ),
+            'bulk_delete'             => __( 'Bulk Delete', 'ai-post-scheduler' ),
+            'bulk_delete_feedback'    => __( 'Bulk Delete Feedback', 'ai-post-scheduler' ),
+            'bulk_schedule'           => __( 'Bulk Schedule', 'ai-post-scheduler' ),
+            'taxonomy_generation'     => __( 'Taxonomy Generation', 'ai-post-scheduler' ),
+            'stress_test'             => __( 'Stress Test', 'ai-post-scheduler' ),
+            'settings_connection_test' => __( 'AI Connection Test', 'ai-post-scheduler' ),
+            'notification_sent'       => __( 'Notification', 'ai-post-scheduler' ),
+            'schedule_lifecycle'      => __( 'Schedule Change', 'ai-post-scheduler' ),
+            'template_lifecycle'      => __( 'Template Change', 'ai-post-scheduler' ),
+            'campaign_lifecycle'      => __( 'Campaign Change', 'ai-post-scheduler' ),
+            'author_lifecycle'        => __( 'Author Change', 'ai-post-scheduler' ),
+            'source_lifecycle'        => __( 'Source Change', 'ai-post-scheduler' ),
         );
+    }
+
+    /**
+     * Whether a creation method has an explicit human-readable label.
+     *
+     * @param string $method Raw creation_method value.
+     * @return bool
+     */
+    public static function has_creation_method_label( string $method ): bool {
+        return $method !== '' && isset( self::creation_method_labels()[ $method ] );
+    }
+
+    /**
+     * Whether a creation method produces a post through the generation pipeline.
+     *
+     * Event-only containers (review-queue actions, lifecycle changes, deletes,
+     * notifications, tests, and the topic-generation wrapper) never own the
+     * generated post's components, so the Timeline must not present the linked
+     * post's title/image/content as if that row generated them.
+     *
+     * @param string $method Raw creation_method value.
+     * @return bool
+     */
+    public static function is_generation_method( string $method ): bool {
+        return AIPS_History_Record_Kind::for_creation_method( $method ) === AIPS_History_Record_Kind::GENERATION;
     }
 
     /**
@@ -146,7 +188,8 @@ class AIPS_History {
     }
 
     /**
-     * AJAX handler to clear/purge history records by status or filter (e.g. stalled processing runs).
+     * AJAX handler to clear history records by status or filter. For status 'processing' it closes
+     * runs shown as Stalled instead of deleting them.
      *
      * @return void
      */
@@ -166,6 +209,25 @@ class AIPS_History {
             'status'          => $status,
             'older_than_days' => $older_than_days,
         );
+
+        // "Clear in-progress" must not delete runs that are still working. Only rows
+        // that are currently Stalled are closed (as terminated), and they are kept.
+        if ($status === 'processing' && $older_than_days === 0) {
+            $closed  = $this->repository->close_stalled_processing_rows(
+                AIPS_History_Record_Kind::GENERATION
+            );
+            $message = sprintf(
+                /* translators: %d: number of runs closed */
+                _n('Closed %d stalled run.', 'Closed %d stalled runs.', $closed, 'ai-post-scheduler'),
+                $closed
+            );
+
+            AIPS_Ajax_Response::success(array(
+                'deleted' => $closed,
+                'closed'  => $closed,
+                'stats'   => $this->get_stats(),
+            ), $message);
+        }
 
         $result = $this->repository->clear_history($clear_args);
 
@@ -256,7 +318,7 @@ class AIPS_History {
                     $item->id,
                     $item->created_at,
                     $this->sanitize_csv_cell($item->generated_title),
-                    $item->status,
+                    isset($item->effective_status) ? $item->effective_status : $item->status,
                     $this->sanitize_csv_cell(self::get_creation_method_label((string) $item->creation_method)),
                     $item->post_id,
                     $this->sanitize_csv_cell($item->error_message)
@@ -330,11 +392,11 @@ class AIPS_History {
         $container = $this->build_history_modal_container($history_item, $format_dates);
         $container['trigger_info'] = $this->extract_history_trigger_info($logs, $history_item, $container);
         $analysis = $this->analyze_history_modal_summary($container, $logs);
-        $container = $this->finalize_history_modal_container($container, $analysis);
         $container_id = isset($container['id']) ? (int) $container['id'] : 0;
         $detail_id_prefix = 'aips-log-detail-' . $container_id . '-' . (int) (microtime(true) * 1000000) . '-' . mt_rand(1000, 9999);
         $display_logs = $this->build_history_display_logs($logs, $detail_id_prefix);
         $filter_counts = $this->build_history_filter_counts($display_logs);
+        $container = $this->finalize_history_modal_container($container, $analysis, $logs, $display_logs);
         $timeline_data = $this->build_history_timeline_data($container, $history_item, $display_logs);
 
         return array(
@@ -358,6 +420,14 @@ class AIPS_History {
         $post_id = !empty($history_item->post_id) ? (int) $history_item->post_id : (!empty($container['post_id']) ? (int) $container['post_id'] : 0);
         $post = $post_id ? get_post($post_id) : null;
 
+        // Only generation runs own the post's components; event rows (publish,
+        // delete, lifecycle, ...) just link to the post.
+        $creation_method = isset($history_item->creation_method) ? (string) $history_item->creation_method : '';
+        $is_generation   = isset($history_item->record_kind) && AIPS_History_Record_Kind::is_valid($history_item->record_kind)
+            ? ($history_item->record_kind === AIPS_History_Record_Kind::GENERATION)
+            : self::is_generation_method($creation_method);
+        $show_milestones = $post_id > 0 && $is_generation;
+
         $post_type = '';
         if ($post) {
             $post_type = $post->post_type;
@@ -378,6 +448,16 @@ class AIPS_History {
             $generated_title = $container['generated_title'];
         }
 
+        // Slug
+        $generated_slug = '';
+        if ($post && !empty($post->post_name)) {
+            $generated_slug = $post->post_name;
+        } elseif (!empty($history_item->post_slug)) {
+            $generated_slug = $history_item->post_slug;
+        } elseif (!empty($container['post_slug'])) {
+            $generated_slug = $container['post_slug'];
+        }
+
         // Excerpt snippet (up to 30 chars)
         $excerpt_raw = '';
         if ($post && !empty($post->post_excerpt)) {
@@ -392,6 +472,12 @@ class AIPS_History {
             $excerpt_30 .= '…';
         }
 
+        $post_images_count = 0;
+        if ($post) {
+            $image_history_id = !empty($history_item->id) ? (int) $history_item->id : 0;
+            $post_images_count = count((new AIPS_Post_Images_Generated_Repository())->get_for_post_history($post->ID, $image_history_id));
+        }
+
         // Featured image
         $thumb_id = $post ? get_post_thumbnail_id($post->ID) : 0;
         $thumb_url = $thumb_id ? wp_get_attachment_image_url($thumb_id, 'thumbnail') : '';
@@ -403,17 +489,48 @@ class AIPS_History {
             $has_content = true;
         }
 
-        // Custom fields
+        // Component statuses recorded by the generator (decoded from JSON post meta).
+        $component_statuses = array();
+        $incomplete_components = array();
+        if ($show_milestones && $post) {
+            $raw_statuses = get_post_meta($post->ID, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, true);
+            $decoded      = is_string($raw_statuses) ? json_decode($raw_statuses, true) : $raw_statuses;
+            if (is_array($decoded)) {
+                $component_statuses = $decoded;
+            }
+
+            $component_labels = array(
+                'post_title'     => __('title', 'ai-post-scheduler'),
+                'post_slug'      => __('slug', 'ai-post-scheduler'),
+                'post_excerpt'   => __('excerpt', 'ai-post-scheduler'),
+                'featured_image' => __('featured image', 'ai-post-scheduler'),
+                'post_images'    => __('post images', 'ai-post-scheduler'),
+                'post_content'   => __('content', 'ai-post-scheduler'),
+            );
+            foreach ($component_statuses as $component => $ok) {
+                if ($ok === false) {
+                    $incomplete_components[] = isset($component_labels[$component]) ? $component_labels[$component] : (string) $component;
+                }
+            }
+        }
+
+        // Featured image: distinguish "failed" from "not generated / not requested".
+        $image_status = 'none';
+        if (!empty($thumb_url)) {
+            $image_status = 'present';
+        } elseif (array_key_exists('featured_image', $component_statuses) && $component_statuses['featured_image'] === false) {
+            $image_status = 'failed';
+        }
+
+        // Custom fields: user-facing meta only. Underscore-prefixed meta (including
+        // every _aips_* bookkeeping key) is internal and never shown here.
         $custom_fields = array();
-        if ($post) {
+        if ($show_milestones && $post) {
+            $hidden_meta_keys = (array) apply_filters('aips_history_timeline_hidden_meta_keys', array('aips_source_snapshots_used'), $post->ID);
             $all_meta = get_post_meta($post->ID);
             if (is_array($all_meta)) {
                 foreach ($all_meta as $meta_key => $meta_vals) {
-                    if (strpos($meta_key, '_aips_') === 0 || strpos($meta_key, 'aips_') === 0) {
-                        if (in_array($meta_key, array('_aips_generated_post', '_aips_generation_incomplete', '_aips_generation_component_statuses', '_aips_had_partial_generation'), true)) {
-                            continue;
-                        }
-                    } elseif (strpos($meta_key, '_') === 0) {
+                    if (strpos($meta_key, '_') === 0 || in_array($meta_key, $hidden_meta_keys, true)) {
                         continue;
                     }
                     $custom_fields[] = array(
@@ -428,6 +545,10 @@ class AIPS_History {
         // Errors & Warnings
         $error_text = !empty($container['root_issue']) ? $container['root_issue'] : (!empty($history_item->error_message) ? $history_item->error_message : '');
         $warning_text = '';
+        if (!empty($incomplete_components)) {
+            /* translators: %s: comma-separated list of components that did not generate */
+            $warning_text = sprintf(__('Generation incomplete: %s did not generate.', 'ai-post-scheduler'), implode(', ', $incomplete_components));
+        }
 
         // Format chronological events
         $formatted_events = array();
@@ -453,6 +574,10 @@ class AIPS_History {
                 $message = $log['sections'][0]['label'];
             }
 
+            if (preg_match('/Post\s+([A-Za-z\s]+)\s+regenerated/i', $message, $matches)) {
+                $type_label = sprintf(__('Post %s regenerated', 'ai-post-scheduler'), trim($matches[1]));
+            }
+
             if (empty($warning_text) && in_array('warning', (array) ($log['type_ids'] ?? array()), true)) {
                 $warning_text = wp_strip_all_tags($message);
             }
@@ -469,8 +594,12 @@ class AIPS_History {
             'post_type_label' => $post_type_label,
             'attempt_text' => sprintf(__('Attempting to create a %s', 'ai-post-scheduler'), $post_type_label),
             'post_title' => $generated_title,
+            'post_slug' => $generated_slug,
             'post_excerpt' => $excerpt_30,
+            'show_milestones' => $show_milestones,
+            'post_images_count' => $post_images_count,
             'has_image' => !empty($thumb_url),
+            'image_status' => $image_status,
             'image_url' => $thumb_url,
             'image_edit_url' => $thumb_edit_url,
             'has_content' => $has_content,
@@ -499,8 +628,11 @@ class AIPS_History {
             'trigger_method' => __('Trigger Method', 'ai-post-scheduler'),
             'post_content' => __('Post Content', 'ai-post-scheduler'),
             'post_title' => __('Post Title', 'ai-post-scheduler'),
+            'post_slug' => __('Post Slug', 'ai-post-scheduler'),
+            'slug' => __('Post Slug', 'ai-post-scheduler'),
             'post_excerpt' => __('Post Excerpt', 'ai-post-scheduler'),
             'featured_image' => __('Featured Image', 'ai-post-scheduler'),
+            'post_images' => __('Post Images', 'ai-post-scheduler'),
             'metadata' => __('Metadata', 'ai-post-scheduler'),
             'ai_request' => __('AI Request', 'ai-post-scheduler'),
             'ai_response' => __('AI Response', 'ai-post-scheduler'),
@@ -555,24 +687,65 @@ class AIPS_History {
     /**
      * Convert the base container + derived analysis into the final modal payload.
      *
-     * @param array<string,mixed> $container Base container metadata.
-     * @param array<string,mixed> $analysis  Derived summary analysis.
+     * @param array<string,mixed>            $container    Base container metadata.
+     * @param array<string,mixed>            $analysis     Derived summary analysis.
+     * @param array<int,array<string,mixed>> $logs         Normalized raw logs.
+     * @param array<int,array<string,mixed>> $display_logs Paired display logs.
      * @return array<string,mixed>
      */
-    private function finalize_history_modal_container($container, $analysis) {
+    private function finalize_history_modal_container($container, $analysis, $logs = array(), $display_logs = array()) {
+        $raw_status = isset($container['status']) ? (string) $container['status'] : '';
+        $run_metrics = $this->build_history_run_metrics($logs, $display_logs);
         return array(
             'id' => isset($container['id']) ? (int) $container['id'] : 0,
             'header_title' => $this->build_history_modal_header_title($container),
-            'status' => isset($container['status']) ? (string) $container['status'] : '',
+            'status' => $raw_status,
+            'status_label' => $raw_status !== '' ? ucfirst($raw_status) : '',
             'status_class' => isset($container['status_class']) ? (string) $container['status_class'] : '',
             'header_actions' => $this->build_history_modal_header_actions($container),
             'trigger_info' => isset($container['trigger_info']) ? $container['trigger_info'] : array(),
             'summary_lines' => $this->build_history_summary_lines($analysis),
             'summary_meta' => $this->build_history_summary_meta($container),
             'detail_cards' => $this->build_history_detail_cards($container),
+            'run_metrics' => $run_metrics,
+            'ai_request_count' => $run_metrics['ai_requests'],
             'root_issue' => !empty($container['error_message']) ? (string) $container['error_message'] : '',
             'suggested_action' => $this->build_history_suggested_action($container),
-            'diagnostic_text' => $this->build_history_diagnostic_text($container, $analysis),
+        );
+    }
+
+    /**
+     * Compute run telemetry metrics from normalized logs.
+     *
+     * @param array<int,array<string,mixed>> $logs         Normalized raw logs.
+     * @param array<int,array<string,mixed>> $display_logs Paired display logs.
+     * @return array<string,int>
+     */
+    private function build_history_run_metrics($logs, $display_logs) {
+        $ai_requests  = 0;
+        $ai_responses = 0;
+        $warnings     = 0;
+        $errors       = 0;
+
+        foreach ($logs as $log) {
+            $type_id = isset($log['history_type_id']) ? (int) $log['history_type_id'] : 0;
+            if ($type_id === AIPS_History_Type::AI_REQUEST) {
+                $ai_requests++;
+            } elseif ($type_id === AIPS_History_Type::AI_RESPONSE) {
+                $ai_responses++;
+            } elseif ($type_id === AIPS_History_Type::WARNING) {
+                $warnings++;
+            } elseif ($type_id === AIPS_History_Type::ERROR) {
+                $errors++;
+            }
+        }
+
+        return array(
+            'ai_requests'  => $ai_requests,
+            'ai_responses' => $ai_responses,
+            'log_entries'  => count($display_logs),
+            'warnings'     => $warnings,
+            'errors'       => $errors,
         );
     }
 
@@ -706,7 +879,13 @@ class AIPS_History {
             ? __('Success', 'ai-post-scheduler')
             : ($container['status'] === 'failed'
                 ? __('Failed', 'ai-post-scheduler')
-                : __('In progress', 'ai-post-scheduler'));
+                : ($container['status'] === 'stalled'
+                    ? __('Stalled', 'ai-post-scheduler')
+                    : ($container['status'] === 'partial'
+                        ? __('Partial', 'ai-post-scheduler')
+                        : ($container['status'] === 'terminated'
+                            ? __('Terminated', 'ai-post-scheduler')
+                            : __('In progress', 'ai-post-scheduler')))));
 
         $saw_title_change = false;
         $saw_content_change = false;
@@ -825,24 +1004,35 @@ class AIPS_History {
      * Build top-of-modal action links.
      *
      * @param array<string,mixed> $container Base container metadata.
-     * @return array<int,array<string,string>>
+     * @return array<int,array<string,mixed>>
      */
     private function build_history_modal_header_actions($container) {
         $actions = array();
 
         if (!empty($container['post_url'])) {
             $actions[] = array(
-                'label' => !empty($container['post_id'])
-                    ? sprintf(__('View Post (ID: %d)', 'ai-post-scheduler'), (int) $container['post_id'])
-                    : __('View Post', 'ai-post-scheduler'),
-                'url' => (string) $container['post_url'],
+                'label' => __('View Post', 'ai-post-scheduler'),
+                'url'   => (string) $container['post_url'],
+                'icon'  => 'dashicons-external',
+            );
+        }
+
+        if (!empty($container['post_id'])) {
+            $actions[] = array(
+                'label'      => __('AI Edit', 'ai-post-scheduler'),
+                'class'      => 'aips-ai-edit-btn aips-history-header-ai-edit',
+                'icon'       => 'dashicons-update',
+                'post_id'    => (int) $container['post_id'],
+                'history_id' => !empty($container['history_id']) ? (int) $container['history_id'] : (!empty($container['id']) ? (int) $container['id'] : 0),
+                'title'      => __('AI Edit — Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'),
             );
         }
 
         if (!empty($container['post_edit_url'])) {
             $actions[] = array(
                 'label' => __('Edit', 'ai-post-scheduler'),
-                'url' => (string) $container['post_edit_url'],
+                'url'   => (string) $container['post_edit_url'],
+                'icon'  => 'dashicons-edit',
             );
         }
 
@@ -898,6 +1088,13 @@ class AIPS_History {
             );
         }
 
+        if (!empty($container['completed_at'])) {
+            $items[] = array(
+                'label' => __('Completed', 'ai-post-scheduler'),
+                'value' => (string) $container['completed_at'],
+            );
+        }
+
         if (!empty($container['duration_label'])) {
             $items[] = array(
                 'label' => __('Duration', 'ai-post-scheduler'),
@@ -921,7 +1118,7 @@ class AIPS_History {
             $cards[] = array(
                 'label' => __('Triggered By', 'ai-post-scheduler'),
                 'value' => (string) $container['trigger_info']['source_message'],
-                'class' => '',
+                'class' => 'aips-history-summary-item-wide',
             );
         }
 
@@ -952,15 +1149,14 @@ class AIPS_History {
         foreach (array(
             'actor_type' => __('Actor', 'ai-post-scheduler'),
             'topic_id' => __('Topic ID', 'ai-post-scheduler'),
-            'completed_at' => __('Completed', 'ai-post-scheduler'),
-            'correlation_id' => __('Correlation ID', 'ai-post-scheduler'),
             'id' => __('Container ID', 'ai-post-scheduler'),
+            'correlation_id' => __('Correlation ID', 'ai-post-scheduler'),
         ) as $key => $label) {
             if (!empty($container[$key])) {
                 $cards[] = array(
                     'label' => $label,
                     'value' => (string) $container[$key],
-                    'class' => '',
+                    'class' => $key === 'correlation_id' ? 'aips-history-summary-item-mono' : '',
                 );
             }
         }
@@ -990,32 +1186,13 @@ class AIPS_History {
                 ? __('Review the error and retry this run after correcting its template or AI configuration.', 'ai-post-scheduler')
                 : __('Review the error and technical log before retrying the originating workflow.', 'ai-post-scheduler');
         }
+        if ($container['status'] === 'stalled') {
+            return __('No activity has been logged for a while. If it does not resume, use Clear In-Progress on the History page to close it, then retry the originating workflow.', 'ai-post-scheduler');
+        }
         if ($container['status'] === 'processing') {
             return __('Allow the run to finish; reload History if it remains in progress unexpectedly.', 'ai-post-scheduler');
         }
         return '';
-    }
-
-    private function build_history_diagnostic_text($container, $analysis) {
-        $lines = array(
-            sprintf(__('History #%d', 'ai-post-scheduler'), (int) $container['id']),
-            sprintf(__('Status: %s', 'ai-post-scheduler'), (string) $container['status']),
-            sprintf(__('What happened: %s', 'ai-post-scheduler'), (string) $analysis['what_happened']),
-            sprintf(__('What changed: %s', 'ai-post-scheduler'), (string) $analysis['what_changed']),
-        );
-        if (!empty($container['trigger_info']['source_message'])) {
-            $lines[] = sprintf(__('Triggered by: %s', 'ai-post-scheduler'), (string) $container['trigger_info']['source_message']);
-        }
-        if (!empty($container['trigger_info']['method_label'])) {
-            $lines[] = sprintf(__('Trigger type: %s', 'ai-post-scheduler'), (string) $container['trigger_info']['method_label']);
-        }
-        if (!empty($container['error_message'])) {
-            $lines[] = sprintf(__('Error: %s', 'ai-post-scheduler'), (string) $container['error_message']);
-        }
-        if (!empty($container['correlation_id'])) {
-            $lines[] = sprintf(__('Correlation ID: %s', 'ai-post-scheduler'), (string) $container['correlation_id']);
-        }
-        return implode("\n", $lines);
     }
 
     /**
@@ -1129,6 +1306,10 @@ class AIPS_History {
             $completed_at = !empty($completed_at) ? AIPS_DateTime::formatRelativeOrAbsolute($completed_at) : '';
         }
         $creation_method = isset($history_item->creation_method) ? (string) $history_item->creation_method : '';
+        // An idle in-progress run is shown as Stalled rather than Processing.
+        $display_status = isset($history_item->effective_status)
+            ? (string) $history_item->effective_status
+            : (isset($history_item->status) ? (string) $history_item->status : '');
         $actor_type = isset($history_item->actor_type) ? (string) $history_item->actor_type : '';
         if ($actor_type === '') {
             $actor_type = strpos($creation_method, 'manual') !== false || strpos($creation_method, 'admin') !== false ? 'admin' : 'system';
@@ -1136,8 +1317,8 @@ class AIPS_History {
 
         return array(
             'id' => (int) $history_item->id,
-            'status' => isset($history_item->status) ? (string) $history_item->status : '',
-            'status_class' => $this->get_history_status_class(isset($history_item->status) ? (string) $history_item->status : ''),
+            'status' => $display_status,
+            'status_class' => $this->get_history_status_class($display_status),
             'generated_title' => isset($history_item->generated_title) ? $history_item->generated_title : '',
             'template_name' => isset($history_item->template_name) ? $history_item->template_name : '',
             'created_at' => $created_at,
@@ -1225,6 +1406,21 @@ class AIPS_History {
     }
 
     /**
+     * Format a stored log timestamp (unix or datetime string) for display.
+     *
+     * @param mixed $value Raw timestamp value.
+     * @return string
+     */
+    private function format_history_log_timestamp($value) {
+        $ts = $this->normalize_history_timestamp_for_math($value);
+        if ($ts === null) {
+            return (string) $value;
+        }
+
+        return wp_date(get_option('date_format') . ' ' . get_option('time_format'), $ts);
+    }
+
+    /**
      * Pair AI request/response logs in a single pass and prepare display rows.
      *
      * @param array<int,array<string,mixed>> $logs             Normalized logs.
@@ -1241,6 +1437,7 @@ class AIPS_History {
                 $phase_key = $this->derive_ai_phase_key($log);
                 $display_logs[] = array(
                     'timestamp' => $log['timestamp'],
+                'timestamp_display' => $this->format_history_log_timestamp($log['timestamp']),
                     'type_label' => __('AI Request / Response', 'ai-post-scheduler'),
                     'type_class' => $this->get_history_type_class(5),
                     'log_type' => $this->humanize_ai_phase_label($phase_key),
@@ -1269,6 +1466,7 @@ class AIPS_History {
                 } else {
                     $display_logs[] = array(
                         'timestamp' => $log['timestamp'],
+                'timestamp_display' => $this->format_history_log_timestamp($log['timestamp']),
                         'type_label' => __('AI Response', 'ai-post-scheduler'),
                         'type_class' => $this->get_history_type_class(6),
                         'log_type' => $this->humanize_ai_phase_label($phase_key),
@@ -1284,6 +1482,7 @@ class AIPS_History {
 
             $display_logs[] = array(
                 'timestamp' => $log['timestamp'],
+                'timestamp_display' => $this->format_history_log_timestamp($log['timestamp']),
                 'type_label' => $log['type_label'],
                 'type_class' => $log['type_class'],
                 'log_type' => $log['log_type'],
@@ -1317,6 +1516,7 @@ class AIPS_History {
             'label' => $section_label,
             'show_header' => $section_label !== '',
             'timestamp' => isset($log['timestamp']) ? $log['timestamp'] : '',
+            'timestamp_display' => $this->format_history_log_timestamp(isset($log['timestamp']) ? $log['timestamp'] : ''),
             'message_html' => !empty($log['details']['message'])
                 ? $this->format_history_multiline_text($log['details']['message'])
                 : '',
@@ -1350,7 +1550,7 @@ class AIPS_History {
                 $type_key = (string) $type_id;
                 $counts[$type_key] = isset($counts[$type_key]) ? $counts[$type_key] + 1 : 1;
 
-                if ($type_key === '5' || $type_key === '6') {
+                if ($type_key === '5' || $type_key === '6' || $type_key === '11') {
                     $row_has_ai_pair_type = true;
                 }
             }
@@ -1403,6 +1603,10 @@ class AIPS_History {
 
         if ($status === 'processing') {
             return 'aips-badge-info';
+        }
+
+        if ($status === 'stalled' || $status === 'partial') {
+            return 'aips-badge-warning';
         }
 
         return 'aips-badge-neutral';
@@ -1499,6 +1703,9 @@ class AIPS_History {
             }
         }
 
+        if (strpos($message, 'slug') !== false) {
+            return 'post_slug';
+        }
         if (strpos($message, 'title') !== false) {
             return 'post_title';
         }
@@ -1542,7 +1749,10 @@ class AIPS_History {
             'body' => __('Post Content', 'ai-post-scheduler'),
             'post_excerpt' => __('Post Excerpt', 'ai-post-scheduler'),
             'excerpt' => __('Post Excerpt', 'ai-post-scheduler'),
+            'post_slug' => __('Post Slug', 'ai-post-scheduler'),
+            'slug' => __('Post Slug', 'ai-post-scheduler'),
             'featured_image' => __('Featured Image', 'ai-post-scheduler'),
+            'post_images' => __('Post Images', 'ai-post-scheduler'),
             'image' => __('Featured Image', 'ai-post-scheduler'),
             'topic' => __('Topic', 'ai-post-scheduler'),
             'research' => __('Research', 'ai-post-scheduler'),
@@ -2086,6 +2296,8 @@ class AIPS_History {
                 $completed  = 0;
                 $failed     = 0;
                 $processing = 0;
+                $stalled    = 0;
+                $partial    = 0;
                 $post_types = array();
                 $ids        = array();
 
@@ -2095,8 +2307,14 @@ class AIPS_History {
                         $completed++;
                     } elseif ( $item->status === 'failed' ) {
                         $failed++;
+                    } elseif ( $item->status === 'partial' ) {
+                        $partial++;
                     } elseif ( $item->status === 'processing' ) {
-                        $processing++;
+                        if ( isset( $item->effective_status ) && $item->effective_status === 'stalled' ) {
+                            $stalled++;
+                        } else {
+                            $processing++;
+                        }
                     }
                     if ( ! empty( $item->post_type ) && ! in_array( $item->post_type, $post_types, true ) ) {
                         $post_types[] = $item->post_type;
@@ -2119,6 +2337,8 @@ class AIPS_History {
                     'completed_count' => $completed,
                     'failed_count'    => $failed,
                     'processing_count'=> $processing,
+                    'stalled_count'   => $stalled,
+                    'partial_count'   => $partial,
                     'post_types'      => $post_types,
                     'ids'             => $ids,
                     'first_date'      => $first_date,
@@ -2142,13 +2362,13 @@ class AIPS_History {
     /**
      * Whether the History list collapses adjacent same-type runs for a status filter.
      *
-     * Processing/failed views stay flat so each event is individually visible.
+     * Processing/stalled/failed views stay flat so each event is individually visible.
      *
      * @param string $status_filter Active status filter.
      * @return bool
      */
     public function should_collapse( string $status_filter ): bool {
-        return $status_filter !== 'processing' && $status_filter !== 'failed';
+        return !in_array($status_filter, array('processing', 'stalled', 'failed'), true);
     }
 
     /**

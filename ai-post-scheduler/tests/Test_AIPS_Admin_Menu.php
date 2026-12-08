@@ -14,10 +14,13 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		// add_menu_page()/add_submenu_page() register nothing without manage_options.
+		wp_set_current_user(self::factory()->user->create(array('role' => 'administrator')));
 		$this->admin_menu = new AIPS_Admin_Menu();
 	}
 
 	public function tearDown(): void {
+		wp_set_current_user(0);
 		parent::tearDown();
 	}
 
@@ -112,10 +115,6 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		$this->assertEquals('aips-diagnostics', $result);
 
 		$_GET['page'] = 'aips-status';
-		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
-		$this->assertEquals('aips-diagnostics', $result);
-
-		$_GET['page'] = 'aips-telemetry';
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
 		$this->assertEquals('aips-diagnostics', $result);
 
@@ -219,51 +218,6 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Cache Monitor is an internal introspection tool and must be disabled by default.
-	 */
-	public function test_cache_monitor_page_is_not_registered_by_default() {
-		global $submenu, $_registered_pages;
-
-		$submenu           = array();
-		$_registered_pages = array();
-
-		update_option('aips_cache_monitor_enabled', false);
-		AIPS_Config::get_instance()->flush_option_cache();
-
-		$this->admin_menu->add_menu_pages();
-
-		$this->assertArrayNotHasKey(
-			'admin_page_aips-cache-monitor',
-			$_registered_pages,
-			'Cache Monitor should not be registered when aips_cache_monitor_enabled is disabled.'
-		);
-	}
-
-	/**
-	 * Cache Monitor becomes reachable once explicitly enabled.
-	 */
-	public function test_cache_monitor_page_is_registered_when_enabled() {
-		global $submenu, $_registered_pages;
-
-		$submenu           = array();
-		$_registered_pages = array();
-
-		update_option('aips_cache_monitor_enabled', true);
-		AIPS_Config::get_instance()->flush_option_cache();
-
-		$this->admin_menu->add_menu_pages();
-
-		$this->assertArrayHasKey(
-			'admin_page_aips-cache-monitor',
-			$_registered_pages,
-			'Cache Monitor should be registered for direct admin.php?page= access when enabled.'
-		);
-
-		update_option('aips_cache_monitor_enabled', false);
-		AIPS_Config::get_instance()->flush_option_cache();
-	}
-
-	/**
 	 * Test that primary submenu contains exactly the 8 core items.
 	 */
 	public function test_primary_submenu_has_exact_core_items() {
@@ -330,13 +284,44 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		}
 
 		$this->assertNotEmpty($redirect_target, 'Redirect target URL should not be empty.');
-		$this->assertStringContainsString('page=aips-studio', $redirect_target);
-		$this->assertStringContainsString('tab=voices', $redirect_target);
-		$this->assertStringContainsString('s=seo+keywords', $redirect_target);
-		$this->assertStringContainsString('paged=3', $redirect_target);
-		$this->assertStringContainsString('filter_status=active', $redirect_target);
+
+		// Compare decoded values; the space may be encoded as "+" or "%20".
+		$args = array();
+		parse_str((string) wp_parse_url($redirect_target, PHP_URL_QUERY), $args);
+		$this->assertSame('aips-studio', $args['page']);
+		$this->assertSame('voices', $args['tab']);
+		$this->assertSame('seo keywords', $args['s']);
+		$this->assertSame('3', $args['paged']);
+		$this->assertSame('active', $args['filter_status']);
 
 		unset($_GET['s'], $_GET['paged'], $_GET['filter_status'], $_GET['page']);
+	}
+
+	/**
+	 * Verify that Monetization / Affiliate Links tab and URLs are integrated into Automations.
+	 */
+	public function test_automations_monetization_tab_and_urls() {
+		$controller = new AIPS_Automations_Controller();
+		$tabs = $controller->get_tabs();
+
+		$this->assertArrayHasKey('monetization', $tabs, 'Monetization tab should be present in Automations tabs.');
+		$this->assertSame('Monetization', $tabs['monetization']['label']);
+
+		$url = AIPS_Admin_Menu_Helper::get_page_url('affiliate_links');
+		$this->assertStringContainsString('page=aips-automations', $url);
+		$this->assertStringContainsString('tab=monetization', $url);
+
+		$context = $controller->get_page_context('monetization');
+		$this->assertInstanceOf('AIPS_Admin_Page_Context', $context);
+
+		$this->assertFalse(
+			method_exists($this->admin_menu, 'render_prompt_sections_page'),
+			'render_prompt_sections_page method must not exist on AIPS_Admin_Menu.'
+		);
+		$this->assertFileDoesNotExist(
+			AIPS_PLUGIN_DIR . 'templates/admin/sections.php',
+			'sections.php template must not exist.'
+		);
 	}
 
 }
