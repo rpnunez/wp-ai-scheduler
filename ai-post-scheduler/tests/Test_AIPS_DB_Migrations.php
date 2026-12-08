@@ -1307,9 +1307,28 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$table        = $wpdb->prefix . 'aips_author_topics';
 		$backup_table = $wpdb->prefix . 'aips_author_topics_bak_385';
 
-		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX IF EXISTS status_attempts_id" );
-		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS last_error" );
-		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS attempts" );
+		if ( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_attempts_id`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_error`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `attempts`" );
+		}
+
+		$this->assertNull(
+			$wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ),
+			'Pre-condition: status_attempts_id index should be absent before 3.8.5 migration.'
+		);
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ),
+			'Pre-condition: last_error column should be absent before 3.8.5 migration.'
+		);
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ),
+			'Pre-condition: attempts column should be absent before 3.8.5 migration.'
+		);
 
 		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_5' ) );
 		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'attempts' ) ) );
