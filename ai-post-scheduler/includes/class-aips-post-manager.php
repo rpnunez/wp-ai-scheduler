@@ -32,6 +32,8 @@ class AIPS_Post_Manager {
 	public const META_GENERATION_TIME                        = '_aips_generation_time';
 	public const META_TOKENS_USED                            = '_aips_tokens_used';
 	public const META_AI_EDIT_OVERRIDES                     = '_aips_ai_edit_overrides';
+	public const META_SCHEDULE_ID                            = '_aips_schedule_id';
+	public const META_SCHEDULE_SLOT                          = '_aips_schedule_slot';
 	public const META_PLACEHOLDER_COMPONENTS                 = '_aips_placeholder_components';
 	public const META_GENERATION_RETRY                       = '_aips_generation_retry';
 	public const META_GENERATION_STATE                       = '_aips_generation_state';
@@ -49,6 +51,8 @@ class AIPS_Post_Manager {
 		self::META_GENERATION_TIME,
 		self::META_TOKENS_USED,
 		self::META_AI_EDIT_OVERRIDES,
+		self::META_SCHEDULE_ID,
+		self::META_SCHEDULE_SLOT,
 		self::META_PLACEHOLDER_COMPONENTS,
 		self::META_GENERATION_RETRY,
 		self::META_GENERATION_STATE,
@@ -167,6 +171,25 @@ class AIPS_Post_Manager {
 
         update_post_meta($post_id, self::META_GENERATED_POST, '1');
 
+        $schedule_id   = isset($data['schedule_id']) ? absint($data['schedule_id']) : 0;
+        $schedule_slot = isset($data['schedule_slot']) ? sanitize_text_field((string) $data['schedule_slot']) : '';
+        if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_trigger_context')) {
+            $trigger_ctx = $context->get_trigger_context();
+            if (is_array($trigger_ctx)) {
+                if (!$schedule_id && !empty($trigger_ctx['schedule_id'])) {
+                    $schedule_id = absint($trigger_ctx['schedule_id']);
+                }
+                if ('' === $schedule_slot && !empty($trigger_ctx['schedule_slot'])) {
+                    $schedule_slot = sanitize_text_field((string) $trigger_ctx['schedule_slot']);
+                }
+            }
+        }
+        if ($schedule_id > 0) {
+            update_post_meta($post_id, self::META_SCHEDULE_ID, $schedule_id);
+        }
+        if ('' !== $schedule_slot) {
+            update_post_meta($post_id, self::META_SCHEDULE_SLOT, $schedule_slot);
+        }
         if (!empty($placeholder_components)) {
             update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
         }
@@ -587,5 +610,37 @@ class AIPS_Post_Manager {
         }
 
         return '';
+    }
+
+    /**
+     * Check whether a post already exists for a given schedule slot key.
+     *
+     * Queries `$wpdb->postmeta` joined with `$wpdb->posts` directly so custom
+     * post types marked `exclude_from_search => true` and custom post statuses
+     * are not skipped by `WP_Query('any')` or altered by `pre_get_posts` hooks.
+     *
+     * @param string $slot_key Slot key formatted as "<schedule_id>:<slot_time>:<index>".
+     * @return bool
+     */
+    public function has_post_for_slot(string $slot_key): bool {
+        if ('' === $slot_key) {
+            return false;
+        }
+
+        global $wpdb;
+
+        $existing_id = $wpdb->get_var($wpdb->prepare(
+            "SELECT p.ID
+            FROM {$wpdb->postmeta} pm
+            INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+            WHERE pm.meta_key = %s
+            AND pm.meta_value = %s
+            AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
+            LIMIT 1",
+            self::META_SCHEDULE_SLOT,
+            $slot_key
+        ));
+
+        return !empty($existing_id);
     }
 }

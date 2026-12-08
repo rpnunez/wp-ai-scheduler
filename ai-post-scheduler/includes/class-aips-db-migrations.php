@@ -348,7 +348,19 @@ class AIPS_DB_Migrations {
 
 		if ( version_compare( $from_version, '3.8.4', '<' ) && ! $this->migrate_to_3_8_4() ) {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Schedule last_success_run migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.8.5', '<' ) && ! $this->migrate_to_3_8_5() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Author topics attempt tracking migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.8.6', '<' ) && ! $this->migrate_to_3_8_6() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Missed runs ledger migration failed; database upgrade will retry.', 'error' );
 			return;
 		}
 
@@ -2014,12 +2026,41 @@ class AIPS_DB_Migrations {
 	/**
 	 * Migration for version 3.8.4.
 	 *
+	 * Adds `last_success_run` to `aips_schedule` so successful generations are
+	 * tracked separately from attempted runs.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_4(): bool {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_schedule';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return false;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists ) {
+			if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_success_run` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_run`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.5.
+	 *
 	 * Adds `attempts`, `last_error`, and `status_attempts_id` index to `aips_author_topics`
 	 * so deterministically failing topics sink and stop retrying after max attempts.
 	 *
 	 * @return bool
 	 */
-	private function migrate_to_3_8_4(): bool {
+	private function migrate_to_3_8_5(): bool {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'aips_author_topics';
@@ -2049,6 +2090,27 @@ class AIPS_DB_Migrations {
 			if ( ! $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				return false;
 			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.6.
+	 *
+	 * Installs the `aips_schedule_missed_runs` ledger table and syncs recurring
+	 * WP-Cron schedules so `aips_missed_runs_sweep` is registered on upgrades.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_6(): bool {
+		$install_result = AIPS_DB_Manager::install_tables();
+		if ( is_wp_error( $install_result ) ) {
+			return false;
+		}
+
+		if ( class_exists( 'AIPS_Cron_Manager' ) ) {
+			( new AIPS_Cron_Manager() )->sync_recurring_schedules();
 		}
 
 		return true;

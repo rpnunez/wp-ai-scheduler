@@ -188,14 +188,25 @@ class AIPS_Schedule_Batch_Resume_Service {
         }
 
         // Clear the terminal status so the newly queued slices are allowed to run.
-        $this->repository->update_run_state($schedule_id, array(
+        $new_run_state = array(
             'status'         => 'batch_processing',
             'completed'      => $completed,
             'total'          => $total,
             'dispatched_at'  => AIPS_DateTime::now()->timestamp(),
             'correlation_id' => $correlation_id,
             'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-        ));
+        );
+        if (isset($run_state['slot_time']) && (int) $run_state['slot_time'] > 0) {
+            $new_run_state['slot_time'] = (int) $run_state['slot_time'];
+        }
+        if (!empty($run_state['is_manual'])) {
+            $new_run_state['is_manual'] = true;
+        }
+        if (isset($run_state['systemic_attempts'])) {
+            $new_run_state['systemic_attempts'] = (int) $run_state['systemic_attempts'];
+        }
+
+        $this->repository->update_run_state($schedule_id, $new_run_state);
 
         $message = sprintf(
             /* translators: 1: number of posts remaining, 2: total posts in the batch. */

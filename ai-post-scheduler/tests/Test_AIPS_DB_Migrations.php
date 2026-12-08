@@ -1208,36 +1208,249 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_migrate_to_3_8_4_adds_last_success_run_and_is_idempotent() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table = $wpdb->prefix . 'aips_schedule';
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_success_run`" );
+		}
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
+			'Pre-condition: last_success_run column should be absent before 3.8.4 migration.'
+		);
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertNotNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
+			'migrate_to_3_8_4 must add last_success_run column to aips_schedule.'
+		);
+
+		// Idempotent re-run must succeed with no DB errors.
+		$migration = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_8_4' );
+		$migration->setAccessible( true );
+		$this->assertTrue( $migration->invoke( new AIPS_DB_Migrations() ) );
+		$this->assertSame( '', $wpdb->last_error );
+	}
+
+	public function test_migrate_to_3_8_4_failure_preserves_version_and_retries() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table = $wpdb->prefix . 'aips_schedule';
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_success_run`" );
+		}
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
+		$fail_alter = static function( $query ) use ( $table ) {
+			// Fail migrate_to_3_8_4()'s backticked ALTER TABLE, and let dbDelta's
+			// ALTER TABLE no-op cleanly so run_upgrade() reaches migrate_to_3_8_4()
+			// with the column still absent.
+			if ( str_starts_with( $query, "ALTER TABLE `{$table}` ADD COLUMN `last_success_run`" ) ) {
+				return 'INVALID 3.8.4 migration fixture';
+			}
+			if ( false !== stripos( $query, 'ALTER TABLE' ) && false !== strpos( $query, $table ) && false !== strpos( $query, 'last_success_run' ) ) {
+				return 'SELECT 1';
+			}
+			return $query;
+		};
+		$previous = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail_alter );
+		try {
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( '3.8.3', get_option( 'aips_db_version' ), 'Failed 3.8.4 migration must preserve prior db version for retry.' );
+			$this->assertSame( '3.8.3', AIPS_Config::get_instance()->get_option( 'aips_db_version' ) );
+		} finally {
+			remove_filter( 'query', $fail_alter );
+			$wpdb->suppress_errors( $previous );
+			// Recover schema even if assertions above fail.
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.3' );
+			AIPS_DB_Migrations::check_and_run();
+		}
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertNotNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ),
+			'Retry after transient SQL failure must add last_success_run column.'
+		);
+
+		// Missing schedule table must also cause migrate_to_3_8_4() to return false.
+		$missing_table = static function( $query ) {
+			if ( false !== stripos( $query, 'SHOW TABLES LIKE' ) && false !== strpos( $query, 'schedule' ) ) {
+				return 'SELECT NULL';
+			}
+			return $query;
+		};
+		$migration = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_8_4' );
+		$migration->setAccessible( true );
+		add_filter( 'query', $missing_table );
+		try {
+			$this->assertFalse( $migration->invoke( new AIPS_DB_Migrations() ), 'migrate_to_3_8_4 must return false when aips_schedule table is missing.' );
+		} finally {
+			remove_filter( 'query', $missing_table );
+		}
+	}
+
+	public function test_migrate_to_3_8_6_installs_missed_runs_table_and_schedules_sweep_cron() {
+		global $wpdb;
+		$missed_table = $wpdb->prefix . 'aips_schedule_missed_runs';
+
+		$wpdb->query( "DROP TEMPORARY TABLE IF EXISTS `{$missed_table}`" );
+		$this->disable_wp_table_rewrites();
+		try {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$missed_table}`" );
+			wp_clear_scheduled_hook( 'aips_missed_runs_sweep' );
+
+			$this->assertNull(
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
+				'Pre-condition: missed runs table should be absent before 3.8.6 migration.'
+			);
+			$this->assertFalse( wp_next_scheduled( 'aips_missed_runs_sweep' ) );
+
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.5' );
+			AIPS_DB_Migrations::check_and_run();
+
+			$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+			$this->assertSame(
+				$missed_table,
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $missed_table ) ) ),
+				'migrate_to_3_8_6 must install aips_schedule_missed_runs table.'
+			);
+			$this->assertNotFalse(
+				wp_next_scheduled( 'aips_missed_runs_sweep' ),
+				'migrate_to_3_8_6 must schedule aips_missed_runs_sweep on upgrades.'
+			);
+		} finally {
+			AIPS_DB_Manager::install_tables();
+			$this->enable_wp_table_rewrites();
+			wp_clear_scheduled_hook( 'aips_missed_runs_sweep' );
+		}
+	}
+
 	/**
-	 * migrate_to_3_8_4() must add attempts, last_error, and status_attempts_id,
+	 * migrate_to_3_8_5() must add attempts, last_error, and status_attempts_id,
 	 * remain idempotent, and return false when the target table is missing.
 	 */
-	public function test_migrate_to_3_8_4_adds_columns_is_idempotent_and_fails_when_table_missing() {
+	public function test_migrate_to_3_8_5_adds_columns_is_idempotent_and_fails_when_table_missing() {
 		global $wpdb;
 
 		AIPS_DB_Manager::install_tables();
 		$table        = $wpdb->prefix . 'aips_author_topics';
-		$backup_table = $wpdb->prefix . 'aips_author_topics_bak_384';
+		$backup_table = $wpdb->prefix . 'aips_author_topics_bak_385';
 
-		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX IF EXISTS status_attempts_id" );
-		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS last_error" );
-		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS attempts" );
+		if ( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_attempts_id`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_error`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `attempts`" );
+		}
 
-		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_4' ) );
+		$this->assertNull(
+			$wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ),
+			'Pre-condition: status_attempts_id index should be absent before 3.8.5 migration.'
+		);
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ),
+			'Pre-condition: last_error column should be absent before 3.8.5 migration.'
+		);
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ),
+			'Pre-condition: attempts column should be absent before 3.8.5 migration.'
+		);
+
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_5' ) );
 		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'attempts' ) ) );
 		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'last_error' ) ) );
 		$this->assertNotEmpty( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) );
 
 		// Idempotent re-run.
-		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_4' ) );
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_5' ) );
 
 		// Missing table must return false so run_upgrade() preserves the old DB version and retries.
 		$wpdb->query( "DROP TABLE IF EXISTS `{$backup_table}`" );
 		$wpdb->query( "RENAME TABLE `{$table}` TO `{$backup_table}`" );
 		try {
-			$this->assertFalse( $this->run_migration_step( 'migrate_to_3_8_4' ) );
+			$this->assertFalse( $this->run_migration_step( 'migrate_to_3_8_5' ) );
 		} finally {
 			$wpdb->query( "RENAME TABLE `{$backup_table}` TO `{$table}`" );
 		}
+	}
+
+	/**
+	 * A failed 3.8.5 ALTER must preserve aips_db_version at 3.8.4 so the next
+	 * request retries and completes the author-topics attempt-tracking schema.
+	 */
+	public function test_migrate_to_3_8_5_failure_preserves_version_and_retries() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table = $wpdb->prefix . 'aips_author_topics';
+		if ( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_attempts_id`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_error`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `attempts`" );
+		}
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
+		$fail_alter = static function( $query ) use ( $table ) {
+			// Fail migrate_to_3_8_5()'s backticked ALTER TABLE, and let dbDelta's
+			// ALTER TABLE no-op cleanly so run_upgrade() reaches migrate_to_3_8_5()
+			// with the columns and index still absent.
+			if ( str_starts_with( $query, "ALTER TABLE `{$table}` ADD COLUMN `attempts`" ) ) {
+				return 'INVALID 3.8.5 migration fixture';
+			}
+			if (
+				false !== stripos( $query, 'ALTER TABLE' )
+				&& false !== strpos( $query, $table )
+				&& (
+					false !== strpos( $query, 'attempts' )
+					|| false !== strpos( $query, 'last_error' )
+					|| false !== strpos( $query, 'status_attempts_id' )
+				)
+			) {
+				return 'SELECT 1';
+			}
+			return $query;
+		};
+		$previous = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail_alter );
+		try {
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( '3.8.4', get_option( 'aips_db_version' ), 'Failed 3.8.5 migration must preserve prior db version for retry.' );
+			$this->assertSame( '3.8.4', AIPS_Config::get_instance()->get_option( 'aips_db_version' ) );
+		} finally {
+			remove_filter( 'query', $fail_alter );
+			$wpdb->suppress_errors( $previous );
+			// Recover schema even if assertions above fail.
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
+			AIPS_DB_Migrations::check_and_run();
+		}
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertSame( AIPS_VERSION, AIPS_Config::get_instance()->get_option( 'aips_db_version' ) );
+		$this->assertNotEmpty(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ),
+			'Retry after transient SQL failure must add attempts column.'
+		);
+		$this->assertNotEmpty(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ),
+			'Retry after transient SQL failure must add last_error column.'
+		);
+		$this->assertNotEmpty(
+			$wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ),
+			'Retry after transient SQL failure must add status_attempts_id index.'
+		);
 	}
 }
