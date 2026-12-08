@@ -734,7 +734,8 @@
 	color: var(--aips-success);
 }
 
-.aips-author-topics-stats .aips-stat-rejected .aips-stat-value {
+.aips-author-topics-stats .aips-stat-rejected .aips-stat-value,
+.aips-author-topics-stats .aips-stat-needs-attention .aips-stat-value {
 	color: var(--aips-error);
 }
 

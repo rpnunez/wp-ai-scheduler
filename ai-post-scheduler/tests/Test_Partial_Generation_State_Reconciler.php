@@ -170,7 +170,7 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	 */
 	public function test_reconciles_partial_post_after_manual_save() {
 		$post_id = $this->factory->post->create(array(
-			'post_title'   => 'AI Generated Post: Observability Stack Review',
+			'post_title'   => 'AIPS Generated Post: Observability Stack Review',
 			'post_excerpt' => '',
 			'post_content' => '',
 			'post_status'  => 'draft',
@@ -187,7 +187,7 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 
 		wp_update_post(array(
 			'ID'           => $post_id,
-			'post_title'   => 'AI Generated Post: Observability Stack Review',
+			'post_title'   => 'Observability Stack Review',
 			'post_excerpt' => 'Resolved excerpt',
 			'post_content' => 'Resolved content',
 		));
@@ -252,7 +252,7 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	 */
 	public function test_reconciles_partial_post_after_after_insert_hook() {
 		$post_id = $this->factory->post->create(array(
-			'post_title'   => 'AI Generated Post: Edit Screen Refresh',
+			'post_title'   => 'AIPS Generated Post: Edit Screen Refresh',
 			'post_excerpt' => '',
 			'post_content' => '',
 			'post_status'  => 'draft',
@@ -269,7 +269,7 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 
 		wp_update_post(array(
 			'ID'           => $post_id,
-			'post_title'   => 'AI Generated Post: Edit Screen Refresh',
+			'post_title'   => 'Edit Screen Refresh',
 			'post_excerpt' => 'Edit screen excerpt',
 			'post_content' => 'Edit screen content',
 		));
@@ -292,7 +292,7 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	 */
 	public function test_after_insert_hook_accepts_optional_post_before_argument() {
 		$post_id = $this->factory->post->create(array(
-			'post_title'   => 'AI Generated Post: Optional Argument',
+			'post_title'   => 'Optional Argument',
 			'post_excerpt' => '',
 			'post_content' => '',
 			'post_status'  => 'draft',
@@ -327,7 +327,7 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	 */
 	public function test_reconciles_featured_image_after_thumbnail_update() {
 		$post_id = $this->factory->post->create(array(
-			'post_title'   => 'AI Generated Post: Featured Image Repair',
+			'post_title'   => 'Featured Image Repair',
 			'post_excerpt' => 'Resolved excerpt',
 			'post_content' => 'Resolved content',
 			'post_status'  => 'draft',
@@ -476,5 +476,114 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 		$statuses = json_decode((string) get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, true), true);
 		$this->assertIsArray($statuses);
 		$this->assertTrue($statuses['post_images'], 'post_images override must be applied when post_image_{id} is not the first element in updated_components.');
+	}
+
+	/**
+	 * Saving a post with a fallback placeholder title must NOT launder post_title
+	 * into valid or clear the incomplete flag.
+	 */
+	public function test_placeholder_title_is_not_laundered_by_save_post() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'   => 'AIPS Generated Post: Security Topic - 2026-12-06',
+			'post_excerpt' => 'A valid excerpt describing the security topic.',
+			'post_content' => '<p>A valid post body.</p>',
+			'post_status'  => 'draft',
+		));
+
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode(array(
+			'post_title'     => false,
+			'post_excerpt'   => true,
+			'featured_image' => true,
+			'post_content'   => true,
+		)));
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_HAD_PARTIAL, 'true');
+		update_post_meta($post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, wp_json_encode(array('post_title')));
+
+		$this->reconciler->on_save_post($post_id, get_post($post_id), true);
+
+		$this->assertSame('true', get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true), 'Placeholder title must keep post marked incomplete.');
+		$statuses = json_decode((string) get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, true), true);
+		$this->assertFalse($statuses['post_title'], 'Placeholder title must remain invalid after save_post.');
+	}
+
+	/**
+	 * Updating only excerpt via aips_post_components_updated to match the persisted
+	 * post_title must still fail equals_title validation.
+	 */
+	public function test_on_post_components_updated_rejects_excerpt_equal_to_persisted_title() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'   => 'Understanding WordPress Cron Locking',
+			'post_excerpt' => 'Understanding WordPress Cron Locking',
+			'post_content' => '<p>Detailed article content.</p>',
+			'post_status'  => 'draft',
+		));
+
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode(array(
+			'post_title'     => true,
+			'post_excerpt'   => false,
+			'featured_image' => true,
+			'post_content'   => true,
+		)));
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+
+		$this->reconciler->on_post_components_updated($post_id, array('excerpt'), array(
+			'excerpt' => 'Understanding WordPress Cron Locking',
+		));
+
+		$this->assertSame('true', get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true));
+		$statuses = json_decode((string) get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, true), true);
+		$this->assertFalse($statuses['post_excerpt']);
+	}
+
+	/**
+	 * Reconciling a post with a fallback title records post_title in placeholder meta,
+	 * and replacing it with a real title clears placeholder meta.
+	 */
+	public function test_reconcile_tracks_and_clears_placeholder_meta_across_title_updates() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'   => 'AIPS Generated Post: Legacy Topic',
+			'post_excerpt' => 'Valid excerpt text.',
+			'post_content' => '<p>Valid body text.</p>',
+			'post_status'  => 'draft',
+		));
+
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode(array(
+			'post_title'     => false,
+			'post_excerpt'   => true,
+			'featured_image' => true,
+			'post_content'   => true,
+		)));
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+
+		$this->reconciler->on_save_post($post_id, get_post($post_id), true);
+		$placeholders = json_decode((string) get_post_meta($post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, true), true);
+		$this->assertSame(array('post_title'), $placeholders);
+
+		wp_update_post(array(
+			'ID'         => $post_id,
+			'post_title' => 'Real Human Edited Title',
+		));
+		$this->reconciler->on_save_post($post_id, get_post($post_id), true);
+
+		$this->assertFalse(metadata_exists('post', $post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS));
+		$this->assertSame('false', get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true));
+	}
+
+	/**
+	 * Post component reconcile_status() implementations match validator rules.
+	 */
+	public function test_post_components_reconcile_status_use_validator_rules() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'   => 'AIPS Generated Post: Bad Title',
+			'post_excerpt' => 'AIPS Generated Post: Bad Title',
+			'post_content' => "<p>I'm sorry, but I cannot assist with that request.</p>",
+			'post_name'    => 'valid-slug',
+		));
+
+		$this->assertFalse((new AIPS_Title_Post_Component())->reconcile_status($post_id));
+		$this->assertFalse((new AIPS_Excerpt_Post_Component())->reconcile_status($post_id));
+		$this->assertFalse((new AIPS_Content_Post_Component())->reconcile_status($post_id));
+		$this->assertTrue((new AIPS_Slug_Post_Component())->reconcile_status($post_id));
 	}
 }

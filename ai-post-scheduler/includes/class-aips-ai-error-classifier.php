@@ -33,6 +33,69 @@ class AIPS_AI_Error_Classifier {
 	const REDACTED_SECRET = '***[REDACTED_SECRET]***';
 
 	/**
+	 * Error codes indicating a systemic/infrastructure failure where remaining
+	 * items in a batch would fail too and should stop immediately.
+	 *
+	 * @var string[]
+	 */
+	const SYSTEMIC_ERROR_CODES = array(
+		'rate_limit_exceeded',
+		'circuit_breaker_open',
+		'ai_unavailable',
+		'no_connector',
+		'insufficient_quota',
+		'aips_generation_rate_limit_exceeded',
+		'invalid_api_key',
+		'billing_not_active',
+		'wpai_connector_not_approved',
+		'ai_calls_disabled',
+	);
+
+	/**
+	 * Resolve the underlying cause code of a generation WP_Error.
+	 *
+	 * Unwraps `cause_code` from error data (e.g. `aips_generation_missing_required_content`),
+	 * falling back to the primary error code.
+	 *
+	 * @param mixed $error Generation error.
+	 * @return string Cause code, or empty string if not a WP_Error.
+	 */
+	public static function get_generation_error_cause( $error ): string {
+		if ( ! is_wp_error( $error ) ) {
+			return '';
+		}
+
+		$data = $error->get_error_data();
+		if ( is_array( $data ) && ! empty( $data['cause_code'] ) ) {
+			return (string) $data['cause_code'];
+		}
+
+		return (string) $error->get_error_code();
+	}
+
+	/**
+	 * Determine whether a generation error is systemic (breaker open, rate limit,
+	 * quota exhausted, no connector, or post-generation safety limiter).
+	 *
+	 * @param mixed    $error       Generation error.
+	 * @param string[] $extra_codes Optional extra codes to treat as systemic.
+	 * @return bool
+	 */
+	public static function is_systemic_generation_error( $error, array $extra_codes = array() ): bool {
+		$cause = self::get_generation_error_cause( $error );
+		if ( '' === $cause ) {
+			return false;
+		}
+
+		$codes = (array) apply_filters(
+			'aips_systemic_generation_error_codes',
+			array_values( array_unique( array_merge( self::SYSTEMIC_ERROR_CODES, $extra_codes ) ) )
+		);
+
+		return in_array( $cause, $codes, true );
+	}
+
+	/**
 	 * Get definitions and metadata for all supported categories.
 	 *
 	 * @return array<string, array<string, string>>
