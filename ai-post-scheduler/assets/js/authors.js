@@ -970,6 +970,11 @@
 
 				if (status === 'approved') {
 					secondaryDateValue = topic.reviewed_at || '';
+				} else if (status === 'needs_attention') {
+					// Needs Attention tab: Approve, Reject, Delete
+					$dropdown.append('<option value="approve">' + (aipsAuthorsL10n.approve || 'Approve') + '</option>');
+					$dropdown.append('<option value="reject">' + (aipsAuthorsL10n.reject || 'Reject') + '</option>');
+					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
 				} else if (status === 'rejected') {
 					secondaryDateValue = topic.reviewed_at || '';
 				} else if (status === 'posts_generated') {

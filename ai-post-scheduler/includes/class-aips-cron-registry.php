@@ -161,6 +161,13 @@ class AIPS_Cron_Registry {
 					return (bool) AIPS_Config::get_instance()->get_option( 'aips_notif_digest_enabled' );
 				},
 			),
+			'aips_process_partial_repairs' => array(
+				'label'      => __( 'Partial Generation Repair Worker', 'ai-post-scheduler' ),
+				'recurrence' => 'fifteen_minutes',
+				'enabled'    => static function () {
+					return (bool) AIPS_Config::get_instance()->get_option( 'aips_partial_auto_repair', false );
+				},
+			),
 		);
 	}
 
@@ -418,6 +425,12 @@ class AIPS_Cron_Registry {
 			'aips_generate_scheduled_posts' => array(
 				'callback'      => static function () {
 					AIPS_Scheduler::instance()->process();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_process_partial_repairs' => array(
+				'callback'      => static function () {
+					( new AIPS_Partial_Generation_Repair_Service() )->process_scheduled_repairs();
 				},
 				'accepted_args' => 1,
 			),
