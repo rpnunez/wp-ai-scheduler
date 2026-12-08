@@ -119,6 +119,10 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Post Generation', 'ai-post-scheduler' ),
 				'recurrence' => 'hourly',
 			),
+			'aips_missed_runs_sweep' => array(
+				'label'      => __( 'Missed Runs Safety Sweep', 'ai-post-scheduler' ),
+				'recurrence' => 'hourly',
+			),
 			'aips_generate_author_topics' => array(
 				'label'      => __( 'Author Topic Generation', 'ai-post-scheduler' ),
 				'recurrence' => 'hourly',
@@ -414,6 +418,12 @@ class AIPS_Cron_Registry {
 			'aips_generate_scheduled_posts' => array(
 				'callback'      => static function () {
 					AIPS_Scheduler::instance()->process();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_missed_runs_sweep' => array(
+				'callback'      => static function () {
+					( new AIPS_Schedule_Generation_Service() )->run_missed_runs_sweep();
 				},
 				'accepted_args' => 1,
 			),

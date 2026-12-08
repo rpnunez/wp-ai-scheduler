@@ -182,7 +182,26 @@ class AIPS_Schedule_Result_Handler {
 			// last_success_run when at least one post was actually created.
 			$this->repository->update_last_run($schedule->schedule_id, $now);
 			if ($is_success && !empty($result)) {
-				$this->repository->update_last_success_run($schedule->schedule_id, $now);
+				$success_ts = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
+					? (int) $schedule->slot_time
+					: $now;
+				$this->repository->update_last_success_run($schedule->schedule_id, $success_ts);
+			} elseif (!$is_success && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+				$slot_time = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
+					? (int) $schedule->slot_time
+					: $now;
+				$error_data = $result instanceof WP_Error ? $result->get_error_data() : array();
+				$remaining  = is_array($error_data) && isset($error_data['remaining_quantity'])
+					? max(1, (int) $error_data['remaining_quantity'])
+					: (isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1);
+				$post_ids   = is_array($error_data) && !empty($error_data['post_ids']) && is_array($error_data['post_ids'])
+					? array_values(array_map('absint', $error_data['post_ids']))
+					: array();
+				$reason     = ($result instanceof WP_Error && 'failed_batch_slice' === $result->get_error_code())
+					? 'failed_batch_slice'
+					: 'failed_run';
+				$missed_repo = new AIPS_Schedule_Missed_Runs_Repository();
+				$missed_repo->record_missed_slot((int) $schedule->schedule_id, $slot_time, $reason, $remaining, $post_ids);
 			}
 		}
 	}

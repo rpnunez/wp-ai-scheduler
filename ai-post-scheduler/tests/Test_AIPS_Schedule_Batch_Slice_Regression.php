@@ -14,6 +14,20 @@
 
 class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 
+	public function setUp(): void {
+		parent::setUp();
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		delete_option( 'aips_generation_delay_seconds' );
+		AIPS_Config::get_instance()->flush_option_cache();
+	}
+
+	public function tearDown(): void {
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		delete_option( 'aips_generation_delay_seconds' );
+		AIPS_Config::get_instance()->flush_option_cache();
+		parent::tearDown();
+	}
+
 	private function make_repo() {
 		return $this->getMockBuilder( 'AIPS_Schedule_Repository' )
 			->onlyMethods( array( 'get_by_id', 'update_run_state', 'update_batch_progress', 'clear_batch_progress' ) )
@@ -139,6 +153,7 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 	 */
 	public function test_prevent_ai_generation_terminates_with_resumable_cursor() {
 		update_option( 'aips_prevent_scheduled_ai_generation', 1 );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$repo           = $this->make_repo();
 		$result_handler = $this->make_result_handler();
@@ -174,6 +189,7 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 	 */
 	public function test_batch_slice_merges_prior_post_ids_across_slices_and_completion_hook() {
 		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$repo           = $this->make_repo();
 		$result_handler = $this->make_result_handler();
@@ -230,6 +246,7 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 	 */
 	public function test_handle_job_slice_reports_failure_when_batch_slice_errors() {
 		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$repo           = $this->make_repo();
 		$result_handler = $this->make_result_handler();
@@ -479,5 +496,88 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 		$this->assertFalse( $skipped_result->is_failed() );
 		$this->assertSame( 0, $skipped_result->get_processed_count(), 'Skipped inactive slice must report 0 processed.' );
 		$this->assertTrue( ! empty( $skipped_result->get_result_data()['already_handled'] ) );
+	}
+
+	public function test_large_batch_slice_preserves_slot_time_and_sets_schedule_slot_meta() {
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		update_option( 'aips_generation_delay_seconds', 0 );
+		AIPS_Config::get_instance()->flush_option_cache();
+		AIPS_DB_Manager::install_tables();
+
+		$slot_time = strtotime( '2026-12-06 16:00:00 UTC' );
+		$generator = $this->make_generator();
+		$missed    = new AIPS_Schedule_Missed_Runs_Repository();
+
+		$row            = $this->schedule_row( 'hourly' );
+		$row->run_state = wp_json_encode( array(
+			'status'        => 'batch_queued',
+			'slot_time'     => $slot_time,
+			'dispatched_at' => $slot_time + 30,
+		) );
+
+		$persisted_states = array();
+		$captured_slots   = array();
+		$generator->expects( $this->exactly( 2 ) )
+			->method( 'generate_post' )
+			->willReturnCallback(
+				function ( $context ) use ( &$captured_slots ) {
+					$trigger = $context->get_trigger_context();
+					$captured_slots[] = isset( $trigger['schedule_slot'] ) ? $trigger['schedule_slot'] : '';
+					if ( count( $captured_slots ) === 1 ) {
+						return 801;
+					}
+					return new WP_Error( 'gen_fail', 'post 4 failed' );
+				}
+			);
+
+		$real_repo_mock = $this->getMockBuilder( 'AIPS_Schedule_Repository' )
+			->onlyMethods( array( 'get_by_id', 'update', 'update_run_state', 'update_batch_progress', 'clear_batch_progress', 'update_last_run', 'update_last_success_run' ) )
+			->getMock();
+		$real_repo_mock->method( 'get_by_id' )->willReturn( $row );
+		$real_repo_mock->method( 'update_batch_progress' )->willReturn( true );
+		$real_repo_mock->method( 'update_run_state' )->willReturnCallback(
+			function ( $id, $state ) use ( &$persisted_states ) {
+				$persisted_states[] = $state;
+				return true;
+			}
+		);
+		$real_repo_mock->expects( $this->once() )->method( 'update_last_run' );
+
+		$result_handler = new AIPS_Schedule_Result_Handler(
+			$real_repo_mock,
+			$this->createMock( AIPS_History_Service_Interface::class ),
+			null,
+			$this->createMock( AIPS_Logger_Interface::class )
+		);
+
+		$service = $this->build_service( $real_repo_mock, $this->make_template_repo( $this->template_row() ), $generator, $result_handler );
+		$service->set_missed_runs_repository( $missed );
+
+		$res = $service->process_batch_slice( 321, 2, 2, 5 );
+		$this->assertWPError( $res );
+
+		$this->assertSame(
+			array(
+				sprintf( '321:%d:2', $slot_time ),
+				sprintf( '321:%d:3', $slot_time ),
+			),
+			$captured_slots,
+			'Large batch slice must set indexed schedule_slot per post.'
+		);
+
+		foreach ( $persisted_states as $state ) {
+			$this->assertSame( $slot_time, $state['slot_time'], 'Every run_state write in do_process_batch_slice must preserve slot_time.' );
+		}
+
+		$pending = $missed->get_pending_for_schedule( 321 );
+		$this->assertCount( 1, $pending, 'Must record exactly one missed slot without duplicate failed_run row.' );
+		$this->assertSame( 'failed_batch_slice', $pending[0]->reason );
+		$this->assertSame( $slot_time, (int) $pending[0]->slot_time );
+		$this->assertSame( 2, (int) $pending[0]->remaining_quantity );
+
+		global $wpdb;
+		$wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}aips_schedule_missed_runs" );
+		delete_option( 'aips_generation_delay_seconds' );
+		AIPS_Config::get_instance()->flush_option_cache();
 	}
 }

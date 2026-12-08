@@ -637,4 +637,21 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 			AIPS_DB_Manager::install_tables();
 		}
 	}
+
+	public function test_missed_runs_table_and_datetime_column_map() {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'aips_schedule_missed_runs';
+
+		$this->assertContains( 'aips_schedule_missed_runs', AIPS_DB_Manager::get_table_names() );
+		$columns = $wpdb->get_col( "SHOW COLUMNS FROM `{$table_name}`" );
+		foreach ( array( 'id', 'schedule_id', 'slot_time', 'reason', 'remaining_quantity', 'status', 'attempts', 'next_attempt_at', 'claimed_at', 'post_ids', 'created_at' ) as $col ) {
+			$this->assertContains( $col, $columns );
+		}
+
+		$map = AIPS_DB_Manager::get_datetime_column_map();
+		$this->assertArrayHasKey( 'aips_schedule_missed_runs', $map );
+		$mapped_cols = array_column( $map['aips_schedule_missed_runs'], 0 );
+		$this->assertSame( array( 'slot_time', 'next_attempt_at', 'claimed_at', 'created_at' ), $mapped_cols );
+		$this->assertNotContains( 'updated_at', $mapped_cols );
+	}
 }

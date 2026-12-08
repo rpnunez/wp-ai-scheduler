@@ -358,6 +358,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.8.6', '<' ) && ! $this->migrate_to_3_8_6() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Missed runs ledger migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -2084,6 +2090,27 @@ class AIPS_DB_Migrations {
 			if ( ! $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				return false;
 			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.6.
+	 *
+	 * Installs the `aips_schedule_missed_runs` ledger table and syncs recurring
+	 * WP-Cron schedules so `aips_missed_runs_sweep` is registered on upgrades.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_6(): bool {
+		$install_result = AIPS_DB_Manager::install_tables();
+		if ( is_wp_error( $install_result ) ) {
+			return false;
+		}
+
+		if ( class_exists( 'AIPS_Cron_Manager' ) ) {
+			( new AIPS_Cron_Manager() )->sync_recurring_schedules();
 		}
 
 		return true;
