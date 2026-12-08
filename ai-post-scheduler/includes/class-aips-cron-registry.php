@@ -449,6 +449,12 @@ class AIPS_Cron_Registry {
 				},
 				'accepted_args' => 1,
 			),
+			'aips_process_partial_repairs' => array(
+				'callback'      => static function () {
+					( new AIPS_Partial_Generation_Repair_Service() )->process_scheduled_repairs();
+				},
+				'accepted_args' => 1,
+			),
 			'aips_missed_runs_sweep' => array(
 				'callback'      => static function () {
 					( new AIPS_Schedule_Generation_Service() )->run_missed_runs_sweep();
@@ -458,12 +464,6 @@ class AIPS_Cron_Registry {
 			'aips_process_catchup' => array(
 				'callback'      => static function () {
 					( new AIPS_Schedule_Catchup_Service() )->process_scheduled_tick();
-				},
-				'accepted_args' => 1,
-			),
-			'aips_process_partial_repairs' => array(
-				'callback'      => static function () {
-					( new AIPS_Partial_Generation_Repair_Service() )->process_scheduled_repairs();
 				},
 				'accepted_args' => 1,
 			),

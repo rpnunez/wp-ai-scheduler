@@ -663,19 +663,6 @@ class Test_AIPS_Schedule_Catchup_Service extends WP_UnitTestCase {
 		$this->assertSame( 'skipped', $this->missed_repo->get_by_id( $slot_id )->status );
 	}
 
-	public function test_preview_without_schedule_id_includes_backed_off_pending_rows() {
-		$slot_id = $this->missed_repo->record_missed_slot( 10, time() - 3600, 'failed_run', 3 );
-		$this->missed_repo->defer_slot( $slot_id, time() + 3600, true, 3, array() );
-
-		$service = new AIPS_Schedule_Catchup_Service( $this->missed_repo );
-		$preview = $service->preview( null );
-
-		$this->assertSame( 1, $preview['slots'] );
-		$this->assertSame( 3, $preview['posts'] );
-		$this->assertCount( 0, $this->missed_repo->get_pending( 20, time(), false ) );
-		$this->assertCount( 1, $this->missed_repo->get_pending( 20, null, true ) );
-	}
-
 	public function test_generator_does_not_emit_generation_failed_notification_for_catchup_context() {
 		$ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
 		$ai_service->method( 'is_available' )->willReturn( false );

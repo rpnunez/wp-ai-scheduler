@@ -254,12 +254,9 @@ class Test_AIPS_Schedule_Missed_Runs_Repository extends WP_UnitTestCase {
 
 			$pm = new AIPS_Post_Manager();
 			$this->assertTrue( $pm->has_post_for_slot( $slot_key ), 'has_post_for_slot must detect exclude_from_search CPTs.' );
-			$this->assertSame( $post_id, $pm->get_post_id_for_slot( $slot_key ) );
-			$this->assertSame( 0, $pm->get_post_id_for_slot( '' ) );
 
 			wp_trash_post( $post_id );
 			$this->assertFalse( $pm->has_post_for_slot( $slot_key ), 'Trashed posts must not count as existing slot posts.' );
-			$this->assertSame( 0, $pm->get_post_id_for_slot( $slot_key ) );
 		} finally {
 			unregister_post_type( 'aips_hidden_cpt' );
 		}

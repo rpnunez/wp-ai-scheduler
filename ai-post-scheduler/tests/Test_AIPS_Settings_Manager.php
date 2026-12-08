@@ -121,8 +121,6 @@ class Test_AIPS_Settings_Manager extends WP_UnitTestCase {
 		$this->assertNotEmpty( has_action( 'update_option_aips_catchup_mode' ) );
 		$this->assertNotEmpty( has_action( 'add_option_aips_catchup_mode' ) );
 		$this->assertNotEmpty( has_action( 'delete_option_aips_catchup_mode' ) );
-		$this->assertNotEmpty( has_action( 'update_option_aips_partial_auto_repair' ) );
-		$this->assertNotEmpty( has_action( 'add_option_aips_partial_auto_repair' ) );
 	}
 
 	public function test_catchup_mode_option_changes_sync_cron_schedule() {
@@ -161,6 +159,8 @@ class Test_AIPS_Settings_Manager extends WP_UnitTestCase {
 			AIPS_Config::get_instance()->flush_option_cache();
 			remove_filter( 'cron_schedules', $intervals_filter );
 		}
+		$this->assertNotEmpty( has_action( 'update_option_aips_partial_auto_repair' ) );
+		$this->assertNotEmpty( has_action( 'add_option_aips_partial_auto_repair' ) );
 	}
 
 	public function test_sync_partial_repairs_cron_schedule_toggles_cron_event() {
