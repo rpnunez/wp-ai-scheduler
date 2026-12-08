@@ -30,6 +30,25 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Build a minimal mock authors repository that permits locking and ignores schedule writes.
+	 *
+	 * @return object
+	 */
+	private function make_mock_authors_repository() {
+		return new class {
+			public function update_post_generation_schedule($author_id, $next_run) {
+				// No-op: avoid DB writes in unit tests.
+			}
+			public function acquire_post_generation_lock(int $author_id, int $lock_ttl = 900): bool {
+				return true;
+			}
+			public function release_post_generation_lock(int $author_id): bool {
+				return true;
+			}
+		};
+	}
+
+	/**
 	 * Manual author runs should use the manual per-run quantity.
 	 *
 	 * @return void
@@ -62,6 +81,7 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 		};
 
 		$this->inject_property($post_generator, 'topics_repository', $topics_repository);
+		$this->inject_property($post_generator, 'authors_repository', $this->make_mock_authors_repository());
 
 		$author = (object) array(
 			'id' => 5,
@@ -108,6 +128,7 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 		};
 
 		$this->inject_property($post_generator, 'topics_repository', $topics_repository);
+		$this->inject_property($post_generator, 'authors_repository', $this->make_mock_authors_repository());
 
 		$author = (object) array(
 			'id' => 9,
@@ -225,7 +246,10 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 	 */
 	public function test_systemic_error_detection() {
 		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('circuit_breaker_open', 'Open.')));
+		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('insufficient_quota', 'Quota exceeded.')));
+		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('aips_generation_rate_limit_exceeded', 'Limiter reached.')));
 		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('wrapped', 'x', array('cause_code' => 'rate_limit_exceeded'))));
+		$this->assertTrue(AIPS_AI_Error_Classifier::is_systemic_generation_error(new WP_Error('aips_generation_missing_required_content', 'x', array('cause_code' => 'insufficient_quota'))));
 		$this->assertFalse(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('generation_failed', 'x')));
 		$this->assertSame('rate_limit_exceeded', AIPS_Author_Post_Generator::get_generation_error_cause(new WP_Error('wrapped', 'x', array('cause_code' => 'rate_limit_exceeded'))));
 	}
@@ -282,5 +306,95 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 
 		$this->assertSame(3031, $result);
 		$this->assertSame(1, $topics_repository->last_limit);
+	}
+
+	/**
+	 * Filtering aips_author_batch_stop_error_codes can remove default systemic codes.
+	 *
+	 * @return void
+	 */
+	public function test_author_batch_stop_error_codes_filter_can_remove_default_codes() {
+		$filter = function ($codes) {
+			return array_values(array_diff((array) $codes, array('rate_limit_exceeded')));
+		};
+		add_filter('aips_author_batch_stop_error_codes', $filter);
+
+		try {
+			$this->assertFalse(
+				AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('rate_limit_exceeded', 'Rate limit')),
+				'Removing rate_limit_exceeded via filter must be honored.'
+			);
+			$this->assertTrue(
+				AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('insufficient_quota', 'No quota')),
+				'Unfiltered systemic codes must remain active.'
+			);
+		} finally {
+			remove_filter('aips_author_batch_stop_error_codes', $filter);
+		}
+	}
+
+	/**
+	 * Failed or throwing regenerate_post() runs must release the topic claim without
+	 * incrementing attempts or flipping an approved topic to needs_attention.
+	 *
+	 * @return void
+	 */
+	public function test_regenerate_post_failure_and_exception_do_not_consume_attempts() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$authors_repo = new AIPS_Authors_Repository();
+		$topics_repo  = new AIPS_Author_Topics_Repository();
+		$author_id    = $authors_repo->create(array(
+			'name'        => 'Regen Test Author',
+			'field_niche' => 'Testing',
+			'is_active'   => 1,
+		));
+
+		$topic_id = $topics_repo->create(array(
+			'author_id'   => $author_id,
+			'topic_title' => 'Regen Topic',
+			'status'      => 'approved',
+		));
+		$post_id = self::factory()->post->create(array('post_status' => 'publish'));
+
+		try {
+			$wp_error_generator = new class {
+				public function generate_post($context) {
+					return new WP_Error('empty_content', 'Failed to regenerate');
+				}
+			};
+			$post_generator = new AIPS_Author_Post_Generator();
+			$this->inject_property($post_generator, 'generator', $wp_error_generator);
+
+			for ($i = 0; $i < 4; $i++) {
+				$res = $post_generator->regenerate_post($post_id, $topic_id);
+				$this->assertWPError($res);
+			}
+
+			$row = $topics_repo->get_by_id($topic_id);
+			$this->assertSame('approved', $row->status);
+			$this->assertSame(0, (int) $row->attempts);
+			$this->assertSame(0, (int) $row->claimed_at);
+
+			$exception_generator = new class {
+				public function generate_post($context) {
+					throw new Exception('Boom during regen');
+				}
+			};
+			$this->inject_property($post_generator, 'generator', $exception_generator);
+
+			$res_ex = $post_generator->regenerate_post($post_id, $topic_id);
+			$this->assertWPError($res_ex);
+
+			$row_after_ex = $topics_repo->get_by_id($topic_id);
+			$this->assertSame('approved', $row_after_ex->status);
+			$this->assertSame(0, (int) $row_after_ex->attempts);
+			$this->assertSame(0, (int) $row_after_ex->claimed_at);
+		} finally {
+			wp_delete_post($post_id, true);
+			$wpdb->delete($wpdb->prefix . 'aips_author_topics', array('id' => $topic_id), array('%d'));
+			$wpdb->delete($wpdb->prefix . 'aips_authors', array('id' => $author_id), array('%d'));
+		}
 	}
 }

@@ -32,6 +32,7 @@ class AIPS_Partial_Generation_State_Reconciler {
 		add_action('wp_after_insert_post', array($this, 'on_after_insert_post'), 20, 4);
 		add_action('aips_post_components_updated', array($this, 'on_post_components_updated'), 10, 3);
 		add_action('aips_partial_generation_state_reconciled', array($this, 'sync_history_status'), 10, 2);
+		add_action('admin_notices', array($this, 'render_placeholder_title_notice'));
 	}
 
 	/**
@@ -104,17 +105,30 @@ class AIPS_Partial_Generation_State_Reconciler {
 		$components = is_array($components) ? $components : array();
 
 		$overrides = array();
+		$validator = new AIPS_Generation_Component_Validator();
 
 		if (in_array('title', $updated_components, true) && array_key_exists('title', $components)) {
-			$overrides['post_title'] = '' !== trim(wp_strip_all_tags((string) $components['title']));
+			$title_check = $validator->validate_title((string) $components['title'], array('min_length' => 1));
+			$overrides['post_title'] = $title_check['valid'];
 		}
 
 		if (in_array('excerpt', $updated_components, true) && array_key_exists('excerpt', $components)) {
-			$overrides['post_excerpt'] = '' !== trim(wp_strip_all_tags((string) $components['excerpt']));
+			$excerpt_options = array('min_length' => 1);
+			if (array_key_exists('title', $components)) {
+				$excerpt_options['title'] = (string) $components['title'];
+			} elseif (function_exists('get_post_field')) {
+				$excerpt_options['title'] = (string) get_post_field('post_title', $post_id);
+			}
+			$excerpt_check = $validator->validate_excerpt((string) $components['excerpt'], $excerpt_options);
+			$overrides['post_excerpt'] = $excerpt_check['valid'];
 		}
 
 		if (in_array('content', $updated_components, true) && array_key_exists('content', $components)) {
-			$overrides['post_content'] = '' !== trim(wp_strip_all_tags((string) $components['content']));
+			$content_check = $validator->validate_content((string) $components['content'], array(
+				'min_words'     => 1,
+				'require_block' => false,
+			));
+			$overrides['post_content'] = $content_check['valid'];
 		}
 
 		if (array_key_exists('featured_image_id', $components)) {
@@ -125,10 +139,10 @@ class AIPS_Partial_Generation_State_Reconciler {
 			// Reconcile post slug: if the caller supplied a new slug value in $components, verify that it is non-empty;
 			// otherwise inspect the persisted WordPress post entity to confirm a non-empty post_name exists.
 			if (array_key_exists('slug', $components)) {
-				$overrides['post_slug'] = '' !== trim((string) $components['slug']);
+				$overrides['post_slug'] = $validator->validate_slug((string) $components['slug'])['valid'];
 			} else {
 				$post = get_post($post_id);
-				$overrides['post_slug'] = $post && '' !== trim((string) $post->post_name);
+				$overrides['post_slug'] = $post && $validator->validate_slug((string) $post->post_name)['valid'];
 			}
 		}
 
@@ -189,5 +203,33 @@ class AIPS_Partial_Generation_State_Reconciler {
 		if (is_array($statuses)) {
 			do_action('aips_partial_generation_state_reconciled', $post_id, $statuses, $source);
 		}
+	}
+
+	/**
+	 * Display an editor warning notice when the current post still has a
+	 * placeholder title recorded in `_aips_placeholder_components`.
+	 *
+	 * @return void
+	 */
+	public function render_placeholder_title_notice() {
+		if (!function_exists('get_current_screen')) {
+			return;
+		}
+		$screen = get_current_screen();
+		if (!$screen || 'post' !== $screen->base) {
+			return;
+		}
+		$post_id = isset($_GET['post']) ? absint($_GET['post']) : 0;
+		if (!$post_id || !current_user_can('edit_post', $post_id)) {
+			return;
+		}
+
+		$raw = get_post_meta($post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, true);
+		$placeholders = is_string($raw) && '' !== $raw ? json_decode($raw, true) : (is_array($raw) ? $raw : array());
+		if (!is_array($placeholders) || !in_array('post_title', $placeholders, true)) {
+			return;
+		}
+
+		echo '<div class="notice notice-warning"><p>' . esc_html__('This post currently has a fallback placeholder title generated during a failed AI title turn. Please update or regenerate the title before publishing.', 'ai-post-scheduler') . '</p></div>';
 	}
 }
