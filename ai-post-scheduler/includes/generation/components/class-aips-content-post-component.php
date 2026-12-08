@@ -137,6 +137,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 
 		$ai_options['_aips_sources_selection'] = $builder->get_sources_selection();
 		$log_type = !empty($options['log_type']) ? (string) $options['log_type'] : 'content';
+		$ai_options['request_type'] = $log_type === 'content_preview' ? 'content_preview' : 'content';
 
 		$raw = $generator->generate_content($prompt, $ai_options, $log_type);
 		if (is_wp_error($raw)) {
@@ -259,7 +260,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 			$prompt .= "Output MUST be a valid JSON array of 3 strings, with no additional text or formatting outside the JSON array.\n";
 			$prompt .= "Example format:\n[\"Variation 1 text here\", \"Variation 2 text here\", \"Variation 3 text here\"]";
 
-			$response = $ai_service->generate_text($prompt);
+			$response = $ai_service->generate_text($prompt, array('request_type' => 'content_variants'));
 			if (is_wp_error($response)) {
 				return $response;
 			}
@@ -279,7 +280,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$prompt  .= 'Return ONLY the rewritten text without conversational introductions, explanations, or quotes around the output.';
-		$response = $ai_service->generate_text($prompt);
+		$response = $ai_service->generate_text($prompt, array('request_type' => 'content'));
 		if (is_wp_error($response)) {
 			return $response;
 		}
