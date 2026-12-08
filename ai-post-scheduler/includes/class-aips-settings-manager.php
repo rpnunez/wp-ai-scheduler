@@ -92,6 +92,13 @@ class AIPS_Settings_Manager {
 		add_action( 'update_option_aips_notif_digest_enabled', $sync_digest_cron );
 		add_action( 'add_option_aips_notif_digest_enabled', $sync_digest_cron );
 
+		$sync_catchup_cron = function() {
+			self::sync_catchup_cron_schedule();
+		};
+		add_action( 'update_option_aips_catchup_mode', $sync_catchup_cron );
+		add_action( 'add_option_aips_catchup_mode', $sync_catchup_cron );
+		add_action( 'delete_option_aips_catchup_mode', $sync_catchup_cron );
+
 		$sync_partial_repairs_cron = function() {
 			self::sync_partial_repairs_cron_schedule();
 		};
@@ -157,6 +164,30 @@ class AIPS_Settings_Manager {
 					$notifications->flush_digest_queue();
 				}
 			}
+		}
+	}
+
+	/**
+	 * Synchronize the background missed-run catch-up cron event with current settings.
+	 *
+	 * @return void
+	 */
+	public static function sync_catchup_cron_schedule() {
+		$hook = 'aips_process_catchup';
+		if ( ! class_exists( 'AIPS_Container' ) || ! class_exists( 'AIPS_Cron_Manager' ) ) {
+			return;
+		}
+
+		$container = AIPS_Container::get_instance();
+		$manager   = $container->has( AIPS_Cron_Manager::class )
+			? $container->make( AIPS_Cron_Manager::class )
+			: new AIPS_Cron_Manager();
+
+		$mode = sanitize_key( (string) get_option( 'aips_catchup_mode', 'off' ) );
+		if ( 'auto' === $mode ) {
+			$manager->schedule_recurring( $hook, 'fifteen_minutes', AIPS_DateTime::now()->timestamp() + 900 );
+		} else {
+			$manager->unschedule_all_for_hook( $hook );
 		}
 	}
 
