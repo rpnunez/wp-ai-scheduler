@@ -113,7 +113,7 @@
 			}
 			$(document).on('change.aipsCacheSystem', 'input[name="aips_enable_cache_system"]', this.updateCacheSystemFields.bind(this));
 			$(document).on('change.aipsCacheDriver', '#aips_cache_driver', this.updateCacheDriverFields.bind(this));
-			$(document).on('change.aipsAiProvider', '#aips_ai_provider', this.updateDirectProviderFields.bind(this));
+			$(document).on('change.aipsAiProvider', '#aips_ai_provider, #aips_embeddings_provider', this.updateDirectProviderFields.bind(this));
 		},
 
 		/**
@@ -717,16 +717,28 @@
 		},
 
 		/**
-		 * Show the OpenAI / Gemini model rows only when that provider is selected,
-		 * or when auto-detect is selected (which may resolve to either).
+		 * Show provider-specific rows only when they can apply.
+		 *
+		 * OpenAI / Gemini rows show when that provider (or auto-detect, which may
+		 * resolve to either) is selected. The Meow environment rows hide when an
+		 * OpenAI / Gemini provider is explicitly selected, since those ignore them.
+		 * The embeddings rows follow the embeddings provider, which falls back to
+		 * the main provider when set to auto-detect.
 		 *
 		 * @return {void}
 		 */
 		updateDirectProviderFields: function() {
 			var provider = $('#aips_ai_provider').val() || '';
+			var embeddingsProvider = $('#aips_embeddings_provider').val() || provider;
+			var isDirect = function(id) {
+				return id === 'openai' || id === 'gemini';
+			};
 
-			$('#aips_openai_model, #aips_openai_base_url').closest('tr').toggle(provider === '' || provider === 'openai');
-			$('#aips_gemini_model').closest('tr').toggle(provider === '' || provider === 'gemini');
+			$('#aips_openai_model, #aips_openai_base_url, #aips_openai_image_model, #aips_openai_image_size').closest('tr').toggle(provider === '' || provider === 'openai');
+			$('#aips_gemini_model, #aips_gemini_image_model').closest('tr').toggle(provider === '' || provider === 'gemini');
+			$('#aips_ai_env_id').closest('tr').toggle(!isDirect(provider));
+			$('#aips_embeddings_env_id').closest('tr').toggle(!isDirect(embeddingsProvider));
+			$('#aips_gemini_embeddings_model').closest('tr').toggle(embeddingsProvider === '' || embeddingsProvider === 'gemini');
 		}
 	};
 
