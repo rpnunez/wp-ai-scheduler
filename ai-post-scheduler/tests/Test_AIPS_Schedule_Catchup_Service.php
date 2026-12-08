@@ -69,6 +69,29 @@ class Test_AIPS_Schedule_Catchup_Service extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_tick_respects_active_lease_and_recovers_expired_lease() {
+		$key = 'aips_lock_aips_catchup';
+		$active = array( 'token' => 'other-worker', 'expires_at' => time() + 300 );
+		$repository = new AIPS_Lock_Repository();
+		$this->assertTrue( $repository->insert( $key, $active ) );
+		$generator = $this->createMock( AIPS_Generator::class );
+		$generator->expects( $this->never() )->method( 'generate_post' );
+		$service = new AIPS_Schedule_Catchup_Service( $this->missed_repo, null, null, $generator );
+		try {
+			$this->assertSame( array( 'status' => 'locked', 'posts_created' => 0 ), $service->run_tick() );
+			$this->assertSame( $active, $repository->get( $key ) );
+			$this->assertTrue( $repository->delete_if_matches( $key, $active ) );
+			$this->assertTrue( $repository->insert( $key, array( 'token' => 'dead-worker', 'expires_at' => time() - 1 ) ) );
+			// A kill switch gives the unlocked callback a deterministic result without AI work.
+			update_option( 'aips_prevent_scheduled_ai_generation', 1 );
+			$this->assertSame( 'ai_calls_disabled', $service->run_tick()['status'] );
+			$this->assertNull( $repository->get( $key ) );
+		} finally {
+			AIPS_Lock::release( 'aips_catchup' );
+			delete_option( $key );
+		}
+	}
+
 	public function test_off_mode_does_not_generate_posts() {
 		update_option( 'aips_catchup_mode', 'off' );
 		$this->missed_repo->record_missed_slot( 10, time() - 3600, 'failed_run', 1 );
@@ -577,7 +600,8 @@ class Test_AIPS_Schedule_Catchup_Service extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_reservation_busy_error_is_treated_as_systemic() {
+	/** @dataProvider reservation_busy_errors */
+	public function test_reservation_busy_error_is_treated_as_systemic( WP_Error $error ) {
 		update_option( 'aips_catchup_mode', 'auto' );
 		$slot_time = time() - 3600;
 		$slot_id   = $this->missed_repo->record_missed_slot( 10, $slot_time, 'failed_run', 1 );
@@ -592,7 +616,7 @@ class Test_AIPS_Schedule_Catchup_Service extends WP_UnitTestCase {
 		$generator = $this->createMock( AIPS_Generator::class );
 		$generator->expects( $this->once() )
 			->method( 'generate_post' )
-			->willReturn( new WP_Error( 'aips_generation_reservation_busy', 'Lock busy' ) );
+			->willReturn( $error );
 
 		$post_manager = $this->createMock( AIPS_Post_Manager::class );
 		$post_manager->method( 'get_post_id_for_slot' )->willReturn( 0 );
@@ -611,6 +635,29 @@ class Test_AIPS_Schedule_Catchup_Service extends WP_UnitTestCase {
 		$this->assertSame( 'pending', $row->status );
 		$this->assertSame( 0, (int) $row->attempts );
 		$this->assertGreaterThan( time(), (int) $row->next_attempt_at );
+	}
+
+	public static function reservation_busy_errors(): array {
+		return array(
+			'direct' => array( new WP_Error( 'aips_generation_reservation_busy', 'Lock busy' ) ),
+			'wrapped' => array( new WP_Error( 'aips_generation_missing_required_content', 'Wrapped lock contention', array( 'cause_code' => 'aips_generation_reservation_busy' ) ) ),
+		);
+	}
+
+	public function test_preview_includes_backoff_slots_without_making_them_due() {
+		$slot_id = $this->missed_repo->record_missed_slot( 10, time() - 3600, 'failed_run', 2 );
+		$this->missed_repo->defer_slot( $slot_id, time() + 3600, false, 2, array() );
+		$generator = $this->createMock( AIPS_Generator::class );
+		$generator->expects( $this->never() )->method( 'generate_post' );
+		$service = new AIPS_Schedule_Catchup_Service( $this->missed_repo, null, null, $generator );
+		$global_preview = $service->preview();
+		$schedule_preview = $service->preview( 10 );
+		$this->assertSame( 1, $global_preview['slots'] );
+		$this->assertSame( 2, $global_preview['posts'] );
+		$this->assertSame( $global_preview['slots'], $schedule_preview['slots'] );
+		$this->assertSame( $global_preview['posts'], $schedule_preview['posts'] );
+		$this->assertSame( array(), $this->missed_repo->get_pending() );
+		$this->assertGreaterThan( time(), (int) $this->missed_repo->get_by_id( $slot_id )->next_attempt_at );
 	}
 
 	public function test_orphaned_slot_for_deleted_template_is_marked_skipped() {

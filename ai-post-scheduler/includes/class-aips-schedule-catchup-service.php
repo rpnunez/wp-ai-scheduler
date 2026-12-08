@@ -125,9 +125,10 @@ class AIPS_Schedule_Catchup_Service {
 	 * @return array
 	 */
 	public function preview( ?int $schedule_id = null ): array {
+		// A preview describes all pending work, including slots waiting for backoff.
 		$pending = $schedule_id
 			? $this->missed_repo->get_pending_for_schedule( $schedule_id )
-			: $this->missed_repo->get_pending( 100 );
+			: $this->missed_repo->get_pending( 100, PHP_INT_MAX );
 
 		$total_posts = 0;
 		foreach ( $pending as $row ) {
@@ -534,7 +535,8 @@ class AIPS_Schedule_Catchup_Service {
 	 */
 	private function is_systemic_error( WP_Error $error ): bool {
 		if ( class_exists( 'AIPS_AI_Error_Classifier' ) && method_exists( 'AIPS_AI_Error_Classifier', 'is_systemic_generation_error' ) ) {
-			return AIPS_AI_Error_Classifier::is_systemic_generation_error( $error );
+			// Another worker's reservation must not consume this slot's retry budget.
+			return AIPS_AI_Error_Classifier::is_systemic_generation_error( $error, array( 'aips_generation_reservation_busy' ) );
 		}
 
 		$codes = array(
