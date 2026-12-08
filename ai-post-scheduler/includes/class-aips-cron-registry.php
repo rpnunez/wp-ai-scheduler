@@ -119,6 +119,10 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Post Generation', 'ai-post-scheduler' ),
 				'recurrence' => 'hourly',
 			),
+			'aips_missed_runs_sweep' => array(
+				'label'      => __( 'Missed Runs Safety Sweep', 'ai-post-scheduler' ),
+				'recurrence' => 'hourly',
+			),
 			'aips_generate_author_topics' => array(
 				'label'      => __( 'Author Topic Generation', 'ai-post-scheduler' ),
 				'recurrence' => 'hourly',
@@ -155,6 +159,20 @@ class AIPS_Cron_Registry {
 				'recurrence' => 'fifteen_minutes',
 				'enabled'    => static function () {
 					return (bool) AIPS_Config::get_instance()->get_option( 'aips_notif_digest_enabled' );
+				},
+			),
+			'aips_process_catchup' => array(
+				'label'      => __( 'Missed-Run Catch-Up Worker', 'ai-post-scheduler' ),
+				'recurrence' => 'fifteen_minutes',
+				'enabled'    => static function () {
+					return 'auto' === AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' );
+				},
+			),
+			'aips_process_partial_repairs' => array(
+				'label'      => __( 'Partial Generation Repair Worker', 'ai-post-scheduler' ),
+				'recurrence' => 'fifteen_minutes',
+				'enabled'    => static function () {
+					return (bool) AIPS_Config::get_instance()->get_option( 'aips_partial_auto_repair', false );
 				},
 			),
 		);
@@ -395,6 +413,20 @@ class AIPS_Cron_Registry {
 				},
 				'accepted_args' => 1,
 			),
+			'aips_circuit_breaker_closed' => array(
+				'callback'      => static function () {
+					if ( 'auto' !== AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) ) {
+						return;
+					}
+					$now           = time();
+					$next          = wp_next_scheduled( 'aips_process_catchup' );
+					$recovery_args = array( 'circuit_breaker_closed' );
+					if ( false === wp_next_scheduled( 'aips_process_catchup', $recovery_args ) && ( false === $next || $next > $now + 90 ) ) {
+						wp_schedule_single_event( $now + 60, 'aips_process_catchup', $recovery_args );
+					}
+				},
+				'accepted_args' => 1,
+			),
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK => array(
 				'callback'      => static function ( $job_id ) {
 					AIPS_Container::get_instance()->make( AIPS_Job_Manager::class )->handle_tick( (string) $job_id );
@@ -414,6 +446,24 @@ class AIPS_Cron_Registry {
 			'aips_generate_scheduled_posts' => array(
 				'callback'      => static function () {
 					AIPS_Scheduler::instance()->process();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_process_partial_repairs' => array(
+				'callback'      => static function () {
+					( new AIPS_Partial_Generation_Repair_Service() )->process_scheduled_repairs();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_missed_runs_sweep' => array(
+				'callback'      => static function () {
+					( new AIPS_Schedule_Generation_Service() )->run_missed_runs_sweep();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_process_catchup' => array(
+				'callback'      => static function () {
+					( new AIPS_Schedule_Catchup_Service() )->process_scheduled_tick();
 				},
 				'accepted_args' => 1,
 			),

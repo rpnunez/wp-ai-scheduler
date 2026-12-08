@@ -61,6 +61,9 @@ class AIPS_Schedule_Controller {
         add_action('wp_ajax_aips_get_schedule_status_read_model', array($this, 'ajax_get_schedule_status_read_model'));
         add_action('wp_ajax_aips_reset_schedule_circuit', array($this, 'ajax_reset_schedule_circuit'));
         add_action('wp_ajax_aips_resume_schedule_batch', array($this, 'ajax_resume_schedule_batch'));
+        add_action('wp_ajax_aips_catchup_preview', array($this, 'ajax_catchup_preview'));
+        add_action('wp_ajax_aips_catchup_run', array($this, 'ajax_catchup_run'));
+        add_action('wp_ajax_aips_catchup_skip', array($this, 'ajax_catchup_skip'));
     }
 
     public function ajax_get_schedule_status_read_model() {
@@ -1337,6 +1340,60 @@ class AIPS_Schedule_Controller {
         } else {
             AIPS_Ajax_Response::error(__('Failed to reset circuit breaker.', 'ai-post-scheduler'));
         }
+    }
+
+    /**
+     * AJAX: Dry-run preview of pending catch-up slots (creates zero posts).
+     */
+    public function ajax_catchup_preview() {
+        if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+            AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+        }
+        if (!current_user_can('manage_options')) {
+            AIPS_Ajax_Response::permission_denied();
+        }
+
+        $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
+        $service     = new AIPS_Schedule_Catchup_Service();
+        $preview     = $service->preview($schedule_id > 0 ? $schedule_id : null);
+
+        AIPS_Ajax_Response::success($preview);
+    }
+
+    /**
+     * AJAX: Execute manual catch-up within configured budget.
+     */
+    public function ajax_catchup_run() {
+        if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+            AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+        }
+        if (!current_user_can('manage_options')) {
+            AIPS_Ajax_Response::permission_denied();
+        }
+
+        $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
+        $service     = new AIPS_Schedule_Catchup_Service();
+        $result      = $service->run_manual_catchup($schedule_id > 0 ? $schedule_id : null);
+
+        AIPS_Ajax_Response::success($result);
+    }
+
+    /**
+     * AJAX: Skip pending catch-up ledger slots.
+     */
+    public function ajax_catchup_skip() {
+        if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+            AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+        }
+        if (!current_user_can('manage_options')) {
+            AIPS_Ajax_Response::permission_denied();
+        }
+
+        $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
+        $service     = new AIPS_Schedule_Catchup_Service();
+        $skipped     = $service->skip_slots($schedule_id > 0 ? $schedule_id : null);
+
+        AIPS_Ajax_Response::success(array('skipped' => $skipped));
     }
 
     /**
