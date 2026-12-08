@@ -522,6 +522,61 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Test that aips_author_topics table contains attempt tracking columns and composite index.
+	 */
+	public function test_author_topics_table_has_attempt_tracking_columns_and_index() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table_name = $wpdb->prefix . 'aips_author_topics';
+
+		$columns      = $wpdb->get_results( "SHOW COLUMNS FROM `{$table_name}`" );
+		$column_names = array_map( function( $col ) {
+			return $col->Field;
+		}, $columns );
+
+		$this->assertContains( 'attempts', $column_names, 'Column attempts should exist on aips_author_topics' );
+		$this->assertContains( 'last_error', $column_names, 'Column last_error should exist on aips_author_topics' );
+
+		$attempts_col   = null;
+		$last_error_col = null;
+		foreach ( $columns as $col ) {
+			if ( 'attempts' === $col->Field ) {
+				$attempts_col = $col;
+			} elseif ( 'last_error' === $col->Field ) {
+				$last_error_col = $col;
+			}
+		}
+
+		$this->assertNotNull( $attempts_col );
+		$this->assertSame( 'NO', $attempts_col->Null, 'attempts column should be NOT NULL' );
+		$this->assertSame( '0', (string) $attempts_col->Default, 'attempts column should default to 0' );
+
+		$this->assertNotNull( $last_error_col );
+		$this->assertSame( 'YES', $last_error_col->Null, 'last_error column should be nullable' );
+		$this->assertStringContainsString( 'text', strtolower( $last_error_col->Type ), 'last_error column should be TEXT type' );
+
+		$indexes       = $wpdb->get_results( "SHOW INDEX FROM `{$table_name}`" );
+		$index_columns = array();
+		foreach ( $indexes as $index ) {
+			if ( 'status_attempts_id' === $index->Key_name ) {
+				$index_columns[ (int) $index->Seq_in_index ] = $index->Column_name;
+			}
+		}
+
+		$this->assertNotEmpty( $index_columns, 'Composite index status_attempts_id should exist on aips_author_topics' );
+		$this->assertSame(
+			array(
+				1 => 'status',
+				2 => 'attempts',
+				3 => 'id',
+			),
+			$index_columns,
+			'status_attempts_id index should cover (status, attempts, id) in order'
+		);
+	}
+
+	/**
 	 * migrate_to_3_8_0() must still migrate wp_aips_background_processes when
 	 * wp_aips_bulk_batch_jobs is absent, assign canonical group names, and remain
 	 * idempotent across retries ([H-01]).

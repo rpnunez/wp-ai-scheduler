@@ -1328,4 +1328,74 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			$wpdb->query( "RENAME TABLE `{$backup_table}` TO `{$table}`" );
 		}
 	}
+
+	/**
+	 * A failed 3.8.5 ALTER must preserve aips_db_version at 3.8.4 so the next
+	 * request retries and completes the author-topics attempt-tracking schema.
+	 */
+	public function test_migrate_to_3_8_5_failure_preserves_version_and_retries() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table = $wpdb->prefix . 'aips_author_topics';
+		if ( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_attempts_id`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `last_error`" );
+		}
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `attempts`" );
+		}
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
+		$fail_alter = static function( $query ) use ( $table ) {
+			// Fail migrate_to_3_8_5()'s backticked ALTER TABLE, and let dbDelta's
+			// ALTER TABLE no-op cleanly so run_upgrade() reaches migrate_to_3_8_5()
+			// with the columns and index still absent.
+			if ( str_starts_with( $query, "ALTER TABLE `{$table}` ADD COLUMN `attempts`" ) ) {
+				return 'INVALID 3.8.5 migration fixture';
+			}
+			if (
+				false !== stripos( $query, 'ALTER TABLE' )
+				&& false !== strpos( $query, $table )
+				&& (
+					false !== strpos( $query, 'attempts' )
+					|| false !== strpos( $query, 'last_error' )
+					|| false !== strpos( $query, 'status_attempts_id' )
+				)
+			) {
+				return 'SELECT 1';
+			}
+			return $query;
+		};
+		$previous = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail_alter );
+		try {
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( '3.8.4', get_option( 'aips_db_version' ), 'Failed 3.8.5 migration must preserve prior db version for retry.' );
+			$this->assertSame( '3.8.4', AIPS_Config::get_instance()->get_option( 'aips_db_version' ) );
+		} finally {
+			remove_filter( 'query', $fail_alter );
+			$wpdb->suppress_errors( $previous );
+			// Recover schema even if assertions above fail.
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.4' );
+			AIPS_DB_Migrations::check_and_run();
+		}
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertSame( AIPS_VERSION, AIPS_Config::get_instance()->get_option( 'aips_db_version' ) );
+		$this->assertNotEmpty(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'attempts' ) ) ),
+			'Retry after transient SQL failure must add attempts column.'
+		);
+		$this->assertNotEmpty(
+			$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_error' ) ) ),
+			'Retry after transient SQL failure must add last_error column.'
+		);
+		$this->assertNotEmpty(
+			$wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ),
+			'Retry after transient SQL failure must add status_attempts_id index.'
+		);
+	}
 }
