@@ -55,6 +55,42 @@ class AIPS_Schedule_Result_Handler {
     }
 
     /**
+     * Error codes considered systemic/transient infrastructure blocks where a
+     * one-time schedule should back off and retry rather than deactivate.
+     */
+    const SYSTEMIC_ERROR_CODES = array(
+        'circuit_breaker_open',
+        'rate_limit_exceeded',
+        'insufficient_quota',
+        'ai_unavailable',
+        'no_connector',
+        'aips_generation_rate_limit_exceeded',
+        'aips_generation_reservation_busy',
+    );
+
+    /**
+     * Determine whether a WP_Error represents a systemic/infrastructure failure.
+     *
+     * Unwraps `cause_code` from error data (e.g. `aips_generation_missing_required_content`).
+     *
+     * @param WP_Error $error Error instance.
+     * @return bool
+     */
+    public function is_systemic_error(WP_Error $error) {
+        $code = (string) $error->get_error_code();
+        if (in_array($code, self::SYSTEMIC_ERROR_CODES, true)) {
+            return true;
+        }
+
+        $data = $error->get_error_data();
+        if (is_array($data) && !empty($data['cause_code'])) {
+            return in_array((string) $data['cause_code'], self::SYSTEMIC_ERROR_CODES, true);
+        }
+
+        return false;
+    }
+
+    /**
      * Handle cleanup after automated execution (delete one-time, update recurring).
      *
      * @param object $schedule
@@ -62,6 +98,7 @@ class AIPS_Schedule_Result_Handler {
      */
     public function handle_post_execution_cleanup($schedule, $result) {
         $is_success = !is_wp_error($result);
+        $now        = AIPS_DateTime::now()->timestamp();
 
         if ($schedule->frequency === 'once') {
             if ($is_success) {
@@ -69,11 +106,51 @@ class AIPS_Schedule_Result_Handler {
                 $this->repository->delete($schedule->schedule_id);
                 $this->logger->log('One-time schedule completed and deleted', 'info', array('schedule_id' => $schedule->schedule_id));
             } else {
+                if ($result instanceof WP_Error && $this->is_systemic_error($result)) {
+                    $run_state = array();
+                    if (!empty($schedule->run_state)) {
+                        $decoded = is_string($schedule->run_state) ? json_decode($schedule->run_state, true) : (array) $schedule->run_state;
+                        if (is_array($decoded)) {
+                            $run_state = $decoded;
+                        }
+                    }
+
+                    $attempts     = isset($run_state['systemic_attempts']) ? (int) $run_state['systemic_attempts'] + 1 : 1;
+                    $max_attempts = max(1, (int) apply_filters('aips_once_schedule_max_systemic_attempts', 5));
+
+                    if ($attempts < $max_attempts) {
+                        $backoff  = min(6 * HOUR_IN_SECONDS, 300 * (int) pow(2, $attempts - 1));
+                        $next_run = $now + $backoff;
+
+                        $this->repository->update($schedule->schedule_id, array(
+                            'is_active' => 1,
+                            'status'    => 'active',
+                            'next_run'  => $next_run,
+                        ));
+                        $this->repository->update_run_state($schedule->schedule_id, array(
+                            'status'            => 'deferred',
+                            'error_code'        => $result->get_error_code(),
+                            'error_message'     => $result->get_error_message(),
+                            'systemic_attempts' => $attempts,
+                            'next_run'          => $next_run,
+                            'timestamp'         => AIPS_DateTime::now()->toIso8601(),
+                        ));
+
+                        $this->logger->log('One-time schedule deferred after systemic error', 'warning', array(
+                            'schedule_id'       => $schedule->schedule_id,
+                            'systemic_attempts' => $attempts,
+                            'next_run'          => $next_run,
+                            'error_code'        => $result->get_error_code(),
+                        ));
+                        return;
+                    }
+                }
+
                 // If failed, deactivate it and set status to 'failed' to prevent infinite daily retries
 				$this->repository->update($schedule->schedule_id, array(
 					'is_active' => 0,
 					'status' => 'failed',
-					'last_run' => AIPS_DateTime::now()->timestamp()
+					'last_run' => $now
 				));
                 $this->logger->log('One-time schedule failed and deactivated', 'info', array('schedule_id' => $schedule->schedule_id));
 
@@ -101,9 +178,12 @@ class AIPS_Schedule_Result_Handler {
                 }
             }
 		} else {
-			// For recurring schedules, we ONLY update last_run here.
-			// next_run was already updated at the start (Claim-First).
-			$this->repository->update_last_run($schedule->schedule_id, AIPS_DateTime::now()->timestamp());
+			// For recurring schedules, update last_run (attempted) and only update
+			// last_success_run when at least one post was actually created.
+			$this->repository->update_last_run($schedule->schedule_id, $now);
+			if ($is_success && !empty($result)) {
+				$this->repository->update_last_success_run($schedule->schedule_id, $now);
+			}
 		}
 	}
 
@@ -124,25 +204,27 @@ class AIPS_Schedule_Result_Handler {
         ));
 
         // Update the history record
-        $history->record(
-            'activity',
-            sprintf(
-                $is_manual ? __('Manual execution of schedule "%s" failed: %s', 'ai-post-scheduler') : __('Schedule "%s" failed to generate post: %s', 'ai-post-scheduler'),
-                $schedule->name,
-                $error_msg
-            ),
-            array(
-                'event_type' => $is_manual ? 'manual_schedule_failed' : 'schedule_failed',
-                'event_status' => 'failed',
-            ),
-            null,
-            array(
-                'schedule_id' => $schedule->schedule_id,
-                'template_id' => $schedule->template_id,
-                'error' => $error_msg,
-                'frequency' => $schedule->frequency,
-            )
-        );
+        if ($history) {
+            $history->record(
+                'activity',
+                sprintf(
+                    $is_manual ? __('Manual execution of schedule "%s" failed: %s', 'ai-post-scheduler') : __('Schedule "%s" failed to generate post: %s', 'ai-post-scheduler'),
+                    $schedule->name,
+                    $error_msg
+                ),
+                array(
+                    'event_type' => $is_manual ? 'manual_schedule_failed' : 'schedule_failed',
+                    'event_status' => 'failed',
+                ),
+                null,
+                array(
+                    'schedule_id' => $schedule->schedule_id,
+                    'template_id' => $schedule->template_id,
+                    'error' => $error_msg,
+                    'frequency' => $schedule->frequency,
+                )
+            );
+        }
 
         if (!$is_manual) {
             do_action('aips_scheduler_error', array(
@@ -277,6 +359,13 @@ class AIPS_Schedule_Result_Handler {
 
         if (isset($options['run_state']) && is_array($options['run_state'])) {
             $run_state = array_merge($run_state, $options['run_state']);
+        }
+
+        if (!isset($run_state['systemic_attempts']) && !empty($schedule->run_state)) {
+            $prior_run_state = is_string($schedule->run_state) ? json_decode($schedule->run_state, true) : (array) $schedule->run_state;
+            if (is_array($prior_run_state) && isset($prior_run_state['systemic_attempts'])) {
+                $run_state['systemic_attempts'] = (int) $prior_run_state['systemic_attempts'];
+            }
         }
 
         $this->repository->update_run_state($schedule->schedule_id, $run_state);

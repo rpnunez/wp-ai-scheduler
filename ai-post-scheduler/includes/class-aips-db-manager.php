@@ -225,6 +225,7 @@ class AIPS_DB_Manager {
             topic TEXT DEFAULT NULL,
             next_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_run bigint(20) unsigned NOT NULL DEFAULT 0,
+            last_success_run bigint(20) unsigned NOT NULL DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             status varchar(20) DEFAULT 'active',
             schedule_history_id bigint(20) DEFAULT NULL,
@@ -949,6 +950,7 @@ class AIPS_DB_Manager {
             'aips_schedule' => array(
                 array( 'next_run', false ),
                 array( 'last_run', false ),
+                array( 'last_success_run', false ),
                 array( 'created_at', false ),
             ),
             'aips_voices' => array(

@@ -348,7 +348,7 @@ class AIPS_DB_Migrations {
 
 		if ( version_compare( $from_version, '3.8.4', '<' ) && ! $this->migrate_to_3_8_4() ) {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
-			$this->logger->log( 'Author topics attempt tracking migration failed; database upgrade will retry.', 'error' );
+			$this->logger->log( 'Schedule last_success_run migration failed; database upgrade will retry.', 'error' );
 			return;
 		}
 
@@ -2014,39 +2014,25 @@ class AIPS_DB_Migrations {
 	/**
 	 * Migration for version 3.8.4.
 	 *
-	 * Adds `attempts`, `last_error`, and `status_attempts_id` index to `aips_author_topics`
-	 * so deterministically failing topics sink and stop retrying after max attempts.
+	 * Adds `last_success_run` to `aips_schedule` so successful generations are
+	 * tracked separately from attempted runs.
 	 *
 	 * @return bool
 	 */
 	private function migrate_to_3_8_4(): bool {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'aips_author_topics';
+		$table = $wpdb->prefix . 'aips_schedule';
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
 			return false;
 		}
 
-		$columns = array(
-			'attempts'   => 'ADD COLUMN `attempts` int unsigned NOT NULL DEFAULT 0 AFTER `metadata`',
-			'last_error' => 'ADD COLUMN `last_error` text DEFAULT NULL AFTER `attempts`',
-		);
-		foreach ( $columns as $column => $add_clause ) {
-			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` {$add_clause}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists ) {
+			if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `last_success_run` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_run`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
 				return false;
 			}
-			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				return false;
-			}
-		}
-
-		$has_idx = $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		if ( ! $has_idx ) {
-			if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD KEY status_attempts_id (status, attempts, id)" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
-				return false;
-			}
-			if ( ! $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'status_attempts_id'" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'last_success_run' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				return false;
 			}
 		}
