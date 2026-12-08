@@ -9,8 +9,9 @@
  * their request/response shapes and how their error bodies map to the plugin's
  * canonical error codes.
  *
- * Like every AIPS_AI_Provider_Interface implementation this stays a thin
- * adapter: retries, circuit breaking, logging and JSON extraction remain in
+ * Text, native JSON, conversation history, image generation (returned as a
+ * data URI or URL) and embeddings are supported. Like every
+ * AIPS_AI_Provider_Interface implementation this stays a thin adapter: retries, circuit breaking, logging and JSON extraction remain in
  * AIPS_AI_Service.
  *
  * Errors are thrown as "code: message (HTTP n)" so extract_error_code() can
@@ -35,6 +36,9 @@ abstract class AIPS_Abstract_HTTP_AI_Provider implements AIPS_AI_Provider_Interf
 	 * WordPress HTTP API's 5-second default.
 	 */
 	const REQUEST_TIMEOUT_SECONDS = 90;
+
+	/** Default timeout for image generation, which is slower than text. */
+	const IMAGE_REQUEST_TIMEOUT_SECONDS = 120;
 
 	/** Upstream throttling (HTTP 429 that is not a hard quota). Retryable. */
 	const ERROR_RATE_LIMITED = 'provider_rate_limited';
@@ -104,6 +108,41 @@ abstract class AIPS_Abstract_HTTP_AI_Provider implements AIPS_AI_Provider_Interf
 	 * @return string Canonical error code (never empty, never 'rate_limit_exceeded').
 	 */
 	abstract protected function classify_error(int $status, array $data, string $message): string;
+
+	/**
+	 * Build the image-generation request.
+	 *
+	 * @param string $prompt Prompt text.
+	 * @param array  $params Canonical parameters.
+	 * @return array{url: string, headers: array, body: array}
+	 */
+	abstract protected function build_image_request(string $prompt, array $params): array;
+
+	/**
+	 * Extract the generated image from a successful response body.
+	 *
+	 * @param array $data Decoded response body.
+	 * @return string Image data URI or URL.
+	 * @throws Exception When the response carries no image.
+	 */
+	abstract protected function parse_image_response(array $data): string;
+
+	/**
+	 * Build the embedding request.
+	 *
+	 * @param string $text   Text to embed.
+	 * @param array  $params Canonical parameters (model, dimensions, ...).
+	 * @return array{url: string, headers: array, body: array}
+	 */
+	abstract protected function build_embedding_request(string $text, array $params): array;
+
+	/**
+	 * Extract the embedding vector from a successful response body.
+	 *
+	 * @param array $data Decoded response body.
+	 * @return array Raw vector values.
+	 */
+	abstract protected function parse_embedding_response(array $data): array;
 
 	/**
 	 * Resolve the API key: a wp-config.php constant wins over the stored option.
@@ -233,18 +272,42 @@ abstract class AIPS_Abstract_HTTP_AI_Provider implements AIPS_AI_Provider_Interf
 
 	/**
 	 * {@inheritDoc}
+	 *
+	 * Returns a data URI when the API returns image bytes (AIPS_Image_Service
+	 * uploads data URIs directly) or the hosted URL when it returns one.
 	 */
 	public function generate_image(string $prompt, array $params): string {
-		/* translators: %s: provider label, e.g. "OpenAI API". */
-		throw new Exception('image_generation_not_supported: ' . sprintf(__('Image generation is not yet supported by the %s provider.', 'ai-post-scheduler'), $this->get_label()));
+		$this->assert_available();
+
+		$request = $this->build_image_request($prompt, $params);
+		$data    = $this->post_json($request['url'], $request['headers'], $request['body'], $params, 'image');
+
+		return $this->parse_image_response($data);
 	}
 
 	/**
 	 * {@inheritDoc}
 	 */
 	public function generate_embedding(string $text, array $params): array {
-		/* translators: %s: provider label, e.g. "OpenAI API". */
-		throw new Exception('embeddings_not_supported: ' . sprintf(__('Embeddings are not yet supported by the %s provider.', 'ai-post-scheduler'), $this->get_label()));
+		$this->assert_available();
+
+		$request = $this->build_embedding_request($text, $params);
+		$data    = $this->post_json($request['url'], $request['headers'], $request['body'], $params, 'embedding');
+		$vector  = $this->parse_embedding_response($data);
+
+		if (empty($vector)) {
+			/* translators: %s: provider label. */
+			throw new Exception(self::ERROR_INVALID_RESPONSE . ': ' . sprintf(__('%s returned no embedding values.', 'ai-post-scheduler'), $this->get_label()));
+		}
+
+		foreach ($vector as $value) {
+			if (!is_int($value) && !is_float($value)) {
+				/* translators: %s: provider label. */
+				throw new Exception(self::ERROR_INVALID_RESPONSE . ': ' . sprintf(__('%s returned a malformed embedding.', 'ai-post-scheduler'), $this->get_label()));
+			}
+		}
+
+		return array_map('floatval', array_values($vector));
 	}
 
 	/**
@@ -258,7 +321,7 @@ abstract class AIPS_Abstract_HTTP_AI_Provider implements AIPS_AI_Provider_Interf
 	 * {@inheritDoc}
 	 */
 	public function supports_embeddings(): bool {
-		return false;
+		return $this->is_available();
 	}
 
 	/**
@@ -325,6 +388,56 @@ abstract class AIPS_Abstract_HTTP_AI_Provider implements AIPS_AI_Provider_Interf
 		}
 
 		return $this->get_default_model();
+	}
+
+	/**
+	 * Resolve a model from an explicit parameter, a provider option, then a default.
+	 *
+	 * Used for the image model, which has its own setting separate from the
+	 * text model.
+	 *
+	 * @param array  $params  Canonical parameters.
+	 * @param string $key     Parameter key to read first.
+	 * @param string $option  Provider option name.
+	 * @param string $default Fallback model.
+	 * @return string
+	 */
+	protected function resolve_secondary_model(array $params, string $key, string $option, string $default): string {
+		$model = isset($params[$key]) ? trim((string) $params[$key]) : '';
+
+		if ($model === '') {
+			$model = trim((string) AIPS_Config::get_instance()->get_option($option, ''));
+		}
+
+		return $model !== '' ? $model : $default;
+	}
+
+	/**
+	 * Requested embedding dimensions: the 'dimensions' parameter, then the
+	 * aips_embeddings_dimensions setting.
+	 *
+	 * @param array $params Canonical parameters.
+	 * @return int|null Positive dimension count, or null to use the model default.
+	 */
+	protected function get_embedding_dimensions(array $params): ?int {
+		$dimensions = isset($params['dimensions'])
+			? (int) $params['dimensions']
+			: (int) AIPS_Config::get_instance()->get_option('aips_embeddings_dimensions', 0);
+
+		return $dimensions > 0 ? $dimensions : null;
+	}
+
+	/**
+	 * Build a data URI from base64 image bytes.
+	 *
+	 * @param string $base64    Base64-encoded image.
+	 * @param string $mime_type Image MIME type.
+	 * @return string
+	 */
+	protected function to_data_uri(string $base64, string $mime_type): string {
+		$mime_type = preg_match('#^image/[a-z0-9.+-]+$#i', $mime_type) ? strtolower($mime_type) : 'image/png';
+
+		return 'data:' . $mime_type . ';base64,' . preg_replace('/\s+/', '', $base64);
 	}
 
 	/**
@@ -422,31 +535,35 @@ abstract class AIPS_Abstract_HTTP_AI_Provider implements AIPS_AI_Provider_Interf
 	 * @param string $url     Endpoint URL.
 	 * @param array  $headers Extra request headers (auth).
 	 * @param array  $body    Request body.
-	 * @param array  $params  Canonical parameters (passed to the body filter).
+	 * @param array  $params    Canonical parameters (passed to the body filter).
+	 * @param string $operation 'text', 'image' or 'embedding'.
 	 * @return array Decoded response body.
 	 * @throws Exception On transport failure, non-2xx status, or a non-JSON body.
 	 */
-	protected function post_json(string $url, array $headers, array $body, array $params = array()): array {
+	protected function post_json(string $url, array $headers, array $body, array $params = array(), string $operation = 'text'): array {
 		/**
 		 * Filters the request body sent by an AIPS HTTP AI provider.
 		 *
 		 * Use this for vendor options AIPS does not expose, e.g. a Gemini
 		 * thinkingConfig or an OpenAI-compatible endpoint's extra parameters.
 		 *
-		 * @param array                          $body     Request body.
-		 * @param string                         $provider Provider id ('openai', 'gemini').
-		 * @param array                          $params   Canonical request parameters.
-		 * @param AIPS_Abstract_HTTP_AI_Provider $instance Provider instance.
+		 * @param array                          $body      Request body.
+		 * @param string                         $provider  Provider id ('openai', 'gemini').
+		 * @param array                          $params    Canonical request parameters.
+		 * @param AIPS_Abstract_HTTP_AI_Provider $instance  Provider instance.
+		 * @param string                         $operation 'text', 'image' or 'embedding'.
 		 */
-		$body = (array) apply_filters('aips_http_ai_request_body', $body, $this->get_id(), $params, $this);
+		$body = (array) apply_filters('aips_http_ai_request_body', $body, $this->get_id(), $params, $this, $operation);
 
 		/**
 		 * Filters the request timeout (seconds) for AIPS HTTP AI providers.
 		 *
-		 * @param float                          $timeout  Timeout in seconds.
-		 * @param AIPS_Abstract_HTTP_AI_Provider $instance Provider instance.
+		 * @param float                          $timeout   Timeout in seconds.
+		 * @param AIPS_Abstract_HTTP_AI_Provider $instance  Provider instance.
+		 * @param string                         $operation 'text', 'image' or 'embedding'.
 		 */
-		$timeout = (float) apply_filters('aips_http_ai_request_timeout', (float) self::REQUEST_TIMEOUT_SECONDS, $this);
+		$default = $operation === 'image' ? self::IMAGE_REQUEST_TIMEOUT_SECONDS : self::REQUEST_TIMEOUT_SECONDS;
+		$timeout = (float) apply_filters('aips_http_ai_request_timeout', (float) $default, $this, $operation);
 
 		// wp_remote_post (not wp_safe_remote_post) so a custom base URL can point
 		// at a local OpenAI-compatible server such as Ollama or LM Studio.

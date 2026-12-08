@@ -28,6 +28,15 @@ class AIPS_OpenAI_AI_Provider extends AIPS_Abstract_HTTP_AI_Provider {
 	/** Wrapper property used when a non-object schema is sent as structured output. */
 	const JSON_WRAPPER_KEY = 'result';
 
+	/** Image model used when none is configured. */
+	const DEFAULT_IMAGE_MODEL = 'gpt-image-1';
+
+	/** Image size used when none is configured (landscape suits featured images). */
+	const DEFAULT_IMAGE_SIZE = '1536x1024';
+
+	/** Embedding model used when none is configured. */
+	const DEFAULT_EMBEDDING_MODEL = 'text-embedding-3-small';
+
 	/**
 	 * {@inheritDoc}
 	 */
@@ -300,6 +309,130 @@ class AIPS_OpenAI_AI_Provider extends AIPS_Abstract_HTTP_AI_Provider {
 
 	/**
 	 * {@inheritDoc}
+	 *
+	 * POST {base}/images/generations. GPT Image models always return base64;
+	 * DALL·E models are asked for base64 too, so the result never depends on a
+	 * short-lived hosted URL.
+	 */
+	protected function build_image_request(string $prompt, array $params): array {
+		/**
+		 * Filters the image model the OpenAI provider uses when none is configured.
+		 *
+		 * @param string $model Model id.
+		 */
+		$default = (string) apply_filters('aips_openai_default_image_model', self::DEFAULT_IMAGE_MODEL);
+		$model   = $this->resolve_secondary_model($params, 'model', 'aips_openai_image_model', $default);
+		$size    = $this->resolve_secondary_model($params, 'size', 'aips_openai_image_size', self::DEFAULT_IMAGE_SIZE);
+
+		$body = array(
+			'model'  => $model,
+			'prompt' => $prompt,
+			'n'      => 1,
+			'size'   => $this->map_image_size($model, $size),
+		);
+
+		if (stripos($model, 'dall-e') !== false) {
+			$body['response_format'] = 'b64_json';
+		}
+
+		return array(
+			'url'     => $this->get_base_url() . '/images/generations',
+			'headers' => array('Authorization' => 'Bearer ' . $this->get_api_key()),
+			'body'    => $body,
+		);
+	}
+
+	/**
+	 * Translate the GPT Image size names to the closest size a DALL·E model accepts.
+	 *
+	 * @param string $model Model id.
+	 * @param string $size  Requested size.
+	 * @return string
+	 */
+	private function map_image_size(string $model, string $size): string {
+		$model = strtolower($model);
+
+		if (strpos($model, 'dall-e-2') !== false) {
+			return '1024x1024';
+		}
+
+		if (strpos($model, 'dall-e-3') !== false) {
+			$map = array(
+				'1536x1024' => '1792x1024',
+				'1024x1536' => '1024x1792',
+				'auto'      => '1024x1024',
+			);
+
+			return isset($map[$size]) ? $map[$size] : $size;
+		}
+
+		return $size;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	protected function parse_image_response(array $data): string {
+		$image = isset($data['data'][0]) && is_array($data['data'][0]) ? $data['data'][0] : array();
+
+		if (!empty($image['b64_json']) && is_string($image['b64_json'])) {
+			$format = isset($data['output_format']) && is_string($data['output_format']) ? strtolower($data['output_format']) : 'png';
+			$format = $format === 'jpg' ? 'jpeg' : $format;
+
+			return $this->to_data_uri($image['b64_json'], 'image/' . $format);
+		}
+
+		if (!empty($image['url']) && is_string($image['url'])) {
+			return $image['url'];
+		}
+
+		throw new Exception(self::ERROR_INVALID_RESPONSE . ': ' . __('OpenAI returned no image.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * POST {base}/embeddings. The model comes from the canonical 'model'
+	 * parameter (AIPS_Embeddings_Service fills it from aips_embeddings_model).
+	 * 'dimensions' is only sent to text-embedding-3 models; older models reject it.
+	 */
+	protected function build_embedding_request(string $text, array $params): array {
+		$model = isset($params['model']) && trim((string) $params['model']) !== '' ? trim((string) $params['model']) : self::DEFAULT_EMBEDDING_MODEL;
+		$body  = array(
+			'model' => $model,
+			'input' => $text,
+		);
+
+		$dimensions = $this->get_embedding_dimensions($params);
+
+		/**
+		 * Filters whether the OpenAI provider sends the 'dimensions' parameter.
+		 *
+		 * @param bool   $send  Default: true for text-embedding-3 models.
+		 * @param string $model Embedding model id.
+		 */
+		$send_dimensions = (bool) apply_filters('aips_openai_send_embedding_dimensions', stripos($model, 'text-embedding-3') !== false, $model);
+
+		if ($dimensions !== null && $send_dimensions) {
+			$body['dimensions'] = $dimensions;
+		}
+
+		return array(
+			'url'     => $this->get_base_url() . '/embeddings',
+			'headers' => array('Authorization' => 'Bearer ' . $this->get_api_key()),
+			'body'    => $body,
+		);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	protected function parse_embedding_response(array $data): array {
+		return isset($data['data'][0]['embedding']) && is_array($data['data'][0]['embedding']) ? $data['data'][0]['embedding'] : array();
+	}
+
+	/**
+	 * {@inheritDoc}
 	 */
 	protected function classify_error(int $status, array $data, string $message): string {
 		$code = isset($data['error']['code']) && is_string($data['error']['code']) ? $data['error']['code'] : '';
@@ -307,6 +440,11 @@ class AIPS_OpenAI_AI_Provider extends AIPS_Abstract_HTTP_AI_Provider {
 
 		if ($code === 'insufficient_quota' || $type === 'insufficient_quota') {
 			return 'insufficient_quota';
+		}
+
+		// Image prompts rejected by the safety system.
+		if (in_array($code, array('moderation_blocked', 'content_policy_violation'), true) || stripos($message, 'safety system') !== false) {
+			return 'content_policy_violation';
 		}
 
 		if ($code === 'invalid_api_key' || $status === 401) {

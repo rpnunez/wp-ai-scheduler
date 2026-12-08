@@ -744,7 +744,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 $this->log_call('embedding', $text, $options, null, wp_json_encode($embedding), $provider);
                 return $embedding;
             } catch (Exception $e) {
-                $provider_code = $this->provider->extract_error_code($e->getMessage());
+                // Classify with the provider that served the request, which may
+                // differ from the text provider (aips_embeddings_provider).
+                $provider_code = $provider->extract_error_code($e->getMessage());
                 $error = new WP_Error($provider_code ?: 'embedding_failed', $e->getMessage());
                 $this->log_call('embedding', $text, $options, $error, null, $provider);
                 return $error;
