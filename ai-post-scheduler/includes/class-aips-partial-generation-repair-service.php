@@ -67,7 +67,32 @@ class AIPS_Partial_Generation_Repair_Service {
 	 * @return array|WP_Error Result summary or WP_Error.
 	 */
 	public function repair( int $post_id, bool $force = false ) {
-		$post = $post_id > 0 ? get_post( $post_id ) : null;
+		if ( $post_id <= 0 ) {
+			return new WP_Error( 'post_not_found', __( 'Post not found.', 'ai-post-scheduler' ) );
+		}
+
+		$lock_key = 'aips_partial_repair_lock_' . $post_id;
+		if ( get_transient( $lock_key ) ) {
+			return new WP_Error( 'repair_in_progress', __( 'Partial repair is already running for this post.', 'ai-post-scheduler' ) );
+		}
+
+		set_transient( $lock_key, 1, 5 * MINUTE_IN_SECONDS );
+		try {
+			return $this->repair_unlocked( $post_id, $force );
+		} finally {
+			delete_transient( $lock_key );
+		}
+	}
+
+	/**
+	 * Execute partial-generation repair for a single post while holding its per-post lock.
+	 *
+	 * @param int  $post_id Post ID.
+	 * @param bool $force   Whether to bypass `partial_exhausted` and `next_retry_at` guards (admin retry).
+	 * @return array|WP_Error Result summary or WP_Error.
+	 */
+	private function repair_unlocked( int $post_id, bool $force = false ) {
+		$post = get_post( $post_id );
 		if ( ! $post ) {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'ai-post-scheduler' ) );
 		}
@@ -418,7 +443,7 @@ class AIPS_Partial_Generation_Repair_Service {
 				if ( $this->is_systemic_error( $res ) ) {
 					break;
 				}
-				if ( in_array( (string) $res->get_error_code(), array( 'repair_deferred', 'partial_exhausted', 'post_not_found' ), true ) ) {
+				if ( in_array( (string) $res->get_error_code(), array( 'repair_deferred', 'partial_exhausted', 'post_not_found', 'repair_in_progress' ), true ) ) {
 					continue;
 				}
 				$attempted++;
