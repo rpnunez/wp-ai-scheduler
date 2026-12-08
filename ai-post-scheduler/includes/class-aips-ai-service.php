@@ -20,19 +20,10 @@ if (!defined('ABSPATH')) {
  *
  * Provides AI content generation capabilities through the active AI provider.
  * Handles error recovery and provides a consistent interface for AI operations.
- * Session call auditing is delegated to AIPS_AI_Call_Log.
+ * Session call auditing is delegated to AIPS_AI_Call_Log, and request option
+ * normalization / token budgeting is delegated to AIPS_AI_Request_Options_Builder.
  */
 class AIPS_AI_Service implements AIPS_AI_Service_Interface {
-
-	/**
-	 * Minimum provider output allowance for short-form requests.
-	 *
-	 * Reasoning-capable models may count hidden reasoning tokens against
-	 * max_tokens before emitting the title or excerpt. The administrator's
-	 * per-type setting remains the desired visible-output budget; this floor
-	 * supplies transport headroom and is still bounded by the global hard cap.
-	 */
-	private const SHORT_FORM_MIN_TOKENS = 1200;
 
     /**
      * @var AIPS_AI_Provider_Interface Active AI transport provider
@@ -62,33 +53,30 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     private $resilience_service;
 
     /**
-     * Optional canonical query option keys forwarded to providers.
+     * Request options builder.
+     *
+     * @var AIPS_AI_Request_Options_Builder
      */
-    private const OPTIONAL_QUERY_OPTION_KEYS = array(
-        'context',
-        'instructions',
-        'messages',
-        'env_id',
-        'embeddings_env_id',
-        'max_results',
-        'api_key',
-    );
+    private $options_builder;
     
     /**
      * Initialize the AI Service.
      *
-     * @param AIPS_Logger_Interface|null       $logger             Logger.
-     * @param mixed                            $config             Config manager.
-     * @param mixed                            $resilience_service Resilience service.
-     * @param AIPS_AI_Provider_Interface|null  $provider           AI transport provider.
-     *                                                             Defaults to the
-     *                                                             provider chosen by
-     *                                                             AIPS_AI_Provider_Factory.
-     * @param AIPS_AI_Call_Log|null            $calls              Session call log.
-     *                                                             Defaults to a new log
-     *                                                             bound to this service's logger.
+     * @param AIPS_Logger_Interface|null           $logger             Logger.
+     * @param mixed                                $config             Config manager.
+     * @param mixed                                $resilience_service Resilience service.
+     * @param AIPS_AI_Provider_Interface|null      $provider           AI transport provider.
+     *                                                                 Defaults to the
+     *                                                                 provider chosen by
+     *                                                                 AIPS_AI_Provider_Factory.
+     * @param AIPS_AI_Call_Log|null                $calls              Session call log.
+     *                                                                 Defaults to a new log
+     *                                                                 bound to this service's logger.
+     * @param AIPS_AI_Request_Options_Builder|null $options_builder    Request options builder.
+     *                                                                 Defaults to a new builder
+     *                                                                 bound to this service's config.
      */
-    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, $resilience_service = null, ?AIPS_AI_Provider_Interface $provider = null, ?AIPS_AI_Call_Log $calls = null) {
+    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, $resilience_service = null, ?AIPS_AI_Provider_Interface $provider = null, ?AIPS_AI_Call_Log $calls = null, ?AIPS_AI_Request_Options_Builder $options_builder = null) {
         if ($logger) {
             $this->logger = $logger;
         } else {
@@ -103,6 +91,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         $this->resilience_service = $resilience_service ?: new AIPS_Resilience_Service($this->logger, $this->config);
         $this->provider = $provider ?: AIPS_AI_Provider_Factory::create();
         $this->calls    = $calls ?: new AIPS_AI_Call_Log($this->logger);
+        $this->options_builder = $options_builder ?: new AIPS_AI_Request_Options_Builder($this->config);
     }
 
     /**
@@ -529,169 +518,39 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     /**
      * Calculate the appropriate maxTokens for an AI request.
      *
-     * maxTokens is an output-only cap on every backend the plugin supports (Meow
-     * forwards it verbatim; the WordPress AI Client maps it to the model config's
-     * maxTokens). The budget is therefore derived purely from the expected output
-     * size for the request type, plus a 25% safety buffer, capped at the
-     * configured aips_max_tokens_limit setting. Title and excerpt calls also
-     * receive a short-form minimum so reasoning-capable models cannot consume
-     * the complete allowance before returning the visible response.
+     * Delegates to AIPS_AI_Request_Options_Builder::calculate_max_tokens();
+     * retained as a thin private wrapper for Reflection-based unit tests.
      *
-     * The prompt length is deliberately NOT part of this figure. Adding it made a
-     * long prompt silently raise the response allowance well above the configured
-     * per-type budget, and would make the same request shrink once conversational
-     * generation moves the article out of the prompt and into the transcript.
-     *
-     * @param string     $prompt Unused; retained so the signature stays compatible
-     *                           with callers and the request-type dispatch below.
-     * @param string|int $type   Request type: 'title', 'slug', 'excerpt', 'content', or a
-     *                           custom integer expected-output token count. Unknown
-     *                           string types fall back to 'content' sizing. Slug uses
-     *                           the title token budget.
+     * @param string     $prompt Unused; retained for signature compatibility.
+     * @param string|int $type   Request type or custom integer token count.
      * @return int The calculated maxTokens value (always >= 1).
      */
     private function calculate_max_tokens($prompt, $type = 'content') {
-		$minimum_tokens = 1;
-
-        // Determine the expected output token requirement for this request type.
-        if (is_int($type) && $type > 0) {
-            // Caller supplied a custom output token count as the base.
-            $output_tokens = $type;
-        } else {
-            $config = AIPS_Config::get_instance();
-            switch ($type) {
-                case 'title':
-                case 'slug':
-                    // Short titles: ~10-20 words.
-                    $output_tokens = (int) $config->get_option('aips_max_tokens_title');
-					$minimum_tokens = self::SHORT_FORM_MIN_TOKENS;
-                    break;
-                case 'excerpt':
-                    // 2-3 sentence summary: ~50-75 words.
-                    $output_tokens = (int) $config->get_option('aips_max_tokens_excerpt');
-					$minimum_tokens = self::SHORT_FORM_MIN_TOKENS;
-                    break;
-                case 'content':
-                default:
-                    // Full article body: use the configured content output token budget.
-                    $output_tokens = (int) $config->get_option('aips_max_tokens_content');
-                    break;
-            }
-
-            // Option values can be empty or zero after sanitization/casting.
-            // Ensure a minimum non-zero output budget for calculation safety.
-            $output_tokens = max(1, $output_tokens);
-        }
-
-        return AIPS_Token_Budget::calculate(
-            $prompt,
-            $output_tokens,
-            array(
-                'buffer_ratio' => 0.25,
-				'minimum_tokens' => $minimum_tokens,
-                'respect_config_limit' => true,
-                'include_prompt_tokens' => false,
-            )
-        );
+        return $this->options_builder->calculate_max_tokens($prompt, $type);
     }
 
-    /** Remove internal bookkeeping before logging or preparing provider options. */
+    /**
+     * Remove internal bookkeeping before logging or preparing provider options.
+     *
+     * @param array $options Request options array (modified in place).
+     * @return Closure Idempotent submission callback.
+     */
     private function take_submission_callback(array &$options): Closure {
-        $callback = $options['_aips_on_submission'] ?? null;
-        unset($options['_aips_on_submission']);
-        $submitted = false;
-        return static function () use ($callback, &$submitted) {
-            if (!$submitted) {
-                $submitted = true;
-                if (is_callable($callback)) {
-                    $callback();
-                }
-            }
-        };
+        return $this->options_builder->take_submission_callback($options);
     }
 
     /**
      * Prepare and normalize AI generation options.
      *
-     * Merges user-provided options with defaults from plugin settings.
-     * When the caller has not explicitly set maxTokens, the value is calculated
-     * dynamically via calculate_max_tokens() based on the prompt and request type.
+     * Delegates to AIPS_AI_Request_Options_Builder::prepare_options();
+     * retained as a thin private wrapper for Reflection-based unit tests.
      *
      * @param array  $options User-provided options.
-     * @param string $prompt  The prompt that will be sent to the AI (used for dynamic token calculation).
+     * @param string $prompt  The prompt that will be sent to the AI.
      * @return array Normalized options array.
      */
     private function prepare_options($options, $prompt = '') {
-        $ai_config = AIPS_Config::get_instance()->get_ai_config();
-
-        $default_options = array(
-            'model'       => $ai_config['model'],
-            'env_id'      => $ai_config['env_id'],
-            'temperature' => $ai_config['temperature'],
-        );
-
-        $options = wp_parse_args($options);
-
-        // Accept legacy 'envId' from callers; canonicalize to 'env_id'.
-        if (isset($options['envId']) && !isset($options['env_id'])) {
-            $options['env_id'] = $options['envId'];
-        }
-
-        $options = wp_parse_args($options, $default_options);
-        $params  = array();
-
-        if (!empty($options['model'])) {
-            $params['model'] = $options['model'];
-        }
-
-        if (!empty($options['env_id'])) {
-            $params['env_id'] = $options['env_id'];
-        }
-
-        // Determine max_tokens: respect any explicit developer override; otherwise
-        // calculate dynamically based on the prompt and request type.
-        if (isset($options['max_tokens'])) {
-            $params['max_tokens'] = $options['max_tokens'];
-        } elseif (isset($options['maxTokens'])) {
-            // Backward compatibility for legacy callers using camelCase.
-            $params['max_tokens'] = $options['maxTokens'];
-        } else {
-            $type                 = isset($options['request_type']) ? $options['request_type'] : 'content';
-            $params['max_tokens'] = $this->calculate_max_tokens($prompt, $type);
-        }
-
-        if (isset($options['temperature'])) {
-            $params['temperature'] = $options['temperature'];
-        }
-
-        // Forward optional advanced canonical keys; providers translate them to
-        // their native API as needed.
-        foreach (self::OPTIONAL_QUERY_OPTION_KEYS as $key) {
-            // env_id is already handled above.
-            if ('env_id' === $key) {
-                continue;
-            }
-
-            if (isset($options[$key])) {
-                $params[$key] = $options[$key];
-            }
-        }
-
-        // Pass through a JSON schema for providers that support native structured JSON.
-        if (isset($options['json_schema'])) {
-            $params['json_schema'] = $options['json_schema'];
-        }
-
-        // Expand a conversation transcript into the canonical 'messages' payload.
-        // Providers that report supports_conversation() === false simply ignore it,
-        // so callers never need to branch on provider capability when forwarding.
-        if (isset($options['conversation']) && $options['conversation'] instanceof AIPS_AI_Conversation) {
-            if (!$options['conversation']->is_empty()) {
-                $params['messages'] = $options['conversation']->to_array();
-            }
-        }
-
-        return $params;
+        return $this->options_builder->prepare_options($options, $prompt);
     }
 
     /**
