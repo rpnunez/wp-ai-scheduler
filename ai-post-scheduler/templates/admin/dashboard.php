@@ -8,7 +8,7 @@ $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 <div class="wrap aips-wrap">
 	<?php if (empty($ai_provider_available)): ?>
 	<div class="notice notice-error">
-		<p><?php esc_html_e('No AI provider is available. Install the Meow Apps AI Engine plugin or configure a WordPress AI Client connector (WordPress 7.0+).', 'ai-post-scheduler'); ?></p>
+		<p><?php esc_html_e('No AI provider is available. Add an OpenAI or Google Gemini API key under Settings → API Keys, install the Meow Apps AI Engine plugin, or configure a WordPress AI Client connector (WordPress 7.0+).', 'ai-post-scheduler'); ?></p>
 	</div>
 	<?php endif; ?>
 
