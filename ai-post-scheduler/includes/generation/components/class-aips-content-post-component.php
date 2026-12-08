@@ -317,7 +317,11 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$content = (string) get_post_field('post_content', $post_id);
-		return '' !== trim(wp_strip_all_tags($content));
+		$check   = (new AIPS_Generation_Component_Validator())->validate_content($content, array(
+			'min_words'     => 1,
+			'require_block' => false,
+		));
+		return $check['valid'];
 	}
 
 	/**

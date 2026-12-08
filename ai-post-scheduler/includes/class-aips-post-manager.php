@@ -34,6 +34,7 @@ class AIPS_Post_Manager {
 	public const META_AI_EDIT_OVERRIDES                     = '_aips_ai_edit_overrides';
 	public const META_SCHEDULE_ID                            = '_aips_schedule_id';
 	public const META_SCHEDULE_SLOT                          = '_aips_schedule_slot';
+	public const META_PLACEHOLDER_COMPONENTS                 = '_aips_placeholder_components';
 	public const CANONICAL_PLUGIN_POST_META_KEYS            = array(
 		self::META_GENERATED_POST,
 		self::META_GENERATION_COMPONENT_STATUSES,
@@ -50,6 +51,7 @@ class AIPS_Post_Manager {
 		self::META_AI_EDIT_OVERRIDES,
 		self::META_SCHEDULE_ID,
 		self::META_SCHEDULE_SLOT,
+		self::META_PLACEHOLDER_COMPONENTS,
 	);
 
     /**
@@ -77,6 +79,22 @@ class AIPS_Post_Manager {
         $title = isset($data['title']) ? $data['title'] : '';
         $content = isset($data['content']) ? $data['content'] : '';
         $excerpt = isset($data['excerpt']) ? $data['excerpt'] : '';
+
+        $validator = new AIPS_Generation_Component_Validator();
+        $placeholder_components = isset($data['placeholder_components']) && is_array($data['placeholder_components'])
+            ? array_values(array_unique(array_map('strval', $data['placeholder_components'])))
+            : array();
+
+        $title_validation = $validator->validate_title($title, array('min_length' => 1));
+        if (!$title_validation['valid']) {
+            if (!in_array('post_title', $placeholder_components, true)) {
+                $placeholder_components[] = 'post_title';
+            }
+            if (isset($data['component_statuses']) && is_array($data['component_statuses'])) {
+                $data['component_statuses']['post_title'] = false;
+                $data['generation_incomplete'] = true;
+            }
+        }
 
         // Apply a final exact-title dedupe guard before insertion.
         $title = $this->ensure_unique_post_title($title, 'post');
@@ -167,6 +185,9 @@ class AIPS_Post_Manager {
         }
         if ('' !== $schedule_slot) {
             update_post_meta($post_id, self::META_SCHEDULE_SLOT, $schedule_slot);
+        }
+        if (!empty($placeholder_components)) {
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
         }
 
         if (isset($data['generation_incomplete']) || isset($data['component_statuses'])) {
@@ -500,12 +521,44 @@ class AIPS_Post_Manager {
         $existing_statuses = json_decode((string) $this->get_post_meta_value($post_id, self::META_GENERATION_COMPONENT_STATUSES), true);
         $has_thumbnail = !empty(get_post_thumbnail_id($post_id));
 
+        $validator = new AIPS_Generation_Component_Validator();
+        $placeholder_raw = $this->get_post_meta_value($post_id, self::META_PLACEHOLDER_COMPONENTS);
+        $placeholder_components = is_string($placeholder_raw) && '' !== $placeholder_raw
+            ? json_decode($placeholder_raw, true)
+            : (is_array($placeholder_raw) ? $placeholder_raw : array());
+        if (!is_array($placeholder_components)) {
+            $placeholder_components = array();
+        }
+
+        $title_check = $validator->validate_title((string) $post->post_title, array('min_length' => 1));
+        if ($title_check['valid']) {
+            $placeholder_components = array_values(array_diff($placeholder_components, array('post_title', 'title')));
+            if (empty($placeholder_components)) {
+                delete_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS);
+            } else {
+                update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+            }
+        } elseif (in_array($title_check['reason'], array('fallback_title', 'unresolved_placeholders'), true) && !in_array('post_title', $placeholder_components, true)) {
+            $placeholder_components[] = 'post_title';
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+        }
+
+        $excerpt_check = $validator->validate_excerpt((string) $post->post_excerpt, array(
+            'title'      => (string) $post->post_title,
+            'min_length' => 1,
+        ));
+        $content_check = $validator->validate_content((string) $post->post_content, array(
+            'min_words'     => 1,
+            'require_block' => false,
+        ));
+        $slug_check = $validator->validate_slug((string) $post->post_name);
+
         $component_statuses = array(
-            'post_title' => '' !== trim(wp_strip_all_tags((string) $post->post_title)),
-            'post_excerpt' => '' !== trim(wp_strip_all_tags((string) $post->post_excerpt)),
-            'post_content' => '' !== trim(wp_strip_all_tags((string) $post->post_content)),
+            'post_title' => $title_check['valid'],
+            'post_excerpt' => $excerpt_check['valid'],
+            'post_content' => $content_check['valid'],
             'featured_image' => $has_thumbnail,
-            'post_slug' => '' !== trim((string) $post->post_name),
+            'post_slug' => $slug_check['valid'],
         );
 
         if (!$has_thumbnail && is_array($existing_statuses) && array_key_exists('featured_image', $existing_statuses)) {
