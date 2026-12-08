@@ -558,6 +558,33 @@ class AIPS_History {
     }
 
     /**
+     * Create the partial-generation repair service instance.
+     *
+     * @return AIPS_Partial_Generation_Repair_Service
+     */
+    protected function make_repair_service() {
+        return new AIPS_Partial_Generation_Repair_Service();
+    }
+
+    /**
+     * Create the component regeneration service instance.
+     *
+     * @return AIPS_Component_Regeneration_Service
+     */
+    protected function make_regen_service() {
+        return new AIPS_Component_Regeneration_Service();
+    }
+
+    /**
+     * Create the post generator instance.
+     *
+     * @return AIPS_Generator
+     */
+    protected function make_generator() {
+        return new AIPS_Generator();
+    }
+
+    /**
      * AJAX handler to retry generation for a history item template.
      *
      * @return void
@@ -566,35 +593,83 @@ class AIPS_History {
         if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
             AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
         }
-        
+
         if (!current_user_can('manage_options')) {
             AIPS_Ajax_Response::permission_denied();
         }
-        
+
         $history_id = isset($_POST['history_id']) ? absint($_POST['history_id']) : 0;
-        
+
         if (!$history_id) {
             AIPS_Ajax_Response::error(__('Invalid history ID.', 'ai-post-scheduler'));
         }
-        
+
         $history_item = $this->repository->get_by_id($history_id);
-        
-        if (!$history_item || !$history_item->template_id) {
-            AIPS_Ajax_Response::error(__('History item not found or no template associated.', 'ai-post-scheduler'));
+
+        if (!$history_item) {
+            AIPS_Ajax_Response::error(__('History item not found.', 'ai-post-scheduler'));
         }
-        
-        $templates = new AIPS_Templates();
-        $template = $templates->get($history_item->template_id);
-        
-        if (!$template) {
-            AIPS_Ajax_Response::error(__('Template no longer exists.', 'ai-post-scheduler'));
+
+        // If the history row points to an existing incomplete/partial post, repair it in place
+        // instead of creating a duplicate post.
+        if (!empty($history_item->post_id)) {
+            $partial_post_id = absint($history_item->post_id);
+            $is_incomplete   = ('true' === (string) get_post_meta($partial_post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true));
+            if ($partial_post_id > 0 && get_post($partial_post_id) && ($is_incomplete || 'partial' === (string) $history_item->status)) {
+                $repair_service = $this->make_repair_service();
+                $repair_result  = $repair_service->repair($partial_post_id, true);
+                if (is_wp_error($repair_result)) {
+                    AIPS_Ajax_Response::error(array('message' => $repair_result->get_error_message()));
+                    return;
+                }
+
+                if (!is_array($repair_result) || AIPS_Partial_Generation_Repair_Service::STATE_COMPLETE !== ($repair_result['status'] ?? '')) {
+                    $error_list = isset($repair_result['errors']) && is_array($repair_result['errors']) ? array_values($repair_result['errors']) : array();
+                    $message    = !empty($error_list) ? implode('; ', $error_list) : __('Partial post repair did not complete; some components remain invalid.', 'ai-post-scheduler');
+                    AIPS_Ajax_Response::error(array(
+                        'message'  => $message,
+                        'status'   => isset($repair_result['status']) ? $repair_result['status'] : '',
+                        'repaired' => isset($repair_result['repaired']) ? $repair_result['repaired'] : array(),
+                        'errors'   => isset($repair_result['errors']) ? $repair_result['errors'] : array(),
+                    ));
+                    return;
+                }
+
+                AIPS_Ajax_Response::success(array(
+                    'message'  => __('Partial post repaired successfully!', 'ai-post-scheduler'),
+                    'post_id'  => $partial_post_id,
+                    'repaired' => isset($repair_result['repaired']) ? $repair_result['repaired'] : array(),
+                ));
+                return;
+            }
         }
-        
-        $generator = new AIPS_Generator();
-        $result = $generator->generate_post($template, null, null, array(
-            'creation_method' => 'retry',
-            'trigger_context' => array('detail' => sprintf(__('Retry of History #%d', 'ai-post-scheduler'), (int) $history_item->id)),
-        ));
+
+        // Rebuild the real generation context (supports both template/schedule and author-topic rows).
+        $regen_service = $this->make_regen_service();
+        $rebuilt       = $regen_service->get_generation_context($history_id);
+        $generator     = $this->make_generator();
+
+        if (!is_wp_error($rebuilt) && !empty($rebuilt['generation_context']) && $rebuilt['generation_context'] instanceof AIPS_Generation_Context) {
+            if (method_exists($rebuilt['generation_context'], 'set_trigger_context')) {
+                $rebuilt['generation_context']->set_trigger_context(array(
+                    'detail' => sprintf(__('Retry of History #%d', 'ai-post-scheduler'), (int) $history_item->id),
+                ));
+            }
+            $result = $generator->generate_post($rebuilt['generation_context']);
+        } elseif (!empty($history_item->template_id)) {
+            $templates = new AIPS_Templates();
+            $template  = $templates->get($history_item->template_id);
+            if (!$template) {
+                AIPS_Ajax_Response::error(__('Template no longer exists.', 'ai-post-scheduler'));
+            }
+            $result = $generator->generate_post($template, null, null, array(
+                'creation_method' => 'retry',
+                'trigger_context' => array('detail' => sprintf(__('Retry of History #%d', 'ai-post-scheduler'), (int) $history_item->id)),
+            ));
+        } else {
+            AIPS_Ajax_Response::error(__('History item has no recoverable template or author topic context.', 'ai-post-scheduler'));
+            return;
+        }
 
         if (is_wp_error($result) && !is_int($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));

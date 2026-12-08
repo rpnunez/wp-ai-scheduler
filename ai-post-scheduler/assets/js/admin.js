@@ -306,7 +306,7 @@
                 this.bindScheduleEvents();
             }
 
-            if ($('#cb-select-all-unified, .aips-unified-checkbox, .aips-unified-toggle-schedule, #aips-unified-search, #aips-schedule-status-strip, .aips-tab').length) {
+            if ($('#cb-select-all-unified, .aips-unified-checkbox, .aips-unified-toggle-schedule, #aips-unified-search, #aips-schedule-status-strip, .aips-tab, #aips-catchup-banner').length) {
                 this.bindUnifiedScheduleEvents();
             }
 
@@ -503,6 +503,9 @@
             $(document).on('click', '.aips-tab', this.switchScheduleTab);
             $(document).on('click', '.aips-reset-circuit', this.resetScheduleCircuit);
             $(document).on('click', '.aips-resume-batch', this.resumeScheduleBatch);
+            $(document).on('click', '.aips-catchup-preview-btn', this.previewCatchup);
+            $(document).on('click', '.aips-catchup-run-btn', this.runCatchup);
+            $(document).on('click', '.aips-catchup-skip-btn', this.skipCatchup);
         },
 
         /**
@@ -3181,6 +3184,213 @@
                                 AIPS.Utilities.showToast('An error occurred while resuming the batch.', 'error');
                                 $btn.prop('disabled', false).find('.dashicons').removeClass('aips-spin');
                             });
+                        }
+                    }
+                ]
+            );
+        },
+
+        /**
+         * Update the catch-up banner summary text and preview details box.
+         *
+         * @param {Object} data Preview payload from `aips_catchup_preview`.
+         */
+        updateCatchupBanner: function(data) {
+            var l10n    = window.aipsScheduleL10n || {};
+            var $banner = $('#aips-catchup-banner');
+            if (!$banner.length) {
+                return;
+            }
+
+            var slots = parseInt((data && data.slots) || 0, 10);
+            var posts = parseInt((data && data.posts) || 0, 10);
+            var calls = parseInt((data && data.estimated_ai_calls) || 0, 10);
+
+            if (slots <= 0) {
+                $banner.slideUp(150, function() {
+                    $banner.remove();
+                });
+                return;
+            }
+
+            var summaryTpl = slots === 1
+                ? (l10n.catchupSummarySingular || '%1$d missed slot (%2$d post, ~%3$d AI calls)')
+                : (l10n.catchupSummaryPlural || '%1$d missed slots (%2$d posts, ~%3$d AI calls)');
+            var summaryText = summaryTpl
+                .replace('%1$d', slots)
+                .replace('%2$d', posts)
+                .replace('%3$d', calls);
+
+            $banner.find('.aips-catchup-summary').text(summaryText);
+
+            var $details = $banner.find('.aips-catchup-preview-details');
+            if ($details.length && AIPS.Templates && AIPS.Templates.has('aips-tmpl-catchup-preview')) {
+                var html = AIPS.Templates.render('aips-tmpl-catchup-preview', {
+                    slots: slots,
+                    posts: posts,
+                    estimated_ai_calls: calls,
+                    tick_budget: parseInt((data && data.tick_budget) || 0, 10),
+                    breaker_status: (data && data.breaker_blocking)
+                        ? (l10n.catchupBreakerBlocked || 'Blocked (circuit breaker open)')
+                        : (l10n.catchupBreakerClear || 'Clear')
+                });
+                $details.html(html).removeAttr('hidden').show();
+            }
+        },
+
+        /**
+         * Dry-run preview of pending missed-run catch-up slots (`aips_catchup_preview`).
+         *
+         * @param {Event} e Click event on `.aips-catchup-preview-btn`.
+         */
+        previewCatchup: function(e) {
+            e.preventDefault();
+
+            var l10n = window.aipsScheduleL10n || {};
+            var $btn = $(this);
+
+            var req = $.post(aipsAjax.ajaxUrl, {
+                action: 'aips_catchup_preview',
+                nonce: aipsAjax.nonce
+            }).done(function(response) {
+                if (response && response.success && response.data) {
+                    AIPS.updateCatchupBanner(response.data);
+                    if (parseInt(response.data.slots || 0, 10) <= 0) {
+                        AIPS.Utilities.showToast(l10n.catchupNoPending || 'No missed catch-up slots pending.', 'info');
+                    } else {
+                        AIPS.Utilities.showToast(l10n.catchupPreviewLoaded || 'Catch-up preview updated.', 'info');
+                    }
+                } else {
+                    var errMsg = (response && response.data && response.data.message) || l10n.catchupPreviewFailed || 'Failed to load catch-up preview.';
+                    AIPS.Utilities.showToast(errMsg, 'error');
+                }
+            }).fail(function() {
+                AIPS.Utilities.showToast(aipsAdminL10n.errorTryAgain || 'An error occurred. Please try again.', 'error');
+            });
+
+            AIPS.Utilities.withLock($btn, req, { timeout: 30000 });
+        },
+
+        /**
+         * Run manual catch-up tick (`aips_catchup_run`).
+         *
+         * @param {Event} e Click event on `.aips-catchup-run-btn`.
+         */
+        runCatchup: function(e) {
+            e.preventDefault();
+
+            var l10n    = window.aipsScheduleL10n || {};
+            var $btn    = $(this);
+            var $banner = $('#aips-catchup-banner');
+            var mode    = String($banner.data('catchup-mode') || 'off');
+
+            if ($btn.prop('disabled') || mode === 'off') {
+                AIPS.Utilities.showToast(
+                    l10n.catchupModeOffNotice || 'Catch-Up Mode is currently set to Off (Preview only). Change Catch-Up Mode in Settings to enable running catch-up.',
+                    'warning'
+                );
+                return;
+            }
+
+            AIPS.Utilities.confirm(
+                l10n.catchupConfirmRunMessage || 'Run catch-up now for pending missed schedule slots within the configured recovery budget?',
+                l10n.catchupConfirmRunTitle || 'Run Missed Schedule Catch-Up',
+                [
+                    { label: l10n.cancel || 'Cancel', className: 'aips-btn aips-btn-secondary' },
+                    {
+                        label: l10n.catchupConfirmRunBtn || 'Yes, Run Catch-Up',
+                        className: 'aips-btn aips-btn-primary',
+                        action: function() {
+                            var req = $.post(aipsAjax.ajaxUrl, {
+                                action: 'aips_catchup_run',
+                                nonce: aipsAjax.nonce
+                            }).done(function(response) {
+                                if (!response || !response.success || !response.data) {
+                                    var errMsg = (response && response.data && response.data.message) || l10n.catchupRunFailed || 'Catch-up run failed.';
+                                    AIPS.Utilities.showToast(errMsg, 'error');
+                                    return;
+                                }
+
+                                var d = response.data;
+                                var status = String(d.status || '');
+                                if (status === 'skipped') {
+                                    var reasonText = String(d.reason || status);
+                                    var skipTpl = l10n.catchupSkippedStatus || 'Catch-up skipped (%s).';
+                                    AIPS.Utilities.showToast(skipTpl.replace('%s', reasonText), 'warning');
+                                    return;
+                                }
+
+                                if (status === 'deferred_for_regular' || status === 'zero_budget' || status === 'ai_calls_disabled' || status === 'locked') {
+                                    var warnTpl = l10n.catchupSkippedStatus || 'Catch-up skipped (%s).';
+                                    AIPS.Utilities.showToast(warnTpl.replace('%s', status), 'warning');
+                                    return;
+                                }
+
+                                var created = parseInt(d.posts_created || 0, 10);
+                                var expired = parseInt(d.expired || 0, 10);
+                                var doneTpl = l10n.catchupRunCompleted || 'Catch-up completed: %1$d post(s) created, %2$d expired.';
+                                AIPS.Utilities.showToast(doneTpl.replace('%1$d', created).replace('%2$d', expired), 'success');
+
+                                $.post(aipsAjax.ajaxUrl, {
+                                    action: 'aips_catchup_preview',
+                                    nonce: aipsAjax.nonce
+                                }).done(function(previewResp) {
+                                    if (previewResp && previewResp.success && previewResp.data) {
+                                        AIPS.updateCatchupBanner(previewResp.data);
+                                    }
+                                });
+                            }).fail(function() {
+                                AIPS.Utilities.showToast(aipsAdminL10n.errorTryAgain || 'An error occurred. Please try again.', 'error');
+                            });
+
+                            AIPS.Utilities.withLock($btn, req, {
+                                loadingText: l10n.catchupRunning || 'Running Catch-Up…',
+                                timeout: 120000
+                            });
+                        }
+                    }
+                ]
+            );
+        },
+
+        /**
+         * Skip all pending missed-run catch-up slots (`aips_catchup_skip`).
+         *
+         * @param {Event} e Click event on `.aips-catchup-skip-btn`.
+         */
+        skipCatchup: function(e) {
+            e.preventDefault();
+
+            var l10n = window.aipsScheduleL10n || {};
+            var $btn = $(this);
+
+            AIPS.Utilities.confirm(
+                l10n.catchupConfirmSkipMessage || 'Mark all pending missed schedule slots as skipped? They will not be generated by catch-up.',
+                l10n.catchupConfirmSkipTitle || 'Skip All Missed Slots',
+                [
+                    { label: l10n.cancel || 'Cancel', className: 'aips-btn aips-btn-secondary' },
+                    {
+                        label: l10n.catchupConfirmSkipBtn || 'Yes, Skip All',
+                        className: 'aips-btn aips-btn-danger-solid',
+                        action: function() {
+                            var req = $.post(aipsAjax.ajaxUrl, {
+                                action: 'aips_catchup_skip',
+                                nonce: aipsAjax.nonce
+                            }).done(function(response) {
+                                if (response && response.success && response.data) {
+                                    var skipped = parseInt(response.data.skipped || 0, 10);
+                                    var tpl = l10n.catchupSkipCompleted || 'Skipped %d missed slot(s).';
+                                    AIPS.Utilities.showToast(tpl.replace('%d', skipped), 'success');
+                                    AIPS.updateCatchupBanner({ slots: 0, posts: 0, estimated_ai_calls: 0 });
+                                } else {
+                                    var errMsg = (response && response.data && response.data.message) || l10n.catchupSkipFailed || 'Failed to skip catch-up slots.';
+                                    AIPS.Utilities.showToast(errMsg, 'error');
+                                }
+                            }).fail(function() {
+                                AIPS.Utilities.showToast(aipsAdminL10n.errorTryAgain || 'An error occurred. Please try again.', 'error');
+                            });
+
+                            AIPS.Utilities.withLock($btn, req, { timeout: 30000 });
                         }
                     }
                 ]
