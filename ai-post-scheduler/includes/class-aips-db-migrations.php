@@ -222,8 +222,9 @@ class AIPS_DB_Migrations {
 		// migrate_to_3_7_12() closes History rows that one-shot event containers
 		// left in 'processing'. It reads the indexed event_status log column, so it
 		// runs after the Layer-1 schema apply.
-		if ( version_compare( $from_version, '3.7.12', '<' ) ) {
-			$this->migrate_to_3_7_12();
+		if ( version_compare( $from_version, '3.7.12', '<' ) && ! $this->migrate_to_3_7_12() ) {
+			// Return without stamping the version so the next request retries the close.
+			return;
 		}
 
 		// migrate_to_3_7_13() reads post meta, so it also runs after the schema apply.
@@ -1535,7 +1536,7 @@ class AIPS_DB_Migrations {
 	 * then close any other row that has had no activity for a day. Persistent
 	 * lifecycle containers are never touched.
 	 *
-	 * @return void
+	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_12() {
 		$repository = AIPS_History_Repository::instance();
@@ -1551,10 +1552,18 @@ class AIPS_DB_Migrations {
 			array_diff( AIPS_History_Event_Recorder::lifecycle_creation_methods(), array( 'post_review_action' ) )
 		);
 
+		if ( false === $orphans || false === $stale ) {
+			$this->logger->log( 'Migration 3.7.12: a History close statement failed; will retry on the next request.', 'error' );
+
+			return false;
+		}
+
 		$this->logger->log(
 			sprintf( 'Migration 3.7.12: Closed %d orphaned event rows and %d abandoned in-progress rows in History.', $orphans, $stale ),
 			'info'
 		);
+
+		return true;
 	}
 
 	/**
@@ -1694,7 +1703,7 @@ class AIPS_DB_Migrations {
 		$post_types = $history->backfill_post_type();
 		$repaired   = $history->repair_generation_statuses();
 
-		$errors = (int) $classified['errors'] + (int) $repaired['errors'];
+		$errors = (int) $classified['errors'] + (int) $repaired['errors'] + ( false === $post_types ? 1 : 0 );
 		if ( $errors > 0 ) {
 			$this->logger->log(
 				sprintf( 'Migration 3.7.17: %d History statement(s) failed; will retry on the next request.', $errors ),
