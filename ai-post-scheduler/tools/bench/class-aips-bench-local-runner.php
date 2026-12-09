@@ -1,0 +1,219 @@
+<?php
+/** Local environment validation before any run lease, fixture or MU-loader mutation. */
+if (!defined('ABSPATH')) {
+	exit;
+}
+
+class AIPS_Bench_Local_Runner {
+	private string $artifact_root;
+
+	public function __construct(?string $artifact_root = null) {
+		$this->artifact_root = $artifact_root ?? (defined('AIPS_BENCH_ARTIFACT_DIR') ? AIPS_BENCH_ARTIFACT_DIR : dirname(__DIR__, 3) . '/.artifacts/aips-bench');
+	}
+
+	public function preflight(AIPS_Bench_Scenario $scenario): array {
+		if (!defined('AIPS_BENCH_ENABLED') || true !== AIPS_BENCH_ENABLED || !in_array(wp_get_environment_type(), array('local', 'development'), true)) {
+			throw new RuntimeException('Bench requires AIPS_BENCH_ENABLED=true on a dedicated local/development WordPress site.');
+		}
+		if ('local' !== $scenario->to_array()['runner'] || !function_exists('proc_open')) {
+			throw new RuntimeException('Local Bench requires a local scenario and PHP proc_open support.');
+		}
+		if ((new AIPS_Bench_Run_Store())->active_id()) {
+			throw new RuntimeException('An existing run owns this site; inspect or clean it before starting another.');
+		}
+		if ((new AIPS_Schedule_Repository())->get_all(true) || AIPS_Container::get_instance()->get_job_repository()->get_open_jobs()) {
+			throw new RuntimeException('Use an isolated site without unrelated active AIPS schedules or jobs.');
+		}
+		$d = $scenario->to_array();
+		if (is_multisite() || 'template_schedule' !== $d['workload']['path'] || 1 !== $d['workload']['arrival']['bursts'] || 'web_cron' !== $d['execution']['mode']) {
+			throw new RuntimeException('This local adapter currently supports one template-schedule burst through web cron on a single site.');
+		}
+		if ($d['traffic']['requests_per_second'] > 0) {
+			throw new RuntimeException('Competing HTTP traffic requires the traffic-driver phase; use local-canary for functional verification.');
+		}
+		$host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
+		if (!in_array($host, array('localhost', '127.0.0.1', '[::1]', '::1'), true)) {
+			throw new RuntimeException('Live Bench is restricted to an explicit loopback WordPress URL.');
+		}
+		$this->assert_private_path($this->artifact_root);
+		$backend = AIPS_Cron_Backend_Resolver::resolve()->get_backend_name();
+		if ('site_default' !== $d['execution']['backend'] && str_replace('-', '_', $backend) !== $d['execution']['backend']) {
+			throw new RuntimeException('Requested cron backend is unavailable; Bench will not replace the site backend.');
+		}
+		return array('environment' => wp_get_environment_type(), 'backend' => $backend, 'php_sapi' => PHP_SAPI, 'mode' => $d['execution']['mode'], 'website_capacity' => 'not_measured', 'discovery_policy' => 'owned_initial_kick_then_native_site_events');
+	}
+
+	/** Preflight is read-only and precedes the exclusive lease and every fixture write. */
+	public function run(AIPS_Bench_Scenario $scenario): array {
+		$environment = $this->preflight($scenario);
+		$store = new AIPS_Bench_Run_Store();
+		$id = $store->create($scenario);
+		$runtime = new AIPS_Bench_Runtime();
+		try {
+			if (!wp_mkdir_p($this->artifact_root)) {
+				throw new RuntimeException('Cannot create private Bench artifact root.');
+			}
+			$this->assert_private_path($this->artifact_root);
+			$directory = rtrim($this->artifact_root, '/\\') . '/' . $id;
+			if (!mkdir($directory, 0700)) {
+				throw new RuntimeException('Run artifact directory already exists or is not writable.');
+			}
+			$store->mutate($id, static function ($state) use ($directory, $environment) {
+				$state['artifact_dir'] = $directory;
+				$state['environment'] = $environment;
+				return $state;
+			});
+			$this->write_json($id, 'effective-scenario.json', $scenario->to_array());
+			$this->write_json($id, 'manifest.json', array('schema_version' => 1, 'run_id' => $id, 'environment' => $environment, 'wordpress_version' => get_bloginfo('version'), 'controller_php_version' => PHP_VERSION, 'scenario_hash' => $scenario->hash(), 'created_at' => AIPS_DateTime::now()->timestamp()));
+			(new AIPS_Bench_Fixture_Manager())->seed($id, $scenario);
+			(new AIPS_Bench_Loader())->ensure($id);
+			$runtime->activate($id);
+			$result = $this->execute($id, $scenario);
+			$store->mutate($id, static function ($state) use ($result) { $state['summary'] = $result; return $state; });
+			$this->write_json($id, 'summary.json', $result);
+			if ('pass' === $result['verdict'] && 'delete_owned_data' === $scenario->to_array()['cleanup']['on_success']) {
+				$cleanup = (new AIPS_Bench_Fixture_Manager())->cleanup($id);
+				(new AIPS_Bench_Loader())->remove($id);
+				$this->write_json($id, 'cleanup.json', $cleanup);
+			}
+			return $result;
+		} catch (Throwable $error) {
+			$store->mutate($id, static function ($state) use ($error) {
+				$state['stop_requested'] = true;
+				$state['phase'] = 'failed';
+				$state['infrastructure_error'] = $error->getMessage();
+				return $state;
+			});
+			$result = array('run_id' => $id, 'verdict' => 'aborted', 'exit_code' => 4, 'infrastructure_error' => $error->getMessage(), 'retained' => true);
+			if (!empty($store->read($id)['artifact_dir'])) {
+				$this->write_json($id, 'summary.json', $result);
+			}
+			return $result;
+		} finally {
+			$runtime->deactivate();
+		}
+	}
+
+	public function execute(string $run_id, AIPS_Bench_Scenario $scenario): array {
+		$store = new AIPS_Bench_Run_Store();
+		$store->transition($run_id, 'arming');
+		$this->trigger_cron();
+		$handshake_deadline = microtime(true) + 15;
+		do {
+			$state = $store->read($run_id);
+			if (($state['last_boot_run_id'] ?? '') === $run_id && !empty($state['last_web_boot_at'])) {
+				break;
+			}
+			usleep(100000);
+		} while (microtime(true) < $handshake_deadline);
+		if (($state['last_boot_run_id'] ?? '') !== $run_id || empty($state['last_web_boot_at'])) {
+			throw new RuntimeException('Cross-request mock readiness handshake failed; no generation work was admitted. Inspect the private run artifacts and local web log.');
+		}
+
+		$d = $scenario->to_array();
+		$fixtures = (new AIPS_Bench_Fixture_Manager())->owned($run_id);
+		$repository = new AIPS_Schedule_Repository();
+		$started = microtime(true);
+		$due = AIPS_DateTime::now()->timestamp();
+		$identities = array();
+		$logical = array();
+		foreach ($fixtures['schedules'] as $index => $schedule_id) {
+			for ($i = 0; $i < $d['workload']['posts_per_schedule']; $i++) {
+				$identity = $run_id . ':' . $schedule_id . ':' . $due . ':' . $i;
+				$identities[] = $identity;
+				$logical[$identity] = 'schedule:' . $index . ':burst:0:item:' . $i;
+			}
+		}
+		$owned_event = array('hook' => 'aips_generate_scheduled_posts', 'timestamp' => $due, 'args' => array($run_id));
+		$store->mutate($run_id, static function ($state) use ($identities, $logical, $started, $owned_event) {
+			$state['expected_identities'] = $identities;
+			$state['logical_identities'] = $logical;
+			$state['load_started_at'] = $started;
+			$state['owned_events'][] = $owned_event;
+			return $state;
+		});
+		foreach ($fixtures['schedules'] as $schedule_id) {
+			$repository->update($schedule_id, array('is_active' => 1, 'next_run' => $due));
+		}
+		if (!(new AIPS_Cron_Manager())->schedule_single($owned_event['hook'], $due, $owned_event['args'])) {
+			throw new RuntimeException('Failed to schedule the explicitly recorded initial discovery kick.');
+		}
+		$store->transition($run_id, 'load');
+		$last_trigger = 0;
+		$last_heartbeat = 0;
+		$reason = 'drain_timeout';
+		$correctness = (new AIPS_Bench_Verifier())->verify($run_id);
+		while (true) {
+			$now = microtime(true);
+			$elapsed = $now - $started;
+			$state = $store->read($run_id);
+			if ($state['stop_requested']) { $reason = 'manual_stop'; break; }
+			if ($now - $last_heartbeat >= 5) {
+				$store->mutate($run_id, static function ($current) { $current['heartbeat_at'] = AIPS_DateTime::now()->timestamp(); return $current; });
+				$last_heartbeat = $now;
+			}
+			if ($now - $last_trigger >= $d['execution']['cron_tick_seconds']) {
+				$this->trigger_cron();
+				$last_trigger = $now;
+			}
+			$correctness = (new AIPS_Bench_Verifier())->verify($run_id);
+			if ($elapsed >= $d['limits']['arrival_seconds'] && 'pass' === $correctness['verdict'] && empty($store->read($run_id)['workers'])) {
+				$reason = 'complete';
+				break;
+			}
+			if ($elapsed >= $d['limits']['max_total_seconds']) { $reason = 'max_duration'; break; }
+			if ($elapsed >= $d['limits']['arrival_seconds'] + $d['limits']['drain_seconds']) { break; }
+			if ($elapsed >= $d['limits']['arrival_seconds'] && 'drain' !== $state['phase']) {
+				$store->transition($run_id, 'drain');
+			}
+			usleep(250000);
+		}
+		$passed = 'complete' === $reason;
+		$store->transition($run_id, $passed ? 'verified' : 'aborted');
+		return array(
+			'run_id' => $run_id, 'verdict' => $passed ? 'pass' : ('manual_stop' === $reason ? 'aborted' : 'fail'),
+			'exit_code' => $passed ? 0 : ('manual_stop' === $reason ? 3 : 1),
+			'evidence_class' => 'local_functional_web_cron', 'stop_reason' => $reason,
+			'correctness' => $correctness, 'duration_seconds' => microtime(true) - $started,
+			'generation_sapis' => array_keys($store->read($run_id)['generation_sapis'] ?? array()),
+			'website_capacity' => array('verdict' => 'unsupported', 'reason' => 'This functional scenario explicitly disables competing website traffic.'),
+		);
+	}
+
+	private function trigger_cron(): void {
+		$result = wp_remote_post(site_url('/wp-cron.php'), array('blocking' => false, 'timeout' => 1, 'redirection' => 0));
+		if (is_wp_error($result)) {
+			throw new RuntimeException('Local cron HTTP dispatch failed: ' . $result->get_error_message());
+		}
+	}
+
+	private function assert_private_path(string $path): void {
+		$normalized = wp_normalize_path($path);
+		if (!preg_match('~^(?:[A-Za-z]:/|/)~', $normalized) || preg_match('~(?:^|/)\.\.?(/|$)~', $normalized)) {
+			throw new RuntimeException('Artifact root must be an absolute private filesystem path without dot segments.');
+		}
+		$ancestor = $normalized;
+		while (!file_exists($ancestor) && dirname($ancestor) !== $ancestor) { $ancestor = dirname($ancestor); }
+		$real = realpath($ancestor);
+		$web = realpath(ABSPATH);
+		if (false === $real || false === $web) { throw new RuntimeException('Cannot resolve artifact or WordPress root.'); }
+		$real = strtolower(rtrim(wp_normalize_path($real), '/') . '/');
+		$web = strtolower(rtrim(wp_normalize_path($web), '/') . '/');
+		if (0 === strpos($real, $web)) {
+			throw new RuntimeException('Bench artifacts cannot be written inside the WordPress document root.');
+		}
+	}
+
+	private function write_json(string $run_id, string $name, array $value): void {
+		$state = (new AIPS_Bench_Run_Store())->read($run_id);
+		$data = wp_json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+		$used = 0;
+		foreach (glob($state['artifact_dir'] . '/*') ?: array() as $file) { $used += is_file($file) ? filesize($file) : 0; }
+		if (false === $data || $used + strlen($data) > $state['scenario']['limits']['max_artifact_bytes']) {
+			throw new RuntimeException('Bench artifact budget exceeded or JSON encoding failed.');
+		}
+		if (file_put_contents($state['artifact_dir'] . '/' . $name, $data . "\n", LOCK_EX) !== strlen($data) + 1) {
+			throw new RuntimeException('Cannot write private Bench artifact.');
+		}
+	}
+}

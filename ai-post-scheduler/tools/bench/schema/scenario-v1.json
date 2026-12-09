@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aips:bench:scenario:1",
+  "title": "AIPS Bench scenario overrides, version 1",
+  "description": "All fields are optional overrides. AIPS_Bench_Scenario additionally validates effective defaults, cross-field totals, arrival windows and supported combinations.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "name": {"type": "string", "minLength": 1},
+    "seed": {"type": "integer", "minimum": 0},
+    "runner": {"enum": ["ci", "local"]},
+    "workload": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "path": {"enum": ["template_schedule", "author_posts", "bulk", "mixed"]},
+        "templates": {"$ref": "#/$defs/count"}, "schedules": {"$ref": "#/$defs/count"},
+        "posts_per_schedule": {"$ref": "#/$defs/count"}, "authors": {"$ref": "#/$defs/count"},
+        "topics_per_author": {"$ref": "#/$defs/count"}, "article_words": {"$ref": "#/$defs/count"},
+        "post_profile": {"enum": ["light", "standard", "heavy"]}, "post_status": {"enum": ["private", "draft"]},
+        "arrival": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"mode": {"enum": ["burst", "even"]}, "every_seconds": {"type": "integer", "minimum": 1, "maximum": 86400}, "bursts": {"$ref": "#/$defs/count"}}
+        }
+      }
+    },
+    "execution": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["controlled", "web_cron", "traffic_cron", "external_cron"]},
+        "backend": {"enum": ["site_default", "wp_cron", "action_scheduler"]},
+        "cron_tick_seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+        "max_trigger_processes": {"type": "integer", "minimum": 1, "maximum": 32},
+        "preserve_site_limits": {"const": true}
+      }
+    },
+    "ai": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "transport": {"enum": ["in_process", "http"]},
+        "embedding_dimensions": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "latency": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"distribution": {"enum": ["weighted", "fixed"]}, "fast_ms": {"$ref": "#/$defs/latency"}, "slow_ms": {"$ref": "#/$defs/latency"}, "slow_probability": {"$ref": "#/$defs/probability"}}
+        },
+        "failures": {"type": "object", "additionalProperties": false, "properties": {"transient_probability": {"$ref": "#/$defs/probability"}, "permanent_probability": {"$ref": "#/$defs/probability"}}},
+        "incidents": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["start_seconds", "duration_seconds", "error"], "properties": {"start_seconds": {"type": "integer", "minimum": 0}, "duration_seconds": {"type": "integer", "minimum": 1}, "error": {"type": "string"}, "component": {"type": "string"}}}}
+      }
+    },
+    "traffic": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"requests_per_second": {"type": "number", "minimum": 0, "maximum": 1000}, "max_in_flight": {"type": "integer", "minimum": 1, "maximum": 128}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 120}, "routes": {"const": "default_mix"}, "cache_profile": {"enum": ["unknown", "cached_verified", "uncached_verified"]}}
+    },
+    "measurement": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"warmup_seconds": {"$ref": "#/$defs/phaseSeconds"}, "baseline_seconds": {"$ref": "#/$defs/phaseSeconds"}, "cooldown_seconds": {"$ref": "#/$defs/phaseSeconds"}, "sample_seconds": {"type": "integer", "minimum": 1, "maximum": 86400}}
+    },
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"arrival_seconds": {"$ref": "#/$defs/limit"}, "drain_seconds": {"$ref": "#/$defs/limit"}, "max_posts": {"$ref": "#/$defs/limit"}, "max_total_seconds": {"$ref": "#/$defs/limit"}, "max_provider_attempts": {"$ref": "#/$defs/limit"}, "max_artifact_bytes": {"$ref": "#/$defs/limit"}}
+    },
+    "thresholds": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"frontend_p95_ms": {"$ref": "#/$defs/threshold"}, "admin_p95_ms": {"$ref": "#/$defs/threshold"}, "max_p95_ratio": {"$ref": "#/$defs/threshold"}, "lateness_p95_seconds": {"$ref": "#/$defs/threshold"}, "http_error_fraction": {"$ref": "#/$defs/probability"}}
+    },
+    "cleanup": {"type": "object", "additionalProperties": false, "properties": {"on_success": {"enum": ["delete_owned_data", "retain"]}, "on_failure": {"const": "retain"}}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 1073741824},
+    "phaseSeconds": {"type": "integer", "minimum": 0, "maximum": 86400},
+    "probability": {"type": "number", "minimum": 0, "maximum": 1},
+    "threshold": {"type": "number", "minimum": 0, "maximum": 1000000},
+    "latency": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 0, "maximum": 300000}}
+  }
+}

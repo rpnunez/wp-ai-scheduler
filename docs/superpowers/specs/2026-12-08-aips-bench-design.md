@@ -1,6 +1,6 @@
 # AIPS Bench design
 
-Date: 2026-12-08. Status: proposed design, ready for review; no implementation authorized.
+Date: 2026-12-08. Status: approved by the user; phased implementation authorized and tracked in the root HANDOFF.md.
 
 ## Purpose and decisions
 

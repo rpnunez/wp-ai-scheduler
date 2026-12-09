@@ -12,12 +12,17 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-aips-resilience-clock.php';
+
 /**
  * Class AIPS_Resilience_Service
  *
  * Encapsulates resilience patterns to improve system stability.
  */
 class AIPS_Resilience_Service {
+
+    /** @var AIPS_Resilience_Clock Optional timing seam; normal requests use real time. */
+    private $clock;
 
     /**
      * Error codes that represent permanent "user error" conditions (4xx equivalent).
@@ -193,7 +198,8 @@ class AIPS_Resilience_Service {
      * @param AIPS_Logger_Interface|null $logger Logger instance.
      * @param AIPS_Config|null $config Config instance.
      */
-    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null) {
+    public function __construct(?AIPS_Logger_Interface $logger = null, $config = null, ?AIPS_Resilience_Clock $clock = null) {
+        $this->clock = $clock ?: new AIPS_Resilience_Clock();
         $container = AIPS_Container::get_instance();
         $this->logger = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
         $this->config = $config ?: AIPS_Config::get_instance();
@@ -280,7 +286,7 @@ class AIPS_Resilience_Service {
                 'error' => $result->get_error_message(),
             ));
 
-            sleep($delay);
+            $this->clock->sleep($delay);
         }
 
         return $last_error;
@@ -368,7 +374,7 @@ class AIPS_Resilience_Service {
                 } else {
                     $delay = $initial_delay;
                 }
-                sleep($delay);
+                $this->clock->sleep($delay);
             }
         }
 
@@ -464,7 +470,7 @@ class AIPS_Resilience_Service {
             return false;
         }
 
-        $time_since_failure = time() - (int) $this->circuit_breaker_state['last_failure_time'];
+        $time_since_failure = $this->clock->now() - (int) $this->circuit_breaker_state['last_failure_time'];
         return $time_since_failure < (int) $cb_config['timeout'];
     }
 
@@ -488,7 +494,7 @@ class AIPS_Resilience_Service {
 
         // Circuit is open (blocking requests)
         if ($state === 'open') {
-            $time_since_failure = time() - $last_failure;
+            $time_since_failure = $this->clock->now() - $last_failure;
 
             // Check if timeout has passed
             if ($time_since_failure >= $timeout) {
@@ -583,7 +589,7 @@ class AIPS_Resilience_Service {
         $threshold = $cb_config['failure_threshold'];
 
         $this->circuit_breaker_state['failures']++;
-        $this->circuit_breaker_state['last_failure_time'] = time();
+        $this->circuit_breaker_state['last_failure_time'] = $this->clock->now();
 
         // Determine whether to open the circuit
         $was_half_open = $this->circuit_breaker_state['state'] === 'half_open';
@@ -740,7 +746,7 @@ class AIPS_Resilience_Service {
 
         $max_requests = $rl_config['requests'];
         $period = $rl_config['period'];
-        $current_time = time();
+        $current_time = $this->clock->now();
 
         // Load rate limiter state from transient. Anything other than an array
         // (missing, or corrupted by an external writer) is treated as empty —
@@ -794,7 +800,7 @@ class AIPS_Resilience_Service {
             $requests = array();
         }
 
-        $current_time = time();
+        $current_time = $this->clock->now();
         $period = $rl_config['period'];
 
         // Count recent requests
@@ -874,7 +880,7 @@ class AIPS_Resilience_Service {
                 'type' => $type,
             ));
 
-            sleep($wait);
+            $this->clock->sleep($wait);
         }
 
         return false;
@@ -907,7 +913,7 @@ class AIPS_Resilience_Service {
             return 0;
         }
 
-        $current_time = time();
+        $current_time = $this->clock->now();
 
         // Drop entries that have already aged out of the window.
         $requests = array_values(array_filter($requests, function($timestamp) use ($current_time, $period) {

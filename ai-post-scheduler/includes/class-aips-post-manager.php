@@ -163,6 +163,9 @@ class AIPS_Post_Manager {
             }
         }
 
+        // Allows development observers to insert ownership metadata atomically
+        // with the post, including when the worker dies before completion hooks.
+        $post_data = apply_filters('aips_post_insert_data', $post_data, $context);
         $post_id = wp_insert_post($post_data, true);
 
         if (is_wp_error($post_id)) {

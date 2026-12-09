@@ -10,6 +10,15 @@
 
 class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 
+	/** Configure the real WordPress harness; legacy global options are not read by AIPS_Config. */
+	private function configured_service(): AIPS_Resilience_Service {
+		foreach ($GLOBALS['aips_test_options'] ?? array() as $name => $value) {
+			update_option($name, $value);
+		}
+		AIPS_Config::get_instance()->flush_option_cache();
+		return new AIPS_Resilience_Service();
+	}
+
 	// -----------------------------------------------------------------------
 	// Helpers
 	// -----------------------------------------------------------------------
@@ -35,7 +44,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 		// Delete any persisted circuit-breaker state from previous test.
 		delete_transient( 'aips_circuit_breaker_state' );
 
-		return new AIPS_Resilience_Service();
+		return $this->configured_service();
 	}
 
 	/**
@@ -56,7 +65,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 
 		delete_transient( 'aips_circuit_breaker_state' );
 
-		return new AIPS_Resilience_Service();
+		return $this->configured_service();
 	}
 
 	// -----------------------------------------------------------------------
@@ -368,7 +377,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 		);
 		delete_transient( 'aips_rate_limiter_requests' );
 
-		$service  = new AIPS_Resilience_Service();
+		$service  = $this->configured_service();
 		$received = null;
 
 		add_action( 'aips_rate_limit_reached', function( $payload ) use ( &$received ) {
@@ -411,7 +420,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 
 		delete_transient( 'aips_circuit_breaker_state' );
 
-		return new AIPS_Resilience_Service();
+		return $this->configured_service();
 	}
 
 	/**
@@ -501,7 +510,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 		delete_transient( 'aips_circuit_breaker_state' );
 		delete_transient( 'aips_rate_limiter_requests' );
 
-		return new AIPS_Resilience_Service();
+		return $this->configured_service();
 	}
 
 	/**
@@ -674,7 +683,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 
 		delete_transient( 'aips_circuit_breaker_state' );
 
-		$service = new AIPS_Resilience_Service();
+		$service = $this->configured_service();
 		$service->record_failure( 'generation_failed' );
 
 		$calls = 0;

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "ci-smoke",
+  "runner": "ci",
+  "workload": {
+    "templates": 2,
+    "schedules": 4,
+    "posts_per_schedule": 5
+  },
+  "ai": {
+    "failures": {
+      "transient_probability": 0,
+      "permanent_probability": 0
+    }
+  }
+}

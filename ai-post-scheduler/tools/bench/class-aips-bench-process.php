@@ -1,0 +1,85 @@
+<?php
+/** Owns one child process; array arguments avoid shell interpretation on Windows and Unix. */
+if (!defined('ABSPATH')) {
+	exit;
+}
+
+class AIPS_Bench_Process {
+	private $handle = null;
+	private array $pipes = array();
+	private string $stdout = '';
+	private string $stderr = '';
+	private ?int $exit_code = null;
+
+	public function start(array $command): void {
+		if ($this->handle || !$command || !function_exists('proc_open')) {
+			throw new RuntimeException('Bench process launch is unavailable or already active.');
+		}
+		$this->handle = proc_open($command, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $this->pipes, null, null, array('bypass_shell' => true));
+		if (!is_resource($this->handle)) {
+			$this->handle = null;
+			throw new RuntimeException('Could not launch owned Bench child.');
+		}
+		fclose($this->pipes[0]);
+		unset($this->pipes[0]);
+		stream_set_blocking($this->pipes[1], false);
+		stream_set_blocking($this->pipes[2], false);
+	}
+
+	public function is_running(): bool {
+		if (!is_resource($this->handle)) {
+			return false;
+		}
+		$this->drain();
+		$status = proc_get_status($this->handle);
+		if (!$status['running'] && $status['exitcode'] >= 0) {
+			$this->exit_code = (int) $status['exitcode'];
+		}
+		return (bool) $status['running'];
+	}
+
+	private function drain(): void {
+		if (isset($this->pipes[1])) {
+			$this->stdout .= stream_get_contents($this->pipes[1]);
+			$this->stderr .= stream_get_contents($this->pipes[2]);
+		}
+		if (strlen($this->stdout) + strlen($this->stderr) > 1048576) {
+			proc_terminate($this->handle);
+			throw new RuntimeException('Owned child exceeded the one-megabyte output budget.');
+		}
+	}
+
+	public function finish(int $timeout_seconds = 30): array {
+		$deadline = microtime(true) + $timeout_seconds;
+		while ($this->is_running()) {
+			if (microtime(true) >= $deadline) {
+				proc_terminate($this->handle);
+				throw new RuntimeException('Owned child timed out; termination requested.');
+			}
+			usleep(10000);
+		}
+		$this->drain();
+		foreach ($this->pipes as $pipe) {
+			fclose($pipe);
+		}
+		$this->pipes = array();
+		if (is_resource($this->handle)) {
+			$closed_code = proc_close($this->handle);
+			if (null === $this->exit_code) {
+				$this->exit_code = $closed_code;
+			}
+		}
+		$this->handle = null;
+		return array('exit_code' => $this->exit_code, 'stdout' => $this->stdout, 'stderr' => $this->stderr);
+	}
+
+	public function terminate(): void {
+		if (is_resource($this->handle) && $this->is_running()) {
+			proc_terminate($this->handle);
+		}
+	}
+
+	public function __destruct() {
+		$this->terminate();
+	}
+}

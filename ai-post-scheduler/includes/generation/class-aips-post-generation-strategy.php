@@ -193,6 +193,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		}
 
 		// Dispatch post generation started event.
+		do_action('aips_generation_context_started', $context);
 		do_action('aips_post_generation_started', $context->get_id(), $context->get_topic() ? $context->get_topic() : '');
 
 		// Initialize history container for this run.

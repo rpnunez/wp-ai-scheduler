@@ -54,6 +54,7 @@ class AIPS_AI_Request_Options_Builder {
 	 * Optional canonical query option keys forwarded to providers.
 	 */
 	public const OPTIONAL_QUERY_OPTION_KEYS = array(
+		'request_type',
 		'context',
 		'instructions',
 		'messages',
