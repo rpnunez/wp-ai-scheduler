@@ -69,6 +69,45 @@ class AIPS_Monetization_Block_Repository {
 	}
 
 	/**
+	 * Get one monetization block.
+	 *
+	 * @param int $id Block ID.
+	 * @return object|null
+	 */
+	public function get_by_id( $id ) {
+		return $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE id = %d", absint( $id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+	}
+
+	/**
+	 * Update a monetization block.
+	 *
+	 * @param int   $id   Block ID.
+	 * @param array $data Block fields.
+	 * @return bool
+	 */
+	public function update( $id, array $data ) {
+		$result = $this->wpdb->update(
+			$this->table,
+			array(
+				'name'               => sanitize_text_field( $data['name'] ?? '' ),
+				'block_type'         => sanitize_key( $data['block_type'] ?? 'lead_gen' ),
+				'keywords'           => sanitize_text_field( $data['keywords'] ?? '' ),
+				'category_ids'       => isset( $data['category_ids'] ) && is_array( $data['category_ids'] ) ? wp_json_encode( array_map( 'absint', $data['category_ids'] ) ) : sanitize_text_field( $data['category_ids'] ?? '' ),
+				'placement_position' => sanitize_key( $data['placement_position'] ?? 'append' ),
+				'config_json'        => isset( $data['config_json'] ) ? ( is_string( $data['config_json'] ) ? $data['config_json'] : wp_json_encode( $data['config_json'] ) ) : '{}',
+				'is_active'          => ! empty( $data['is_active'] ) ? 1 : 0,
+				'updated_at'         => AIPS_DateTime::now()->timestamp(),
+			),
+			array( 'id' => absint( $id ) ),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d' ),
+			array( '%d' )
+		);
+		return false !== $result;
+	}
+
+	/**
 	 * Delete a monetization block.
 	 *
 	 * @param int $id Block ID.

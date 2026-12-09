@@ -78,6 +78,46 @@ class AIPS_Ad_Set_Repository {
 	}
 
 	/**
+	 * Get one ad set.
+	 *
+	 * @param int $id Ad set ID.
+	 * @return object|null
+	 */
+	public function get_by_id( $id ) {
+		return $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE id = %d", absint( $id ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+	}
+
+	/**
+	 * Update an ad set. The owning profile is not changed.
+	 *
+	 * @param int   $id   Ad set ID.
+	 * @param array $data Ad set fields.
+	 * @return bool
+	 */
+	public function update( $id, array $data ) {
+		$result = $this->wpdb->update(
+			$this->table,
+			array(
+				'name'         => sanitize_text_field( $data['name'] ?? '' ),
+				'ad_type'      => sanitize_key( $data['ad_type'] ?? 'html' ),
+				'html_content' => isset( $data['html_content'] ) ? wp_kses_post( $data['html_content'] ) : '',
+				'image_id'     => absint( $data['image_id'] ?? 0 ),
+				'image_url'    => esc_url_raw( $data['image_url'] ?? '' ),
+				'target_url'   => esc_url_raw( $data['target_url'] ?? '' ),
+				'is_active'    => ! empty( $data['is_active'] ) ? 1 : 0,
+				'weight'       => max( 1, absint( $data['weight'] ?? 1 ) ),
+				'updated_at'   => AIPS_DateTime::now()->timestamp(),
+			),
+			array( 'id' => absint( $id ) ),
+			array( '%s', '%s', '%s', '%d', '%s', '%s', '%d', '%d', '%d' ),
+			array( '%d' )
+		);
+		return false !== $result;
+	}
+
+	/**
 	 * Delete an ad set.
 	 *
 	 * @param int $id Ad set ID.

@@ -73,6 +73,7 @@ class AIPS_Templates {
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
             'affiliate_links_enabled' => isset($data['affiliate_links_enabled']) ? (filter_var($data['affiliate_links_enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
             'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($data['ad_slot_profile_id']) ? absint($data['ad_slot_profile_id']) : 0,
             'is_active' => isset($data['is_active']) ? (filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
         );
         

@@ -173,7 +173,7 @@ class AIPS_Affiliate_Links_Repository {
 				'is_global_fallback'   => isset( $data['is_global_fallback'] ) ? (int) (bool) $data['is_global_fallback'] : 0,
 				'promo_code'           => sanitize_text_field( $data['promo_code'] ?? '' ),
 				'preferred_anchors'    => sanitize_text_field( $data['preferred_anchors'] ?? '' ),
-				'injection_mode'       => sanitize_key( $data['injection_mode'] ?? 'hybrid' ),
+				'injection_mode'       => $this->sanitize_injection_mode( $data['injection_mode'] ?? 'hybrid' ),
 				'cloak_slug'           => sanitize_title( $data['cloak_slug'] ?? '' ),
 				'created_at'           => $now,
 				'updated_at'           => $now,
@@ -182,6 +182,17 @@ class AIPS_Affiliate_Links_Repository {
 		);
 
 		return $result ? $this->wpdb->insert_id : false;
+	}
+
+	/**
+	 * Normalize an injection mode to ai_only, fallback_only, or hybrid (default).
+	 *
+	 * @param mixed $mode Raw mode.
+	 * @return string
+	 */
+	private function sanitize_injection_mode( $mode ) {
+		$mode = sanitize_key( (string) $mode );
+		return in_array( $mode, array( 'ai_only', 'fallback_only', 'hybrid' ), true ) ? $mode : 'hybrid';
 	}
 
 	/**
@@ -233,8 +244,7 @@ class AIPS_Affiliate_Links_Repository {
 				if ( 'cloak_slug' === $v2_field ) {
 					$update[ $v2_field ] = sanitize_title( $data[ $v2_field ] );
 				} elseif ( 'injection_mode' === $v2_field ) {
-					$mode                = sanitize_key( $data[ $v2_field ] );
-					$update[ $v2_field ] = in_array( $mode, array( 'ai_only', 'fallback_only', 'hybrid' ), true ) ? $mode : 'hybrid';
+					$update[ $v2_field ] = $this->sanitize_injection_mode( $data[ $v2_field ] );
 				} else {
 					$update[ $v2_field ] = sanitize_text_field( $data[ $v2_field ] );
 				}

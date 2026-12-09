@@ -448,6 +448,8 @@ class AIPS_Ajax_Registry {
 		// Revenue & Conversion Attribution
 		'aips_attribution_metrics'                  => 'AIPS_Attribution_Controller',
 		'aips_attribution_record_event'             => 'AIPS_Attribution_Controller',
+		'aips_attribution_ad_set_stats'             => 'AIPS_Attribution_Controller',
+		'aips_attribution_analytics'                => 'AIPS_Attribution_Controller',
 
 		// Content Indexer Controller
 		'aips_indexer_get_status'              => 'AIPS_Content_Indexer_Controller',

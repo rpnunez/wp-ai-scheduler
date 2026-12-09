@@ -22,9 +22,13 @@ class AIPS_Ad_Injection_Service {
 	/** @var AIPS_Ad_Set_Repository */
 	private $ad_set_repo;
 
-	public function __construct( $profile_repo = null, $ad_set_repo = null ) {
+	/** @var AIPS_Cloak_Redirect_Service|null Lazily created; supplies tracked /go/ad-<id> links. */
+	private $cloak;
+
+	public function __construct( $profile_repo = null, $ad_set_repo = null, $cloak = null ) {
 		$this->profile_repo = $profile_repo ? $profile_repo : new AIPS_Ad_Slot_Profile_Repository();
 		$this->ad_set_repo  = $ad_set_repo ? $ad_set_repo : new AIPS_Ad_Set_Repository();
+		$this->cloak        = $cloak;
 	}
 
 	/**
@@ -198,7 +202,9 @@ class AIPS_Ad_Injection_Service {
 		if ( 'image' === $ad_set->ad_type && ! empty( $ad_set->image_url ) ) {
 			$img = '<img src="' . esc_url( $ad_set->image_url ) . '" alt="' . esc_attr( $ad_set->name ) . '" class="aips-ad-image" />';
 			if ( ! empty( $ad_set->target_url ) ) {
-				$inner = '<a href="' . esc_url( $ad_set->target_url ) . '" rel="sponsored noopener" target="_blank">' . $img . '</a>';
+				// Prefer the tracked /go/ad-<id> link so clicks are counted for this ad set.
+				$href  = $this->get_cloak_service()->get_ad_set_url( (int) $ad_set->id );
+				$inner = '<a href="' . esc_url( '' !== $href ? $href : $ad_set->target_url ) . '" rel="sponsored noopener" target="_blank">' . $img . '</a>';
 			} else {
 				$inner = $img;
 			}
@@ -206,5 +212,15 @@ class AIPS_Ad_Injection_Service {
 		}
 
 		return '<div class="aips-ad-slot" data-ad-set-id="' . absint( $ad_set->id ) . '">' . wp_kses_post( (string) $ad_set->html_content ) . '</div>';
+	}
+
+	/**
+	 * @return AIPS_Cloak_Redirect_Service
+	 */
+	private function get_cloak_service() {
+		if ( null === $this->cloak ) {
+			$this->cloak = new AIPS_Cloak_Redirect_Service();
+		}
+		return $this->cloak;
 	}
 }

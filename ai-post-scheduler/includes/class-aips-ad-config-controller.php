@@ -18,9 +18,13 @@ class AIPS_Ad_Config_Controller {
 	/** @var AIPS_Ad_Set_Repository */
 	private $ad_set_repo;
 
-	public function __construct( $profile_repo = null, $ad_set_repo = null ) {
+	/** @var AIPS_Cloak_Redirect_Service */
+	private $cloak;
+
+	public function __construct( $profile_repo = null, $ad_set_repo = null, $cloak = null ) {
 		$this->profile_repo = $profile_repo ? $profile_repo : new AIPS_Ad_Slot_Profile_Repository();
 		$this->ad_set_repo  = $ad_set_repo ? $ad_set_repo : new AIPS_Ad_Set_Repository();
+		$this->cloak        = $cloak ? $cloak : new AIPS_Cloak_Redirect_Service();
 
 		add_action( 'wp_ajax_aips_ad_profiles_list', array( $this, 'ajax_profiles_list' ) );
 		add_action( 'wp_ajax_aips_ad_profile_save', array( $this, 'ajax_profile_save' ) );
@@ -89,6 +93,9 @@ class AIPS_Ad_Config_Controller {
 		if ( ! $id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid profile ID.', 'ai-post-scheduler' ) ) );
 		}
+		foreach ( $this->ad_set_repo->get_by_profile( $id ) as $child ) {
+			$this->cloak->remove_ad_set( (int) $child->id );
+		}
 		$this->profile_repo->delete( $id );
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Ad-slot profile deleted.', 'ai-post-scheduler' ) ) );
 	}
@@ -96,11 +103,15 @@ class AIPS_Ad_Config_Controller {
 	public function ajax_ad_sets_list() {
 		$this->verify_request();
 		$profile_id = isset( $_POST['profile_id'] ) ? absint( wp_unslash( $_POST['profile_id'] ) ) : 0;
+		if ( ! $profile_id ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Profile ID is required.', 'ai-post-scheduler' ) ) );
+		}
 		AIPS_Ajax_Response::success( array( 'ad_sets' => $this->ad_set_repo->get_by_profile( $profile_id ) ) );
 	}
 
 	public function ajax_ad_set_save() {
 		$this->verify_request();
+		$id   = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
 		$data = array(
 			'profile_id'   => isset( $_POST['profile_id'] ) ? absint( wp_unslash( $_POST['profile_id'] ) ) : 0,
 			'name'         => isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '',
@@ -113,15 +124,34 @@ class AIPS_Ad_Config_Controller {
 			'weight'       => isset( $_POST['weight'] ) ? absint( wp_unslash( $_POST['weight'] ) ) : 1,
 		);
 
-		if ( empty( $data['profile_id'] ) || empty( $data['name'] ) ) {
+		if ( empty( $data['name'] ) || ( ! $id && empty( $data['profile_id'] ) ) ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Profile ID and Ad Set name are required.', 'ai-post-scheduler' ) ) );
 		}
 
-		$new_id = $this->ad_set_repo->create( $data );
-		if ( ! $new_id ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to create ad set.', 'ai-post-scheduler' ) ) );
+		if ( $id > 0 ) {
+			if ( ! $this->ad_set_repo->get_by_id( $id ) ) {
+				AIPS_Ajax_Response::error( array( 'message' => __( 'Ad set not found.', 'ai-post-scheduler' ) ) );
+			}
+			if ( ! $this->ad_set_repo->update( $id, $data ) ) {
+				AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to update ad set.', 'ai-post-scheduler' ) ) );
+			}
+			$message = __( 'Ad set updated.', 'ai-post-scheduler' );
+		} else {
+			$id = $this->ad_set_repo->create( $data );
+			if ( ! $id ) {
+				AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to create ad set.', 'ai-post-scheduler' ) ) );
+			}
+			$message = __( 'Ad set created.', 'ai-post-scheduler' );
 		}
-		AIPS_Ajax_Response::success( array( 'id' => $new_id, 'message' => __( 'Ad set created.', 'ai-post-scheduler' ) ) );
+
+		// Image ads link through /go/ad-<id> so clicks are attributed to the ad set.
+		$tracked  = 'image' === $data['ad_type'] ? $data['target_url'] : '';
+		$sync     = $this->cloak->sync_ad_set( $id, $tracked, (bool) $data['is_active'] );
+		$response = array( 'id' => $id, 'message' => $message );
+		if ( is_wp_error( $sync ) ) {
+			$response['warning'] = $sync->get_error_message();
+		}
+		AIPS_Ajax_Response::success( $response );
 	}
 
 	public function ajax_ad_set_delete() {
@@ -130,6 +160,8 @@ class AIPS_Ad_Config_Controller {
 		if ( ! $id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid ad set ID.', 'ai-post-scheduler' ) ) );
 		}
+		$this->cloak->remove_ad_set( $id );
+		( new AIPS_Attribution_Repository() )->delete_for_ad_set( $id );
 		$this->ad_set_repo->delete( $id );
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Ad set deleted.', 'ai-post-scheduler' ) ) );
 	}

@@ -1135,6 +1135,10 @@ final class AI_Post_Scheduler {
         // Internal link click tracking (opt-in): tags content links and
         // registers the aips/v1/link-click beacon endpoint.
         AIPS_Container::get_instance()->make(AIPS_Link_Click_Tracking_Service::class)->register_frontend();
+
+        // Monetization tracking: ad impression beacon + click attribution for
+        // cloaked affiliate offers and image-ad links served via /go/.
+        (new AIPS_Monetization_Tracking_Service())->register_frontend();
     }
 }
 

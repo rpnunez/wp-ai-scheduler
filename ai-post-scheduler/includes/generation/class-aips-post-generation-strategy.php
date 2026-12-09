@@ -327,6 +327,9 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 						$content = $inserter->verify_and_restore_query_params($content, $url, $enforce_sponsored);
 						if ($enforce_sponsored) {
 							$content = $inserter->normalize_affiliate_attributes($content, $url);
+							if ('' !== $cloak) {
+								$content = $inserter->normalize_affiliate_attributes($content, $cloak);
+							}
 						}
 						$has_affiliate_link  = true;
 						$applied_offer_ids[] = (int) $offer->id;
@@ -357,41 +360,12 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			}
 		}
 
-		// Generation-time Unified Monetization Blocks injection (keyword & category matched active blocks).
+		// Generation-time Unified Monetization Blocks (category/keyword matched, placed per block).
 		if (!empty($content)) {
-			$block_repo    = new AIPS_Monetization_Block_Repository();
-			$active_blocks = $block_repo->get_all(true);
-			if (!empty($active_blocks)) {
-				$block_service = new AIPS_Monetization_Block_Service($block_repo);
-				$content_lower = strtolower(wp_strip_all_tags($content));
-				$post_cat_id   = ($context instanceof AIPS_Generation_Context) ? (string) $context->get_post_category() : '';
-				foreach ($active_blocks as $m_block) {
-					if (!empty($m_block->category_ids) && '[]' !== $m_block->category_ids && '' !== $post_cat_id) {
-						$cat_ids = json_decode((string) $m_block->category_ids, true);
-						if (is_array($cat_ids) && !empty($cat_ids) && !in_array((int) $post_cat_id, array_map('intval', $cat_ids), true)) {
-							continue;
-						}
-					}
-					if (!empty($m_block->keywords)) {
-						$kws     = array_filter(array_map('trim', explode(',', strtolower($m_block->keywords))));
-						$matched = false;
-						foreach ($kws as $kw) {
-							if ('' !== $kw && strpos($content_lower, $kw) !== false) {
-								$matched = true;
-								break;
-							}
-						}
-						if (!$matched) {
-							continue;
-						}
-					}
-					$rendered = $block_service->render_block($m_block);
-					if ('' !== $rendered) {
-						$pos     = isset($m_block->placement_position) ? (string) $m_block->placement_position : 'append';
-						$content = ('prepend' === $pos) ? ($rendered . "\n" . $content) : ($content . "\n" . $rendered);
-					}
-				}
-			}
+			$content = (new AIPS_Monetization_Block_Service())->apply_to_content(
+				$content,
+				($context instanceof AIPS_Generation_Context) ? $context->get_post_category() : 0
+			);
 		}
 
 		$placeholder_components = array();

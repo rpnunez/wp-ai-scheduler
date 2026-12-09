@@ -239,7 +239,7 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	 * @return int|string Post category ID(s).
 	 */
 	public function get_post_category() {
-		return $this->template->post_category;
+		return isset($this->template->post_category) ? $this->template->post_category : 0;
 	}
 
 	/**

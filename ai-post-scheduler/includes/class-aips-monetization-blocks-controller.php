@@ -58,6 +58,17 @@ class AIPS_Monetization_Blocks_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Block name is required.', 'ai-post-scheduler' ) ) );
 		}
 
+		$id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+		if ( $id > 0 ) {
+			if ( ! $this->repo->get_by_id( $id ) ) {
+				AIPS_Ajax_Response::error( array( 'message' => __( 'Monetization block not found.', 'ai-post-scheduler' ) ) );
+			}
+			if ( ! $this->repo->update( $id, $data ) ) {
+				AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to update monetization block.', 'ai-post-scheduler' ) ) );
+			}
+			AIPS_Ajax_Response::success( array( 'id' => $id, 'message' => __( 'Monetization block updated.', 'ai-post-scheduler' ) ) );
+		}
+
 		$new_id = $this->repo->create( $data );
 		if ( ! $new_id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to create monetization block.', 'ai-post-scheduler' ) ) );

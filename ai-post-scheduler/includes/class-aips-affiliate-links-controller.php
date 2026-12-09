@@ -34,7 +34,13 @@ class AIPS_Affiliate_Links_Controller {
 	 */
 	private $suggestions_repo;
 
-	public function __construct( $repo = null, $service = null, $logger = null, $suggestions_repo = null ) {
+	/**
+	 * @var AIPS_Cloak_Redirect_Service
+	 */
+	private $cloak;
+
+	public function __construct( $repo = null, $service = null, $logger = null, $suggestions_repo = null, $cloak = null ) {
+		$this->cloak            = $cloak            ?: new AIPS_Cloak_Redirect_Service();
 		$this->repo             = $repo             ?: new AIPS_Affiliate_Links_Repository();
 		$this->service          = $service          ?: new AIPS_Affiliate_Links_Service( $this->repo );
 		$this->logger           = $logger           ?: new AIPS_Logger();
@@ -131,10 +137,15 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to create mapping.', 'ai-post-scheduler' ) ) );
 		}
 
-		AIPS_Ajax_Response::success( array(
+		$response = array(
 			'id'      => $id,
 			'message' => __( 'Affiliate link mapping created.', 'ai-post-scheduler' ),
-		) );
+		);
+		$sync = $this->cloak->sync_offer( $id, $data['cloak_slug'], $data['affiliate_url'] );
+		if ( is_wp_error( $sync ) ) {
+			$response['warning'] = $sync->get_error_message();
+		}
+		AIPS_Ajax_Response::success( $response );
 	}
 
 	/**
@@ -165,7 +176,12 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to update mapping.', 'ai-post-scheduler' ) ) );
 		}
 
-		AIPS_Ajax_Response::success( array( 'message' => __( 'Affiliate link mapping updated.', 'ai-post-scheduler' ) ) );
+		$response = array( 'message' => __( 'Affiliate link mapping updated.', 'ai-post-scheduler' ) );
+		$sync     = $this->cloak->sync_offer( $id, $data['cloak_slug'], $data['affiliate_url'] );
+		if ( is_wp_error( $sync ) ) {
+			$response['warning'] = $sync->get_error_message();
+		}
+		AIPS_Ajax_Response::success( $response );
 	}
 
 	/**
@@ -185,6 +201,8 @@ class AIPS_Affiliate_Links_Controller {
 		if ( false === $result ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to delete mapping.', 'ai-post-scheduler' ) ) );
 		}
+
+		$this->cloak->remove_offer( $id );
 
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Mapping deleted.', 'ai-post-scheduler' ) ) );
 	}
