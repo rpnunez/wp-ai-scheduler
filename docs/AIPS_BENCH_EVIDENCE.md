@@ -1,0 +1,17 @@
+# AIPS Bench evidence matrix
+
+This matrix records what the current branch proves. A `pass` here means the behavior has evidence; it does not imply that the site has an established production capacity limit.
+
+| Area | Current evidence | Status and limit |
+| --- | --- | --- |
+| Scenario configuration | Schema validation, precedence, finite counts, seven bundled presets, including `burst-100-15m` and `daily-500` | Pass; long presets are runnable definitions, not completed capacity runs |
+| Ownership and cleanup | Exclusive option lease, fixture journal, loader ownership, dry-run cleanup, retained failed-run artifacts | Pass in focused PHPUnit; path-relation/media/HTTP crash audits remain to be expanded |
+| Mock AI behavior | Deterministic text/JSON/image/embedding fixtures, latency tails, transient/permanent faults, incidents, durable attempt ceiling | Pass in focused PHPUnit; full provider fault matrix remains incomplete |
+| CI scheduler stress | Real scheduler/batch callbacks, persisted post/history accounting, overlap/resource tests | Pass: 102 tests and 231 assertions; CI suite is still the required integration gate |
+| Local web-cron generation | Green 2-post and 20-post runs through Apache/web-cron with persisted outputs | Pass; 20-post run completed 20/20 in 711.29 seconds after production batch continuation windows |
+| Batch-window sensitivity | Short 20-post run persisted 6/20 before 180-second drain and retained eight continuation events | Pass as diagnostic evidence; demonstrates why drain limits must match production cadence |
+| Competing traffic | Bounded frontend/admin traffic, delivery/status/errors, resource samples, phase windows | Pass for canaries; p95 is inconclusive below 20 samples and no full capacity envelope exists |
+| Quantiles and reporting | JSON, CSV, offline escaped HTML, scenario-compatible comparison, sample-aware p50/p95 | Pass for implemented formats; charts and multi-repeat comparison remain incomplete |
+| HTTP realism | Optional transport normalizes success, malformed JSON, server errors, and transport errors | Focused seam exists; owned external mock-server lifecycle remains incomplete |
+| Author/topic, bulk, mixed paths | Explicit adapter/factory contracts with callback delegation tests | Contract pass; production entrypoint wiring and live path runs remain incomplete |
+| Full repository regression | Full `make test-session`: 3,392 tests, 13,615 assertions, 3 errors, 89 failures, 70 skipped, 16 risky | Broad suite is not green; failures are outside the focused Bench gate and were reported without unverified baseline attribution |
