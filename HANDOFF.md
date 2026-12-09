@@ -52,6 +52,12 @@ Later runs (supersede old session notes):
 - 67782: **infrastructure failure**, “Docker Desktop is unable to start.” PHPUnit never executed; automatic cleanup also could not reach daemon. No PHPUnit command currently running.
 - New guards/loader/static-scheduler refresh require verification once Docker is restored.
 
+## Current continuation checkpoint
+
+- Commit `968f3c4ec` contains the Bench foundations plus the private-post accounting fix.
+- Local CLI `validate` and `run --dry-run` pass against the isolated site. Live run `24848c19-a01c-451b-8d92-e5201310f4d9` is the first end-to-end green functional web-cron result.
+- The next implementation slice is Phase 5 workload-path and incident coverage, followed by Phase 6 traffic/resource observers and Phase 7/8 reporting and delivery. PHPUnit remains the required gate once Docker is restored.
+
 | Run | Result |
 |---|---|
 | Phase 1 red | Missing `tools/bench/bootstrap.php`, expected; session stopped its db+web. |
