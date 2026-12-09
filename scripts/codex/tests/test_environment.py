@@ -60,6 +60,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(len(ca), 1)
         self.assertTrue(ca[0]['read_only'])
         self.assertEqual(config['secrets']['codex_ca']['file'], str(Path('/state') / 'ca-certificates.crt'))
+        self.assertIn('/var/www/html/wp-content/mu-plugins',
+                      [volume['target'] for volume in web['volumes']])
 
     def test_missing_key_keeps_other_capabilities_available(self):
         del self.env['GOOGLE_API_KEY']

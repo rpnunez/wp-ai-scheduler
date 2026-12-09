@@ -78,6 +78,8 @@ def configure(config, environ, state, repo):
          'target': '/etc/ssl/certs/ca-certificates.crt', 'read_only': True},
         {'type': 'bind', 'source': str(repo / 'scripts/codex/runtime.php'),
          'target': '/opt/aips-codex/runtime.php', 'read_only': True},
+        {'type': 'bind', 'source': str(repo / 'scripts/codex/mu-plugins'),
+         'target': '/var/www/html/wp-content/mu-plugins', 'read_only': True},
         {'type': 'bind', 'source': str(state / 'runtime.ini'),
          'target': '/usr/local/etc/php/conf.d/zzz-codex.ini', 'read_only': True},
     ])

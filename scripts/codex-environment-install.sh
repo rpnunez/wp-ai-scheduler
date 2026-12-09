@@ -15,6 +15,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Recover an interrupted earlier setup without touching unrelated projects.
+# All commands below target the checkout-specific Compose project.
+
 python3 scripts/codex/environment.py prepare --build
 for service in db web; do
 	if ! docker compose ps --status running --services | grep -qx "$service"; then

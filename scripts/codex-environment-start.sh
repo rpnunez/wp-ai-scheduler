@@ -6,11 +6,6 @@ cd "$REPO_ROOT"
 python3 scripts/codex/environment.py prepare
 docker compose up -d --pull never --wait --wait-timeout 300 db web
 
-# The WordPress volume may not contain mu-plugins on its first boot. The PHP
-# auto-prepend file handles proxy constants; install the HTTP CA hook afterwards.
-docker compose exec -T web mkdir -p /var/www/html/wp-content/mu-plugins
-docker compose cp scripts/codex/runtime.php web:/var/www/html/wp-content/mu-plugins/aips-codex-runtime.php
-
 for plugin in ai-post-scheduler ai ai-provider-for-google; do
 	docker compose exec -T web wp plugin is-active "$plugin" --allow-root
 done
@@ -21,6 +16,9 @@ $key = getenv("GOOGLE_API_KEY");
 if ($key) {
 	update_option("connectors_ai_google_api_key", $key);
 	update_option("connectors_ai_provider_google_api_key", $key);
+} else {
+	delete_option("connectors_ai_google_api_key");
+	delete_option("connectors_ai_provider_google_api_key");
 }
 if ("wp_ai_client" !== get_option("aips_ai_provider")) {
 	WP_CLI::error("AIPS is not configured to use the WordPress AI Client.");

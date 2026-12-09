@@ -118,8 +118,8 @@ or Docker daemon configuration changes.
 
 The CA bundle combines system roots with the managed proxy CA. Builds mount it
 only during RUN steps. The web container mounts it read-only, alongside the
-development-only PHP bootstrap. Startup copies the WordPress HTTP CA hook into
-the site's `mu-plugins` directory after the WordPress volume exists. The bootstrap defines proxy settings before
+development-only PHP bootstrap. The WordPress HTTP CA hook is mounted as a
+directory before the first entrypoint run, so connector downloads can use it. The bootstrap defines proxy settings before
 WordPress loads, supplies its HTTP API with the CA bundle, and enables HTTPS/home
 URLs only for the explicitly configured preview host. Local health checks retain
 their localhost origin. No arbitrary forwarded-host headers are trusted.
@@ -139,7 +139,9 @@ ordinary startup does not rebuild or run `start-dev.sh`.
 ## Acceptance checks
 
 - Run installation twice and startup twice. Confirm the same site data survives
-  and only setup-owned services stop. Check failures for missing Docker/proxy/CA,
+  and only setup-owned services stop on normal exit. After a forced termination,
+  rerun installation to recover this checkout's stack; signal traps cannot run
+  after a forced kill. Check failures for missing Docker/proxy/CA,
   denied dependency hosts, an unrelated `.env`, uncached images, and occupied port
   3000. A missing secret should report Gemini pending while leaving coding/tests
   available.
