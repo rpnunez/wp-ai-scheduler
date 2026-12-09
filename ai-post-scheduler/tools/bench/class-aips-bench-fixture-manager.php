@@ -41,7 +41,7 @@ class AIPS_Bench_Fixture_Manager {
 		$schedules = new AIPS_Schedule_Repository();
 		$w = $scenario->to_array()['workload'];
 		$owned = array('templates' => array(), 'schedules' => array(), 'authors' => array(), 'topics' => array());
-		if ('author_posts' === $w['path']) {
+		if (in_array($w['path'], array('author_posts', 'mixed'), true)) {
 			$authors = new AIPS_Authors_Repository();
 			$topics = new AIPS_Author_Topics_Repository();
 			for ($i = 0; $i < $w['authors']; $i++) {
@@ -56,8 +56,10 @@ class AIPS_Bench_Fixture_Manager {
 					$owned['topics'][] = $this->created($run_id, $topic_name, $topics->create($topic_data));
 				}
 			}
-			$this->store->transition($run_id, 'seeded');
-			return $owned;
+			if ('author_posts' === $w['path']) {
+				$this->store->transition($run_id, 'seeded');
+				return $owned;
+			}
 		}
 		for ($i = 0; $i < $w['templates']; $i++) {
 			$name = 'aips-bench:' . $run_id . ':template:' . $i;

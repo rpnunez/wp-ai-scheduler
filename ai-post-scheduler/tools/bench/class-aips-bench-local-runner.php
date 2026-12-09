@@ -25,8 +25,8 @@ class AIPS_Bench_Local_Runner {
 			throw new RuntimeException('Use an isolated site without unrelated active AIPS schedules or jobs.');
 		}
 		$d = $scenario->to_array();
-		if (is_multisite() || !in_array($d['workload']['path'], array('template_schedule', 'author_posts', 'bulk'), true) || 1 !== $d['workload']['arrival']['bursts'] || 'web_cron' !== $d['execution']['mode']) {
-			throw new RuntimeException('This local adapter currently supports one template-schedule, author-post, or bulk burst through web cron on a single site.');
+		if (is_multisite() || !in_array($d['workload']['path'], array('template_schedule', 'author_posts', 'bulk', 'mixed'), true) || 1 !== $d['workload']['arrival']['bursts'] || 'web_cron' !== $d['execution']['mode']) {
+			throw new RuntimeException('This local adapter currently supports one template-schedule, author-post, bulk, or mixed burst through web cron on a single site.');
 		}
 		$host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
 		if (!in_array($host, array('localhost', '127.0.0.1', '[::1]', '::1'), true)) {
@@ -144,7 +144,7 @@ class AIPS_Bench_Local_Runner {
 		$identities = array();
 		$logical = array();
 		$events = array();
-		if ('bulk' === $d['workload']['path']) {
+		if (in_array($d['workload']['path'], array('bulk', 'mixed'), true)) {
 			$count = max(1, (int) $d['workload']['schedules'] * (int) $d['workload']['posts_per_schedule']);
 			for ($i = 0; $i < $count; $i++) {
 				$identity = $run_id . ':bulk:0:item:' . $i;
@@ -152,7 +152,8 @@ class AIPS_Bench_Local_Runner {
 				$logical[$identity] = 'bulk:0:item:' . $i;
 			}
 			$events[] = array('hook' => 'aips_bench_process_bulk', 'timestamp' => $due, 'args' => array($run_id));
-		} elseif ('author_posts' === $d['workload']['path']) {
+		}
+		if (in_array($d['workload']['path'], array('author_posts', 'mixed'), true)) {
 			foreach ($fixtures['topics'] as $index => $topic_id) {
 				$identity = $run_id . ':topic:' . (int) $topic_id;
 				$identities[] = $identity;

@@ -181,7 +181,10 @@ class AIPS_Bench_Scenario {
 
 	public function total_posts(): int {
 		$w = $this->data['workload'];
-		return $w['schedules'] * $w['posts_per_schedule'] * $w['arrival']['bursts'];
+		$bulk = $w['schedules'] * $w['posts_per_schedule'];
+		$author = $w['authors'] * $w['topics_per_author'];
+		$count = 'author_posts' === $w['path'] ? $author : ('mixed' === $w['path'] ? $bulk + $author : $bulk);
+		return $count * $w['arrival']['bursts'];
 	}
 
 	public function arrival_offsets(): array {
