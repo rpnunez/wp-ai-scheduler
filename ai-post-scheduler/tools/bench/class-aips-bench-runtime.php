@@ -178,6 +178,7 @@ class AIPS_Bench_Runtime {
 							'attempt' => (int) ($event['attempt'] ?? 0),
 							'error' => $event['error'] ?? '',
 							'latency_ms' => (int) ($event['latency_ms'] ?? 0),
+							'http_status' => (int) ($event['http_status'] ?? 0),
 						);
 						return $current;
 					});

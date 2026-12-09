@@ -11,6 +11,6 @@ class Test_AIPS_Bench_HTTP_Server extends WP_UnitTestCase {
 	public function test_process_accepts_an_explicit_child_environment(): void {
 		$source = file_get_contents(dirname(__DIR__) . '/tools/bench/class-aips-bench-process.php');
 		$this->assertStringContainsString("'env'", $source);
-		$this->assertStringContainsString('array_merge($_ENV, $environment)', $source);
+		$this->assertStringContainsString('getenv()', $source);
 	}
 }

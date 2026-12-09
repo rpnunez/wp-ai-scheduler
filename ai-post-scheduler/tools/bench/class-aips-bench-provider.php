@@ -76,17 +76,18 @@ class AIPS_Bench_Provider implements AIPS_AI_Provider_Interface {
 				$decision['error'] = $incident['error'];
 			}
 		}
-		$this->calls[] = $decision;
-		if ($this->observer) {
-			call_user_func($this->observer, array_merge(array('event' => 'provider_attempt', 'at' => microtime(true)), $decision));
-		}
 		if ($this->http_transport) {
 			$http = $this->http_transport->request($this->scenario['ai']['http']['url'], array('identity' => $this->identity, 'component' => $component, 'attempt' => $attempt), $this->scenario['ai']['http']['timeout_seconds']);
+			$decision['http_status'] = (int) ($http['status'] ?? 0);
 			if (!$http['ok']) {
 				$decision['error'] = $http['error_code'] ?: 'server_error';
 			}
 		} else {
 			call_user_func($this->sleeper, $decision['latency_ms']);
+		}
+		$this->calls[] = $decision;
+		if ($this->observer) {
+			call_user_func($this->observer, array_merge(array('event' => 'provider_attempt', 'at' => microtime(true)), $decision));
 		}
 		if ('' !== $decision['error']) {
 			throw new RuntimeException($decision['error'] . ': Injected Bench fixture failure.');

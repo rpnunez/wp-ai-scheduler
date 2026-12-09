@@ -17,7 +17,8 @@ class AIPS_Bench_Process {
 		}
 		$options = array('bypass_shell' => true);
 		if ($environment) {
-			$options['env'] = array_merge($_ENV, $environment);
+			$inherited_environment = getenv();
+			$options['env'] = array_merge(is_array($inherited_environment) ? $inherited_environment : array(), $environment);
 		}
 		$null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
 		$descriptors = $capture_output

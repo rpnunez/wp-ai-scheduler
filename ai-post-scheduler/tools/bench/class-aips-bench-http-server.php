@@ -34,7 +34,14 @@ class AIPS_Bench_Http_Server {
 			throw new RuntimeException('Bench HTTP fixture router is missing.');
 		}
 		$this->url = 'http://' . $host . ':' . $port;
-		$this->process->start(array(PHP_BINARY, '-S', $host . ':' . $port, $router), array('AIPS_BENCH_HTTP_CONFIG' => wp_json_encode($config)), false);
+		$config_json = wp_json_encode($config);
+		$previous_config = getenv('AIPS_BENCH_HTTP_CONFIG');
+		putenv('AIPS_BENCH_HTTP_CONFIG=' . $config_json);
+		try {
+			$this->process->start(array(PHP_BINARY, '-S', $host . ':' . $port, $router), array('AIPS_BENCH_HTTP_CONFIG' => $config_json), false);
+		} finally {
+			putenv(false === $previous_config ? 'AIPS_BENCH_HTTP_CONFIG' : 'AIPS_BENCH_HTTP_CONFIG=' . $previous_config);
+		}
 		$deadline = microtime(true) + 5;
 		do {
 			if (!$this->process->is_running()) {
