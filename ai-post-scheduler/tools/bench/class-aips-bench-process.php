@@ -11,7 +11,7 @@ class AIPS_Bench_Process {
 	private string $stderr = '';
 	private ?int $exit_code = null;
 
-	public function start(array $command, array $environment = array()): void {
+	public function start(array $command, array $environment = array(), bool $capture_output = true): void {
 		if ($this->handle || !$command || !function_exists('proc_open')) {
 			throw new RuntimeException('Bench process launch is unavailable or already active.');
 		}
@@ -19,15 +19,21 @@ class AIPS_Bench_Process {
 		if ($environment) {
 			$options['env'] = array_merge($_ENV, $environment);
 		}
-		$this->handle = proc_open($command, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $this->pipes, null, null, $options);
+		$null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+		$descriptors = $capture_output
+			? array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w'))
+			: array(0 => array('pipe', 'r'), 1 => array('file', $null, 'a'), 2 => array('file', $null, 'a'));
+		$this->handle = proc_open($command, $descriptors, $this->pipes, null, null, $options);
 		if (!is_resource($this->handle)) {
 			$this->handle = null;
 			throw new RuntimeException('Could not launch owned Bench child.');
 		}
 		fclose($this->pipes[0]);
 		unset($this->pipes[0]);
-		stream_set_blocking($this->pipes[1], false);
-		stream_set_blocking($this->pipes[2], false);
+		if ($capture_output) {
+			stream_set_blocking($this->pipes[1], false);
+			stream_set_blocking($this->pipes[2], false);
+		}
 	}
 
 	public function is_running(): bool {
