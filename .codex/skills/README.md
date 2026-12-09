@@ -11,5 +11,6 @@ This directory contains repository-specific Codex skills for common contribution
 - `matrix-review`: two-phase scenario-matrix and execution-traced deep code review (links to `.agents/skills/matrix-review/SKILL.md`).
 - `pr-triage`: overlap detection and review-risk triage.
 - `sql-batch`: safe, read-only, secret-redacted SQL diagnostics via `make sql-batch` (links to `.agents/skills/sql-batch/SKILL.md`).
+- `aips-codex-start`: start and verify the prepared Codex Cloud Docker environment (links to `.agents/skills/aips-codex-start/SKILL.md`).
 
 Each skill is documented in a `SKILL.md` file with YAML frontmatter within its folder.
