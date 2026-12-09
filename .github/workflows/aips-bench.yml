@@ -1,0 +1,107 @@
+name: AIPS Bench Focused Suite
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+concurrency:
+  group: aips-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: Bench PHPUnit (PHP 8.2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.0
+        ports: [3306:3306]
+        env:
+          MYSQL_ROOT_PASSWORD: ''
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, intl, xml, curl, zip, dom, fileinfo
+          tools: composer:v2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y subversion mysql-client
+
+      - name: Wait for MySQL and create test database
+        run: |
+          for attempt in $(seq 1 30); do
+            if mysqladmin ping -h127.0.0.1 --silent; then
+              mysql -h127.0.0.1 -uroot -e "CREATE DATABASE IF NOT EXISTS wordpress_test;"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'MySQL did not become ready.'
+          exit 1
+
+      - name: Install Composer dependencies
+        working-directory: ai-post-scheduler
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Install WordPress test library
+        working-directory: ai-post-scheduler
+        run: bash ../scripts/install-wp-tests.sh wordpress_test root '' 127.0.0.1 latest true
+        env:
+          WP_TESTS_DIR: /tmp/wordpress-tests-lib
+          WP_CORE_DIR: /tmp/wordpress
+
+      - name: Run focused AIPS Bench suite
+        working-directory: ai-post-scheduler
+        run: >-
+          composer test -- --testdox
+          tests/Test_AIPS_Bench_Scenario.php
+          tests/Test_AIPS_Bench_Presets.php
+          tests/Test_AIPS_Bench_Fixtures.php
+          tests/Test_AIPS_Bench_Provider.php
+          tests/Test_AIPS_Bench_Timing.php
+          tests/Test_AIPS_Bench_Runtime.php
+          tests/Test_AIPS_Bench_Scheduling.php
+          tests/Test_AIPS_Bench_Batch_Contracts.php
+          tests/Test_AIPS_Bench_Accounting.php
+          tests/Test_AIPS_Bench_Resource_Growth.php
+          tests/Test_AIPS_Bench_Command.php
+          tests/Test_AIPS_Bench_Local_Lifecycle.php
+          tests/Test_AIPS_Bench_Loader.php
+          tests/Test_AIPS_Bench_Workload_Paths.php
+          tests/Test_AIPS_Bench_Workload_Path_Factory.php
+          tests/Test_AIPS_Bench_Traffic.php
+          tests/Test_AIPS_Bench_Metrics.php
+          tests/Test_AIPS_Bench_Phase_Clock.php
+          tests/Test_AIPS_Bench_Report.php
+          tests/Test_AIPS_Bench_HTTP_Router.php
+          tests/Test_AIPS_Bench_HTTP_Server.php
+          tests/Test_AIPS_Bench_HTTP_Transport.php
+          tests/Test_AIPS_Bench_Resource_Collector.php
+          tests/Test_AIPS_Resilience_Improvements.php
+          tests/Test_AIPS_AI_Request_Options_Builder.php
+        env:
+          WP_TESTS_DIR: /tmp/wordpress-tests-lib
+          WP_CORE_DIR: /tmp/wordpress
+
+      - name: Upload Bench diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aips-bench-${{ github.run_id }}
+          path: |
+            ai-post-scheduler/.phpunit.result.cache
+            ai-post-scheduler/.artifacts/aips-bench/
+          if-no-files-found: ignore
+          retention-days: 14
