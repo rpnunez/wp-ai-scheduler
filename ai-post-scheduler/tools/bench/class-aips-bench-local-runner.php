@@ -112,6 +112,19 @@ class AIPS_Bench_Local_Runner {
 		$repository = new AIPS_Schedule_Repository();
 		$started = microtime(true);
 		$phase_clock = new AIPS_Bench_Phase_Clock($d['measurement'], $started);
+		$traffic = null;
+		$traffic_observer = null;
+		$traffic_totals = array('sent' => 0, 'completed' => 0, 'errors' => 0);
+		$resources = new AIPS_Bench_Resource_Collector();
+		if ($d['traffic']['requests_per_second'] > 0) {
+			$traffic_observer = new AIPS_Bench_Observer($store->read($run_id)['artifact_dir'], $d['limits']['max_artifact_bytes']);
+			$traffic = new AIPS_Bench_Traffic_Driver(null, $traffic_observer);
+			foreach (array('warmup_seconds', 'baseline_seconds') as $window) {
+				if ($d['measurement'][$window] > 0) {
+					$this->run_traffic_window($traffic, $d['traffic'], $run_id, $d['measurement'][$window], $traffic_totals);
+				}
+			}
+		}
 		$due = AIPS_DateTime::now()->timestamp();
 		$identities = array();
 		$logical = array();
@@ -139,14 +152,6 @@ class AIPS_Bench_Local_Runner {
 		$store->transition($run_id, 'load');
 		$last_trigger = 0;
 		$last_heartbeat = 0;
-		$traffic = null;
-		$traffic_observer = null;
-		$traffic_totals = array('sent' => 0, 'completed' => 0, 'errors' => 0);
-		$resources = new AIPS_Bench_Resource_Collector();
-		if ($d['traffic']['requests_per_second'] > 0) {
-			$traffic_observer = new AIPS_Bench_Observer($store->read($run_id)['artifact_dir'], $d['limits']['max_artifact_bytes']);
-			$traffic = new AIPS_Bench_Traffic_Driver(null, $traffic_observer);
-		}
 		$reason = 'drain_timeout';
 		$correctness = (new AIPS_Bench_Verifier())->verify($run_id);
 		while (true) {
@@ -181,6 +186,9 @@ class AIPS_Bench_Local_Runner {
 			}
 			usleep(250000);
 		}
+		if ($traffic && $d['measurement']['cooldown_seconds'] > 0) {
+			$this->run_traffic_window($traffic, $d['traffic'], $run_id, $d['measurement']['cooldown_seconds'], $traffic_totals);
+		}
 		$passed = 'complete' === $reason;
 		$store->transition($run_id, $passed ? 'verified' : 'aborted');
 		return array(
@@ -196,6 +204,13 @@ class AIPS_Bench_Local_Runner {
 			'phase_windows_requested' => $phase_clock->durations(),
 			'traffic_metrics' => $traffic_observer ? $traffic_observer->sample($run_id) : array('evidence' => 'unavailable', 'events' => 0),
 		);
+	}
+
+	private function run_traffic_window(AIPS_Bench_Traffic_Driver $traffic, array $configuration, string $run_id, int $seconds, array &$totals): void {
+		$result = $traffic->run($configuration, $run_id, $seconds);
+		foreach (array('sent', 'completed', 'errors') as $metric) {
+			$totals[$metric] += (int) ($result[$metric] ?? 0);
+		}
 	}
 
 	private function trigger_cron(): void {
