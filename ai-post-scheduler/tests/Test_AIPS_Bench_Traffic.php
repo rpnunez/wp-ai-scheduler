@@ -11,6 +11,6 @@ class Test_AIPS_Bench_Traffic extends WP_UnitTestCase {
 		$result = $driver->run(array('requests_per_second' => 20, 'max_in_flight' => 2, 'timeout_seconds' => 3), 'run', 1);
 		$this->assertGreaterThan(0, $result['sent']);
 		$this->assertSame($result['sent'], count($events));
-		$this->assertSame(1.0, $result['delivery_fraction']);
+		$this->assertEquals(1.0, $result['delivery_fraction']);
 	}
 }

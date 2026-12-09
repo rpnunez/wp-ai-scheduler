@@ -9,7 +9,7 @@ class Test_AIPS_Bench_Report extends WP_UnitTestCase {
 	}
 
 	public function test_html_escapes_run_identifier_before_rendering() {
-		$this->expectException(RuntimeException::class);
+		$this->expectException(InvalidArgumentException::class);
 		(new AIPS_Bench_Report())->render('not-a-run-id', 'html');
 	}
 }

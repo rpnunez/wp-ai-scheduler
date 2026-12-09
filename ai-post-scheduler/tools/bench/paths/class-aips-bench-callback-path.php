@@ -2,6 +2,7 @@
 if (!defined('ABSPATH')) {
 	exit;
 }
+require_once __DIR__ . '/interface-aips-bench-workload-path.php';
 
 abstract class AIPS_Bench_Callback_Path implements AIPS_Bench_Workload_Path_Interface {
 	protected $seed_callback;

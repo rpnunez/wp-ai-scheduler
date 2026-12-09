@@ -2,6 +2,12 @@
 if (!defined('ABSPATH')) {
 	exit;
 }
+require_once __DIR__ . '/interface-aips-bench-workload-path.php';
+require_once __DIR__ . '/class-aips-bench-callback-path.php';
+require_once __DIR__ . '/class-aips-bench-template-schedule-path.php';
+require_once __DIR__ . '/class-aips-bench-author-posts-path.php';
+require_once __DIR__ . '/class-aips-bench-bulk-path.php';
+require_once __DIR__ . '/class-aips-bench-mixed-path.php';
 
 class AIPS_Bench_Workload_Path_Factory {
 	public static function make(string $path, callable $seed, callable $schedule, callable $reconcile): AIPS_Bench_Workload_Path_Interface {
