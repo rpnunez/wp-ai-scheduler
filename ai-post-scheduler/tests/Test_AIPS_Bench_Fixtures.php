@@ -96,4 +96,17 @@ class Test_AIPS_Bench_Fixtures extends WP_UnitTestCase {
 		$this->assertTrue($refused, 'Cleanup must refuse a worker that has not quiesced.');
 		$this->assertNotEmpty((new AIPS_Template_Repository())->get_by_id($owned['templates'][0]));
 	}
+
+	public function test_author_path_seeds_and_cleans_repository_owned_topics(): void {
+		$id = $this->create_run();
+		$scenario = AIPS_Bench_Scenario::from_array(array('workload' => array('path' => 'author_posts', 'authors' => 1, 'topics_per_author' => 2, 'schedules' => 1, 'posts_per_schedule' => 1, 'templates' => 1, 'arrival' => array('bursts' => 1, 'every_seconds' => 900))));
+		$fixtures = new AIPS_Bench_Fixture_Manager();
+		$owned = $fixtures->seed($id, $scenario);
+		$this->assertCount(1, $owned['authors']);
+		$this->assertCount(2, $owned['topics']);
+		$this->assertSame('approved', (new AIPS_Author_Topics_Repository())->get_by_id($owned['topics'][0])->status);
+		$fixtures->cleanup($id);
+		$this->assertNull((new AIPS_Authors_Repository())->get_by_id($owned['authors'][0]));
+		$this->assertNull((new AIPS_Author_Topics_Repository())->get_by_id($owned['topics'][0]));
+	}
 }

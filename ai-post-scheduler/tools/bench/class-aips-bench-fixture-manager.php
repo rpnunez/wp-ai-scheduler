@@ -40,7 +40,25 @@ class AIPS_Bench_Fixture_Manager {
 		$templates = new AIPS_Template_Repository();
 		$schedules = new AIPS_Schedule_Repository();
 		$w = $scenario->to_array()['workload'];
-		$owned = array('templates' => array(), 'schedules' => array());
+		$owned = array('templates' => array(), 'schedules' => array(), 'authors' => array(), 'topics' => array());
+		if ('author_posts' === $w['path']) {
+			$authors = new AIPS_Authors_Repository();
+			$topics = new AIPS_Author_Topics_Repository();
+			for ($i = 0; $i < $w['authors']; $i++) {
+				$name = 'aips-bench:' . $run_id . ':author:' . $i;
+				$data = array('name' => $name, 'field_niche' => 'AIPS Bench', 'description' => 'Owned deterministic Bench author.', 'topic_generation_is_active' => 0, 'post_generation_is_active' => 1, 'post_status' => $w['post_status'], 'max_posts_per_topic' => 1, 'scheduled_post_generation_quantity' => 1, 'is_active' => 1);
+				$this->intent($run_id, 'author', $name, $data);
+				$owned['authors'][] = $this->created($run_id, $name, $authors->create($data));
+				for ($j = 0; $j < $w['topics_per_author']; $j++) {
+					$topic_name = 'aips-bench:' . $run_id . ':topic:' . $i . ':' . $j;
+					$topic_data = array('author_id' => $owned['authors'][$i], 'topic_title' => $topic_name, 'topic_prompt' => 'Write a practical Bench article.', 'status' => 'approved', 'score' => 100);
+					$this->intent($run_id, 'topic', $topic_name, $topic_data);
+					$owned['topics'][] = $this->created($run_id, $topic_name, $topics->create($topic_data));
+				}
+			}
+			$this->store->transition($run_id, 'seeded');
+			return $owned;
+		}
 		for ($i = 0; $i < $w['templates']; $i++) {
 			$name = 'aips-bench:' . $run_id . ':template:' . $i;
 			$data = array('name' => $name, 'prompt_template' => 'Write a practical article about {{topic}}.', 'post_status' => $w['post_status'], 'post_quantity' => $w['posts_per_schedule'], 'is_active' => 1, 'generate_featured_image' => 0, 'generate_slug' => 0);
@@ -59,20 +77,25 @@ class AIPS_Bench_Fixture_Manager {
 
 	/** Resolve exact journaled names if a process died before recording the inserted ID. */
 	public function owned(string $run_id): array {
-		$owned = array('templates' => array(), 'schedules' => array());
+		$owned = array('templates' => array(), 'schedules' => array(), 'authors' => array(), 'topics' => array());
 		$templates = new AIPS_Template_Repository();
 		$schedules = new AIPS_Schedule_Repository();
+		$authors = new AIPS_Authors_Repository();
+		$topics = new AIPS_Author_Topics_Repository();
 		foreach ($this->store->read($run_id)['intents'] as $intent) {
 			$is_template = 'template' === $intent['kind'];
-			$repo = $is_template ? $templates : $schedules;
+			$is_schedule = 'schedule' === $intent['kind'];
+			$is_author = 'author' === $intent['kind'];
+			$repo = $is_template ? $templates : ($is_schedule ? $schedules : ($is_author ? $authors : $topics));
 			$rows = $intent['id'] ? array($repo->get_by_id($intent['id'])) : $repo->get_all();
 			foreach ($rows as $row) {
 				if (!$row) {
 					continue;
 				}
-				$name = $is_template ? $row->name : $row->title;
+				$name = $is_template ? $row->name : ($is_schedule ? $row->title : ($is_author ? $row->name : $row->topic_title));
 				if ($name === $intent['name']) {
-					$owned[$is_template ? 'templates' : 'schedules'][] = (int) $row->id;
+					$key = $is_template ? 'templates' : ($is_schedule ? 'schedules' : ($is_author ? 'authors' : 'topics'));
+					$owned[$key][] = (int) $row->id;
 				}
 			}
 		}
@@ -107,6 +130,14 @@ class AIPS_Bench_Fixture_Manager {
 		foreach ($schedule_ids as $schedule_id) {
 			(new AIPS_Batch_Queue_Service())->clear_pending_slices($schedule_id);
 		}
+		$topic_ids = $owned['topics'];
+		if ($topic_ids) {
+			(new AIPS_Author_Topic_Logs_Repository())->delete_by_topic_ids($topic_ids);
+			$topic_repo = new AIPS_Author_Topics_Repository();
+			foreach ($topic_ids as $topic_id) { $topic_repo->delete($topic_id); }
+		}
+		$author_repo = new AIPS_Authors_Repository();
+		foreach ($owned['authors'] as $author_id) { $author_repo->delete($author_id); }
 		$jobs = AIPS_Container::get_instance()->get_job_repository();
 		$manager = AIPS_Container::get_instance()->get_job_manager();
 		foreach ($jobs->query(array(), 10000) as $job) {
