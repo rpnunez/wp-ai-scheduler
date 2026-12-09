@@ -20,7 +20,7 @@ class AIPS_Diagnostics_Controller {
 	/**
 	 * Default Diagnostics tab key.
 	 */
-	private const DEFAULT_TAB = 'system-info';
+	private const DEFAULT_TAB = 'overview';
 
 	/**
 	 * @var AIPS_History_Repository_Interface
@@ -77,15 +77,40 @@ class AIPS_Diagnostics_Controller {
 		$summary_items = array();
 
 		try {
-			if ('system-info' === $active_tab) {
-				$php_v = defined('PHP_VERSION') ? PHP_VERSION : phpversion();
+			if ('overview' === $active_tab) {
+				$snapshot = $this->get_overview_service()->get_snapshot();
+				$cron     = array();
+				$jobs     = array();
+				foreach ($snapshot['cards'] as $card) {
+					if ('cron' === $card['key']) {
+						$cron = $card;
+					} elseif ('jobs' === $card['key']) {
+						$jobs = $card;
+					}
+				}
 				$summary_items = array(
-					array('label' => __('PHP Version', 'ai-post-scheduler'), 'value' => $php_v, 'type' => 'neutral', 'icon' => 'dashicons-info'),
-					array('label' => __('WP Version', 'ai-post-scheduler'), 'value' => get_bloginfo('version'), 'type' => 'neutral', 'icon' => 'dashicons-wordpress'),
+					array(
+						'label' => __('System Status', 'ai-post-scheduler'),
+						'value' => $snapshot['overall']['label'],
+						'type'  => $snapshot['overall']['type'],
+						'icon'  => 'dashicons-yes-alt',
+					),
+					array(
+						'label' => __('Cron', 'ai-post-scheduler'),
+						'value' => isset($cron['value']) ? $cron['value'] : '',
+						'type'  => isset($cron['type']) ? $cron['type'] : 'neutral',
+						'icon'  => 'dashicons-clock',
+					),
+					array(
+						'label' => __('Jobs', 'ai-post-scheduler'),
+						'value' => isset($jobs['value']) ? $jobs['value'] : '',
+						'type'  => isset($jobs['type']) ? $jobs['type'] : 'neutral',
+						'icon'  => 'dashicons-update',
+					),
 				);
 			} elseif ('health' === $active_tab) {
 				$summary_items = array(
-					array('label' => __('System Status', 'ai-post-scheduler'), 'value' => __('Operational', 'ai-post-scheduler'), 'type' => 'success', 'icon' => 'dashicons-yes-alt'),
+					array('label' => __('Repair', 'ai-post-scheduler'), 'value' => __('Tools', 'ai-post-scheduler'), 'type' => 'neutral', 'icon' => 'dashicons-admin-tools'),
 				);
 			} elseif ('ai-errors' === $active_tab) {
 				$summary_items = array(
@@ -127,59 +152,68 @@ class AIPS_Diagnostics_Controller {
 	 */
 	public function get_tabs() {
 		$tabs = array(
-			'system-info' => array(
-				'label'       => __('System Info', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-info',
-				'description' => __('Environment & server specifications', 'ai-post-scheduler'),
-			),
-			'health' => array(
-				'label'       => __('System Health & Tools', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-tools',
-				'description' => __('Maintenance, recovery & cache rebuild', 'ai-post-scheduler'),
+			'overview' => array(
+				'label'       => __('Overview', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-dashboard',
+				'description' => __('Status, next action, and support bundle', 'ai-post-scheduler'),
+				'group'       => 'overview',
 			),
 			'operations' => array(
 				'label'       => __('Operational Status', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-dashboard',
+				'icon'        => 'dashicons-chart-bar',
 				'description' => __('Scheduler, queue & pipeline metrics', 'ai-post-scheduler'),
+				'group'       => 'observe',
+			),
+			'insights' => array(
+				'label'       => __('Insights', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-lightbulb',
+				'description' => __('Generation analytics & trends', 'ai-post-scheduler'),
+				'group'       => 'observe',
 			),
 			'ai-errors' => array(
 				'label'       => __('AI Errors', 'ai-post-scheduler'),
 				'icon'        => 'dashicons-warning',
 				'description' => __('AI call failures & generation error log', 'ai-post-scheduler'),
+				'group'       => 'observe',
+			),
+			'logs' => array(
+				'label'       => __('Logs', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-media-text',
+				'description' => __('View, search, tail, and manage plugin log files', 'ai-post-scheduler'),
+				'group'       => 'observe',
+			),
+			'system-info' => array(
+				'label'       => __('System Info', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-info',
+				'description' => __('Environment & server specifications', 'ai-post-scheduler'),
+				'group'       => 'observe',
+			),
+			'health' => array(
+				'label'       => __('Repair', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-admin-tools',
+				'description' => __('Maintenance, recovery & database tools', 'ai-post-scheduler'),
+				'group'       => 'repair',
+			),
+			'background-processes' => array(
+				'label'       => __('Background Processes', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-update',
+				'description' => __('Processes and the jobs they run', 'ai-post-scheduler'),
+				'group'       => 'lab',
+			),
+			'stress-test' => array(
+				'label'       => __('Stress Test', 'ai-post-scheduler'),
+				'icon'        => 'dashicons-superhero',
+				'description' => __('AI provider load & reliability', 'ai-post-scheduler'),
+				'group'       => 'lab',
 			),
 		);
 
-		$tabs['background-processes'] = array(
-			'label'       => __('Background Processes', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-update',
-			'description' => __('Processes and the jobs they run', 'ai-post-scheduler'),
-		);
-
-		$tabs['stress-test'] = array(
-			'label'       => __('Stress Test', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-superhero',
-			'description' => __('AI provider load & reliability', 'ai-post-scheduler'),
-		);
-
-		$tabs['insights'] = array(
-			'label'       => __('Insights', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-lightbulb',
-			'description' => __('Generation analytics & trends', 'ai-post-scheduler'),
-		);
-
-		$tabs['logs'] = array(
-			'label'       => __('Logs', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-media-text',
-			'description' => __('View, search, tail, and manage plugin log files', 'ai-post-scheduler'),
-		);
-
-		// The Seeder UI has been moved into the Dev Tools tab. Dev Tools is still
-		// gated by developer mode.
 		if (self::is_tab_available('dev-tools')) {
 			$tabs['dev-tools'] = array(
 				'label'       => __('Dev Tools', 'ai-post-scheduler'),
 				'icon'        => 'dashicons-admin-tools',
 				'description' => __('Seeder & developer utilities', 'ai-post-scheduler'),
+				'group'       => 'lab',
 			);
 		}
 
@@ -192,14 +226,16 @@ class AIPS_Diagnostics_Controller {
 	 * @return string
 	 */
 	public static function get_active_tab_key() {
-		$active_tab = filter_input(INPUT_GET, 'tab', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-		$active_tab = $active_tab ? sanitize_key($active_tab) : self::DEFAULT_TAB;
+		$active_tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : self::DEFAULT_TAB;
+		if ('' === $active_tab) {
+			$active_tab = self::DEFAULT_TAB;
+		}
 
 		// Backward compatibility for previous Diagnostics tab keys.
 		if ('operations-insights' === $active_tab) {
 			$active_tab = 'insights';
 		} elseif ('status' === $active_tab) {
-			$active_tab = 'system-info';
+			$active_tab = 'overview';
 		}
 
 		if (!self::is_tab_available($active_tab)) {
@@ -220,7 +256,7 @@ class AIPS_Diagnostics_Controller {
 
 		// Keep in step with get_tabs(): a tab listed there but missing here is
 		// rejected by get_active_tab_key() and silently falls back to the default.
-		if (in_array($tab, array('system-info', 'health', 'operations', 'status', 'insights', 'stress-test', 'background-processes', 'ai-errors', 'logs'), true)) {
+		if (in_array($tab, array('overview', 'system-info', 'health', 'operations', 'status', 'insights', 'stress-test', 'background-processes', 'ai-errors', 'logs'), true)) {
 			return true;
 		}
 
@@ -259,6 +295,11 @@ class AIPS_Diagnostics_Controller {
 	 */
 	public function render_tab_content($active_tab) {
 		switch ($active_tab) {
+			case 'overview':
+				AIPS_Admin_Menu_Helper::safe_render(function() {
+					$this->render_overview_tab();
+				}, __('Overview', 'ai-post-scheduler'), true);
+				break;
 			case 'system-info':
 				AIPS_Admin_Menu_Helper::safe_render(function() {
 					include AIPS_PLUGIN_DIR . 'templates/admin/system-info.php';
@@ -266,8 +307,8 @@ class AIPS_Diagnostics_Controller {
 				break;
 			case 'health':
 				AIPS_Admin_Menu_Helper::safe_render(function() {
-					include AIPS_PLUGIN_DIR . 'templates/admin/system-health.php';
-				}, __('System Health & Tools', 'ai-post-scheduler'), true);
+					$this->render_health_tab();
+				}, __('Repair', 'ai-post-scheduler'), true);
 				break;
 			case 'operations':
 				AIPS_Admin_Menu_Helper::safe_render(function() {
@@ -308,20 +349,47 @@ class AIPS_Diagnostics_Controller {
 			case 'status':
 			default:
 				AIPS_Admin_Menu_Helper::safe_render(function() {
-					include AIPS_PLUGIN_DIR . 'templates/admin/system-info.php';
-				}, __('System Info', 'ai-post-scheduler'), true);
+					$this->render_overview_tab();
+				}, __('Overview', 'ai-post-scheduler'), true);
 				break;
 		}
 	}
 
 	/**
-	 * Render the System Status tab.
+	 * @return AIPS_Diagnostics_Overview_Service
+	 */
+	private function get_overview_service() {
+		$container = AIPS_Container::get_instance();
+		return $container->has(AIPS_Diagnostics_Overview_Service::class)
+			? $container->make(AIPS_Diagnostics_Overview_Service::class)
+			: new AIPS_Diagnostics_Overview_Service();
+	}
+
+	/**
+	 * Render Overview.
 	 *
 	 * @return void
 	 */
-	private function render_status_tab() {
-		$status_handler = new AIPS_System_Status();
-		$status_handler->render_page();
+	private function render_overview_tab() {
+		$service        = $this->get_overview_service();
+		$snapshot       = $service->get_snapshot();
+		$support_bundle = $service->get_support_bundle_markdown();
+		include AIPS_PLUGIN_DIR . 'templates/admin/diagnostics-overview.php';
+	}
+
+	/**
+	 * Render Repair tools.
+	 *
+	 * @return void
+	 */
+	private function render_health_tab() {
+		$container = AIPS_Container::get_instance();
+		$diagnostics_service = $container->has(AIPS_System_Diagnostics_Service::class)
+			? $container->make(AIPS_System_Diagnostics_Service::class)
+			: new AIPS_System_Diagnostics_Service();
+		$refresh_task_groups = $diagnostics_service->get_refresh_task_groups();
+		$tables_status       = $diagnostics_service->get_tables_status();
+		include AIPS_PLUGIN_DIR . 'templates/admin/system-health.php';
 	}
 
 	/**
