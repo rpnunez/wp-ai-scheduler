@@ -56,6 +56,7 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 			'author topic generation' => array('author_topic_generation', 'scheduled'),
 			'author post generation' => array('author_post_generation', 'scheduled'),
 			'author embeddings'      => array('author_embeddings', 'scheduled'),
+			'catchup'                => array('catchup', 'scheduled'),
 			'content indexing'       => array('content_indexing', 'unknown'),
 			'notification sent'      => array('notification_sent', 'unknown'),
 			'unrecognised'           => array('something_new', 'unknown'),

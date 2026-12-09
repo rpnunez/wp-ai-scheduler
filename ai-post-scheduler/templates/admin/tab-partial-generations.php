@@ -121,7 +121,7 @@ if (!defined('ABSPATH')) {
 						</thead>
 						<tbody>
 							<?php foreach ($partial_posts_data as $post_data): ?>
-							<tr>
+							<tr data-post-id="<?php echo esc_attr($post_data['post_id']); ?>">
 								<th scope="row" class="check-column"><input type="checkbox" class="aips-partial-cb" value="<?php echo esc_attr(!empty($post_data['post_id']) ? $post_data['post_id'] : (!empty($post_data['id']) ? $post_data['id'] : '')); ?>"></th>
 								<td>
 									<a href="<?php echo esc_url($post_data['edit_link']); ?>" class="cell-primary">
@@ -135,7 +135,7 @@ if (!defined('ABSPATH')) {
 										<?php echo esc_html($post_type_obj ? $post_type_obj->labels->singular_name : ($post_data['post_type'] ?: '—')); ?>
 									</span>
 								</td>
-								<td>
+								<td class="aips-partial-missing-cell">
 									<?php if (!empty($post_data['missing_components'])): ?>
 										<?php foreach ($post_data['missing_components'] as $component_label): ?>
 										<span class="aips-badge aips-badge-warning"><?php echo esc_html($component_label); ?></span>
@@ -143,12 +143,62 @@ if (!defined('ABSPATH')) {
 									<?php else: ?>
 										<span class="aips-badge aips-badge-success"><?php esc_html_e('Resolved', 'ai-post-scheduler'); ?></span>
 									<?php endif; ?>
+									<?php if (!empty($post_data['placeholder_components'])): ?>
+										<div class="aips-partial-placeholders" style="margin-top: 4px;">
+											<span class="aips-badge aips-badge-info" title="<?php esc_attr_e('Fallback placeholder used for component(s)', 'ai-post-scheduler'); ?>">
+												<?php
+												echo esc_html(sprintf(
+													/* translators: %s: comma-separated component keys */
+													__('Placeholder: %s', 'ai-post-scheduler'),
+													implode(', ', $post_data['placeholder_components'])
+												));
+												?>
+											</span>
+										</div>
+									<?php endif; ?>
 								</td>
-								<td>
-									<?php if (!empty($post_data['is_currently_incomplete'])): ?>
-										<span class="aips-badge aips-badge-warning"><?php esc_html_e('Incomplete', 'ai-post-scheduler'); ?></span>
-									<?php else: ?>
-										<span class="aips-badge aips-badge-success"><?php esc_html_e('Resolved', 'ai-post-scheduler'); ?></span>
+								<td class="aips-partial-state-cell">
+									<?php
+									$gen_state = !empty($post_data['generation_state']) ? (string) $post_data['generation_state'] : 'partial_retryable';
+									if ('complete' === $gen_state && empty($post_data['is_currently_incomplete'])) :
+									?>
+										<span class="aips-badge aips-badge-success"><?php esc_html_e('Complete', 'ai-post-scheduler'); ?></span>
+									<?php elseif ('partial_exhausted' === $gen_state) : ?>
+										<span class="aips-badge aips-badge-error"><?php esc_html_e('Exhausted', 'ai-post-scheduler'); ?></span>
+									<?php else : ?>
+										<span class="aips-badge aips-badge-warning"><?php esc_html_e('Retryable', 'ai-post-scheduler'); ?></span>
+									<?php endif; ?>
+									<?php if (!empty($post_data['retry_count']) || (!empty($post_data['next_retry_at']) && (int) $post_data['next_retry_at'] > time())) : ?>
+										<div class="cell-meta aips-partial-retry-meta" style="margin-top: 4px;">
+											<?php if (!empty($post_data['retry_count'])) : ?>
+												<span>
+													<?php
+													echo esc_html(sprintf(
+														/* translators: %d: retry attempt count */
+														__('Retries: %d', 'ai-post-scheduler'),
+														(int) $post_data['retry_count']
+													));
+													?>
+												</span>
+											<?php endif; ?>
+											<?php if (!empty($post_data['next_retry_at']) && (int) $post_data['next_retry_at'] > time()) : ?>
+												<?php if (!empty($post_data['retry_count'])) : ?><br><?php endif; ?>
+												<span title="<?php echo esc_attr(AIPS_DateTime::fromTimestamp((int) $post_data['next_retry_at'])->toDisplay()); ?>">
+													<?php
+													echo esc_html(sprintf(
+														/* translators: %s: formatted next retry time */
+														__('Next retry: %s', 'ai-post-scheduler'),
+														AIPS_DateTime::formatRelativeOrAbsolute((int) $post_data['next_retry_at'])
+													));
+													?>
+												</span>
+											<?php endif; ?>
+										</div>
+									<?php endif; ?>
+									<?php if (!empty($post_data['last_error'])) : ?>
+										<div class="cell-meta aips-partial-last-error" style="color: #b32d2e; margin-top: 2px;" title="<?php echo esc_attr($post_data['last_error']); ?>">
+											<?php echo esc_html(wp_html_excerpt($post_data['last_error'], 80, '…')); ?>
+										</div>
 									<?php endif; ?>
 								</td>
 								<td>
@@ -163,6 +213,14 @@ if (!defined('ABSPATH')) {
 								<td>
 									<div class="cell-actions">
 										<div class="aips-row-action-group">
+											<?php if (!empty($post_data['is_currently_incomplete'])): ?>
+											<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-repair-partial-post"
+												data-post-id="<?php echo esc_attr($post_data['post_id']); ?>"
+												title="<?php esc_attr_e('Regenerate missing components for this post', 'ai-post-scheduler'); ?>">
+												<span class="dashicons dashicons-admin-tools" aria-hidden="true"></span>
+												<?php esc_html_e('Repair Missing', 'ai-post-scheduler'); ?>
+											</button>
+											<?php endif; ?>
 											<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-post"
 												data-edit-url="<?php echo esc_url($post_data['edit_link']); ?>"
 												title="<?php esc_attr_e('Edit this post', 'ai-post-scheduler'); ?>">
@@ -257,4 +315,11 @@ if (!defined('ABSPATH')) {
 					</div>
 					<?php endif; ?>
 				</div>
+
+				<script type="text/html" id="aips-tmpl-partial-badge">
+					<span class="aips-badge {{badge_class}}">{{label}}</span>
+				</script>
+				<script type="text/html" id="aips-tmpl-partial-error">
+					<div class="cell-meta aips-partial-last-error" style="color: #b32d2e; margin-top: 2px;" title="{{full_error}}">{{short_error}}</div>
+				</script>
 
