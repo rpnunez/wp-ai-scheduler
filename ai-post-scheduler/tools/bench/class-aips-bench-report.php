@@ -33,6 +33,7 @@ class AIPS_Bench_Report {
 			'website_capacity' => $summary['website_capacity'] ?? array('verdict' => 'unsupported', 'reason' => 'No traffic evidence was recorded.'),
 			'resources' => $summary['resources'] ?? array('samples' => 0, 'evidence' => 'unavailable'),
 			'traffic_metrics' => $summary['traffic_metrics'] ?? array('events' => 0, 'evidence' => 'unavailable'),
+			'phase_windows_requested' => $summary['phase_windows_requested'] ?? array(),
 			'infrastructure_error' => $state['infrastructure_error'] ?? null,
 			'environment' => array(
 				'wordpress' => $state['environment']['wordpress_version'] ?? get_bloginfo('version'),

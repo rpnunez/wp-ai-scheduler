@@ -111,6 +111,7 @@ class AIPS_Bench_Local_Runner {
 		$fixtures = (new AIPS_Bench_Fixture_Manager())->owned($run_id);
 		$repository = new AIPS_Schedule_Repository();
 		$started = microtime(true);
+		$phase_clock = new AIPS_Bench_Phase_Clock($d['measurement'], $started);
 		$due = AIPS_DateTime::now()->timestamp();
 		$identities = array();
 		$logical = array();
@@ -155,7 +156,7 @@ class AIPS_Bench_Local_Runner {
 			if ($state['stop_requested']) { $reason = 'manual_stop'; break; }
 			if ($now - $last_heartbeat >= 5) {
 				$store->mutate($run_id, static function ($current) { $current['heartbeat_at'] = AIPS_DateTime::now()->timestamp(); return $current; });
-				$resources->sample($state['phase'] ?? 'load');
+				$resources->sample($phase_clock->phase($now, 'drain' === ($state['phase'] ?? '')));
 				$last_heartbeat = $now;
 			}
 			if ($now - $last_trigger >= $d['execution']['cron_tick_seconds']) {
@@ -192,6 +193,7 @@ class AIPS_Bench_Local_Runner {
 				? array('verdict' => 'measured', 'traffic' => $traffic_totals, 'delivery_fraction' => $traffic_totals['sent'] ? $traffic_totals['completed'] / $traffic_totals['sent'] : 0, 'reason' => 'Traffic samples were delivered during the owned generation window; resource collectors remain optional.')
 				: array('verdict' => 'unsupported', 'reason' => 'This scenario recorded no competing website traffic samples.'),
 			'resources' => $resources->summary(),
+			'phase_windows_requested' => $phase_clock->durations(),
 			'traffic_metrics' => $traffic_observer ? $traffic_observer->sample($run_id) : array('evidence' => 'unavailable', 'events' => 0),
 		);
 	}
