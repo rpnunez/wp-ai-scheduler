@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "name": "many-schedules",
+  "runner": "ci",
+  "workload": {"templates": 20, "schedules": 100, "posts_per_schedule": 2},
+  "limits": {"max_posts": 200, "max_total_seconds": 3600, "max_provider_attempts": 5000}
+}

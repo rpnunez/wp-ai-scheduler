@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "daily-500",
+  "runner": "local",
+  "workload": {"templates": 10, "schedules": 100, "posts_per_schedule": 5, "arrival": {"mode": "even", "every_seconds": 86400, "bursts": 1}},
+  "execution": {"mode": "web_cron", "cron_tick_seconds": 10},
+  "traffic": {"requests_per_second": 0},
+  "limits": {"arrival_seconds": 86400, "drain_seconds": 3600, "max_posts": 500, "max_total_seconds": 90000, "max_provider_attempts": 10000}
+}
