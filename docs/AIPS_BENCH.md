@@ -77,6 +77,15 @@ Capacity claims require a traffic-enabled scenario with adequate delivered sampl
 
 The provider fixture uses deterministic logical identities, bounded latency, transient/permanent faults, incident windows, and a durable run-wide attempt ceiling. Provider calls are local and no external AI, HTTP, mail, or redirect fallback is allowed while Bench owns the site.
 
+For HTTP realism, the repository also includes a dependency-free external fixture router at `ai-post-scheduler/tools/bench/http/router.php`. It is intended to run as an owned PHP development-server child, outside the WordPress PHP pool:
+
+```powershell
+$env:AIPS_BENCH_HTTP_CONFIG = '{"delay_ms":250,"status":200,"body":{"text":"fixture"}}'
+php -S 127.0.0.1:8787 ai-post-scheduler/tools/bench/http/router.php
+```
+
+The router exposes `/health`, applies a bounded delay (0–30 seconds), and can return a chosen status, JSON body, or deliberately malformed JSON. Keep it on loopback and terminate the process after the run; the current local runner does not start this service automatically yet, so HTTP-backed results must identify the endpoint and process owner explicitly.
+
 ## PHPUnit
 
 Run Bench tests through the repository's required protocol, with every selected test file in one invocation:
