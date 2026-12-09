@@ -56,7 +56,8 @@ Later runs (supersede old session notes):
 
 - Commit `968f3c4ec` contains the Bench foundations plus the private-post accounting fix.
 - Local CLI `validate` and `run --dry-run` pass against the isolated site. Live run `24848c19-a01c-451b-8d92-e5201310f4d9` is the first end-to-end green functional web-cron result.
-- The next implementation slice is Phase 5 workload-path and incident coverage, followed by Phase 6 traffic/resource observers and Phase 7/8 reporting and delivery. PHPUnit remains the required gate once Docker is restored.
+- Commits `d53a2f29f` adds the first Phase 6/7 vertical slice: bounded traffic event recording, route/status/duration accounting, offline JSON/CSV/HTML scorecards, and compatible-run comparison. These classes are syntax-checked and the report formats were exercised against the green local run; PHPUnit remains the required gate once Docker is restored.
+- Remaining Phase 5 work expands actual author/topic, bulk and mixed entrypoints plus interruption/recovery fixtures. Remaining Phase 6/7/8 work must wire the traffic driver into the lifecycle, add resource collectors, full preset catalog, long-run evidence, HTTP realism, cleanup audit, CI workflow checks, and operator documentation.
 
 | Run | Result |
 |---|---|
