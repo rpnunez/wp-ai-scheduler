@@ -16,7 +16,8 @@ class AIPS_Bench_Command {
 		WP_CLI::add_command('aips bench status', array($command, 'status'), array('synopsis' => '<run-id>'));
 		WP_CLI::add_command('aips bench stop', array($command, 'stop'), array('synopsis' => '<run-id>'));
 		WP_CLI::add_command('aips bench cleanup', array($command, 'cleanup'), array('synopsis' => '<run-id> [--dry-run]'));
-		WP_CLI::add_command('aips bench report', array($command, 'report'), array('synopsis' => '<run-id>'));
+		WP_CLI::add_command('aips bench report', array($command, 'report'), array('synopsis' => '<run-id> [--format=<json|csv|html>]'));
+		WP_CLI::add_command('aips bench compare', array($command, 'compare'), array('synopsis' => '<baseline-run-id> <candidate-run-id>'));
 	}
 
 	public static function resolve_scenario(array $args): AIPS_Bench_Scenario {
@@ -142,9 +143,15 @@ class AIPS_Bench_Command {
 	/** Show the stored functional scorecard. HTML/comparison are added by the reporting phase. */
 	public function report($args, $assoc_args): void {
 		try {
-			$state = (new AIPS_Bench_Run_Store())->read($args[0]);
-			$result = $state['summary'] ?? array('run_id' => $state['run_id'], 'phase' => $state['phase'], 'infrastructure_error' => $state['infrastructure_error'] ?? null);
-			WP_CLI::line(wp_json_encode($result, JSON_PRETTY_PRINT));
+			$format = isset($assoc_args['format']) ? (string) $assoc_args['format'] : 'json';
+			WP_CLI::line((new AIPS_Bench_Report())->render($args[0], $format));
+		} catch (Throwable $error) { WP_CLI::error($error->getMessage()); }
+	}
+
+	/** Compare compatible persisted scorecards without rerunning either workload. */
+	public function compare($args, $assoc_args): void {
+		try {
+			WP_CLI::line(wp_json_encode((new AIPS_Bench_Report())->compare($args[0], $args[1]), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 		} catch (Throwable $error) { WP_CLI::error($error->getMessage()); }
 	}
 }
