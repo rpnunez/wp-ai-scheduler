@@ -70,67 +70,122 @@ class AIPS_Ad_Injection_Service {
 		$interval = max( 1, (int) $profile->paragraph_interval );
 		$position = (string) $profile->placement_position;
 
+		$min_before_first = isset( $profile->min_paragraphs_before_first ) ? max( 0, (int) $profile->min_paragraphs_before_first ) : 2;
+		$avoid_post_end   = ! isset( $profile->avoid_post_end ) || ! empty( $profile->avoid_post_end );
+		$avoid_adjacent   = ! isset( $profile->avoid_adjacent_monetization ) || ! empty( $profile->avoid_adjacent_monetization );
+
+		// One selector per post: it remembers what was already placed in memory.
+		$selector = new AIPS_Ad_Set_Selector(
+			$ad_sets,
+			isset( $profile->max_per_set ) ? (int) $profile->max_per_set : 1,
+			isset( $profile->repeat_spacing ) ? (int) $profile->repeat_spacing : 1
+		);
+
 		if ( 'end_of_post' === $position ) {
-			return $content . "\n" . $this->render_ad_set( $this->pick_weighted_ad_set( $ad_sets ) );
+			$chosen = $selector->next();
+			return $chosen ? $content . "\n" . $this->render_ad_set( $chosen ) : $content;
 		}
 
+		$parts   = preg_split( '/(<\/p>)/i', $content, -1, PREG_SPLIT_DELIM_CAPTURE );
+		$total_p = (int) floor( count( $parts ) / 2 );
+
 		if ( 'mid_post' === $position ) {
-			$parts   = preg_split( '/(<\/p>)/i', $content, -1, PREG_SPLIT_DELIM_CAPTURE );
-			$total_p = (int) floor( count( $parts ) / 2 );
-			$chosen  = $this->pick_weighted_ad_set( $ad_sets );
 			if ( $total_p < 2 ) {
-				return $content . "\n" . $this->render_ad_set( $chosen );
+				if ( $avoid_post_end ) {
+					return $content;
+				}
+				$chosen = $selector->next();
+				return $chosen ? $content . "\n" . $this->render_ad_set( $chosen ) : $content;
 			}
-			$mid_index = (int) floor( $total_p / 2 ) * 2;
-			array_splice( $parts, $mid_index, 0, array( "\n" . $this->render_ad_set( $chosen ) ) );
+			$slot = $this->find_mid_slot( $parts, $total_p, $avoid_post_end, $avoid_adjacent );
+			if ( null === $slot ) {
+				return $content;
+			}
+			$chosen = $selector->next();
+			if ( ! $chosen ) {
+				return $content;
+			}
+			array_splice( $parts, $slot * 2, 0, array( "\n" . $this->render_ad_set( $chosen ) ) );
 			return implode( '', $parts );
 		}
 
 		// Default: after_paragraphs (every N paragraphs, up to max_ads).
-		$parts    = preg_split( '/(<\/p>)/i', $content, -1, PREG_SPLIT_DELIM_CAPTURE );
 		$out      = '';
 		$p_count  = 0;
 		$injected = 0;
-		$set_cnt  = count( $ad_sets );
 
-		foreach ( $parts as $part ) {
+		foreach ( $parts as $i => $part ) {
 			$out .= $part;
-			if ( '</p>' === strtolower( $part ) ) {
-				$p_count++;
-				if ( $injected < $max_ads && 0 === ( $p_count % $interval ) ) {
-					$ad_set = $ad_sets[ $injected % $set_cnt ];
-					$out   .= "\n" . $this->render_ad_set( $ad_set );
-					$injected++;
-				}
+			if ( '</p>' !== strtolower( $part ) ) {
+				continue;
 			}
+			$p_count++;
+			if ( $injected >= $max_ads || 0 !== ( $p_count % $interval ) || $p_count < $min_before_first ) {
+				continue;
+			}
+			if ( $avoid_post_end && $p_count >= $total_p ) {
+				continue;
+			}
+			if ( $avoid_adjacent && $this->is_slot_adjacent_to_monetization( $parts, $i ) ) {
+				continue;
+			}
+			$ad_set = $selector->next();
+			if ( ! $ad_set ) {
+				break; // No Ad Set may be placed without breaking the profile rules.
+			}
+			$out .= "\n" . $this->render_ad_set( $ad_set );
+			$injected++;
 		}
 
 		return $out;
 	}
 
 	/**
-	 * Pick an Ad Set using configured weights.
+	 * Choose the paragraph (1-based) after which a mid_post ad goes: the middle
+	 * paragraph, or the nearest one that satisfies the profile protections.
 	 *
-	 * @param array $ad_sets Non-empty array of Ad Set objects.
-	 * @return object
+	 * @param string[] $parts          preg_split() parts (text, </p>, text, ...).
+	 * @param int      $total_p        Paragraph count.
+	 * @param bool     $avoid_post_end Never place after the last paragraph.
+	 * @param bool     $avoid_adjacent Skip slots next to affiliate/monetization/ad markup.
+	 * @return int|null
 	 */
-	private function pick_weighted_ad_set( array $ad_sets ) {
-		if ( 1 === count( $ad_sets ) ) {
-			return $ad_sets[0];
-		}
-		$total_weight = 0;
-		foreach ( $ad_sets as $set ) {
-			$total_weight += max( 1, (int) ( $set->weight ?? 1 ) );
-		}
-		$roll = wp_rand( 1, $total_weight );
-		$acc  = 0;
-		foreach ( $ad_sets as $set ) {
-			$acc += max( 1, (int) ( $set->weight ?? 1 ) );
-			if ( $roll <= $acc ) {
-				return $set;
+	private function find_mid_slot( array $parts, $total_p, $avoid_post_end, $avoid_adjacent ) {
+		$mid   = (int) floor( $total_p / 2 );
+		$limit = $avoid_post_end ? $total_p - 1 : $total_p;
+		for ( $offset = 0; $offset < $total_p; $offset++ ) {
+			foreach ( array( $mid + $offset, $mid - $offset ) as $k ) {
+				if ( $k < 1 || $k > $limit ) {
+					continue;
+				}
+				if ( $avoid_adjacent && $this->is_slot_adjacent_to_monetization( $parts, ( $k * 2 ) - 1 ) ) {
+					continue;
+				}
+				return $k;
 			}
 		}
-		return $ad_sets[0];
+		return null;
+	}
+
+	/**
+	 * Whether the paragraph before or after the </p> at $delimiter_index holds
+	 * an affiliate link/CTA, monetization block, or another ad.
+	 *
+	 * @param string[] $parts           preg_split() parts.
+	 * @param int      $delimiter_index Index of the </p> part.
+	 * @return bool
+	 */
+	private function is_slot_adjacent_to_monetization( array $parts, $delimiter_index ) {
+		$neighbours = array(
+			$parts[ $delimiter_index - 1 ] ?? '',
+			$parts[ $delimiter_index + 1 ] ?? '',
+		);
+		foreach ( $neighbours as $chunk ) {
+			if ( preg_match( '/aips-(?:affiliate|monetization-block|ad-slot)|rel=["\'][^"\']*sponsored/i', $chunk ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -75,10 +75,15 @@ class AIPS_Ad_Slot_Profile_Repository {
 				'min_post_chars'        => absint( $data['min_post_chars'] ?? 500 ),
 				'allowed_days_of_month' => sanitize_text_field( $data['allowed_days_of_month'] ?? '' ),
 				'placement_position'    => sanitize_key( $data['placement_position'] ?? 'after_paragraphs' ),
+				'max_per_set'                 => absint( $data['max_per_set'] ?? 1 ),
+				'repeat_spacing'              => absint( $data['repeat_spacing'] ?? 1 ),
+				'min_paragraphs_before_first' => absint( $data['min_paragraphs_before_first'] ?? 2 ),
+				'avoid_post_end'              => ! isset( $data['avoid_post_end'] ) || ! empty( $data['avoid_post_end'] ) ? 1 : 0,
+				'avoid_adjacent_monetization' => ! isset( $data['avoid_adjacent_monetization'] ) || ! empty( $data['avoid_adjacent_monetization'] ) ? 1 : 0,
 				'created_at'            => $now,
 				'updated_at'            => $now,
 			),
-			array( '%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d' )
+			array( '%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d' )
 		);
 
 		return $inserted ? (int) $this->wpdb->insert_id : false;
@@ -106,10 +111,15 @@ class AIPS_Ad_Slot_Profile_Repository {
 				'min_post_chars'        => absint( $data['min_post_chars'] ?? 500 ),
 				'allowed_days_of_month' => sanitize_text_field( $data['allowed_days_of_month'] ?? '' ),
 				'placement_position'    => sanitize_key( $data['placement_position'] ?? 'after_paragraphs' ),
+				'max_per_set'                 => absint( $data['max_per_set'] ?? 1 ),
+				'repeat_spacing'              => absint( $data['repeat_spacing'] ?? 1 ),
+				'min_paragraphs_before_first' => absint( $data['min_paragraphs_before_first'] ?? 2 ),
+				'avoid_post_end'              => ! isset( $data['avoid_post_end'] ) || ! empty( $data['avoid_post_end'] ) ? 1 : 0,
+				'avoid_adjacent_monetization' => ! isset( $data['avoid_adjacent_monetization'] ) || ! empty( $data['avoid_adjacent_monetization'] ) ? 1 : 0,
 				'updated_at'            => AIPS_DateTime::now()->timestamp(),
 			),
 			array( 'id' => absint( $id ) ),
-			array( '%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d' ),
+			array( '%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%d', '%d', '%d', '%d' ),
 			array( '%d' )
 		);
 

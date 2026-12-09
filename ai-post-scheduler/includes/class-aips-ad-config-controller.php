@@ -57,6 +57,11 @@ class AIPS_Ad_Config_Controller {
 			'min_post_chars'        => isset( $_POST['min_post_chars'] ) ? absint( wp_unslash( $_POST['min_post_chars'] ) ) : 500,
 			'allowed_days_of_month' => isset( $_POST['allowed_days_of_month'] ) ? sanitize_text_field( wp_unslash( $_POST['allowed_days_of_month'] ) ) : '',
 			'placement_position'    => isset( $_POST['placement_position'] ) ? sanitize_key( wp_unslash( $_POST['placement_position'] ) ) : 'after_paragraphs',
+			'max_per_set'                 => isset( $_POST['max_per_set'] ) ? absint( wp_unslash( $_POST['max_per_set'] ) ) : 1,
+			'repeat_spacing'              => isset( $_POST['repeat_spacing'] ) ? absint( wp_unslash( $_POST['repeat_spacing'] ) ) : 1,
+			'min_paragraphs_before_first' => isset( $_POST['min_paragraphs_before_first'] ) ? absint( wp_unslash( $_POST['min_paragraphs_before_first'] ) ) : 2,
+			'avoid_post_end'              => isset( $_POST['avoid_post_end'] ) ? filter_var( wp_unslash( $_POST['avoid_post_end'] ), FILTER_VALIDATE_BOOLEAN ) : true,
+			'avoid_adjacent_monetization' => isset( $_POST['avoid_adjacent_monetization'] ) ? filter_var( wp_unslash( $_POST['avoid_adjacent_monetization'] ), FILTER_VALIDATE_BOOLEAN ) : true,
 		);
 
 		if ( empty( $data['name'] ) ) {

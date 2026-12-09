@@ -40,7 +40,7 @@ class Test_AIPS_Monetization_Roadmap extends WP_UnitTestCase {
 		$this->assertSame( '<p>Short</p>', $service->inject_for_profile( '<p>Short</p>', 1, 15 ) );
 
 		// Wrong day of month -> unchanged
-		$long = '<p>This is a long enough paragraph.</p><p>Second paragraph here.</p>';
+		$long = '<p>This is a long enough paragraph.</p><p>Second paragraph here.</p><p>Third paragraph here.</p>';
 		$this->assertSame( $long, $service->inject_for_profile( $long, 1, 10 ) );
 
 		// Matching day & length -> injected
