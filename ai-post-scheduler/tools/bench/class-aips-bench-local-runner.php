@@ -25,8 +25,8 @@ class AIPS_Bench_Local_Runner {
 			throw new RuntimeException('Use an isolated site without unrelated active AIPS schedules or jobs.');
 		}
 		$d = $scenario->to_array();
-		if (is_multisite() || 'template_schedule' !== $d['workload']['path'] || 1 !== $d['workload']['arrival']['bursts'] || 'web_cron' !== $d['execution']['mode']) {
-			throw new RuntimeException('This local adapter currently supports one template-schedule burst through web cron on a single site.');
+		if (is_multisite() || !in_array($d['workload']['path'], array('template_schedule', 'author_posts'), true) || 1 !== $d['workload']['arrival']['bursts'] || 'web_cron' !== $d['execution']['mode']) {
+			throw new RuntimeException('This local adapter currently supports one template-schedule or author-post burst through web cron on a single site.');
 		}
 		$host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
 		if (!in_array($host, array('localhost', '127.0.0.1', '[::1]', '::1'), true)) {
@@ -143,26 +143,40 @@ class AIPS_Bench_Local_Runner {
 		$due = AIPS_DateTime::now()->timestamp();
 		$identities = array();
 		$logical = array();
-		foreach ($fixtures['schedules'] as $index => $schedule_id) {
-			for ($i = 0; $i < $d['workload']['posts_per_schedule']; $i++) {
-				$identity = $run_id . ':' . $schedule_id . ':' . $due . ':' . $i;
+		$events = array();
+		if ('author_posts' === $d['workload']['path']) {
+			foreach ($fixtures['topics'] as $index => $topic_id) {
+				$identity = $run_id . ':topic:' . (int) $topic_id;
 				$identities[] = $identity;
-				$logical[$identity] = 'schedule:' . $index . ':burst:0:item:' . $i;
+				$logical[$identity] = 'author:' . floor($index / max(1, $d['workload']['topics_per_author'])) . ':topic:' . ($index % max(1, $d['workload']['topics_per_author']));
 			}
+			foreach ($fixtures['authors'] as $author_id) {
+				$events[] = array('hook' => 'aips_process_author_post_slice', 'timestamp' => $due, 'args' => array((int) $author_id, $run_id, array('bench_run_id' => $run_id)));
+			}
+		} else {
+			foreach ($fixtures['schedules'] as $index => $schedule_id) {
+				for ($i = 0; $i < $d['workload']['posts_per_schedule']; $i++) {
+					$identity = $run_id . ':' . $schedule_id . ':' . $due . ':' . $i;
+					$identities[] = $identity;
+					$logical[$identity] = 'schedule:' . $index . ':burst:0:item:' . $i;
+				}
+			}
+			$events[] = array('hook' => 'aips_generate_scheduled_posts', 'timestamp' => $due, 'args' => array($run_id));
 		}
-		$owned_event = array('hook' => 'aips_generate_scheduled_posts', 'timestamp' => $due, 'args' => array($run_id));
-		$store->mutate($run_id, static function ($state) use ($identities, $logical, $started, $owned_event) {
+		$store->mutate($run_id, static function ($state) use ($identities, $logical, $started, $events) {
 			$state['expected_identities'] = $identities;
 			$state['logical_identities'] = $logical;
 			$state['load_started_at'] = $started;
-			$state['owned_events'][] = $owned_event;
+			$state['owned_events'] = array_merge($state['owned_events'], $events);
 			return $state;
 		});
 		foreach ($fixtures['schedules'] as $schedule_id) {
 			$repository->update($schedule_id, array('is_active' => 1, 'next_run' => $due));
 		}
-		if (!(new AIPS_Cron_Manager())->schedule_single($owned_event['hook'], $due, $owned_event['args'])) {
-			throw new RuntimeException('Failed to schedule the explicitly recorded initial discovery kick.');
+		foreach ($events as $event) {
+			if (!(new AIPS_Cron_Manager())->schedule_single($event['hook'], $event['timestamp'], $event['args'])) {
+				throw new RuntimeException('Failed to schedule the explicitly recorded initial generation kick.');
+			}
 		}
 		$store->transition($run_id, 'load');
 		$last_trigger = 0;

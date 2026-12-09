@@ -271,7 +271,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	 * @param int    $author_id      ID of the author to process.
 	 * @param string $correlation_id Correlation ID for tracing.
 	 */
-	public function process_author_slice( int $author_id, string $correlation_id = '' ): void {
+	public function process_author_slice( int $author_id, string $correlation_id = '', array $trigger_context = array() ): void {
 		if ( ! empty( $correlation_id ) ) {
 			AIPS_Correlation_ID::set( $correlation_id );
 		}
@@ -289,8 +289,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		}
 
 		$this->runner->run(
-			function() use ($author) {
-				$this->generate_posts_for_author($author, null, 'scheduled', true);
+			function() use ($author, $trigger_context) {
+				$this->generate_posts_for_author($author, null, 'scheduled', true, $trigger_context);
 			},
 			'author_post_generation',
 			array('author_id' => $author->id)
@@ -355,7 +355,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	 * @param bool        $advance_schedule Whether to update the author schedule.
 	 * @return int[]|WP_Error Generated post IDs on success, WP_Error when no posts were generated.
 	 */
-	public function generate_posts_for_author($author, ?int $count = null, string $creation_method = 'scheduled', bool $advance_schedule = true) {
+	public function generate_posts_for_author($author, ?int $count = null, string $creation_method = 'scheduled', bool $advance_schedule = true, array $additional_trigger_context = array()) {
 		$this->logger->log("Generating post for author: {$author->name} (ID: {$author->id})", 'info');
 
 		// Acquire per-author post-generation lock to prevent overlapping runs.
@@ -399,6 +399,9 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 						? sprintf(__('Author post schedule (%s)', 'ai-post-scheduler'), $frequency)
 						: __('Author post schedule', 'ai-post-scheduler'),
 				);
+			}
+			if (!empty($additional_trigger_context)) {
+				$trigger_context = array_merge($trigger_context, $additional_trigger_context);
 			}
 
 			foreach (array_values($topics) as $topic_index => $topic) {

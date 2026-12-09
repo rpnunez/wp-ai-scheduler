@@ -522,13 +522,14 @@ class AIPS_Cron_Registry {
 				'accepted_args' => 1,
 			),
 			'aips_process_author_post_slice' => array(
-				'callback'      => static function ( $author_id, $correlation_id = '' ) {
+				'callback'      => static function ( $author_id, $correlation_id = '', $trigger_context = array() ) {
 					AIPS_Author_Post_Generator::instance()->process_author_slice(
 						(int) $author_id,
-						(string) $correlation_id
+						(string) $correlation_id,
+						is_array( $trigger_context ) ? $trigger_context : array()
 					);
 				},
-				'accepted_args' => 2,
+				'accepted_args' => 3,
 			),
 			'aips_retry_failed_author_slices_posts' => array(
 				'callback'      => static function ( $author_ids_json, $correlation_id = '' ) {
