@@ -91,12 +91,17 @@ class AIPS_Bench_Provider implements AIPS_AI_Provider_Interface {
 		$this->invoke($type);
 		$suffix = substr(hash('sha256', $this->identity), 0, 12);
 		switch ($type) {
-			case 'title': return 'AIPS Bench ' . $suffix;
-			case 'slug': return 'aips-bench-' . $suffix;
-			case 'excerpt': return 'A practical fixture article for measuring WordPress generation load.';
+			case 'title':
+			case 'title_variants': return 'AIPS Bench ' . $suffix;
+			case 'slug':
+			case 'slug_variants': return 'aips-bench-' . $suffix;
+			case 'excerpt':
+			case 'excerpt_variants': return 'A practical fixture article for measuring WordPress generation load.';
 			case 'post_metadata': return wp_json_encode($this->metadata($suffix));
 			case 'content':
 			case 'content_preview':
+			case 'content_variants':
+			case 'post_ai_variables':
 				return '<h2>Practical guidance</h2><p>' . str_repeat('Useful fixture content for realistic database persistence and parsing. ', max(1, (int) ceil($this->scenario['workload']['article_words'] / 10))) . '</p>';
 			default: throw new RuntimeException('invalid_request_error: Unsupported Bench text fixture type: ' . $type);
 		}
@@ -109,7 +114,7 @@ class AIPS_Bench_Provider implements AIPS_AI_Provider_Interface {
 	public function generate_json(?string $prompt, array $params): ?array {
 		$type = $params['request_type'] ?? '';
 		$this->invoke($type ?: 'json');
-		if ('post_metadata' === $type) {
+		if (in_array($type, array('post_metadata', 'author_topic_metadata', 'topic_metadata'), true)) {
 			return $this->metadata(substr(hash('sha256', $this->identity), 0, 12));
 		}
 		throw new RuntimeException('invalid_request_error: Unsupported Bench JSON fixture type: ' . $type);
