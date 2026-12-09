@@ -6,6 +6,11 @@ cd "$REPO_ROOT"
 python3 scripts/codex/environment.py prepare
 docker compose up -d --pull never --wait --wait-timeout 300 db web
 
+# The WordPress volume may not contain mu-plugins on its first boot. The PHP
+# auto-prepend file handles proxy constants; install the HTTP CA hook afterwards.
+docker compose exec -T web mkdir -p /var/www/html/wp-content/mu-plugins
+docker compose cp scripts/codex/runtime.php web:/var/www/html/wp-content/mu-plugins/aips-codex-runtime.php
+
 for plugin in ai-post-scheduler ai ai-provider-for-google; do
 	docker compose exec -T web wp plugin is-active "$plugin" --allow-root
 done

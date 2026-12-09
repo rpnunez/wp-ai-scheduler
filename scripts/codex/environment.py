@@ -69,6 +69,7 @@ def configure(config, environ, state, repo):
     config['services']['phpmyadmin']['profiles'] = ['codex-unused']
     config['services']['phpmyadmin']['ports'] = []
     web['image'] = config['name'] + '-web:codex'
+    web['build']['context'] = str(repo)
     web['build']['dockerfile'] = str(state / 'Dockerfile')
     web['build']['secrets'] = ['codex_ca']
     config['secrets'] = {'codex_ca': {'file': str(state / 'ca-certificates.crt')}}
@@ -79,10 +80,13 @@ def configure(config, environ, state, repo):
          'target': '/opt/aips-codex/runtime.php', 'read_only': True},
         {'type': 'bind', 'source': str(state / 'runtime.ini'),
          'target': '/usr/local/etc/php/conf.d/zzz-codex.ini', 'read_only': True},
-        {'type': 'bind', 'source': str(repo / 'scripts/codex/runtime.php'),
-         'target': '/var/www/html/wp-content/mu-plugins/aips-codex-runtime.php', 'read_only': True},
     ])
     env = web['environment']
+    # Resolved Compose models can contain paths relative to their original file.
+    for service in config['services'].values():
+        for volume in service.get('volumes', []):
+            if volume.get('type') == 'bind' and not Path(volume['source']).is_absolute():
+                volume['source'] = str(repo / volume['source'])
     for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'):
         env[key] = environ.get(key, '')
     bypass = environ.get('NO_PROXY', environ.get('no_proxy', ''))

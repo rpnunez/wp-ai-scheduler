@@ -118,7 +118,8 @@ or Docker daemon configuration changes.
 
 The CA bundle combines system roots with the managed proxy CA. Builds mount it
 only during RUN steps. The web container mounts it read-only, alongside the
-development-only PHP bootstrap. The bootstrap defines proxy settings before
+development-only PHP bootstrap. Startup copies the WordPress HTTP CA hook into
+the site's `mu-plugins` directory after the WordPress volume exists. The bootstrap defines proxy settings before
 WordPress loads, supplies its HTTP API with the CA bundle, and enables HTTPS/home
 URLs only for the explicitly configured preview host. Local health checks retain
 their localhost origin. No arbitrary forwarded-host headers are trusted.
