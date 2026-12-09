@@ -15,4 +15,9 @@ class Test_AIPS_Bench_HTTP_Transport extends WP_UnitTestCase {
 		$server = new AIPS_Bench_Http_Transport(static function () { return array('response' => array('code' => 503), 'body' => '{}'); });
 		$this->assertSame('server_error', $server->request('http://127.0.0.1:1/mock', array(), 2)['error_code']);
 	}
+
+	public function test_normalizes_timeout_transport_errors() {
+		$transport = new AIPS_Bench_Http_Transport(static function () { return new WP_Error('http_request_failed', 'cURL error 28: Operation timed out after 2000 milliseconds'); });
+		$this->assertSame('timeout', $transport->request('http://127.0.0.1:1/mock', array(), 2)['error_code']);
+	}
 }

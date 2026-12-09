@@ -18,7 +18,12 @@ class AIPS_Bench_Http_Transport {
 		$response = call_user_func($this->request, $url, $body, $timeout);
 		$duration = (microtime(true) - $started) * 1000;
 		if (is_wp_error($response)) {
-			return array('ok' => false, 'status' => 0, 'duration_ms' => $duration, 'error_code' => $response->get_error_code(), 'error' => $response->get_error_message());
+			$error_code = $response->get_error_code();
+			$error = $response->get_error_message();
+			if ('http_request_failed' === $error_code && preg_match('/timed?\s*out|timeout/i', $error)) {
+				$error_code = 'timeout';
+			}
+			return array('ok' => false, 'status' => 0, 'duration_ms' => $duration, 'error_code' => $error_code, 'error' => $error);
 		}
 		$status = (int) wp_remote_retrieve_response_code($response);
 		$raw = wp_remote_retrieve_body($response);
