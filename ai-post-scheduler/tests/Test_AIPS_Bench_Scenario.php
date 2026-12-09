@@ -47,4 +47,11 @@ class Test_AIPS_Bench_Scenario extends WP_UnitTestCase {
 		$scenario = AIPS_Bench_Scenario::resolve(array('seed' => 1), array('seed' => 2), array('seed' => 3));
 		$this->assertSame(3, $scenario->to_array()['seed']);
 	}
+
+	public function test_http_transport_requires_loopback_endpoint(): void {
+		$scenario = AIPS_Bench_Scenario::from_array(array('ai' => array('transport' => 'http', 'http' => array('url' => 'http://127.0.0.1:18787'))));
+		$this->assertSame('http', $scenario->to_array()['ai']['transport']);
+		$this->expectException(InvalidArgumentException::class);
+		AIPS_Bench_Scenario::from_array(array('ai' => array('transport' => 'http', 'http' => array('url' => 'https://example.test:443'))));
+	}
 }

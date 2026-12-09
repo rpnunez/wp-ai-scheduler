@@ -121,10 +121,13 @@ class AIPS_Bench_Runtime {
 	public function guard_http($previous, array $args, string $url) {
 		$site = wp_parse_url(home_url());
 		$target = wp_parse_url($url);
+		$state = $this->store->read($this->run_id);
+		$owned = wp_parse_url($state['scenario']['ai']['http']['url'] ?? '');
 		$site_port = $site['port'] ?? ('https' === ($site['scheme'] ?? '') ? 443 : 80);
 		$target_port = $target['port'] ?? ('https' === ($target['scheme'] ?? '') ? 443 : 80);
+		$owned_fixture = is_array($owned) && strtolower($target['host'] ?? '') === strtolower($owned['host'] ?? '') && (int) $target_port === (int) ($owned['port'] ?? 0) && ($target['scheme'] ?? '') === ($owned['scheme'] ?? '');
 		if (is_array($target) && in_array($target['scheme'] ?? '', array('http', 'https'), true)
-			&& strtolower($target['host'] ?? '') === strtolower($site['host'] ?? '') && $site_port === $target_port && empty($target['user']) && empty($target['pass'])) {
+			&& ($owned_fixture || (strtolower($target['host'] ?? '') === strtolower($site['host'] ?? '') && $site_port === $target_port)) && empty($target['user']) && empty($target['pass'])) {
 			return $previous;
 		}
 		return new WP_Error('aips_bench_external_http_blocked', 'External HTTP is blocked while AIPS Bench owns this development site.');

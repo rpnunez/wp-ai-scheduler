@@ -22,6 +22,7 @@ class AIPS_Bench_Scenario {
 			'execution' => array('mode' => 'controlled', 'backend' => 'site_default', 'cron_tick_seconds' => 60, 'max_trigger_processes' => 1, 'preserve_site_limits' => true),
 			'ai' => array(
 				'transport' => 'in_process',
+				'http' => array('url' => '', 'timeout_seconds' => 10),
 				'latency' => array('distribution' => 'weighted', 'fast_ms' => array(500, 2000), 'slow_ms' => array(8000, 15000), 'slow_probability' => .05),
 				'failures' => array('transient_probability' => .05, 'permanent_probability' => .01),
 				'incidents' => array(), 'embedding_dimensions' => 256,
@@ -95,6 +96,7 @@ class AIPS_Bench_Scenario {
 			self::integer($range[1], $range[0], 300000, $key);
 		}
 		self::integer($d['ai']['embedding_dimensions'], 1, 4096, 'embedding_dimensions');
+		self::integer($d['ai']['http']['timeout_seconds'], 1, 120, 'ai.http.timeout_seconds');
 		foreach ($d['thresholds'] as $key => $value) {
 			self::number($value, 0, 'http_error_fraction' === $key ? 1 : 1000000, $key);
 		}
@@ -119,6 +121,12 @@ class AIPS_Bench_Scenario {
 			}
 			if (!in_array($value, $allowed, true)) {
 				throw new InvalidArgumentException('Unsupported value for ' . $path);
+			}
+		}
+		if ('http' === $d['ai']['transport']) {
+			$url = wp_parse_url($d['ai']['http']['url']);
+			if (!is_array($url) || 'http' !== ($url['scheme'] ?? '') || !in_array($url['host'] ?? '', array('127.0.0.1', 'localhost', '::1'), true) || empty($url['port'])) {
+				throw new InvalidArgumentException('HTTP Bench transport requires an explicit loopback URL and port.');
 			}
 		}
 		if (true !== $d['execution']['preserve_site_limits']) {

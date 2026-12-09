@@ -14,6 +14,7 @@ class AIPS_Bench_Provider implements AIPS_AI_Provider_Interface {
 	private array $calls = array();
 	private float $started_at;
 	private $elapsed;
+	private ?AIPS_Bench_Http_Transport $http_transport = null;
 
 	public function __construct(AIPS_Bench_Scenario $scenario, ?callable $sleeper = null, ?callable $observer = null, ?callable $elapsed = null) {
 		$this->scenario = $scenario->to_array();
@@ -21,6 +22,9 @@ class AIPS_Bench_Provider implements AIPS_AI_Provider_Interface {
 		$this->observer = $observer;
 		$this->started_at = microtime(true);
 		$this->elapsed = $elapsed ?: fn() => microtime(true) - $this->started_at;
+		if ('http' === $this->scenario['ai']['transport']) {
+			$this->http_transport = new AIPS_Bench_Http_Transport();
+		}
 	}
 
 	public function get_id(): string { return 'aips_bench'; }
@@ -76,7 +80,14 @@ class AIPS_Bench_Provider implements AIPS_AI_Provider_Interface {
 		if ($this->observer) {
 			call_user_func($this->observer, array_merge(array('event' => 'provider_attempt', 'at' => microtime(true)), $decision));
 		}
-		call_user_func($this->sleeper, $decision['latency_ms']);
+		if ($this->http_transport) {
+			$http = $this->http_transport->request($this->scenario['ai']['http']['url'], array('identity' => $this->identity, 'component' => $component, 'attempt' => $attempt), $this->scenario['ai']['http']['timeout_seconds']);
+			if (!$http['ok']) {
+				$decision['error'] = $http['error_code'] ?: 'server_error';
+			}
+		} else {
+			call_user_func($this->sleeper, $decision['latency_ms']);
+		}
 		if ('' !== $decision['error']) {
 			throw new RuntimeException($decision['error'] . ': Injected Bench fixture failure.');
 		}
