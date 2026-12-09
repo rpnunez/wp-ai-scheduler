@@ -66,7 +66,7 @@ class AIPS_Bench_Local_Runner {
 				$store->transition($id, 'http_starting');
 				$http_server = new AIPS_Bench_Http_Server();
 				$latency = $scenario->to_array()['ai']['latency'];
-				$http_server->start((int) wp_parse_url($scenario->to_array()['ai']['http']['url'], PHP_URL_PORT), array('delay_ms' => (int) floor(($latency['fast_ms'][0] + $latency['fast_ms'][1]) / 2), 'status' => 200, 'body' => array('text' => 'AIPS Bench HTTP fixture')));
+				$http_server->start((int) wp_parse_url($scenario->to_array()['ai']['http']['url'], PHP_URL_PORT), array('delay_ms' => (int) floor(($latency['fast_ms'][0] + $latency['fast_ms'][1]) / 2), 'status' => $scenario->to_array()['ai']['http']['status'], 'malformed' => $scenario->to_array()['ai']['http']['malformed'], 'body' => array('text' => 'AIPS Bench HTTP fixture')));
 				$http_fixture = array('url' => $http_server->url(), 'owned' => true, 'started_at' => microtime(true));
 				$environment['http_fixture'] = $http_fixture;
 				$store->transition($id, 'http_ready');

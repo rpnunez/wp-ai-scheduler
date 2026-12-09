@@ -22,7 +22,7 @@ class AIPS_Bench_Scenario {
 			'execution' => array('mode' => 'controlled', 'backend' => 'site_default', 'cron_tick_seconds' => 60, 'max_trigger_processes' => 1, 'preserve_site_limits' => true),
 			'ai' => array(
 				'transport' => 'in_process',
-				'http' => array('url' => '', 'timeout_seconds' => 10),
+				'http' => array('url' => '', 'timeout_seconds' => 10, 'status' => 200, 'malformed' => false),
 				'latency' => array('distribution' => 'weighted', 'fast_ms' => array(500, 2000), 'slow_ms' => array(8000, 15000), 'slow_probability' => .05),
 				'failures' => array('transient_probability' => .05, 'permanent_probability' => .01),
 				'incidents' => array(), 'embedding_dimensions' => 256,
@@ -97,6 +97,10 @@ class AIPS_Bench_Scenario {
 		}
 		self::integer($d['ai']['embedding_dimensions'], 1, 4096, 'embedding_dimensions');
 		self::integer($d['ai']['http']['timeout_seconds'], 1, 120, 'ai.http.timeout_seconds');
+		self::integer($d['ai']['http']['status'], 100, 599, 'ai.http.status');
+		if (!is_bool($d['ai']['http']['malformed'])) {
+			throw new InvalidArgumentException('ai.http.malformed must be boolean.');
+		}
 		foreach ($d['thresholds'] as $key => $value) {
 			self::number($value, 0, 'http_error_fraction' === $key ? 1 : 1000000, $key);
 		}
