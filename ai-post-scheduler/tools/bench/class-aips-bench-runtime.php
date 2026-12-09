@@ -72,14 +72,22 @@ class AIPS_Bench_Runtime {
 			}
 		}
 		$trigger = method_exists($context, 'get_trigger_context') ? (array) $context->get_trigger_context() : array();
-		if (!$context instanceof AIPS_Template_Context || !in_array((int) $context->get_id(), $owned_templates, true) || empty($trigger['schedule_slot'])) {
+		$owned_topics = array();
+		foreach ($state['intents'] as $intent) {
+			if ('topic' === $intent['kind'] && $intent['id']) {
+				$owned_topics[] = (int) $intent['id'];
+			}
+		}
+		$is_template = $context instanceof AIPS_Template_Context && in_array((int) $context->get_id(), $owned_templates, true) && !empty($trigger['schedule_slot']);
+		$is_topic = class_exists('AIPS_Topic_Context') && $context instanceof AIPS_Topic_Context && in_array((int) $context->get_id(), $owned_topics, true) && ($trigger['bench_run_id'] ?? '') === $this->run_id;
+		if (!$is_template && !$is_topic) {
 			throw new RuntimeException('Bench refused generation without an owned scheduled work identity: ' . wp_json_encode(array('type' => $context->get_type(), 'context_id' => $context->get_id(), 'owned_template_ids' => $owned_templates, 'trigger' => $trigger)));
 		}
 		$provider = $this->resolve(null);
 		if (!$provider instanceof AIPS_Bench_Provider) {
 			throw new RuntimeException('Bench run is blocked.');
 		}
-		$this->identity = $this->run_id . ':' . $trigger['schedule_slot'];
+		$this->identity = $is_template ? $this->run_id . ':' . $trigger['schedule_slot'] : $this->run_id . ':topic:' . (int) $context->get_id();
 		$this->register_worker();
 		$this->store->mutate($this->run_id, function ($current) {
 			$current['workers'][$this->request_id]['identity'] = $this->identity;

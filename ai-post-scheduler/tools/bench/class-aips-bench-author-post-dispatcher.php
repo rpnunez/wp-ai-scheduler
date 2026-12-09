@@ -36,7 +36,7 @@ class AIPS_Bench_Author_Post_Dispatcher {
 			try {
 				$result = call_user_func($this->generator, $topic_id, $run_id);
 				if (is_wp_error($result)) {
-					$outcomes[] = array('topic_id' => $topic_id, 'status' => 'failed', 'error' => $result->get_error_code());
+					$outcomes[] = array('topic_id' => $topic_id, 'status' => 'failed', 'error' => $result->get_error_code(), 'message' => $result->get_error_message(), 'cause_code' => (string) $result->get_error_data('cause_code'));
 				} else {
 					$outcomes[] = array('topic_id' => $topic_id, 'status' => 'succeeded', 'result' => is_scalar($result) || null === $result ? $result : true);
 				}
