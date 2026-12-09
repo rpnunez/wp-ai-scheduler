@@ -167,7 +167,7 @@ class AIPS_Bench_Local_Runner {
 			$state['expected_identities'] = $identities;
 			$state['logical_identities'] = $logical;
 			$state['load_started_at'] = $started;
-			$state['owned_events'] = array_merge($state['owned_events'], $events);
+			$state['owned_events'] = array_merge((array) ($state['owned_events'] ?? array()), $events);
 			return $state;
 		});
 		foreach ($fixtures['schedules'] as $schedule_id) {

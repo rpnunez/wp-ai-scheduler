@@ -136,10 +136,24 @@ class AIPS_Bench_Fixture_Manager {
 			$topic_repo = new AIPS_Author_Topics_Repository();
 			foreach ($topic_ids as $topic_id) { $topic_repo->delete($topic_id); }
 		}
-		$author_repo = new AIPS_Authors_Repository();
-		foreach ($owned['authors'] as $author_id) { $author_repo->delete($author_id); }
+		$author_ids = array_map('intval', $owned['authors']);
 		$jobs = AIPS_Container::get_instance()->get_job_repository();
 		$manager = AIPS_Container::get_instance()->get_job_manager();
+		foreach ($jobs->query(array(), 10000) as $job) {
+			$payload = $job->get_payload();
+			$is_author_job = 'author_topic_embeddings' === $job->get_job_type()
+				&& in_array((int) ($payload['author_id'] ?? 0), $author_ids, true);
+			if (!$is_author_job) {
+				continue;
+			}
+			if ('running' === $job->get_status()) {
+				throw new RuntimeException('Owned author worker is running; cleanup must wait for quiescence.');
+			}
+			$manager->cancel($job->get_job_id());
+			$jobs->delete($job->get_job_id());
+		}
+		$author_repo = new AIPS_Authors_Repository();
+		foreach ($owned['authors'] as $author_id) { $author_repo->delete($author_id); }
 		foreach ($jobs->query(array(), 10000) as $job) {
 			if (!in_array((int) ($job->get_payload()['schedule_id'] ?? 0), $schedule_ids, true)) {
 				continue;
