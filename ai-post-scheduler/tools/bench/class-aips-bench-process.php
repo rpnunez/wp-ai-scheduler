@@ -11,11 +11,15 @@ class AIPS_Bench_Process {
 	private string $stderr = '';
 	private ?int $exit_code = null;
 
-	public function start(array $command): void {
+	public function start(array $command, array $environment = array()): void {
 		if ($this->handle || !$command || !function_exists('proc_open')) {
 			throw new RuntimeException('Bench process launch is unavailable or already active.');
 		}
-		$this->handle = proc_open($command, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $this->pipes, null, null, array('bypass_shell' => true));
+		$options = array('bypass_shell' => true);
+		if ($environment) {
+			$options['env'] = array_merge($_ENV, $environment);
+		}
+		$this->handle = proc_open($command, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $this->pipes, null, null, $options);
 		if (!is_resource($this->handle)) {
 			$this->handle = null;
 			throw new RuntimeException('Could not launch owned Bench child.');

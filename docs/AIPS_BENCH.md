@@ -84,7 +84,7 @@ $env:AIPS_BENCH_HTTP_CONFIG = '{"delay_ms":250,"status":200,"body":{"text":"fixt
 php -S 127.0.0.1:8787 ai-post-scheduler/tools/bench/http/router.php
 ```
 
-The router exposes `/health`, applies a bounded delay (0–30 seconds), and can return a chosen status, JSON body, or deliberately malformed JSON. Keep it on loopback and terminate the process after the run; the current local runner does not start this service automatically yet, so HTTP-backed results must identify the endpoint and process owner explicitly.
+The router exposes `/health`, applies a bounded delay (0–30 seconds), and can return a chosen status, JSON body, or deliberately malformed JSON. `AIPS_Bench_Http_Server` owns the child process, passes configuration without shell interpolation, waits for `/health`, restricts binding to loopback, and terminates the child on teardown. The current local runner does not enable this transport by default yet; HTTP-backed scenarios must opt in and record the endpoint/process lifecycle explicitly.
 
 ## PHPUnit
 
