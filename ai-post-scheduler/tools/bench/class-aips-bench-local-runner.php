@@ -140,6 +140,7 @@ class AIPS_Bench_Local_Runner {
 		$last_heartbeat = 0;
 		$traffic = null;
 		$traffic_totals = array('sent' => 0, 'completed' => 0, 'errors' => 0);
+		$resources = new AIPS_Bench_Resource_Collector();
 		if ($d['traffic']['requests_per_second'] > 0) {
 			$traffic = new AIPS_Bench_Traffic_Driver(null, new AIPS_Bench_Observer($store->read($run_id)['artifact_dir'], $d['limits']['max_artifact_bytes']));
 		}
@@ -152,6 +153,7 @@ class AIPS_Bench_Local_Runner {
 			if ($state['stop_requested']) { $reason = 'manual_stop'; break; }
 			if ($now - $last_heartbeat >= 5) {
 				$store->mutate($run_id, static function ($current) { $current['heartbeat_at'] = AIPS_DateTime::now()->timestamp(); return $current; });
+				$resources->sample($state['phase'] ?? 'load');
 				$last_heartbeat = $now;
 			}
 			if ($now - $last_trigger >= $d['execution']['cron_tick_seconds']) {
@@ -187,6 +189,7 @@ class AIPS_Bench_Local_Runner {
 			'website_capacity' => $traffic_totals['completed'] > 0
 				? array('verdict' => 'measured', 'traffic' => $traffic_totals, 'delivery_fraction' => $traffic_totals['sent'] ? $traffic_totals['completed'] / $traffic_totals['sent'] : 0, 'reason' => 'Traffic samples were delivered during the owned generation window; resource collectors remain optional.')
 				: array('verdict' => 'unsupported', 'reason' => 'This scenario recorded no competing website traffic samples.'),
+			'resources' => $resources->summary(),
 		);
 	}
 
