@@ -11,7 +11,15 @@ class AIPS_Bench_Http_Server {
 
 	public function __construct(?AIPS_Bench_Process $process = null, ?callable $request = null) {
 		$this->process = $process ?: new AIPS_Bench_Process();
-		$this->request = $request ?: static function (string $url) { return wp_remote_get($url, array('timeout' => 2, 'redirection' => 0)); };
+		$this->request = $request ?: static function (string $url) {
+			$context = stream_context_create(array('http' => array('method' => 'GET', 'timeout' => 2, 'ignore_errors' => true, 'follow_location' => 0)));
+			$body = @file_get_contents($url, false, $context);
+			$code = 0;
+			foreach (($http_response_header ?? array()) as $header) {
+				if (preg_match('/^HTTP\/\S+\s+(\d+)/', $header, $match)) { $code = (int) $match[1]; break; }
+			}
+			return array('response' => array('code' => $code), 'body' => false === $body ? '' : $body);
+		};
 	}
 
 	public function start(int $port, array $config = array(), string $host = '127.0.0.1'): string {
@@ -33,7 +41,9 @@ class AIPS_Bench_Http_Server {
 				throw new RuntimeException('Bench HTTP fixture server exited before readiness.');
 			}
 			$response = call_user_func($this->request, $this->url . '/health');
-			if (!is_wp_error($response) && 200 === (int) wp_remote_retrieve_response_code($response)) {
+			$code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+			if (is_array($response) && isset($response['response']['code'])) { $code = (int) $response['response']['code']; }
+			if (!is_wp_error($response) && 200 === $code) {
 				return $this->url;
 			}
 			usleep(50000);

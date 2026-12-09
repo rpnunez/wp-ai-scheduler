@@ -63,11 +63,13 @@ class AIPS_Bench_Local_Runner {
 			});
 			$http_fixture = null;
 			if ('http' === $scenario->to_array()['ai']['transport']) {
+				$store->transition($id, 'http_starting');
 				$http_server = new AIPS_Bench_Http_Server();
 				$latency = $scenario->to_array()['ai']['latency'];
 				$http_server->start((int) wp_parse_url($scenario->to_array()['ai']['http']['url'], PHP_URL_PORT), array('delay_ms' => (int) floor(($latency['fast_ms'][0] + $latency['fast_ms'][1]) / 2), 'status' => 200, 'body' => array('text' => 'AIPS Bench HTTP fixture')));
 				$http_fixture = array('url' => $http_server->url(), 'owned' => true, 'started_at' => microtime(true));
 				$environment['http_fixture'] = $http_fixture;
+				$store->transition($id, 'http_ready');
 			}
 			$this->write_json($id, 'effective-scenario.json', $scenario->to_array());
 			$this->write_json($id, 'manifest.json', array('schema_version' => 1, 'run_id' => $id, 'environment' => $environment, 'wordpress_version' => get_bloginfo('version'), 'controller_php_version' => PHP_VERSION, 'scenario_hash' => $scenario->hash(), 'created_at' => AIPS_DateTime::now()->timestamp()));
