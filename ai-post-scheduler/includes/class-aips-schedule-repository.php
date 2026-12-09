@@ -385,6 +385,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             $update_data['last_run'] = $this->normalize_datetime_input($data['last_run']);
             $format[] = '%d';
         }
+
+        if (isset($data['last_success_run'])) {
+            $update_data['last_success_run'] = $this->normalize_datetime_input($data['last_success_run']);
+            $format[] = '%d';
+        }
         
         if (isset($data['is_active'])) {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
@@ -626,6 +631,21 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         
         return $this->update($id, array('last_run' => (int) $timestamp));
     }
+
+    /**
+     * Update the last_success_run timestamp for a schedule.
+     *
+     * @param int      $id        Schedule ID.
+     * @param int|null $timestamp Optional. UTC Unix timestamp. Default current time.
+     * @return bool True on success, false on failure.
+     */
+    public function update_last_success_run($id, $timestamp = null) {
+        if ($timestamp === null) {
+            $timestamp = AIPS_DateTime::now()->timestamp();
+        }
+
+        return $this->update($id, array('last_success_run' => (int) $timestamp));
+    }
     
     /**
      * Update the next_run timestamp for a schedule.
@@ -647,6 +667,22 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      */
     public function set_active($id, $is_active) {
         return $this->update($id, array('is_active' => $is_active));
+    }
+
+    /**
+     * Load decoded batch-progress JSON for a schedule.
+     *
+     * @param int $id Schedule ID.
+     * @return array|null Progress payload, or null when none is stored.
+     */
+    public function get_batch_progress($id) {
+        $schedule = $this->get_by_id($id);
+        if (!$schedule || empty($schedule->batch_progress)) {
+            return null;
+        }
+
+        $decoded = json_decode($schedule->batch_progress, true);
+        return is_array($decoded) ? $decoded : null;
     }
 
     /**

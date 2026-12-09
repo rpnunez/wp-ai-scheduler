@@ -11,6 +11,7 @@ class AIPS_DB_Manager {
         'aips_campaigns',
         'aips_templates',
         'aips_schedule',
+        'aips_schedule_missed_runs',
         'aips_voices',
         'aips_article_structures',
         'aips_prompt_sections',
@@ -30,17 +31,15 @@ class AIPS_DB_Manager {
         'aips_internal_links',
         'aips_affiliate_links',
         'aips_cache',
-        'aips_telemetry',
         'aips_ai_assistance',
         'aips_bulk_batch_jobs',
-        'aips_cache_index',
-        'aips_cache_events',
         'aips_integration_field_mappings',
         'aips_content_audits',
         'aips_link_index',
         'aips_link_clicks',
         'aips_redirects',
         'aips_background_processes',
+        'aips_affiliate_link_suggestions',
         'aips_post_images',
         'aips_post_images_generated',
         'aips_jobs',
@@ -83,6 +82,7 @@ class AIPS_DB_Manager {
         $table_campaigns = $tables['aips_campaigns'];
         $table_templates = $tables['aips_templates'];
         $table_schedule = $tables['aips_schedule'];
+        $table_schedule_missed_runs = $tables['aips_schedule_missed_runs'];
         $table_voices = $tables['aips_voices'];
         $table_structures = $tables['aips_article_structures'];
         $table_sections = $tables['aips_prompt_sections'];
@@ -102,17 +102,15 @@ class AIPS_DB_Manager {
         $table_internal_links       = $tables['aips_internal_links'];
         $table_affiliate_links      = $tables['aips_affiliate_links'];
         $table_cache                = $tables['aips_cache'];
-        $table_telemetry            = $tables['aips_telemetry'];
         $table_ai_assistance        = $tables['aips_ai_assistance'];
         $table_bulk_batch_jobs      = $tables['aips_bulk_batch_jobs'];
-        $table_cache_index          = $tables['aips_cache_index'];
-        $table_cache_events         = $tables['aips_cache_events'];
         $table_integration_field_mappings = $tables['aips_integration_field_mappings'];
         $table_content_audits       = $tables['aips_content_audits'];
         $table_link_index           = $tables['aips_link_index'];
         $table_link_clicks          = $tables['aips_link_clicks'];
         $table_redirects            = $tables['aips_redirects'];
         $table_background_processes = $tables['aips_background_processes'];
+        $table_affiliate_link_suggestions = $tables['aips_affiliate_link_suggestions'];
         $table_post_images          = $tables['aips_post_images'];
         $table_post_images_generated = $tables['aips_post_images_generated'];
         $table_jobs                 = $tables['aips_jobs'];
@@ -211,6 +209,7 @@ class AIPS_DB_Manager {
             source_group_ids text DEFAULT NULL,
             campaign_id bigint(20) DEFAULT NULL,
             affiliate_links_enabled tinyint(1) DEFAULT 0,
+            affiliate_link_override_id bigint(20) DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -228,6 +227,7 @@ class AIPS_DB_Manager {
             topic TEXT DEFAULT NULL,
             next_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_run bigint(20) unsigned NOT NULL DEFAULT 0,
+            last_success_run bigint(20) unsigned NOT NULL DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             status varchar(20) DEFAULT 'active',
             schedule_history_id bigint(20) DEFAULT NULL,
@@ -260,6 +260,23 @@ class AIPS_DB_Manager {
             KEY circuit_state (circuit_state),
             KEY campaign_mode (campaign_mode),
             KEY season_end_date (season_end_date)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_schedule_missed_runs (
+            id bigint(20) NOT NULL AUTO_INCREMENT,
+            schedule_id bigint(20) NOT NULL,
+            slot_time bigint(20) unsigned NOT NULL,
+            reason varchar(50) NOT NULL DEFAULT 'failed_run',
+            remaining_quantity int unsigned NOT NULL DEFAULT 1,
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            attempts int unsigned NOT NULL DEFAULT 0,
+            next_attempt_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            claimed_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            post_ids longtext DEFAULT NULL,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            UNIQUE KEY schedule_slot (schedule_id, slot_time),
+            KEY status_next_attempt (status, next_attempt_at)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_voices (
@@ -359,6 +376,7 @@ class AIPS_DB_Manager {
             include_sources tinyint(1) DEFAULT 0,
             source_group_ids text DEFAULT NULL,
             affiliate_links_enabled tinyint(1) DEFAULT 0,
+            affiliate_link_override_id bigint(20) DEFAULT 0,
             topic_auto_approval_mode varchar(50) DEFAULT 'inherit',
             topic_auto_approval_min_score int DEFAULT 70,
             topic_auto_approval_min_relevance int DEFAULT 65,
@@ -397,6 +415,8 @@ class AIPS_DB_Manager {
             status varchar(20) DEFAULT 'pending',
             score int DEFAULT 50,
             metadata longtext,
+            attempts int unsigned NOT NULL DEFAULT 0,
+            last_error text DEFAULT NULL,
             claimed_at bigint(20) unsigned NOT NULL DEFAULT 0,
             generated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             reviewed_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -405,7 +425,8 @@ class AIPS_DB_Manager {
             KEY claimed_at (claimed_at),
             KEY generated_at (generated_at),
             KEY author_id_status_score (author_id, status, score),
-            KEY status_score_reviewed (status, score, reviewed_at)
+            KEY status_score_reviewed (status, score, reviewed_at),
+            KEY status_attempts_id (status, attempts, id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_author_topic_logs (
@@ -669,11 +690,34 @@ class AIPS_DB_Manager {
             cta_match_text varchar(255) DEFAULT NULL,
             cta_max_insertions tinyint(3) unsigned NOT NULL DEFAULT 1,
             use_ai_injection tinyint(1) NOT NULL DEFAULT 0,
+            keywords text DEFAULT NULL,
+            category_ids text DEFAULT NULL,
+            prompt_guidance text DEFAULT NULL,
+            is_global_fallback tinyint(1) NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             KEY tag (tag),
-            KEY enabled (enabled)
+            KEY enabled (enabled),
+            KEY is_global_fallback (is_global_fallback)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_affiliate_link_suggestions (
+            id bigint(20) NOT NULL AUTO_INCREMENT,
+            post_id bigint(20) NOT NULL,
+            affiliate_link_id bigint(20) NOT NULL,
+            anchor_text varchar(500) DEFAULT '',
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            match_type varchar(50) NOT NULL DEFAULT 'in_content',
+            before_snippet longtext,
+            after_snippet longtext,
+            applied_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY post_id (post_id),
+            KEY affiliate_link_id (affiliate_link_id),
+            KEY status (status)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_cache (
@@ -686,36 +730,6 @@ class AIPS_DB_Manager {
             PRIMARY KEY  (id),
             UNIQUE KEY cache_key_group (cache_key, cache_group),
             KEY expires_at (expires_at)
-        ) $charset_collate;";
-
-        $sql[] = "CREATE TABLE $table_telemetry (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            type varchar(50) NOT NULL DEFAULT '',
-            page varchar(191) NOT NULL DEFAULT '',
-            event_categories varchar(191) NOT NULL DEFAULT '',
-            request_method varchar(10) NOT NULL DEFAULT '',
-            user_id bigint(20) NOT NULL DEFAULT 0,
-            num_queries int(11) NOT NULL DEFAULT 0,
-            total_events int(11) NOT NULL DEFAULT 0,
-            cache_calls int(11) NOT NULL DEFAULT 0,
-            cache_hits int(11) NOT NULL DEFAULT 0,
-            cache_misses int(11) NOT NULL DEFAULT 0,
-            slow_query_count int(11) NOT NULL DEFAULT 0,
-            duplicate_query_count int(11) NOT NULL DEFAULT 0,
-            peak_memory_bytes bigint(20) NOT NULL DEFAULT 0,
-            elapsed_ms float NOT NULL DEFAULT 0,
-            payload longtext DEFAULT NULL,
-            inserted_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            PRIMARY KEY  (id),
-            KEY type (type),
-            KEY page (page),
-            KEY request_method (request_method),
-            KEY user_id (user_id),
-            KEY slow_query_count (slow_query_count),
-            KEY duplicate_query_count (duplicate_query_count),
-            KEY cache_hits (cache_hits),
-            KEY cache_misses (cache_misses),
-            KEY inserted_at (inserted_at)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_ai_assistance (
@@ -734,7 +748,7 @@ class AIPS_DB_Manager {
             KEY user_id (user_id),
             KEY created_at (created_at)
         ) $charset_collate;";
-      
+
         $sql[] = "CREATE TABLE $table_bulk_batch_jobs (
             job_id varchar(36) NOT NULL,
             job_type varchar(100) NOT NULL,
@@ -773,53 +787,6 @@ class AIPS_DB_Manager {
             PRIMARY KEY  (id),
             KEY process_status (process_key, status),
             KEY status_updated (status, updated_at)
-        ) $charset_collate;";
-
-        $sql[] = "CREATE TABLE $table_cache_index (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            cache_key varchar(512) NOT NULL DEFAULT '',
-            key_hash varchar(64) NOT NULL DEFAULT '',
-            cache_group varchar(128) NOT NULL DEFAULT 'default',
-            driver varchar(64) NOT NULL DEFAULT '',
-            tier varchar(32) NOT NULL DEFAULT '',
-            operation_id varchar(128) NOT NULL DEFAULT '',
-            repository_class varchar(128) NOT NULL DEFAULT '',
-            tags text NOT NULL,
-            domain varchar(128) NOT NULL DEFAULT '',
-            ttl int(11) NOT NULL DEFAULT 0,
-            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            expires_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            value_size int(11) NOT NULL DEFAULT 0,
-            value_type varchar(32) NOT NULL DEFAULT '',
-            last_accessed_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            PRIMARY KEY  (id),
-            UNIQUE KEY key_hash_group (key_hash, cache_group),
-            KEY cache_group (cache_group),
-            KEY expires_at (expires_at),
-            KEY driver (driver),
-            KEY tier (tier),
-            KEY operation_id (operation_id)
-        ) $charset_collate;";
-
-        $sql[] = "CREATE TABLE $table_cache_events (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            event_type varchar(64) NOT NULL DEFAULT '',
-            user_id bigint(20) unsigned NOT NULL DEFAULT 0,
-            correlation_id varchar(36) NOT NULL DEFAULT '',
-            cache_group varchar(128) NOT NULL DEFAULT '',
-            key_hash varchar(64) NOT NULL DEFAULT '',
-            operation_id varchar(128) NOT NULL DEFAULT '',
-            tags text NOT NULL,
-            domain varchar(128) NOT NULL DEFAULT '',
-            affected_count int(11) NOT NULL DEFAULT 0,
-            elapsed_ms float NOT NULL DEFAULT 0,
-            message text NOT NULL,
-            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            PRIMARY KEY  (id),
-            KEY event_type (event_type),
-            KEY created_at (created_at),
-            KEY user_id (user_id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_integration_field_mappings (
@@ -1002,6 +969,13 @@ class AIPS_DB_Manager {
             'aips_schedule' => array(
                 array( 'next_run', false ),
                 array( 'last_run', false ),
+                array( 'last_success_run', false ),
+                array( 'created_at', false ),
+            ),
+            'aips_schedule_missed_runs' => array(
+                array( 'slot_time', false ),
+                array( 'next_attempt_at', false ),
+                array( 'claimed_at', false ),
                 array( 'created_at', false ),
             ),
             'aips_voices' => array(
@@ -1073,6 +1047,10 @@ class AIPS_DB_Manager {
                 array( 'created_at', false ),
                 array( 'updated_at', false ),
             ),
+            'aips_affiliate_link_suggestions' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
             'aips_link_index' => array(
                 array( 'created_at', false ),
             ),
@@ -1087,9 +1065,6 @@ class AIPS_DB_Manager {
             'aips_cache' => array(
                 array( 'expires_at', false ),
                 array( 'updated_at', false ),
-            ),
-            'aips_telemetry' => array(
-                array( 'inserted_at', false ),
             ),
             'aips_post_images' => array(
                 array( 'created_at', false ),

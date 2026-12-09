@@ -57,6 +57,9 @@ class AIPS_Ajax_Registry {
 		'aips_get_schedule_status_read_model' => 'AIPS_Schedule_Controller',
 		'aips_reset_schedule_circuit'     => 'AIPS_Schedule_Controller',
 		'aips_resume_schedule_batch'      => 'AIPS_Schedule_Controller',
+		'aips_catchup_preview'            => 'AIPS_Schedule_Controller',
+		'aips_catchup_run'                => 'AIPS_Schedule_Controller',
+		'aips_catchup_skip'               => 'AIPS_Schedule_Controller',
 
 		// Admin Campaign Wizard
 		'aips_campaign_wizard_save_draft'    => 'AIPS_Campaigns_Controller',
@@ -124,6 +127,8 @@ class AIPS_Ajax_Registry {
 		'aips_get_component_revisions'    => 'AIPS_AI_Edit_Controller',
 		'aips_restore_component_revision' => 'AIPS_AI_Edit_Controller',
 		'aips_reset_component_overrides'  => 'AIPS_AI_Edit_Controller',
+		'aips_universal_ai_edit'          => 'AIPS_AI_Edit_Controller',
+		'aips_get_editable_components'    => 'AIPS_AI_Edit_Controller',
 
 		// Editor Controller (Gutenberg & Classic Editor)
 		'aips_editor_apply_directive'              => 'AIPS_Editor_Controller',
@@ -134,6 +139,8 @@ class AIPS_Ajax_Registry {
 		'aips_get_post_session'           => 'AIPS_Generated_Posts_Controller',
 		'aips_get_session_json'           => 'AIPS_Generated_Posts_Controller',
 		'aips_download_session_json'      => 'AIPS_Generated_Posts_Controller',
+		'aips_repair_partial_post'        => 'AIPS_Generated_Posts_Controller',
+		'aips_repair_partial_posts_bulk'  => 'AIPS_Generated_Posts_Controller',
 
 		// Structures Controller
 		'aips_get_structures'             => 'AIPS_Structures_Controller',
@@ -270,8 +277,6 @@ class AIPS_Ajax_Registry {
 		'aips_download_log'               => 'AIPS_Diagnostics_Controller',
 
 		// System Status
-		'aips_get_telemetry'              => 'AIPS_Telemetry_Controller',
-		'aips_get_telemetry_details'      => 'AIPS_Telemetry_Controller',
 		'aips_reset_circuit_breaker'      => 'AIPS_System_Status_Controller',
 		'aips_status_reschedule_missed_cron' => 'AIPS_System_Status_Controller',
 		'aips_status_retry_failed_slices' => 'AIPS_System_Status_Controller',
@@ -280,13 +285,10 @@ class AIPS_Ajax_Registry {
 		'aips_status_cleanup_stale_jobs_cache' => 'AIPS_System_Status_Controller',
 		'aips_rebuild_caches'            => 'AIPS_System_Status_Controller',
 		'aips_status_refresh_system'     => 'AIPS_System_Status_Controller',
-		'aips_status_cache_maintenance'  => 'AIPS_System_Status_Controller',
 		'aips_status_clear_embeddings_cache' => 'AIPS_System_Status_Controller',
 		'aips_status_cleanup_notifications' => 'AIPS_System_Status_Controller',
 		'aips_status_reset_resilience'   => 'AIPS_System_Status_Controller',
 		'aips_status_repair_datetime'    => 'AIPS_System_Status_Controller',
-		'aips_status_prune_telemetry'    => 'AIPS_System_Status_Controller',
-		'aips_status_purge_telemetry'    => 'AIPS_System_Status_Controller',
 		'aips_status_prune_history_logs' => 'AIPS_System_Status_Controller',
 		'aips_status_prune_ai_errors'    => 'AIPS_System_Status_Controller',
 		'aips_status_clean_orphaned_embeddings' => 'AIPS_System_Status_Controller',
@@ -356,6 +358,12 @@ class AIPS_Ajax_Registry {
 		'aips_bg_cancel'    => 'AIPS_Background_Processes_Controller',
 		'aips_bg_pause_all' => 'AIPS_Background_Processes_Controller',
 
+		// Background Jobs Controller (Jobs panel on Diagnostics → Background Processes)
+		'aips_jobs_query'  => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_get'    => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_cancel' => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_retry'  => 'AIPS_Background_Jobs_Controller',
+
 		// Redirects Controller
 		'aips_redirects_list'         => 'AIPS_Redirects_Controller',
 		'aips_redirects_create'       => 'AIPS_Redirects_Controller',
@@ -391,21 +399,6 @@ class AIPS_Ajax_Registry {
 		'aips_delete_field_assist_history' => 'AIPS_AI_Assistance_Controller',
 		'aips_clear_field_assist_history' => 'AIPS_AI_Assistance_Controller',
 
-		// Cache Monitor Controller
-		'aips_cache_monitor_summary'           => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_entries'           => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_inspect'           => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_delete_entry'      => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_delete_bulk'       => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_flush_group'       => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_flush_expired'     => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_flush_all'         => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_invalidate_tag'    => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_invalidate_domain' => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_operations'        => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_events'            => 'AIPS_Cache_Monitor_Controller',
-		'aips_cache_monitor_maintenance'       => 'AIPS_Cache_Monitor_Controller',
-
 		// Stress Test Controller
 		'aips_stress_test_run'                 => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_status'              => 'AIPS_Stress_Test_Controller',
@@ -424,13 +417,20 @@ class AIPS_Ajax_Registry {
 		'aips_save_field_mappings'             => 'AIPS_Integrations_Controller',
 		'aips_delete_field_mapping'            => 'AIPS_Integrations_Controller',
 		// Affiliate Links Controller
-		'aips_affiliate_links_list'          => 'AIPS_Affiliate_Links_Controller',
-		'aips_affiliate_links_get'           => 'AIPS_Affiliate_Links_Controller',
-		'aips_affiliate_links_create'        => 'AIPS_Affiliate_Links_Controller',
-		'aips_affiliate_links_update'        => 'AIPS_Affiliate_Links_Controller',
-		'aips_affiliate_links_delete'        => 'AIPS_Affiliate_Links_Controller',
-		'aips_affiliate_links_toggle'        => 'AIPS_Affiliate_Links_Controller',
-		'aips_affiliate_links_inject_post'   => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_list'                 => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_get'                  => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_create'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_update'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_delete'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_toggle'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_inject_post'          => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_links_count_affected_posts' => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_suggestions_list'           => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_suggestions_apply'          => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_suggestions_reject'         => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_suggestions_bulk'           => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_scan_start'                 => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_url_replace_start'          => 'AIPS_Affiliate_Links_Controller',
 
 		// Content Indexer Controller
 		'aips_indexer_get_status'              => 'AIPS_Content_Indexer_Controller',

@@ -158,7 +158,14 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
                     <?php esc_html_e('View Post', 'ai-post-scheduler'); ?>
                 </a>
                 <?php endif; ?>
-                <?php if ($item->status === 'failed' && $item->template_id): ?>
+                <?php
+                $has_retry_context = !empty($item->template_id) || (!empty($item->author_id) && !empty($item->topic_id));
+                $can_retry         = (
+                    ($item->status === 'failed' && $has_retry_context)
+                    || ($item->status === 'partial' && (!empty($item->post_id) || $has_retry_context))
+                );
+                if ($can_retry):
+                ?>
                 <button type="button"
                         class="aips-row-action-item aips-retry-generation"
                         data-id="<?php echo esc_attr($item->id); ?>">

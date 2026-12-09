@@ -296,6 +296,11 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-tag',
 						'description' => __('Keyword rules that link a phrase to a chosen post everywhere it appears.', 'ai-post-scheduler'),
 					),
+					'aips-monetized-posts' => array(
+						'label'       => __('Monetized Posts', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-money-alt',
+						'description' => __('Published and scheduled posts containing mapped affiliate links.', 'ai-post-scheduler'),
+					),
 					'aips-silos' => array(
 						'label'       => __('Silos', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-index-card',
@@ -349,6 +354,11 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-admin-links',
 						'description' => __('Link index, Link Report and automatic internal linking', 'ai-post-scheduler'),
 					),
+					'settings-monetization' => array(
+						'label'       => __('Monetization', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-money-alt',
+						'description' => __('Affiliate links & disclosures', 'ai-post-scheduler'),
+					),
 					'settings-feedback' => array(
 						'label'       => __('Feedback', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-thumbs-up',
@@ -386,7 +396,7 @@ class AIPS_Admin_Page_Context {
 				'slug'        => 'aips-diagnostics',
 				'label'       => __('Diagnostics', 'ai-post-scheduler'),
 				'icon'        => 'dashicons-admin-tools',
-				'description' => __('Review system health, generation operations, telemetry, seeding utilities, and developer tools from one place.', 'ai-post-scheduler'),
+				'description' => __('Review system health, generation operations, seeding utilities, and developer tools from one place.', 'ai-post-scheduler'),
 				'default_tab' => 'system-info',
 				'sections'    => array(
 					'system-info' => array(
@@ -409,16 +419,6 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-chart-area',
 						'description' => __('Detailed cron job and scheduler execution trends', 'ai-post-scheduler'),
 					),
-					'telemetry' => array(
-						'label'       => __('Telemetry', 'ai-post-scheduler'),
-						'icon'        => 'dashicons-performance',
-						'description' => __('Performance metrics & queries', 'ai-post-scheduler'),
-					),
-					'cache-monitor' => array(
-						'label'       => __('Cache Monitor', 'ai-post-scheduler'),
-						'icon'        => 'dashicons-database',
-						'description' => __('Object cache & transient stats', 'ai-post-scheduler'),
-					),
 					'dev-tools' => array(
 						'label'       => __('Dev Tools', 'ai-post-scheduler'),
 						'icon'        => 'dashicons-hammer',
@@ -438,8 +438,6 @@ class AIPS_Admin_Page_Context {
 				'child_pages' => array(
 					'aips-operations-insights' => 'insights',
 					'aips-status'              => 'health',
-					'aips-telemetry'           => 'telemetry',
-					'aips-cache-monitor'       => 'cache-monitor',
 					'aips-dev-tools'           => 'dev-tools',
 					'aips-stress-test'         => 'stress-test',
 				),

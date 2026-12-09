@@ -66,6 +66,7 @@ class AIPS_Cron_Registry {
 	const GROUP_EMBEDDINGS     = 'aips-embeddings';
 	const GROUP_AUTHOR_TOPICS  = 'aips-author-topics';
 	const GROUP_BULK_BATCH     = 'aips-bulk-batch';
+	const GROUP_SCHEDULES      = 'aips-schedules';
 	const GROUP_DEFAULT        = 'aips-default';
 
 	/**
@@ -76,14 +77,21 @@ class AIPS_Cron_Registry {
 	 * @return string[]
 	 */
 	public function get_action_scheduler_groups() {
-		return array(
+		$groups = array(
 			self::GROUP_INDEXER,
 			self::GROUP_INTERNAL_LINKS,
 			self::GROUP_EMBEDDINGS,
 			self::GROUP_AUTHOR_TOPICS,
 			self::GROUP_BULK_BATCH,
+			self::GROUP_SCHEDULES,
 			self::GROUP_DEFAULT,
 		);
+
+		if ( class_exists( 'AIPS_Job_Registry' ) ) {
+			$groups = array_merge( $groups, ( new AIPS_Job_Registry() )->get_groups() );
+		}
+
+		return array_values( array_unique( $groups ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -111,6 +119,10 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Post Generation', 'ai-post-scheduler' ),
 				'recurrence' => 'hourly',
 			),
+			'aips_missed_runs_sweep' => array(
+				'label'      => __( 'Missed Runs Safety Sweep', 'ai-post-scheduler' ),
+				'recurrence' => 'hourly',
+			),
 			'aips_generate_author_topics' => array(
 				'label'      => __( 'Author Topic Generation', 'ai-post-scheduler' ),
 				'recurrence' => 'hourly',
@@ -135,10 +147,6 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Bulk Batch Job Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => 'daily',
 			),
-			'aips_cache_monitor_maintenance' => array(
-				'label'      => __( 'Cache Monitor Maintenance', 'ai-post-scheduler' ),
-				'recurrence' => 'daily',
-			),
 			'aips_database_prune_cleanup' => array(
 				'label'      => __( 'Database Prune & Retention Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => array( $this, 'resolve_prune_recurrence' ),
@@ -153,6 +161,20 @@ class AIPS_Cron_Registry {
 					return (bool) AIPS_Config::get_instance()->get_option( 'aips_notif_digest_enabled' );
 				},
 			),
+			'aips_process_catchup' => array(
+				'label'      => __( 'Missed-Run Catch-Up Worker', 'ai-post-scheduler' ),
+				'recurrence' => 'fifteen_minutes',
+				'enabled'    => static function () {
+					return 'auto' === AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' );
+				},
+			),
+			'aips_process_partial_repairs' => array(
+				'label'      => __( 'Partial Generation Repair Worker', 'ai-post-scheduler' ),
+				'recurrence' => 'fifteen_minutes',
+				'enabled'    => static function () {
+					return (bool) AIPS_Config::get_instance()->get_option( 'aips_partial_auto_repair', false );
+				},
+			),
 		);
 	}
 
@@ -162,7 +184,7 @@ class AIPS_Cron_Registry {
 	 * @return string
 	 */
 	public function resolve_prune_recurrence() {
-		$interval = sanitize_key( (string) AIPS_Config::get_instance()->get_option( 'aips_telemetry_prune_interval', 'daily' ) );
+		$interval = sanitize_key( (string) AIPS_Config::get_instance()->get_option( 'aips_db_prune_interval', 'daily' ) );
 
 		return in_array( $interval, array( 'daily', 'twicedaily', 'weekly' ), true ) ? $interval : 'daily';
 	}
@@ -271,7 +293,6 @@ class AIPS_Cron_Registry {
 	 */
 	public function get_single_event_hooks() {
 		return array(
-			AIPS_Schedule_Processor::QUEUED_DUE_SCHEDULE_HOOK => __( 'Queued Due Schedule', 'ai-post-scheduler' ),
 			AIPS_Batch_Queue_Service::HOOK                    => __( 'Schedule Batch Slice', 'ai-post-scheduler' ),
 			'aips_resume_terminated_batches'                  => __( 'Resume Terminated Batches', 'ai-post-scheduler' ),
 			'aips_process_author_topics_slice'                => __( 'Author Topic Slice', 'ai-post-scheduler' ),
@@ -280,10 +301,7 @@ class AIPS_Cron_Registry {
 			'aips_retry_failed_author_slices_posts'           => __( 'Author Post Slice Retry', 'ai-post-scheduler' ),
 			'aips_process_author_embeddings'                  => __( 'Author Embeddings', 'ai-post-scheduler' ),
 			AIPS_Publish_Linking_Service::CRON_HOOK           => __( 'Publish Linking', 'ai-post-scheduler' ),
-			AIPS_Link_Index_Service::SCAN_TICK_HOOK           => __( 'Link Index Scan Tick', 'ai-post-scheduler' ),
 			AIPS_Autolink_Run_Service::TICK_HOOK              => __( 'Auto-link Run Tick', 'ai-post-scheduler' ),
-			AIPS_Managed_Background_Process::TICK_HOOK        => __( 'Managed Background Process Tick', 'ai-post-scheduler' ),
-			AIPS_Bulk_Batch_Processor::HOOK                   => __( 'Bulk Batch Slice', 'ai-post-scheduler' ),
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK              => __( 'Background Job Tick', 'ai-post-scheduler' ),
 			'aips_index_posts_batch'                          => __( 'Internal Links Index Batch', 'ai-post-scheduler' ),
 			'aips_process_pending_indexer_queue'              => __( 'Pending Indexer Queue', 'ai-post-scheduler' ),
@@ -306,6 +324,11 @@ class AIPS_Cron_Registry {
 			'aips_daily_rollup_insights',
 			'aips_weekly_send_digest',
 			'aips_monthly_send_digest',
+			'aips_process_bulk_batch',
+			'aips_process_single_due_schedule',
+			'aips_bg_process_tick',
+			// Retired onto AIPS_Job_Manager (issue #2396); cleared, never scheduled.
+			AIPS_Link_Index_Service::SCAN_TICK_HOOK,
 		);
 	}
 
@@ -384,9 +407,23 @@ class AIPS_Cron_Registry {
 				},
 				'accepted_args' => 1,
 			),
-			AIPS_Managed_Background_Process::TICK_HOOK => array(
+			'aips_bg_process_tick' => array(
 				'callback'      => static function ( $process_key ) {
-					AIPS_Container::get_instance()->make( AIPS_Background_Process_Manager::class )->tick( (string) $process_key );
+					// Legacy no-op handler for any old in-flight ticks
+				},
+				'accepted_args' => 1,
+			),
+			'aips_circuit_breaker_closed' => array(
+				'callback'      => static function () {
+					if ( 'auto' !== AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) ) {
+						return;
+					}
+					$now           = time();
+					$next          = wp_next_scheduled( 'aips_process_catchup' );
+					$recovery_args = array( 'circuit_breaker_closed' );
+					if ( false === wp_next_scheduled( 'aips_process_catchup', $recovery_args ) && ( false === $next || $next > $now + 90 ) ) {
+						wp_schedule_single_event( $now + 60, 'aips_process_catchup', $recovery_args );
+					}
 				},
 				'accepted_args' => 1,
 			),
@@ -412,7 +449,25 @@ class AIPS_Cron_Registry {
 				},
 				'accepted_args' => 1,
 			),
-			AIPS_Schedule_Processor::QUEUED_DUE_SCHEDULE_HOOK => array(
+			'aips_process_partial_repairs' => array(
+				'callback'      => static function () {
+					( new AIPS_Partial_Generation_Repair_Service() )->process_scheduled_repairs();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_missed_runs_sweep' => array(
+				'callback'      => static function () {
+					( new AIPS_Schedule_Generation_Service() )->run_missed_runs_sweep();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_process_catchup' => array(
+				'callback'      => static function () {
+					( new AIPS_Schedule_Catchup_Service() )->process_scheduled_tick();
+				},
+				'accepted_args' => 1,
+			),
+			'aips_process_single_due_schedule' => array(
 				'callback'      => static function ( $schedule_id ) {
 					AIPS_Scheduler::instance()->process_queued_due_schedule( (int) $schedule_id );
 				},
@@ -502,54 +557,21 @@ class AIPS_Cron_Registry {
 				},
 				'accepted_args' => 1,
 			),
-			AIPS_Link_Index_Service::SCAN_TICK_HOOK => array(
-				'callback'      => static function ( $job_id ) {
-					AIPS_Container::get_instance()->make( AIPS_Link_Index_Service::class )->process_scan_tick( $job_id );
-				},
-				'accepted_args' => 1,
-			),
 			AIPS_Autolink_Run_Service::TICK_HOOK => array(
 				'callback'      => static function ( $job_id ) {
 					AIPS_Container::get_instance()->make( AIPS_Autolink_Run_Service::class )->process_tick( $job_id );
 				},
 				'accepted_args' => 1,
 			),
-			AIPS_Bulk_Batch_Processor::HOOK => array(
-				'callback'      => static function ( $job_id, $start_index, $batch_size, $total_quantity, $correlation_id = '' ) {
-					AIPS_Bulk_Batch_Processor::instance()->process(
-						(string) $job_id,
-						(int) $start_index,
-						(int) $batch_size,
-						(int) $total_quantity,
-						(string) $correlation_id
-					);
-				},
-				'accepted_args' => 5,
-			),
 			'aips_cleanup_bulk_batch_jobs' => array(
 				'callback'      => static function () {
-					$store    = new AIPS_Bulk_Batch_Job_Store();
-					$deleted  = $store->cleanup_old_jobs();
-					$deleted += ( new AIPS_Background_Process_Repository() )->cleanup_old();
+					$deleted = AIPS_Container::get_instance()->get_job_manager()->cleanup_finished_jobs( 7 * DAY_IN_SECONDS );
 					if ( $deleted > 0 ) {
 						( new AIPS_Logger() )->log(
 							sprintf( 'Bulk batch job cleanup: deleted %d old job rows.', $deleted ),
 							'info'
 						);
 					}
-				},
-				'accepted_args' => 1,
-			),
-			'aips_cache_monitor_maintenance' => array(
-				'callback'      => static function () {
-					$repository  = new AIPS_Cache_Monitor_Repository();
-					$cache_index = new AIPS_Cache_Index();
-					$service     = new AIPS_Cache_Monitor_Service( $repository, $cache_index );
-					$result      = $service->run_maintenance();
-					( new AIPS_Logger() )->log(
-						sprintf( 'Cache Monitor maintenance complete: %s', wp_json_encode( $result ) ),
-						'info'
-					);
 				},
 				'accepted_args' => 1,
 			),

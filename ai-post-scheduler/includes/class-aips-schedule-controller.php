@@ -61,6 +61,9 @@ class AIPS_Schedule_Controller {
         add_action('wp_ajax_aips_get_schedule_status_read_model', array($this, 'ajax_get_schedule_status_read_model'));
         add_action('wp_ajax_aips_reset_schedule_circuit', array($this, 'ajax_reset_schedule_circuit'));
         add_action('wp_ajax_aips_resume_schedule_batch', array($this, 'ajax_resume_schedule_batch'));
+        add_action('wp_ajax_aips_catchup_preview', array($this, 'ajax_catchup_preview'));
+        add_action('wp_ajax_aips_catchup_run', array($this, 'ajax_catchup_run'));
+        add_action('wp_ajax_aips_catchup_skip', array($this, 'ajax_catchup_skip'));
     }
 
     public function ajax_get_schedule_status_read_model() {
@@ -95,7 +98,7 @@ class AIPS_Schedule_Controller {
             'aips_retry_failed_author_slices_topics',
             'aips_process_author_post_slice',
             'aips_retry_failed_author_slices_posts',
-            'aips_process_bulk_batch',
+            'aips_job_tick',
             'aips_process_author_embeddings',
             'aips_index_posts_batch',
         );
@@ -194,8 +197,11 @@ class AIPS_Schedule_Controller {
             return (int) $a['timestamp'] - (int) $b['timestamp'];
         });
 
-        $bulk_job_store = new AIPS_Bulk_Batch_Job_Store();
-        $bulk_counts = $bulk_job_store->get_status_counts(array('pending', 'processing', 'failed'));
+        $job_repo    = AIPS_Container::get_instance()->get_job_repository();
+        $bulk_counts = $job_repo->get_status_counts(array('pending', 'running', 'failed'));
+        if (isset($bulk_counts['running'])) {
+            $bulk_counts['processing'] = $bulk_counts['running'];
+        }
 
         $last_success = array();
         foreach ($families as $family => $hook) {
@@ -238,7 +244,6 @@ class AIPS_Schedule_Controller {
             'quick_links' => array(
                 'history' => AIPS_Admin_Menu_Helper::get_page_url('history'),
                 'notifications' => AIPS_Admin_Menu_Helper::get_page_url('settings', array('tab' => 'notifications')),
-                'telemetry' => AIPS_Admin_Menu_Helper::get_page_url('telemetry'),
                 'system_status' => AIPS_Admin_Menu_Helper::get_page_url('system-status'),
             ),
         );
@@ -459,6 +464,18 @@ class AIPS_Schedule_Controller {
             $result = $this->scheduler->run_schedule_now($schedule_id);
             if (is_wp_error($result)) {
                 AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+            } elseif (is_array($result) && isset($result['num_batches'])) {
+                // Large-batch path returns a dispatch summary, not post IDs.
+                AIPS_Ajax_Response::success(array(
+                    'message'       => sprintf(
+                        /* translators: %d: number of background slices */
+                        __('Large batch queued across %d background slices.', 'ai-post-scheduler'),
+                        (int) $result['num_batches']
+                    ),
+                    'batch_queued'  => true,
+                    'batch_summary' => $result,
+                    'post_ids'      => array(),
+                ));
             } else {
                 $post_ids = is_array($result) ? $result : array($result);
                 $first_post_id = !empty($post_ids) ? $post_ids[0] : 0;
@@ -873,6 +890,21 @@ class AIPS_Schedule_Controller {
 
         if (is_wp_error($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+        }
+
+        // Large-batch path returns a dispatch summary, not post IDs.
+        if (is_array($result) && isset($result['num_batches'])) {
+            AIPS_Ajax_Response::success(array(
+                'message'       => sprintf(
+                    /* translators: %d: number of background slices */
+                    __('Large batch queued across %d background slices.', 'ai-post-scheduler'),
+                    (int) $result['num_batches']
+                ),
+                'batch_queued'  => true,
+                'batch_summary' => $result,
+                'post_ids'      => array(),
+            ));
+            return;
         }
 
         // Format the success message based on type.
@@ -1308,6 +1340,60 @@ class AIPS_Schedule_Controller {
         } else {
             AIPS_Ajax_Response::error(__('Failed to reset circuit breaker.', 'ai-post-scheduler'));
         }
+    }
+
+    /**
+     * AJAX: Dry-run preview of pending catch-up slots (creates zero posts).
+     */
+    public function ajax_catchup_preview() {
+        if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+            AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+        }
+        if (!current_user_can('manage_options')) {
+            AIPS_Ajax_Response::permission_denied();
+        }
+
+        $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
+        $service     = new AIPS_Schedule_Catchup_Service();
+        $preview     = $service->preview($schedule_id > 0 ? $schedule_id : null);
+
+        AIPS_Ajax_Response::success($preview);
+    }
+
+    /**
+     * AJAX: Execute manual catch-up within configured budget.
+     */
+    public function ajax_catchup_run() {
+        if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+            AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+        }
+        if (!current_user_can('manage_options')) {
+            AIPS_Ajax_Response::permission_denied();
+        }
+
+        $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
+        $service     = new AIPS_Schedule_Catchup_Service();
+        $result      = $service->run_manual_catchup($schedule_id > 0 ? $schedule_id : null);
+
+        AIPS_Ajax_Response::success($result);
+    }
+
+    /**
+     * AJAX: Skip pending catch-up ledger slots.
+     */
+    public function ajax_catchup_skip() {
+        if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+            AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+        }
+        if (!current_user_can('manage_options')) {
+            AIPS_Ajax_Response::permission_denied();
+        }
+
+        $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
+        $service     = new AIPS_Schedule_Catchup_Service();
+        $skipped     = $service->skip_slots($schedule_id > 0 ? $schedule_id : null);
+
+        AIPS_Ajax_Response::success(array('skipped' => $skipped));
     }
 
     /**

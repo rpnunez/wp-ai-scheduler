@@ -36,16 +36,26 @@ class AIPS_System_Status_Controller {
 	 */
 	private $container;
 
-	public function __construct() {
+	/**
+	 * Constructor.
+	 *
+	 * @param AIPS_System_Diagnostics_Service|null $diagnostics_service Optional diagnostics service.
+	 * @param AIPS_Resilience_Service|null         $resilience_service  Optional resilience service.
+	 */
+	public function __construct($diagnostics_service = null, $resilience_service = null) {
 		$this->container = AIPS_Container::get_instance();
 
-		$this->resilience_service = $this->container->has(AIPS_Resilience_Service::class)
-			? $this->container->make(AIPS_Resilience_Service::class)
-			: (class_exists('AIPS_Resilience_Service') ? new AIPS_Resilience_Service() : null);
+		$this->resilience_service = $resilience_service ?: (
+			$this->container->has(AIPS_Resilience_Service::class)
+				? $this->container->make(AIPS_Resilience_Service::class)
+				: (class_exists('AIPS_Resilience_Service') ? new AIPS_Resilience_Service() : null)
+		);
 
-		$this->diagnostics_service = $this->container->has(AIPS_System_Diagnostics_Service::class)
-			? $this->container->make(AIPS_System_Diagnostics_Service::class)
-			: new AIPS_System_Diagnostics_Service();
+		$this->diagnostics_service = $diagnostics_service ?: (
+			$this->container->has(AIPS_System_Diagnostics_Service::class)
+				? $this->container->make(AIPS_System_Diagnostics_Service::class)
+				: new AIPS_System_Diagnostics_Service()
+		);
 
 		add_action('wp_ajax_aips_reset_circuit_breaker', array($this, 'ajax_reset_circuit_breaker'));
 		add_action('wp_ajax_aips_status_reschedule_missed_cron', array($this, 'ajax_reschedule_missed_cron'));
@@ -55,13 +65,10 @@ class AIPS_System_Status_Controller {
 		add_action('wp_ajax_aips_status_cleanup_stale_jobs_cache', array($this, 'ajax_cleanup_stale_jobs_cache'));
 		add_action('wp_ajax_aips_rebuild_caches', array($this, 'ajax_rebuild_caches'));
 		add_action('wp_ajax_aips_status_refresh_system', array($this, 'ajax_refresh_system'));
-		add_action('wp_ajax_aips_status_cache_maintenance', array($this, 'ajax_cache_maintenance'));
 		add_action('wp_ajax_aips_status_clear_embeddings_cache', array($this, 'ajax_clear_embeddings_cache'));
 		add_action('wp_ajax_aips_status_cleanup_notifications', array($this, 'ajax_cleanup_notifications'));
 		add_action('wp_ajax_aips_status_reset_resilience', array($this, 'ajax_reset_resilience'));
 		add_action('wp_ajax_aips_status_repair_datetime', array($this, 'ajax_repair_datetime'));
-		add_action('wp_ajax_aips_status_prune_telemetry', array($this, 'ajax_prune_telemetry'));
-		add_action('wp_ajax_aips_status_purge_telemetry', array($this, 'ajax_purge_telemetry'));
 		add_action('wp_ajax_aips_status_prune_history_logs', array($this, 'ajax_prune_history_logs'));
 		add_action('wp_ajax_aips_status_prune_ai_errors', array($this, 'ajax_prune_ai_errors'));
 		add_action('wp_ajax_aips_status_clean_orphaned_embeddings', array($this, 'ajax_clean_orphaned_embeddings'));
@@ -97,7 +104,15 @@ class AIPS_System_Status_Controller {
 			$this->resilience_service->reset_circuit_breaker();
 		}
 
-		AIPS_Ajax_Response::success(array('reset' => true));
+		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')
+			? (new AIPS_Schedule_Catchup_Service())->preview()
+			: array('slots' => 0, 'posts' => 0);
+
+		AIPS_Ajax_Response::success(array(
+			'reset'           => true,
+			'catchup_pending' => isset($catchup_preview['slots']) ? (int) $catchup_preview['slots'] : 0,
+			'catchup_posts'   => isset($catchup_preview['posts']) ? (int) $catchup_preview['posts'] : 0,
+		));
 	}
 
 	/**
@@ -200,22 +215,6 @@ class AIPS_System_Status_Controller {
 	}
 
 	/**
-	 * AJAX: Run scheduled cache maintenance and pruning.
-	 *
-	 * @return void
-	 */
-	public function ajax_cache_maintenance() {
-		$this->verify_request('aips_status_cache_maintenance');
-
-		$result = $this->diagnostics_service->run_cache_maintenance();
-		if (empty($result['success'])) {
-			AIPS_Ajax_Response::error($result['message']);
-		}
-
-		AIPS_Ajax_Response::success($result);
-	}
-
-	/**
 	 * AJAX: Clear embeddings cache.
 	 *
 	 * @return void
@@ -267,24 +266,6 @@ class AIPS_System_Status_Controller {
 		$this->verify_request('aips_status_repair_datetime');
 
 		AIPS_Ajax_Response::success($this->diagnostics_service->repair_datetime());
-	}
-
-	public function ajax_prune_telemetry() {
-		$this->verify_request('aips_status_prune_telemetry');
-
-		$result = $this->diagnostics_service->prune_telemetry();
-		AIPS_Ajax_Response::success($result);
-	}
-
-	public function ajax_purge_telemetry() {
-		$this->verify_request('aips_status_purge_telemetry');
-
-		$result = $this->diagnostics_service->purge_all_telemetry();
-		if (!empty($result['success'])) {
-			AIPS_Ajax_Response::success($result);
-		} else {
-			AIPS_Ajax_Response::error(isset($result['message']) ? $result['message'] : __('Failed to purge telemetry.', 'ai-post-scheduler'));
-		}
 	}
 
 	public function ajax_prune_history_logs() {

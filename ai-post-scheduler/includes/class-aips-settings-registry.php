@@ -355,6 +355,12 @@ class AIPS_Settings_Registry {
 				'description' => __( 'Link index & auto-linking', 'ai-post-scheduler' ),
 				'order'       => 40,
 			),
+			'settings-monetization'     => array(
+				'label'       => __( 'Monetization', 'ai-post-scheduler' ),
+				'icon'        => 'dashicons-money-alt',
+				'description' => __( 'Affiliate links & disclosures', 'ai-post-scheduler' ),
+				'order'       => 45,
+			),
 			'settings-feedback'         => array(
 				'label'       => __( 'Feedback & Topics', 'ai-post-scheduler' ),
 				'icon'        => 'dashicons-thumbs-up',
@@ -433,6 +439,10 @@ class AIPS_Settings_Registry {
 			array( 'aips_silo_section', __( 'Topic Silos & Silo Guide Insertion', 'ai-post-scheduler' ), 'settings-linking', 30 ),
 			array( 'aips_ai_autolink_section', __( 'Contextual Internal Auto-Linking Engine', 'ai-post-scheduler' ), 'settings-linking', 40 ),
 
+			// Monetization Tab
+			array( 'aips_monetization_rules_section', __( 'Affiliate Linking Rules & Caps', 'ai-post-scheduler' ), 'settings-monetization', 10 ),
+			array( 'aips_monetization_disclosure_section', __( 'FTC Affiliate Disclosure Notice', 'ai-post-scheduler' ), 'settings-monetization', 20 ),
+
 			// Feedback & Topics Tab
 			array( 'aips_authors_section', __( 'Author Persona Management & Topic Approval', 'ai-post-scheduler' ), 'settings-feedback', 10 ),
 			array( 'aips_feedback_section', __( 'Feedback & Scoring Configuration', 'ai-post-scheduler' ), 'settings-feedback', 20 ),
@@ -450,14 +460,15 @@ class AIPS_Settings_Registry {
 			array( 'aips_resilience_rate_limit_section', __( 'API Rate Limiting', 'ai-post-scheduler' ), 'settings-resilience', 20 ),
 			array( 'aips_resilience_batch_section', __( 'Batch Pacing & Resume Cooldown', 'ai-post-scheduler' ), 'settings-resilience', 30 ),
 			array( 'aips_resilience_circuit_breaker_section', __( 'Circuit Breaker Protection', 'ai-post-scheduler' ), 'settings-resilience', 40 ),
+			array( 'aips_resilience_generation_limits_section', __( 'Post Generation Limits & Ceilings', 'ai-post-scheduler' ), 'settings-resilience', 50 ),
+			array( 'aips_resilience_catchup_section', __( 'Missed-Run Catch-Up & Recovery', 'ai-post-scheduler' ), 'settings-resilience', 60 ),
 
 			// Content Strategy Tab
 			array( 'aips_content_strategy_section', __( 'Site Content Strategy', 'ai-post-scheduler' ), 'settings-content-strategy', 10 ),
 
 			// Performance & Cache Tab
 			array( 'aips_cache_section', __( 'Cache Framework & Storage Driver', 'ai-post-scheduler' ), 'settings-cache', 10 ),
-			array( 'aips_cache_monitor_section', __( 'Cache Performance Monitoring', 'ai-post-scheduler' ), 'settings-cache', 20 ),
-			array( 'aips_database_retention_section', __( 'Database & Data Retention', 'ai-post-scheduler' ), 'settings-cache', 30 ),
+			array( 'aips_database_retention_section', __( 'Database & Data Retention', 'ai-post-scheduler' ), 'settings-cache', 20 ),
 
 			// API Keys Tab
 			array( 'aips_api_keys_section', __( 'API Keys', 'ai-post-scheduler' ), 'settings-api-keys', 10 ),
@@ -1959,6 +1970,78 @@ class AIPS_Settings_Registry {
 			),
 
 			// -----------------------------------------------------------------
+			// Tab: Monetization ('settings-monetization')
+			// -----------------------------------------------------------------
+			array(
+				'key'          => 'aips_affiliate_max_links_per_post',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 1,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_rules_section',
+				'label'        => __( 'Max Affiliate Links per Post', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum number of distinct affiliate links injected per generated article (Default: 1).', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array(
+					'min'  => 1,
+					'max'  => 10,
+					'step' => 1,
+				),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, min( 10, absint( $v ) ) );
+				},
+			),
+			array(
+				'key'          => 'aips_affiliate_enforce_sponsored_rel',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => true,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_rules_section',
+				'label'        => __( 'Automatically enforce rel="nofollow sponsored" and target="_blank"', 'ai-post-scheduler' ),
+				'description'  => __( 'Recommended for SEO compliance to prevent search engine penalties for commercial affiliate links.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_affiliate_disclosure_enabled',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_disclosure_section',
+				'label'        => __( 'Enable automated FTC affiliate disclosure banner', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_affiliate_disclosure_position',
+				'type'         => AIPS_Setting_Definition::TYPE_ENUM,
+				'default'      => 'top',
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_disclosure_section',
+				'label'        => __( 'Placement Position', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
+				'control_options' => array(
+					'options' => array(
+						'top'    => __( 'Top of Post (Recommended by FTC)', 'ai-post-scheduler' ),
+						'bottom' => __( 'Bottom of Post', 'ai-post-scheduler' ),
+					),
+				),
+				'sanitize_callback' => static function( $value ) {
+					$value = sanitize_key( (string) $value );
+					return in_array( $value, array( 'top', 'bottom' ), true ) ? $value : 'top';
+				},
+			),
+			array(
+				'key'          => 'aips_affiliate_disclosure_text',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '*Disclosure: This post contains affiliate links. If you make a purchase through these links, we may earn an affiliate commission at no extra cost to you.*',
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_disclosure_section',
+				'label'        => __( 'Disclosure Notice Text', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
+				'sanitize_callback' => 'wp_kses_post',
+			),
+
+			// -----------------------------------------------------------------
 			// Tab: Feedback & Topics ('settings-feedback')
 			// -----------------------------------------------------------------
 			array(
@@ -2907,6 +2990,35 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'absint',
 			),
 			array(
+				'key'          => 'aips_partial_auto_repair',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_retry_section',
+				'label'        => __( 'Auto-Repair Partial Posts', 'ai-post-scheduler' ),
+				'description'  => __( 'Automatically retry and repair invalid components on partially generated draft posts every 15 minutes.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_partial_max_retries',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 3,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_retry_section',
+				'label'        => __( 'Max Partial Repair Attempts', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum automatic repair attempts per partial post before requiring manual retry.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array(
+					'min'  => 1,
+					'max'  => 20,
+					'step' => 1,
+				),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, min( 20, absint( $v ) ) );
+				},
+			),
+			array(
 				'key'          => 'aips_enable_rate_limiting',
 				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
 				'default'      => false,
@@ -2993,6 +3105,180 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Circuit Open Timeout (s)', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_disable_generation_limiter', 'type' => AIPS_Setting_Definition::TYPE_BOOL, 'default' => false,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Disable Post Generation Ceilings', 'ai-post-scheduler' ),
+				'description' => __( 'Turn off hourly, daily, weekly, and monthly post generation ceilings.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE, 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limiter_bypass_manual', 'type' => AIPS_Setting_Definition::TYPE_BOOL, 'default' => true,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Allow manual generation to bypass ceilings', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE, 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limiter_post_types', 'type' => AIPS_Setting_Definition::TYPE_ARRAY,
+				'default' => array('post', 'page'), 'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Counted Post Types', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'control_options' => array('options' => static function() {
+					$types = class_exists('AIPS_Utilities') ? AIPS_Utilities::get_selectable_post_types() : array();
+					$options = array();
+					foreach ($types as $key => $type) { $options[$key] = is_array($type) ? $type['label'] : $type; }
+					return $options ?: array('post' => __('Posts', 'ai-post-scheduler'), 'page' => __('Pages', 'ai-post-scheduler'));
+				}),
+				'sanitize_callback' => static function($value) {
+					$types = class_exists('AIPS_Utilities') ? AIPS_Utilities::get_selectable_post_types() : array('post' => 'post', 'page' => 'page');
+					$valid = array_keys($types);
+					$values = is_array($value) ? array_filter($value, 'is_scalar') : array();
+					$clean = array_values(array_intersect(array_map('sanitize_key', $values), $valid));
+					return $clean ?: $valid;
+				},
+			),
+			array(
+				'key' => 'aips_generation_limiter_post_statuses', 'type' => AIPS_Setting_Definition::TYPE_ARRAY,
+				'default' => array('publish', 'draft', 'pending', 'future', 'private'), 'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Counted Post Statuses', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'control_options' => array('options' => array('publish' => __('Published', 'ai-post-scheduler'), 'draft' => __('Draft', 'ai-post-scheduler'), 'pending' => __('Pending Review', 'ai-post-scheduler'), 'future' => __('Scheduled', 'ai-post-scheduler'), 'private' => __('Private', 'ai-post-scheduler'))),
+				'sanitize_callback' => static function($value) {
+					$valid = array('publish', 'draft', 'pending', 'future', 'private');
+					$values = is_array($value) ? array_filter($value, 'is_scalar') : $valid;
+					$clean = array_values(array_intersect(array_map('sanitize_key', $values), $valid));
+					return $clean ?: $valid;
+				},
+			),
+			array(
+				'key' => 'aips_generation_limit_hourly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 50,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per Hour', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no hourly ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limit_daily', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 200,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per Day', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no daily ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limit_weekly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 1000,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per Week', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no weekly ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limit_monthly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 3500,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Post Generation Ceiling per 30 Days', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no monthly ceiling.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
+			),
+			array(
+				'key' => 'aips_generation_limits_usage', 'type' => null, 'default' => null,
+				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
+				'label' => __( 'Current Usage', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_ACTION,
+				'render_callback' => static function() {
+					$limiter = AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class);
+					$usage = $limiter->get_usage();
+					$labels = array('hourly' => __('Past hour', 'ai-post-scheduler'), 'daily' => __('Past 24 hours', 'ai-post-scheduler'), 'weekly' => __('Past 7 days', 'ai-post-scheduler'), 'monthly' => __('Past 30 days', 'ai-post-scheduler'));
+					$html = '<div class="aips-generation-limits-usage">';
+					foreach ($usage as $period => $data) {
+						$limit = $data['limit'] > 0 ? (string) $data['limit'] : __('Unlimited', 'ai-post-scheduler');
+						$html .= sprintf('<p><strong>%1$s:</strong> %2$s / %3$s</p>', esc_html($labels[$period] ?? $period), esc_html((string) $data['count']), esc_html($limit));
+					}
+					return $html . '</div>';
+				},
+			),
+			array(
+				'key'          => 'aips_catchup_mode',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => 'off',
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_catchup_section',
+				'label'        => __( 'Missed-Run Catch-Up Mode', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
+				'control_options' => array(
+					'options' => array(
+						'off'    => __( 'Off (Preview only)', 'ai-post-scheduler' ),
+						'manual' => __( 'Manual (Admin button only)', 'ai-post-scheduler' ),
+						'auto'   => __( 'Automatic (Background catch-up)', 'ai-post-scheduler' ),
+					),
+				),
+				'sanitize_callback' => static function( $value ) {
+					$value = is_scalar( $value ) ? sanitize_key( (string) $value ) : '';
+					return in_array( $value, array( 'off', 'manual', 'auto' ), true ) ? $value : 'off';
+				},
+			),
+			array(
+				'key'          => 'aips_catchup_max_age_hours',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 168,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_catchup_section',
+				'label'        => __( 'Catch-Up Max Age (Hours)', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 1, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, absint( $v ) );
+				},
+			),
+			array(
+				'key'          => 'aips_catchup_max_posts_per_tick',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 3,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_catchup_section',
+				'label'        => __( 'Max Catch-Up Posts Per Tick', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 1, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, absint( $v ) );
+				},
+			),
+			array(
+				'key'          => 'aips_catchup_max_attempts',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 3,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_catchup_section',
+				'label'        => __( 'Max Catch-Up Attempts Per Slot', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 1, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return max( 1, absint( $v ) );
+				},
+			),
+			array(
+				'key'          => 'aips_catchup_include_paused',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_catchup_section',
+				'label'        => __( 'Include Paused Schedules in Catch-Up', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_catchup_publish_mode',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => 'now',
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_catchup_section',
+				'label'        => __( 'Catch-Up Publish Time Mode', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
+				'control_options' => array(
+					'options' => array(
+						'now'            => __( 'Publish Immediately (Now)', 'ai-post-scheduler' ),
+						'stagger_future' => __( 'Stagger Future (Reserved)', 'ai-post-scheduler' ),
+					),
+				),
+				'sanitize_callback' => static function( $value ) {
+					$value = is_scalar( $value ) ? sanitize_key( (string) $value ) : '';
+					return in_array( $value, array( 'now', 'stagger_future' ), true ) ? $value : 'now';
+				},
 			),
 
 			// -----------------------------------------------------------------
@@ -3105,7 +3391,32 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-content-strategy',
 				'section'      => 'aips_content_strategy_section',
 				'label'        => __( 'Target Research Niches', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_MULTISELECT,
+				'description'  => __( 'One niche per line.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
+				'render_callback' => static function( $definition, $value ) {
+					$lines = is_array( $value ) ? implode( "\n", array_map( 'strval', $value ) ) : (string) $value;
+					return sprintf(
+						'<textarea name="%1$s" id="%1$s" rows="5" class="large-text">%2$s</textarea>',
+						esc_attr( $definition->get_key() ),
+						esc_textarea( $lines )
+					);
+				},
+				'sanitize_callback' => static function( $value ) {
+					if ( is_string( $value ) ) {
+						$value = preg_split( '/[\r\n,]+/', $value );
+					}
+					if ( ! is_array( $value ) ) {
+						return array();
+					}
+					$out = array();
+					foreach ( $value as $item ) {
+						$item = sanitize_text_field( (string) $item );
+						if ( '' !== $item ) {
+							$out[] = $item;
+						}
+					}
+					return $out;
+				},
 			),
 
 			// -----------------------------------------------------------------
@@ -3159,96 +3470,6 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'absint',
 			),
 			array(
-				'key'          => 'aips_cache_monitor_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Enable Cache Monitor', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_index_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => true,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Index Cache Keys', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_metrics_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => true,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Track Hit/Miss Metrics', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_event_retention_days',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 30,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Metrics Retention (Days)', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_max_index_entries',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 10000,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Max Index Entries', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_preview_length',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 500,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Value Preview Length', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_full_value_debug_only',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => true,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Full Value in Debug Only', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_live_refresh_enabled',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Live Monitor Refresh', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_cache_monitor_live_refresh_interval',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 30,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_cache_monitor_section',
-				'label'        => __( 'Live Refresh Interval (s)', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
 				'key'          => 'aips_auto_prune_enabled',
 				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
 				'default'      => false,
@@ -3259,34 +3480,7 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'absint',
 			),
 			array(
-				'key'          => 'aips_telemetry_retention_value',
-				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 30,
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_database_retention_section',
-				'label'        => __( 'Telemetry Retention Value', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_telemetry_retention_unit',
-				'type'         => AIPS_Setting_Definition::TYPE_STRING,
-				'default'      => 'days',
-				'tab'          => 'settings-cache',
-				'section'      => 'aips_database_retention_section',
-				'label'        => __( 'Telemetry Retention Unit', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
-				'control_options' => array(
-					'options' => array(
-						'days'   => __( 'Days', 'ai-post-scheduler' ),
-						'weeks'  => __( 'Weeks', 'ai-post-scheduler' ),
-						'months' => __( 'Months', 'ai-post-scheduler' ),
-					),
-				),
-				'sanitize_callback' => 'sanitize_key',
-			),
-			array(
-				'key'          => 'aips_telemetry_prune_interval',
+				'key'          => 'aips_db_prune_interval',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
 				'default'      => 'daily',
 				'tab'          => 'settings-cache',
@@ -3433,16 +3627,6 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_developers_section',
 				'label'        => __( 'Log Retention Period (Days)', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'sanitize_callback' => 'absint',
-			),
-			array(
-				'key'          => 'aips_enable_telemetry',
-				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
-				'tab'          => 'settings-developers',
-				'section'      => 'aips_developers_section',
-				'label'        => __( 'Anonymous Telemetry & Diagnostics', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'sanitize_callback' => 'absint',
 			),
 		);

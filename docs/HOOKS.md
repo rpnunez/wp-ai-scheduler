@@ -20,6 +20,14 @@ Filters active WordPress AI connectors before AIPS applies its connector allowli
 
 ## Action Hooks
 
+### Generation Framework
+
+#### `aips_register_generation_components`
+Fires once after a generation component registry has registered its built-in defaults. Use this to register or replace components.
+
+*   **Arguments:**
+    *   `AIPS_Generation_Component_Registry $registry`: The registry receiving extensions.
+
 ### Post Generation
 
 #### `aips_post_generation_started`
@@ -595,6 +603,9 @@ Skip semantic re-indexing (embeddings + relationships) for a post save. Auto-lin
     *   `int $post_id`: Post being saved.
 
 ### Sources reliability hooks
+
+- `aips_pre_generate_post`: filter called with the current `AIPS_Generation_Context` before post generation. Return a `WP_Error` to reject generation. The built-in generation limiter uses this hook and reserves quota until the pipeline finishes.
+- `aips_generation_rate_limit_exceeded`: action fired when an hourly, daily, weekly, or monthly ceiling is reached; receives period, limit, count, context, and optional post type.
 
 - `aips_fetch_sources`: earliest-due single-event fetch dispatcher. It replaces the legacy recurring event, preserving individual Source intervals. No event remains when no active Source has automatic fetching enabled.
 - `aips_fetch_sources_continue`: one single event after 60 seconds when overdue work remains or worker ownership is busy; every run rechecks due state. Default batch size is ten (`aips_sources_cron_max_per_run`), with a 20-second soft budget checked between Sources and an expiring 300-second owner lease shared with manual fetching.
