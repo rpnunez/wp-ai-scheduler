@@ -9,6 +9,7 @@ class AIPS_Bench_Observer {
 	private int $bytes = 0;
 	private int $limit;
 	private array $counts = array();
+	private array $durations = array();
 
 	public function __construct(string $artifact_dir, int $limit = 10485760) {
 		if (!is_dir($artifact_dir) && !wp_mkdir_p($artifact_dir)) {
@@ -30,9 +31,22 @@ class AIPS_Bench_Observer {
 		$this->bytes += strlen($line);
 		$key = $event['kind'] . ':' . $event['route'];
 		$this->counts[$key] = ($this->counts[$key] ?? 0) + 1;
+		$this->durations[$key][] = (float) $event['duration_ms'];
 	}
 
 	public function sample(string $run_id): array {
-		return array('run_id' => $run_id, 'events' => array_sum($this->counts), 'by_dimension' => $this->counts, 'artifact' => $this->path, 'evidence' => $this->bytes ? 'recorded' : 'unavailable');
+		$quantiles = array();
+		foreach ($this->durations as $dimension => $values) {
+			sort($values, SORT_NUMERIC);
+			$count = count($values);
+			$quantiles[$dimension] = array(
+				'samples' => $count,
+				'min_samples_for_p95' => 20,
+				'p50_ms' => $count ? $values[(int) floor(($count - 1) * 0.50)] : null,
+				'p95_ms' => $count >= 20 ? $values[(int) floor(($count - 1) * 0.95)] : null,
+				'verdict' => $count >= 20 ? 'measured' : 'inconclusive',
+			);
+		}
+		return array('run_id' => $run_id, 'events' => array_sum($this->counts), 'by_dimension' => $this->counts, 'quantiles' => $quantiles, 'artifact' => $this->path, 'evidence' => $this->bytes ? 'recorded' : 'unavailable');
 	}
 }

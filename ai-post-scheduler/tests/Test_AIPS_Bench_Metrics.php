@@ -9,6 +9,8 @@ class Test_AIPS_Bench_Metrics extends WP_UnitTestCase {
 		$sample = $observer->sample('run');
 		$this->assertSame(1, $sample['events']);
 		$this->assertSame(1, $sample['by_dimension']['http:frontend']);
+		$this->assertSame('inconclusive', $sample['quantiles']['http:frontend']['verdict']);
+		$this->assertNull($sample['quantiles']['http:frontend']['p95_ms']);
 		$this->assertFileExists($sample['artifact']);
 		wp_delete_file($sample['artifact']);
 		rmdir($dir);
