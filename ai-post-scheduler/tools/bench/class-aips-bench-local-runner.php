@@ -28,9 +28,6 @@ class AIPS_Bench_Local_Runner {
 		if (is_multisite() || 'template_schedule' !== $d['workload']['path'] || 1 !== $d['workload']['arrival']['bursts'] || 'web_cron' !== $d['execution']['mode']) {
 			throw new RuntimeException('This local adapter currently supports one template-schedule burst through web cron on a single site.');
 		}
-		if ($d['traffic']['requests_per_second'] > 0) {
-			throw new RuntimeException('Competing HTTP traffic requires the traffic-driver phase; use local-canary for functional verification.');
-		}
 		$host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
 		if (!in_array($host, array('localhost', '127.0.0.1', '[::1]', '::1'), true)) {
 			throw new RuntimeException('Live Bench is restricted to an explicit loopback WordPress URL.');
@@ -141,6 +138,11 @@ class AIPS_Bench_Local_Runner {
 		$store->transition($run_id, 'load');
 		$last_trigger = 0;
 		$last_heartbeat = 0;
+		$traffic = null;
+		$traffic_totals = array('sent' => 0, 'completed' => 0, 'errors' => 0);
+		if ($d['traffic']['requests_per_second'] > 0) {
+			$traffic = new AIPS_Bench_Traffic_Driver(null, new AIPS_Bench_Observer($store->read($run_id)['artifact_dir'], $d['limits']['max_artifact_bytes']));
+		}
 		$reason = 'drain_timeout';
 		$correctness = (new AIPS_Bench_Verifier())->verify($run_id);
 		while (true) {
@@ -155,6 +157,12 @@ class AIPS_Bench_Local_Runner {
 			if ($now - $last_trigger >= $d['execution']['cron_tick_seconds']) {
 				$this->trigger_cron();
 				$last_trigger = $now;
+			}
+			if ($traffic && $elapsed < $d['limits']['arrival_seconds']) {
+				$traffic_result = $traffic->run($d['traffic'], $run_id, 1);
+				foreach (array('sent', 'completed', 'errors') as $metric) {
+					$traffic_totals[$metric] += (int) ($traffic_result[$metric] ?? 0);
+				}
 			}
 			$correctness = (new AIPS_Bench_Verifier())->verify($run_id);
 			if ($elapsed >= $d['limits']['arrival_seconds'] && 'pass' === $correctness['verdict'] && empty($store->read($run_id)['workers'])) {
@@ -176,7 +184,9 @@ class AIPS_Bench_Local_Runner {
 			'evidence_class' => 'local_functional_web_cron', 'stop_reason' => $reason,
 			'correctness' => $correctness, 'duration_seconds' => microtime(true) - $started,
 			'generation_sapis' => array_keys($store->read($run_id)['generation_sapis'] ?? array()),
-			'website_capacity' => array('verdict' => 'unsupported', 'reason' => 'This functional scenario explicitly disables competing website traffic.'),
+			'website_capacity' => $traffic_totals['completed'] > 0
+				? array('verdict' => 'measured', 'traffic' => $traffic_totals, 'delivery_fraction' => $traffic_totals['sent'] ? $traffic_totals['completed'] / $traffic_totals['sent'] : 0, 'reason' => 'Traffic samples were delivered during the owned generation window; resource collectors remain optional.')
+				: array('verdict' => 'unsupported', 'reason' => 'This scenario recorded no competing website traffic samples.'),
 		);
 	}
 
