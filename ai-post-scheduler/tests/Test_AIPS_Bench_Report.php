@@ -43,4 +43,49 @@ class Test_AIPS_Bench_Report extends WP_UnitTestCase {
 			$store->release($run_id);
 		}
 	}
+
+	public function test_compare_rejects_incompatible_scenarios_and_compares_matching_runs() {
+		$base = array(
+			'runner' => 'ci',
+			'workload' => array('templates' => 1, 'schedules' => 1, 'posts_per_schedule' => 1),
+			'limits' => array('max_posts' => 1, 'max_total_seconds' => 60),
+		);
+		$store = new AIPS_Bench_Run_Store();
+		$first = $store->create(AIPS_Bench_Scenario::from_array($base + array('name' => 'same')));
+		$store->release($first);
+		$second = $store->create(AIPS_Bench_Scenario::from_array($base + array('name' => 'other')));
+		try {
+			$store->mutate($first, static function ($state) {
+				$state['summary'] = array('duration_seconds' => 2.0);
+				$state['provider_attempts'] = 3;
+				return $state;
+			});
+			$store->mutate($second, static function ($state) {
+				$state['summary'] = array('duration_seconds' => 1.5);
+				$state['provider_attempts'] = 4;
+				return $state;
+			});
+			$report = new AIPS_Bench_Report();
+			$incompatible = $report->compare($first, $second);
+			$this->assertSame('inconclusive', $incompatible['verdict']);
+
+			$store->release($second);
+			$matching = $store->create(AIPS_Bench_Scenario::from_array($base + array('name' => 'same')));
+			try {
+				$store->mutate($matching, static function ($state) {
+					$state['summary'] = array('duration_seconds' => 1.5);
+					$state['provider_attempts'] = 4;
+					return $state;
+				});
+				$comparison = $report->compare($first, $matching);
+				$this->assertSame('comparable', $comparison['verdict']);
+				$this->assertSame(-0.5, $comparison['duration_delta_seconds']);
+				$this->assertSame(1, $comparison['provider_attempt_delta']);
+			} finally {
+				$store->release($matching);
+			}
+		} finally {
+			$store->release($second);
+		}
+	}
 }
