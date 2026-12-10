@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed - Embeddings use WordPress AI connectors natively (issue #2493)
+- **Native WordPress AI embeddings:** `AIPS_WP_AI_Client_Provider::generate_embedding()` now calls `wp_ai_client_embedding()` (WordPress 7.2+) on the first allowed, configured connector that supports the configured embeddings model, with the same failover and connector cooldown rules as text. Before, it probed the prompt builder (which has no embeddings method) with an empty prompt and always fell back to AI Engine, so embeddings kept going to OpenAI after text moved to Gemini.
+- AI Engine is now only a fallback when no connector supports the model natively (for example `text-embedding-3-small` with only the Google connector). A connector that supports the model and then fails throws its error instead of silently switching to AI Engine.
+- `AIPS_Embeddings_Service` passes `aips_embeddings_dimensions` to the provider and includes it in the raw-vector cache key, so a size change cannot return old-size vectors. AI Engine ignores the dimensions parameter.
+- New filter `aips_wp_ai_client_embedding_builder` for supplying a prebuilt embedding builder.
+
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
 - **Generation-Time AI Link Injection:**
   - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.

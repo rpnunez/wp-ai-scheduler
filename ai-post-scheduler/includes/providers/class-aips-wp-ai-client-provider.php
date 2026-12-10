@@ -1121,26 +1121,235 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 
     /**
      * {@inheritDoc}
+     *
+     * Uses WordPress's native embeddings API (wp_ai_client_embedding(), WordPress 7.2+)
+     * on the first configured connector that supports the requested model. Meow
+     * Apps AI Engine is used only when no connector can serve the model natively
+     * (for example the native API is missing, or the model is an OpenAI model and
+     * only the Google connector is configured), which keeps existing installs working.
+     *
+     * Embedding vectors are only comparable within one model, so the model is
+     * always explicit: params['model'] (AIPS_Embeddings_Service fills it from
+     * aips_embeddings_model).
      */
     public function generate_embedding(string $text, array $params): array {
-        // 1. Check if the active connector or builder exposes a native embeddings method
-        if ($this->is_available()) {
-            $builder = $this->create_prompt_builder($text);
-            if (is_object($builder) && is_callable(array($builder, 'generate_embedding'))) {
-                $result = $builder->generate_embedding();
-                if (is_array($result) && !empty($result)) {
-                    return $result;
-                }
-            }
+        $model      = isset($params['model']) ? trim((string) $params['model']) : '';
+        $dimensions = isset($params['dimensions']) ? (int) $params['dimensions'] : 0;
+
+        $native = $model !== '' ? $this->generate_native_embedding($text, $model, $dimensions) : null;
+        if ($native !== null) {
+            return $native;
         }
 
-        // 2. If Meow AI Engine is available on the site, fallback gracefully
         $meow = new AIPS_Meow_AI_Provider();
         if ($meow->is_available() && $meow->supports_embeddings()) {
             return $meow->generate_embedding($text, $params);
         }
 
-        throw new Exception('embeddings_not_supported: ' . __('The active WordPress AI Client connector does not support vector embeddings, and Meow Apps AI Engine is not available.', 'ai-post-scheduler'));
+        throw new Exception('embeddings_not_supported: ' . __('No WordPress AI connector supports the configured embeddings model, and Meow Apps AI Engine is not available.', 'ai-post-scheduler'));
+    }
+
+    /**
+     * Generate an embedding through wp_ai_client_embedding() on a supporting connector.
+     *
+     * Connectors that do not support the model are skipped without counting as
+     * failures. Once a connector supports the model, its errors are real provider
+     * errors: they follow the same failover rules as text and are thrown, never
+     * silently routed to AI Engine.
+     *
+     * @param string $text       Text to embed.
+     * @param string $model      Embeddings model ID.
+     * @param int    $dimensions Requested vector size, or 0 for the model default.
+     * @return array|null Embedding vector, or null when no connector supports the model natively.
+     * @throws Exception When a supporting connector fails.
+     */
+    private function generate_native_embedding(string $text, string $model, int $dimensions): ?array {
+        $connector_ids = $this->get_embedding_connector_ids();
+
+        if (empty($connector_ids)) {
+            return null;
+        }
+
+        $failover_enabled = (bool) AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_failover');
+        $last_exception   = null;
+        $supported_ids    = array();
+
+        foreach ($connector_ids as $connector_id) {
+            $builder = $this->build_embedding_request($text, $connector_id, $model, $dimensions);
+            if ($builder !== null) {
+                $supported_ids[$connector_id] = $builder;
+            }
+        }
+
+        if (empty($supported_ids)) {
+            return null;
+        }
+
+        $remaining = count($supported_ids);
+
+        foreach ($supported_ids as $connector_id => $builder) {
+            $remaining--;
+
+            try {
+                $result = $builder->generate_embedding();
+
+                if (is_wp_error($result)) {
+                    $this->throw_from_wp_error($result);
+                }
+
+                $vector = $this->embedding_to_array($result);
+                if (empty($vector)) {
+                    throw new Exception('empty_response: ' . __('The WordPress AI connector returned an empty embedding.', 'ai-post-scheduler'));
+                }
+
+                $this->record_connector_success($connector_id);
+                return $vector;
+            } catch (Throwable $e) {
+                $last_exception   = $e instanceof Exception ? $e : new Exception($e->getMessage(), 0, $e);
+                $error_code       = $this->extract_error_code($e->getMessage());
+                $should_fail_over = $this->should_fail_over($error_code, $e->getMessage());
+
+                if ($should_fail_over) {
+                    $this->record_connector_failure($connector_id, $error_code);
+                }
+
+                if (!$failover_enabled || $remaining < 1 || !$should_fail_over) {
+                    break;
+                }
+            }
+        }
+
+        throw $last_exception;
+    }
+
+    /**
+     * Allowed, configured, healthy connectors to try for embeddings, in priority order.
+     *
+     * Unlike text routing, every allowed connector is considered even when failover
+     * is off: a connector that cannot serve the embeddings model is not a failure.
+     *
+     * @return string[]
+     */
+    private function get_embedding_connector_ids(): array {
+        if (!function_exists('wp_ai_client_embedding') && !has_filter('aips_wp_ai_client_embedding_builder')) {
+            return array();
+        }
+
+        $connectors = $this->apply_connector_selection($this->get_active_ai_connectors());
+        $ids        = array();
+
+        foreach ($connectors as $connector_id => $connector) {
+            $connector_id = (string) $connector_id;
+            if (is_array($connector) && $this->is_connector_configured($connector) && !$this->is_connector_cooling_down($connector_id)) {
+                $ids[] = $connector_id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Build an embeddings request for one connector, or null when it cannot serve it.
+     *
+     * Support checks can query the connector's model catalog, so results are
+     * memoized per request.
+     *
+     * @param string $text         Text to embed.
+     * @param string $connector_id Connector (provider) ID.
+     * @param string $model        Embeddings model ID.
+     * @param int    $dimensions   Requested vector size, or 0 for the model default.
+     * @return object|null Configured builder, or null when unsupported.
+     */
+    private function build_embedding_request(string $text, string $connector_id, string $model, int $dimensions) {
+        static $supported = array();
+
+        $support_key = $connector_id . '|' . $model . '|' . $dimensions;
+        if (isset($supported[$support_key]) && false === $supported[$support_key]) {
+            return null;
+        }
+
+        try {
+            $builder = $this->create_embedding_builder($text);
+            if (!is_object($builder) || is_wp_error($builder)) {
+                return null;
+            }
+
+            $builder = $this->chain($builder, 'using_provider_model', $connector_id, $model);
+            if ($dimensions > 0) {
+                $builder = $this->chain($builder, 'using_dimensions', $dimensions);
+            }
+
+            if (!isset($supported[$support_key])) {
+                $supported[$support_key] = !is_callable(array($builder, 'is_supported')) || (bool) $builder->is_supported();
+            }
+
+            return $supported[$support_key] ? $builder : null;
+        } catch (Throwable $e) {
+            // Unknown model for this provider, or a configuration error: not a provider failure.
+            $supported[$support_key] = false;
+            return null;
+        }
+    }
+
+    /**
+     * Create a WordPress AI Client embedding builder for one input text.
+     *
+     * Embeddings get their own builder from wp_ai_client_embedding(); the prompt
+     * builder has no embeddings method.
+     *
+     * @param string $text Text to embed.
+     * @return object|WP_Error|null Embedding builder, client error, or null when unavailable.
+     */
+    private function create_embedding_builder(string $text) {
+        /**
+         * Filters an optional prebuilt WordPress AI embedding builder.
+         *
+         * Returning null delegates builder creation to wp_ai_client_embedding().
+         *
+         * @param object|WP_Error|null       $builder  Replacement builder.
+         * @param string                     $text     Text to embed.
+         * @param AIPS_WP_AI_Client_Provider $provider Current provider adapter.
+         */
+        $builder = apply_filters('aips_wp_ai_client_embedding_builder', null, $text, $this);
+
+        if ($builder !== null) {
+            return $builder;
+        }
+
+        if (!function_exists('wp_ai_client_embedding')) {
+            return null;
+        }
+
+        $minimum_timeout = max(0.0, (float) apply_filters('aips_wp_ai_client_request_timeout', self::REQUEST_TIMEOUT_SECONDS));
+        $timeout_filter  = static function($default_timeout) use ($minimum_timeout) {
+            return max((float) $default_timeout, $minimum_timeout);
+        };
+
+        add_filter('wp_ai_client_default_request_timeout', $timeout_filter, PHP_INT_MAX);
+
+        try {
+            return wp_ai_client_embedding($text);
+        } finally {
+            remove_filter('wp_ai_client_default_request_timeout', $timeout_filter, PHP_INT_MAX);
+        }
+    }
+
+    /**
+     * Convert an AI Client embedding result into a list of floats.
+     *
+     * @param mixed $embedding Embedding DTO, or an array of floats.
+     * @return float[]
+     */
+    private function embedding_to_array($embedding): array {
+        if (is_object($embedding) && method_exists($embedding, 'getValues')) {
+            $embedding = $embedding->getValues();
+        }
+
+        if (!is_array($embedding)) {
+            return array();
+        }
+
+        return array_map('floatval', array_values($embedding));
     }
 
     /**
@@ -1156,8 +1365,9 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * {@inheritDoc}
      */
     public function supports_embeddings(): bool {
-        $builder = $this->create_prompt_builder();
-        if (is_object($builder) && is_callable(array($builder, 'generate_embedding'))) {
+        // Local check only: whether a connector can serve the configured model is
+        // decided per request, with AI Engine as the fallback.
+        if (!empty($this->get_embedding_connector_ids())) {
             return true;
         }
 

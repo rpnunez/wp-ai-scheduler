@@ -209,11 +209,22 @@ class AIPS_Embeddings_Service {
 			$options['model'] = $default_model;
 		}
 
-		$model = !empty($options['model']) ? (string) $options['model'] : $this->get_active_model();
+		// Native WordPress AI embeddings honor the stored vector size so new vectors
+		// match existing ones (AI Engine ignores this parameter).
+		if (!isset($options['dimensions'])) {
+			$default_dimensions = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
+			if ($default_dimensions > 0) {
+				$options['dimensions'] = $default_dimensions;
+			}
+		}
 
-		// Check persistent vector cache (transients / object cache)
+		$model      = !empty($options['model']) ? (string) $options['model'] : $this->get_active_model();
+		$dimensions = isset($options['dimensions']) ? (int) $options['dimensions'] : 0;
+
+		// Check persistent vector cache (transients / object cache). The key includes
+		// the dimensions so a size change cannot return vectors of the old size.
 		$persistent_cache_enabled = (bool) $this->config->get_option('aips_embeddings_persistent_cache_enabled', true);
-		$transient_key            = 'aips_raw_emb_' . md5($text . '_' . $model);
+		$transient_key            = 'aips_raw_emb_' . md5($text . '_' . $model . '_' . $dimensions);
 
 		if ($persistent_cache_enabled) {
 			$cached_transient = get_transient($transient_key);
