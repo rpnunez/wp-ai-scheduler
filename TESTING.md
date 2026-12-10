@@ -2,6 +2,10 @@
 
 This repository maintains a single PHPUnit suite: the full WordPress test-library suite (`ai-post-scheduler/tests/`, about 209 test files).
 
+Codex Cloud uses the same `make test-session` protocol with its prepared managed
+Docker profile. See [the Codex environment guide](docs/CODEX_ENVIRONMENT.md) for
+installation, startup, and cloud-specific readiness checks.
+
 The recommended way to run it is **inside the running dev stack**: PHPUnit executes in the `web` container against a separate `wp_tests` database on the `db` container. No host PHP, Composer, or `svn` is needed, and your development data is never touched.
 
 ## Agent test protocol (mandatory for AI agents and humans alike)
