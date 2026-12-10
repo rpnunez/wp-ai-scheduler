@@ -364,6 +364,11 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		}
 		$this->assertNotContains( $other_post, $ids );
 		$this->assertSame( 3, $repo->count_posts_by_offer_id( $offer_id ) );
+
+		foreach ( $result as $row ) {
+			$this->assertNotEmpty( $row['edit_link'], 'Each associated post must carry an edit link for the admin modal.' );
+			$this->assertNotEmpty( $row['view_link'], 'Each associated post must carry a view link for the admin modal.' );
+		}
 	}
 
 	public function test_get_posts_by_offer_id_paginated_pages_bounded_results() {
