@@ -173,6 +173,10 @@ class AIPS_Content_Indexer_Controller {
 			$queue_status = array('is_running' => false, 'pending_count' => 0);
 		}
 
+		$model_state        = $this->get_model_mismatch_state();
+		$stored_models      = $model_state['stored_models'];
+		$active_model       = $model_state['active_model'];
+		$model_mismatch     = $model_state['mismatch'];
 		$dimension_mismatch = (!empty($stored_dims) && (count($stored_dims) > 1 || !in_array($active_dims, $stored_dims, true)));
 
 		$settings = array(
@@ -214,16 +218,25 @@ class AIPS_Content_Indexer_Controller {
 			'queue_status'                   => $queue_status,
 		);
 
-		// Format Dimension Mismatch Message
-		$dim_mismatch_message = '';
+		// Format Dimension / Model Mismatch Message
+		$mismatch_messages = array();
 		if ($dimension_mismatch) {
-			$dim_mismatch_message = sprintf(
+			$mismatch_messages[] = sprintf(
 				/* translators: 1: stored dimensions, 2: active dimensions */
 				esc_html__('Stored vector embeddings use %1$s dimensions, but your active environment is configured for %2$s dimensions. Cosine similarity comparisons cannot cross mismatched dimensions.', 'ai-post-scheduler'),
 				'<strong>' . esc_html(implode(', ', (array) $stored_dims)) . '</strong>',
 				'<strong>' . esc_html((string) $active_dims) . '</strong>'
 			);
 		}
+		if ($model_mismatch) {
+			$mismatch_messages[] = sprintf(
+				/* translators: 1: stored model IDs, 2: active model ID */
+				esc_html__('Stored vector embeddings were made with %1$s, but the active embeddings model is %2$s. Vectors from different models cannot be compared, so similarity, duplicate checks, and internal links are unreliable until you re-index.', 'ai-post-scheduler'),
+				'<strong>' . esc_html(implode(', ', $stored_models)) . '</strong>',
+				'<strong>' . esc_html($active_model) . '</strong>'
+			);
+		}
+		$dim_mismatch_message = implode(' ', $mismatch_messages);
 
 		// Format Rate Limit Message
 		$rate_limits_info   = isset($status['rate_limits']) ? $status['rate_limits'] : array();
@@ -249,10 +262,13 @@ class AIPS_Content_Indexer_Controller {
 		$banners = array(
 			'embeddings_disabled' => empty($settings['embeddings_enabled']),
 			'dimension_mismatch'  => array(
-				'active'      => $dimension_mismatch,
-				'stored_dims' => $stored_dims,
-				'active_dims' => $active_dims,
-				'message'     => $dim_mismatch_message,
+				'active'         => $dimension_mismatch || $model_mismatch,
+				'stored_dims'    => $stored_dims,
+				'active_dims'    => $active_dims,
+				'model_mismatch' => $model_mismatch,
+				'stored_models'  => $stored_models,
+				'active_model'   => $active_model,
+				'message'        => $dim_mismatch_message,
 			),
 			'rate_limit'          => array(
 				'active'         => $is_rate_limited,
@@ -272,6 +288,30 @@ class AIPS_Content_Indexer_Controller {
 			'dimension_mismatch',
 			'settings',
 			'banners'
+		);
+	}
+
+	/**
+	 * Compare the models in stored vectors with the active embeddings model.
+	 *
+	 * @return array{stored_models:string[],active_model:string,mismatch:bool}
+	 */
+	private function get_model_mismatch_state() {
+		try {
+			$stored_models = array_values(array_filter(array_map('strval', (array) $this->embeddings_repo->get_stored_models())));
+		} catch (\Throwable $e) {
+			$stored_models = array();
+		}
+
+		$active_model = trim((string) $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small'));
+		if ($active_model === '') {
+			$active_model = 'text-embedding-3-small';
+		}
+
+		return array(
+			'stored_models' => $stored_models,
+			'active_model'  => $active_model,
+			'mismatch'      => !empty($stored_models) && (count($stored_models) > 1 || !in_array($active_model, $stored_models, true)),
 		);
 	}
 
@@ -476,8 +516,12 @@ class AIPS_Content_Indexer_Controller {
 		$active_dims = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
 
 		$dimension_mismatch = (!empty($stored_dims) && (count($stored_dims) > 1 || !in_array($active_dims, $stored_dims, true)));
+		$model_state        = $this->get_model_mismatch_state();
 
 		AIPS_Ajax_Response::success(array(
+			'stored_models'      => $model_state['stored_models'],
+			'active_model'       => $model_state['active_model'],
+			'model_mismatch'     => $model_state['mismatch'],
 			'embeddings_enabled' => (bool) $this->config->get_option('aips_embeddings_enabled', true),
 			'status'             => $status,
 			'stats'              => $stats,
