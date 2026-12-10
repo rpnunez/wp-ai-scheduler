@@ -356,6 +356,26 @@ class Test_AIPS_Notification_Senders extends WP_UnitTestCase {
 		$this->assertSame('circuit_breaker_opened', $this->last_dispatch()['options']['dedupe_key']);
 	}
 
+	public function test_circuit_breaker_opened_for_embeddings_says_text_is_unaffected() {
+		$this->senders->circuit_breaker_opened(array(
+			'capability' => 'embedding',
+			'failures'   => 1,
+			'dedupe_key' => 'circuit_breaker_opened_embedding',
+		));
+		$dispatch = $this->last_dispatch();
+		$this->assertSame('circuit_breaker_opened', $dispatch['type']);
+		$this->assertStringContainsString('Embeddings', $dispatch['options']['title']);
+		$this->assertStringContainsString('Text and JSON generation are not affected', $dispatch['options']['message']);
+		$this->assertSame('circuit_breaker_opened_embedding', $dispatch['options']['dedupe_key']);
+	}
+
+	public function test_circuit_breaker_opened_for_text_does_not_claim_embeddings_are_blocked() {
+		$this->senders->circuit_breaker_opened(array('failures' => 3, 'threshold' => 3));
+		$message = $this->last_dispatch()['options']['message'];
+		$this->assertStringContainsString('Text, JSON, and image requests are temporarily blocked', $message);
+		$this->assertStringNotContainsString('All AI requests', $message);
+	}
+
 	public function test_circuit_breaker_opened_uses_vars_builder() {
 		$this->senders->circuit_breaker_opened(array('failures' => 2));
 		$this->assertCount(1, $this->vars_built);

@@ -170,8 +170,10 @@
 			var req = $.post(
 				ajaxurl,
 				{
-					action: 'aips_reset_circuit_breaker',
-					nonce:  l10n.nonce || ''
+					action:     'aips_reset_circuit_breaker',
+					nonce:      l10n.nonce || '',
+					// Empty resets every breaker; 'text' or 'embedding' resets just that one.
+					capability: $btn.data('capability') || ''
 				},
 				function(response) {
 					if (response && response.success) {

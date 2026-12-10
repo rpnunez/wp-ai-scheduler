@@ -50,7 +50,7 @@ $operational_info = array_diff_key($system_info, array_flip($exclude_sections));
 									<?php endif; ?>
 									<?php if (!empty($check['cb_open'])) : ?>
 										<br>
-										<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-reset-circuit-breaker">
+										<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-reset-circuit-breaker" data-capability="<?php echo esc_attr(isset($check['cb_capability']) ? $check['cb_capability'] : ''); ?>">
 											<span class="dashicons dashicons-controls-repeat"></span>
 											<?php esc_html_e('Reset Circuit', 'ai-post-scheduler'); ?>
 										</button>
