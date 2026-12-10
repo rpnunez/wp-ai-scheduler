@@ -40,6 +40,30 @@
   - Redesigned toolbar with unified Auto-Refresh button group, compact line limits (100–2,000 entries), native segmented Formatted/Raw switch, live keyword search, clipboard copying, and direct full file download streaming.
   - Added log management actions with confirmation dialogs supporting both emptying (truncating to 0 bytes) and deleting log files from disk.
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
+- **Redesigned notification emails (`AIPS_Email_Theme`, `AIPS_Email_View`, `AIPS_Email_View_Factory`, `AIPS_Email_Renderer`):** every notification email is now composed as a structured view and rendered through a shared layout with reusable partials, implementing the `Email/Emails.dc.html` design.
+  - `AIPS_Email_Theme` holds every colour, tone, font, size, and radius as one filterable token map (`aips_email_theme`); no partial hardcodes a hex value.
+  - `AIPS_Email_View` is an immutable value object describing the regions an email contains. It normalises its own input: a metadata cell with no value is dropped so the grid re-flows, only the first action can be primary, and a stat tile value of `0` is preserved. Every field is plain text — post content arrives as typed preview blocks, so generated content cannot inject markup into an email.
+  - `AIPS_Email_View_Factory` replaces `build_details_html()`'s raw payload dump with curated, ordered metadata per notification family, and derives what the design shows but the payloads did not carry: word count and reading time, primary category, site-local event time, status pill tone, and a truncated content preview.
+  - `AIPS_Email_Renderer` composes `templates/email/layout.php` with twelve partials (status banner, brand bar, eyebrow/headline, callout, metadata cells, stat tiles, item rows, featured image, content preview, actions, status pill, footer) and produces a plain-text alternative part, now attached via `phpmailer_init`.
+  - New filters: `aips_email_theme`, `aips_email_view`, `aips_email_html`, `aips_email_uses_design_system` (documented in `docs/HOOKS.md`).
+  - The designed layout applies only to the plugin's own unmodified templates. A notification type registered through `aips_notification_templates`, or a built-in type whose template another plugin replaces, keeps rendering its own `{{token}}` body so a custom message is never discarded.
+- **Send Test Email (Settings → Notifications):** a notification-type picker and button (`aips_send_test_notification_email`) that mails a representative sample of any notification type to the requesting administrator, so the layouts can be checked in a real mail client without waiting for a live event. Sample data comes from `AIPS_Email_Preview` and runs through the live factory and renderer, using a real recent post when one exists.
+- `AIPS_Notifications_Repository::get_recent_for_window()` returns recent notification rows (title, url, timestamp) rather than only per-type counts, so digest and summary emails can list what actually happened. `build_rollup_payload()` now includes those items.
+- `AIPS_Settings_Form_Renderer::render_action()` accepts a `before_html` control option, for actions that need an input of their own beside the button.
+
+### Fixed
+- **Notification email matrix-review fixes (7 findings):**
+  - *Dark mode made banner headlines invisible.* The `prefers-color-scheme` block forced text colours globally while the status banner kept a hard-coded light tint, leaving the headline of every per-post email at **1.01:1 contrast**. Tinted regions (`aips-tinted`) now take the dark surface and supply their own foreground; measured 11.26:1 after the fix. Toned stat tiles had the same defect at 2.0–2.5:1.
+  - *A second template override silently discarded custom bodies.* `uses_design_system()` compared `spl_object_id()`, and PHP reuses object ids after garbage collection, so a later replacement of an already-overridden slug could be mistaken for the built-in — reviving the bug the gate exists to prevent. The registry now latches its built-in slugs and clears one on any third-party `register()`.
+  - *Word count broke outside Latin scripts.* `str_word_count()` returned 0 for Cyrillic and CJK (dropping the Length cell) and split accented words, inflating German counts ~70%. Counts Unicode letter/number runs now, and the label is properly pluralized.
+  - *The test-send misrepresented legacy-path emails.* Settings → Notifications bypassed the design-system gate, so types that really send a custom `{{token}}` body previewed as the designed layout. It now mirrors the live gate and reports why there is nothing to preview.
+  - *The test-send skipped the multipart path.* It called `wp_mail()` directly, so the `phpmailer_init` plain-text alternative — the riskiest part of the delivery path — was the one thing the verification tool never exercised. It now goes through `AIPS_Notifications::send_rendered_email()`, the same path live sends use.
+  - Removed an unreachable `class_exists()` guard in `build_email_view()`.
+
+### Changed
+- Notification emails are table-based with fully inline styles. The previous layout styled itself from a `<style>` block, which Gmail strips, so `.button`, `.alert-box`, and `.post-item` had been rendering unstyled there. The `<style>` block now carries only progressive enhancement (mobile stacking, dark mode).
+- `post_generated` emails send a truncated preview (excerpt, roughly three blocks, and a link to the editor) instead of the entire post body.
+- Email subjects are unchanged: they still render from the notification template, so existing inbox rules keep matching.
 
 ### Fixed
 - **Background process polish (issue #2439, H-11/H-12/H-15):**
