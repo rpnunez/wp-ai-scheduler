@@ -88,4 +88,30 @@ class Test_AIPS_Bench_Report extends WP_UnitTestCase {
 			$store->release($second);
 		}
 	}
+
+	public function test_html_report_is_self_contained_and_contains_scorecard_data() {
+		$scenario = AIPS_Bench_Scenario::from_array(array(
+			'name' => 'offline-html',
+			'runner' => 'ci',
+			'workload' => array('templates' => 1, 'schedules' => 1, 'posts_per_schedule' => 1),
+			'limits' => array('max_posts' => 1, 'max_total_seconds' => 60),
+		));
+		$store = new AIPS_Bench_Run_Store();
+		$run_id = $store->create($scenario);
+		try {
+			$store->mutate($run_id, static function ($state) {
+				$state['summary'] = array('verdict' => 'inconclusive', 'correctness' => array('reason' => 'insufficient samples'));
+				return $state;
+			});
+			$html = (new AIPS_Bench_Report())->render($run_id, 'html');
+			$this->assertStringStartsWith('<!doctype html>', $html);
+			$this->assertStringContainsString(esc_html($run_id), $html);
+			$this->assertStringContainsString('insufficient samples', $html);
+			$this->assertStringNotContainsString('<script', strtolower($html));
+			$this->assertStringNotContainsString('http://', strtolower($html));
+			$this->assertStringNotContainsString('https://', strtolower($html));
+		} finally {
+			$store->release($run_id);
+		}
+	}
 }
