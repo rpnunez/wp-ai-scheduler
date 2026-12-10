@@ -141,7 +141,7 @@ class AIPS_Affiliate_Links_Controller {
 			'id'      => $id,
 			'message' => __( 'Affiliate link mapping created.', 'ai-post-scheduler' ),
 		);
-		$sync = $this->cloak->sync_offer( $id, $data['cloak_slug'], $data['affiliate_url'] );
+		$sync = $this->cloak->sync_offer( $id, $data['cloak_slug'] ?? '', $data['affiliate_url'] );
 		if ( is_wp_error( $sync ) ) {
 			$response['warning'] = $sync->get_error_message();
 		}
@@ -177,7 +177,9 @@ class AIPS_Affiliate_Links_Controller {
 		}
 
 		$response = array( 'message' => __( 'Affiliate link mapping updated.', 'ai-post-scheduler' ) );
-		$sync     = $this->cloak->sync_offer( $id, $data['cloak_slug'], $data['affiliate_url'] );
+		// The request may omit cloak_slug (preserved), so sync from the saved offer.
+		$offer = $this->repo->get_by_id( $id );
+		$sync  = $this->cloak->sync_offer( $id, $offer->cloak_slug ?? '', $data['affiliate_url'] );
 		if ( is_wp_error( $sync ) ) {
 			$response['warning'] = $sync->get_error_message();
 		}
@@ -504,7 +506,7 @@ class AIPS_Affiliate_Links_Controller {
 		if ( ! $offer_id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid offer ID.', 'ai-post-scheduler' ) ) );
 		}
-		AIPS_Ajax_Response::success( array( 'posts' => $this->repository->get_posts_by_offer_id( $offer_id ) ) );
+		AIPS_Ajax_Response::success( array( 'posts' => $this->repo->get_posts_by_offer_id( $offer_id ) ) );
 	}
 
 	/**
@@ -512,7 +514,7 @@ class AIPS_Affiliate_Links_Controller {
 	 */
 	public function ajax_orphans_scan() {
 		$this->verify_request();
-		AIPS_Ajax_Response::success( array( 'orphans' => $this->repository->find_orphaned_injected_posts() ) );
+		AIPS_Ajax_Response::success( array( 'orphans' => $this->repo->find_orphaned_injected_posts() ) );
 	}
 
 	/**
@@ -526,12 +528,12 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Valid distinct source and target offer IDs are required.', 'ai-post-scheduler' ) ) );
 		}
 
-		$target_offer = $this->repository->get_by_id( $target_id );
+		$target_offer = $this->repo->get_by_id( $target_id );
 		if ( ! $target_offer ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Target offer not found.', 'ai-post-scheduler' ) ) );
 		}
 
-		$posts   = $this->repository->get_posts_by_offer_id( $source_id );
+		$posts   = $this->repo->get_posts_by_offer_id( $source_id );
 		$updated = 0;
 		foreach ( $posts as $p ) {
 			$ids = get_post_meta( $p['ID'], '_aips_affiliate_injected', true );
@@ -562,7 +564,7 @@ class AIPS_Affiliate_Links_Controller {
 		}
 		$category_ids = is_array( $raw_categories ) ? array_map( 'absint', $raw_categories ) : array();
 
-		return array(
+		$data = array(
 			'tag'                => isset( $_POST['tag'] )                ? sanitize_text_field( wp_unslash( $_POST['tag'] ) )                : '',
 			'label'              => isset( $_POST['label'] )              ? sanitize_text_field( wp_unslash( $_POST['label'] ) )              : '',
 			'affiliate_url'      => isset( $_POST['affiliate_url'] )      ? esc_url_raw( wp_unslash( $_POST['affiliate_url'] ) )              : '',
@@ -577,10 +579,24 @@ class AIPS_Affiliate_Links_Controller {
 			'category_ids'       => $category_ids,
 			'prompt_guidance'    => isset( $_POST['prompt_guidance'] )    ? sanitize_textarea_field( wp_unslash( $_POST['prompt_guidance'] ) ): '',
 			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? filter_var( wp_unslash( $_POST['is_global_fallback'] ), FILTER_VALIDATE_BOOLEAN ) : false,
-			'promo_code'         => isset( $_POST['promo_code'] )         ? sanitize_text_field( wp_unslash( $_POST['promo_code'] ) )         : '',
-			'preferred_anchors'  => isset( $_POST['preferred_anchors'] )  ? sanitize_text_field( wp_unslash( $_POST['preferred_anchors'] ) )  : '',
-			'injection_mode'     => isset( $_POST['injection_mode'] )     ? sanitize_key( wp_unslash( $_POST['injection_mode'] ) )            : 'hybrid',
-			'cloak_slug'         => isset( $_POST['cloak_slug'] )         ? sanitize_title( wp_unslash( $_POST['cloak_slug'] ) )              : '',
 		);
+
+		// Only pass these through when submitted, so a form that does not know
+		// about them cannot blank saved values on update.
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $field ) {
+			if ( ! isset( $_POST[ $field ] ) ) {
+				continue;
+			}
+			$value = wp_unslash( $_POST[ $field ] );
+			if ( 'cloak_slug' === $field ) {
+				$data[ $field ] = sanitize_title( $value );
+			} elseif ( 'injection_mode' === $field ) {
+				$data[ $field ] = sanitize_key( $value );
+			} else {
+				$data[ $field ] = sanitize_text_field( $value );
+			}
+		}
+
+		return $data;
 	}
 }
