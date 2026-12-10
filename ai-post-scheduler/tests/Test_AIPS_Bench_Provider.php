@@ -54,4 +54,29 @@ class Test_AIPS_Bench_Provider extends WP_UnitTestCase {
 		$provider->set_identity('item-after-outage');
 		$this->assertStringStartsWith('AIPS Bench ', $provider->generate_text('', array('request_type' => 'title')));
 	}
+
+	public function test_failure_probabilities_are_statistically_bounded_and_replayable() {
+		$provider = new AIPS_Bench_Provider($this->scenario(array('failures' => array(
+			'transient_probability' => 0.05,
+			'permanent_probability' => 0.01,
+		))), static function ($ms) {});
+		$permanent = 0;
+		$transient = 0;
+		for ($i = 0; $i < 10000; $i++) {
+			$decision = $provider->decision('sample-' . $i, 'content', 1);
+			if ('invalid_request_error' === $decision['error']) {
+				$permanent++;
+			} elseif ('server_error' === $decision['error']) {
+				$transient++;
+			}
+		}
+		$this->assertGreaterThan(50, $permanent);
+		$this->assertLessThan(150, $permanent);
+		$this->assertGreaterThan(350, $transient);
+		$this->assertLessThan(650, $transient);
+		$this->assertSame(
+			$provider->decision('sample-42', 'content', 1),
+			$provider->decision('sample-42', 'content', 1)
+		);
+	}
 }
