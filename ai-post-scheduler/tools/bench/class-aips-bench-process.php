@@ -65,6 +65,7 @@ class AIPS_Bench_Process {
 		while ($this->is_running()) {
 			if (microtime(true) >= $deadline) {
 				proc_terminate($this->handle);
+				$this->reap_after_termination();
 				throw new RuntimeException('Owned child timed out; termination requested.');
 			}
 			usleep(10000);
@@ -82,6 +83,28 @@ class AIPS_Bench_Process {
 		}
 		$this->handle = null;
 		return array('exit_code' => $this->exit_code, 'stdout' => $this->stdout, 'stderr' => $this->stderr);
+	}
+
+	/** Reap a timed-out child so a failed run cannot retain a zombie or stale handle. */
+	private function reap_after_termination(): void {
+		$deadline = microtime(true) + 5;
+		while (is_resource($this->handle) && $this->is_running() && microtime(true) < $deadline) {
+			usleep(10000);
+		}
+		$this->drain();
+		foreach ($this->pipes as $pipe) {
+			if (is_resource($pipe)) {
+				fclose($pipe);
+			}
+		}
+		$this->pipes = array();
+		if (is_resource($this->handle)) {
+			$closed_code = proc_close($this->handle);
+			if (null === $this->exit_code && $closed_code >= 0) {
+				$this->exit_code = $closed_code;
+			}
+		}
+		$this->handle = null;
 	}
 
 	public function terminate(): void {

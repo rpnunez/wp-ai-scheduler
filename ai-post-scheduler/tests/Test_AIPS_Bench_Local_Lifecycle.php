@@ -30,4 +30,17 @@ class Test_AIPS_Bench_Local_Lifecycle extends WP_UnitTestCase {
 		$this->assertIsInt($result['exit_code']);
 		$this->assertFalse($process->is_running());
 	}
+
+	public function test_timeout_reaps_child_and_allows_a_new_owned_process() {
+		$process = new AIPS_Bench_Process();
+		$process->start(array(PHP_BINARY, '-r', 'while (true) { usleep(10000); }'));
+		$this->expectException(RuntimeException::class);
+		try {
+			$process->finish(0);
+		} finally {
+			$this->assertFalse($process->is_running());
+			$process->start(array(PHP_BINARY, '-r', 'fwrite(STDOUT, "reused");'));
+			$this->assertSame('reused', $process->finish()['stdout']);
+		}
+	}
 }
