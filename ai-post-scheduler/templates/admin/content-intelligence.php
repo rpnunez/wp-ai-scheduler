@@ -77,7 +77,13 @@ if (!defined('ABSPATH')) {
 			<div>
 				<h4 class="aips-banner-title">
 					<span class="dashicons dashicons-warning aips-banner-icon" aria-hidden="true"></span>
-					<?php esc_html_e('Vector Dimension Mismatch Detected', 'ai-post-scheduler'); ?>
+					<?php
+					if (!empty($banners['dimension_mismatch']['model_mismatch'])) {
+						esc_html_e('Embeddings Model Changed: Re-index Needed', 'ai-post-scheduler');
+					} else {
+						esc_html_e('Vector Dimension Mismatch Detected', 'ai-post-scheduler');
+					}
+					?>
 				</h4>
 				<p class="aips-banner-desc">
 					<?php echo wp_kses_post($banners['dimension_mismatch']['message']); ?>

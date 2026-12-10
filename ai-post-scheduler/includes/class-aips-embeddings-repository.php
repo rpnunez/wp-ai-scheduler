@@ -1199,6 +1199,23 @@ class AIPS_Embeddings_Repository {
 	}
 
 	/**
+	 * Get the distinct embedding models present in the stored vectors.
+	 *
+	 * @return string[] Model IDs.
+	 */
+	public function get_stored_models() {
+		if (!$this->table_exists()) {
+			return array();
+		}
+
+		$results = $this->wpdb->get_col(
+			"SELECT DISTINCT model FROM {$this->table} WHERE model != '' ORDER BY model ASC"
+		);
+
+		return array_map('strval', (array) $results);
+	}
+
+	/**
 	 * Check if author topics table exists in the database.
 	 *
 	 * @return bool

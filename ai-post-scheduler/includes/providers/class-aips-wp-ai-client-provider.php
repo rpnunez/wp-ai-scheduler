@@ -1230,7 +1230,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      *
      * @return string[]
      */
-    private function get_embedding_connector_ids(): array {
+    public function get_embedding_connector_ids(): array {
         if (!function_exists('wp_ai_client_embedding') && !has_filter('aips_wp_ai_client_embedding_builder')) {
             return array();
         }
