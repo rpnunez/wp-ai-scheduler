@@ -26,6 +26,19 @@ class Test_AIPS_Bench_Fixtures extends WP_UnitTestCase {
 		$this->create_run();
 	}
 
+	public function test_expired_quiescent_lease_is_reclaimed_by_owner_token() {
+		$expired = $this->create_run();
+		$store = new AIPS_Bench_Run_Store();
+		$store->mutate($expired, static function ($state) {
+			$state['expires_at'] = 0;
+			$state['workers'] = array();
+			return $state;
+		});
+		$replacement = $this->create_run();
+		$this->assertNotSame($expired, $replacement);
+		$this->assertSame($replacement, $store->active_id());
+	}
+
 	public function test_seed_and_idempotent_cleanup_preserve_foreign_data() {
 		$sentinel = self::factory()->post->create();
 		$id = $this->create_run();

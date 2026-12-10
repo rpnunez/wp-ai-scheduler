@@ -24,7 +24,10 @@ class AIPS_Bench_Run_Store {
 		$now = AIPS_DateTime::now()->timestamp();
 		$lease = array('run_id' => $id, 'blog_id' => get_current_blog_id(), 'created_at' => $now);
 		if (!$this->repository->insert(self::LEASE, $lease)) {
-			throw new RuntimeException('Another Bench run owns this site. Inspect/clean it before starting another run.');
+			$existing = $this->repository->read(self::LEASE);
+			if (!$this->reclaim_expired_lease($existing, $now) || !$this->repository->insert(self::LEASE, $lease)) {
+				throw new RuntimeException('Another Bench run owns this site. Inspect/clean it before starting another run.');
+			}
 		}
 		$state = array(
 			'run_id' => $id, 'phase' => 'created', 'revision' => 0, 'created_at' => $now,
@@ -38,6 +41,18 @@ class AIPS_Bench_Run_Store {
 			throw new RuntimeException('Could not persist Bench run.');
 		}
 		return $id;
+	}
+
+	/** Reclaim only a definitely expired, quiescent lease owned by its recorded run. */
+	private function reclaim_expired_lease($lease, int $now): bool {
+		if (!is_array($lease) || empty($lease['run_id']) || !preg_match('/^[a-f0-9-]{36}$/D', (string) $lease['run_id'])) {
+			return false;
+		}
+		$state = $this->repository->read($this->key((string) $lease['run_id']));
+		if (!is_array($state) || (int) ($state['expires_at'] ?? 0) > $now || !empty($state['workers'])) {
+			return false;
+		}
+		return $this->repository->compare_swap(self::LEASE, $lease, null);
 	}
 
 	public function read(string $run_id): array {
