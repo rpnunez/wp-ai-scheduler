@@ -10,20 +10,6 @@
  * @subpackage Tests
  */
 
-if (!class_exists('Meow_MWAI_Query_Embed')) {
-	// Minimal AI Engine query stub so the Meow embeddings fallback can run.
-	class Meow_MWAI_Query_Embed {
-		public $text;
-		public $model;
-		public function __construct($text) {
-			$this->text = $text;
-		}
-		public function set_model($model) {
-			$this->model = $model;
-		}
-	}
-}
-
 /**
  * Meow core stub that records embedding queries.
  */
@@ -149,6 +135,11 @@ class Test_AIPS_WP_AI_Client_Embeddings extends WP_UnitTestCase {
 
 	private function enable_meow() {
 		global $mwai, $mwai_core;
+		if (!class_exists('Meow_MWAI_Query_Embed', false)) {
+			// Minimal AI Engine query stub, declared at runtime so Composer's dev
+			// classmap never maps the real AI Engine class name to this test file.
+			eval('class Meow_MWAI_Query_Embed { public $text; public $model; public function __construct($text) { $this->text = $text; } public function set_model($model) { $this->model = $model; } }');
+		}
 		$mwai      = new stdClass();
 		$mwai_core = new AIPS_Test_Embeddings_Meow_Core();
 		return $mwai_core;
