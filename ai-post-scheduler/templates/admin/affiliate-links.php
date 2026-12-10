@@ -10,7 +10,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$aips_all_categories = get_categories( array( 'hide_empty' => false ) );
+$aips_all_categories       = get_categories( array( 'hide_empty' => false ) );
+$aips_disclosure_enabled   = (bool) AIPS_Config::get_instance()->get_option( 'aips_affiliate_disclosure_enabled' );
+$aips_disclosure_position  = AIPS_Config::get_instance()->get_option( 'aips_affiliate_disclosure_position' );
+$aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affiliate_disclosure_text' );
 ?>
 
 <!-- Sub Navigation View Switcher -->
@@ -237,6 +240,67 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 
 			<hr class="aips-divider">
 
+			<!-- Monetization v2: promo code, preferred anchors, injection mode, cloak -->
+			<h3 class="aips-heading-sm aips-mb-md"><?php esc_html_e( 'Monetization & Attribution', 'ai-post-scheduler' ); ?></h3>
+
+			<div class="aips-form-group">
+				<label class="aips-form-label" for="aips-afl-promo-code"><?php esc_html_e( 'Promo Code', 'ai-post-scheduler' ); ?></label>
+				<input type="text" id="aips-afl-promo-code" class="aips-form-input" placeholder="<?php esc_attr_e( 'e.g. RN3005', 'ai-post-scheduler' ); ?>">
+				<p class="aips-form-help"><?php esc_html_e( 'Optional. The AI may mention this code next to the offer; it is not appended to the destination URL automatically.', 'ai-post-scheduler' ); ?></p>
+			</div>
+
+			<div class="aips-form-group">
+				<label class="aips-form-label" for="aips-afl-preferred-anchors"><?php esc_html_e( 'Preferred Anchor Phrases', 'ai-post-scheduler' ); ?></label>
+				<input type="text" id="aips-afl-preferred-anchors" class="aips-form-input" placeholder="<?php esc_attr_e( 'e.g. grab the deal, get started today', 'ai-post-scheduler' ); ?>">
+				<p class="aips-form-help"><?php esc_html_e( 'Comma-separated 2-5 word phrases the AI should prefer for the link anchor text, instead of generic phrasing.', 'ai-post-scheduler' ); ?></p>
+			</div>
+
+			<div class="aips-form-group">
+				<label class="aips-form-label" for="aips-afl-injection-mode"><?php esc_html_e( 'Injection Mode', 'ai-post-scheduler' ); ?></label>
+				<select id="aips-afl-injection-mode" class="aips-form-select">
+					<option value="hybrid"><?php esc_html_e( 'Hybrid — AI in-text injection with a deterministic CTA fallback', 'ai-post-scheduler' ); ?></option>
+					<option value="ai_only"><?php esc_html_e( 'AI Only — no fallback block if the AI omits the link', 'ai-post-scheduler' ); ?></option>
+					<option value="fallback_only"><?php esc_html_e( 'Fallback Only — deterministic CTA block, no AI in-text injection', 'ai-post-scheduler' ); ?></option>
+				</select>
+				<p class="aips-form-help"><?php esc_html_e( 'Governs how this offer is placed during generation. Separate from the legacy "Use AI in-content injection" toggle below, which only controls whether the prompt builder attempts in-text injection at all.', 'ai-post-scheduler' ); ?></p>
+			</div>
+
+			<div class="aips-form-group">
+				<label class="aips-form-label" for="aips-afl-cloak-slug"><?php esc_html_e( 'Cloak Slug', 'ai-post-scheduler' ); ?></label>
+				<div class="aips-input-row">
+					<input type="text" id="aips-afl-cloak-slug" class="aips-form-input" placeholder="<?php esc_attr_e( 'e.g. namecheap-vps', 'ai-post-scheduler' ); ?>" data-cloak-base="<?php echo esc_attr( home_url( AIPS_Cloak_Redirect_Service::PATH_PREFIX ) ); ?>">
+					<button type="button" id="aips-afl-cloak-copy-btn" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( 'Copy', 'ai-post-scheduler' ); ?></button>
+				</div>
+				<p class="aips-form-help">
+					<?php esc_html_e( 'Internal redirect the AI and CTA block use instead of the raw affiliate URL, so destination changes do not require rewriting old posts. Leave blank to generate one from the tag when saving.', 'ai-post-scheduler' ); ?>
+					<br>
+					<code id="aips-afl-cloak-preview"></code>
+				</p>
+			</div>
+
+			<div class="aips-form-group">
+				<label class="aips-form-label"><?php esc_html_e( 'FTC Disclosure (site-wide setting)', 'ai-post-scheduler' ); ?></label>
+				<?php if ( $aips_disclosure_enabled ) : ?>
+					<div class="aips-notice aips-notice-info aips-ftc-disclosure-preview"><?php echo wp_kses_post( $aips_disclosure_text ); ?></div>
+					<p class="aips-form-help">
+						<?php
+						printf(
+							/* translators: %s: disclosure placement, e.g. "Top of Post" */
+							esc_html__( 'Shown at: %s. This banner applies site-wide to every post with an affiliate link, not per-offer.', 'ai-post-scheduler' ),
+							'bottom' === $aips_disclosure_position ? esc_html__( 'Bottom of Post', 'ai-post-scheduler' ) : esc_html__( 'Top of Post', 'ai-post-scheduler' )
+						);
+						?>
+					</p>
+				<?php else : ?>
+					<p class="aips-form-help">
+						<?php esc_html_e( 'The automated FTC disclosure banner is currently disabled site-wide.', 'ai-post-scheduler' ); ?>
+						<a href="<?php echo esc_url( admin_url( 'admin.php?page=aips-settings&tab=settings-monetization' ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Enable it in Settings', 'ai-post-scheduler' ); ?></a>
+					</p>
+				<?php endif; ?>
+			</div>
+
+			<hr class="aips-divider">
+
 			<!-- CTA Configuration -->
 			<h3 class="aips-heading-sm aips-mb-md"><?php esc_html_e( 'CTA Block Configuration (Optional Fallback / Append)', 'ai-post-scheduler' ); ?></h3>
 
@@ -279,6 +343,11 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 					<?php esc_html_e( 'Use AI in-content injection', 'ai-post-scheduler' ); ?>
 				</label>
 				<p class="aips-form-help"><?php esc_html_e( 'Instruct the AI prompt builder to embed natural in-text hyperlinks during generation.', 'ai-post-scheduler' ); ?></p>
+			</div>
+
+			<div class="aips-form-group">
+				<button type="button" id="aips-afl-cta-preview-btn" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( 'Preview CTA', 'ai-post-scheduler' ); ?></button>
+				<div id="aips-afl-cta-preview" class="aips-cta-preview aips-is-hidden"></div>
 			</div>
 		</div>
 		<div class="aips-modal-footer">
@@ -479,9 +548,61 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 		$('#aips-afl-cta-match-text').val(isEdit ? item.cta_match_text : '');
 		$('#aips-afl-max-insertions').val(isEdit ? item.cta_max_insertions : 1);
 		$('#aips-afl-ai-injection').prop('checked', !isEdit || item.use_ai_injection == 1);
+
+		$('#aips-afl-promo-code').val(isEdit ? (item.promo_code || '') : '');
+		$('#aips-afl-preferred-anchors').val(isEdit ? (item.preferred_anchors || '') : '');
+		$('#aips-afl-injection-mode').val(isEdit && item.injection_mode ? item.injection_mode : 'hybrid');
+		$('#aips-afl-cloak-slug').val(isEdit ? (item.cloak_slug || '') : '');
+		updateCloakPreview();
+		$('#aips-afl-cta-preview').addClass('aips-is-hidden').empty();
+
 		$('#aips-afl-modal').removeClass('aips-is-hidden').show();
 		$('#aips-afl-tag').focus();
 	}
+
+	function updateCloakPreview() {
+		var slugField = $('#aips-afl-cloak-slug');
+		var slug = (slugField.val() || '').trim();
+		var preview = $('#aips-afl-cloak-preview');
+		if (!slug) { preview.text(''); return; }
+		preview.text(slugField.data('cloak-base') + slug);
+	}
+
+	$(document).on('input', '#aips-afl-cloak-slug', updateCloakPreview);
+
+	$(document).on('click', '#aips-afl-cloak-copy-btn', function() {
+		var slug = ($('#aips-afl-cloak-slug').val() || '').trim();
+		if (!slug) { return; }
+		var url = $('#aips-afl-cloak-slug').data('cloak-base') + slug;
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(url);
+		} else {
+			var tmp = $('<input>').val(url).appendTo('body').select();
+			document.execCommand('copy');
+			tmp.remove();
+		}
+		if (window.AIPS && AIPS.Utilities && AIPS.Utilities.showToast) {
+			AIPS.Utilities.showToast('<?php echo esc_js( __( 'Cloak URL copied.', 'ai-post-scheduler' ) ); ?>', 'success');
+		}
+	});
+
+	$(document).on('click', '#aips-afl-cta-preview-btn', function() {
+		var panel = $('#aips-afl-cta-preview');
+		if (!panel.hasClass('aips-is-hidden')) { panel.addClass('aips-is-hidden'); return; }
+
+		var html = $('#aips-afl-cta-html').val() || '';
+		var slug = ($('#aips-afl-cloak-slug').val() || '').trim();
+		var destination = slug ? ($('#aips-afl-cloak-slug').data('cloak-base') + slug) : ($('#aips-afl-url').val() || '#');
+		html = html.split('{{affiliate_url}}').join(destination);
+
+		if (!html.trim()) {
+			panel.text('<?php echo esc_js( __( 'No CTA HTML configured.', 'ai-post-scheduler' ) ); ?>');
+		} else {
+			// Admin-authored CTA HTML, same trust boundary as the textarea it came from.
+			panel.html(html);
+		}
+		panel.removeClass('aips-is-hidden');
+	});
 
 	function closeModal() {
 		$('#aips-afl-modal').addClass('aips-is-hidden');
@@ -529,6 +650,11 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 			if (res.success) {
 				closeModal();
 				loadList();
+				if (res.data && res.data.warning) {
+					// Cloak redirect could not be provisioned/updated (e.g. the slug
+					// is already used by another redirect); the offer itself saved.
+					alert(res.data.warning);
+				}
 			} else {
 				alert(res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Save failed.', 'ai-post-scheduler' ) ); ?>');
 			}
@@ -555,10 +681,18 @@ $aips_all_categories = get_categories( array( 'hide_empty' => false ) );
 			cta_match_text:     $('#aips-afl-cta-match-text').val(),
 			cta_max_insertions: $('#aips-afl-max-insertions').val(),
 			use_ai_injection:   $('#aips-afl-ai-injection').is(':checked') ? 1 : 0,
+			promo_code:         $('#aips-afl-promo-code').val(),
+			preferred_anchors:  $('#aips-afl-preferred-anchors').val(),
+			injection_mode:     $('#aips-afl-injection-mode').val(),
+			cloak_slug:         $('#aips-afl-cloak-slug').val(),
 		};
 
 		if (!data.tag) { alert('<?php echo esc_js( __( 'Tag is required.', 'ai-post-scheduler' ) ); ?>'); return; }
 		if (!data.affiliate_url) { alert('<?php echo esc_js( __( 'Affiliate URL is required.', 'ai-post-scheduler' ) ); ?>'); return; }
+
+		if (!data.cloak_slug) {
+			data.cloak_slug = data.tag.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 180);
+		}
 
 		if (id) {
 			data.id = id;
