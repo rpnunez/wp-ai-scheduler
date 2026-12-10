@@ -1229,3 +1229,10 @@ function aips_deactivate_callback() {
 }
 
 register_deactivation_hook(__FILE__, 'aips_deactivate_callback');
+
+// The development load harness is loaded explicitly only for WP-CLI. Web/cron
+// mock activation uses an owned, opt-in MU loader on an isolated local site.
+if (defined('WP_CLI') && WP_CLI) {
+    require_once __DIR__ . '/tools/bench/bootstrap.php';
+    AIPS_Bench_Command::register();
+}

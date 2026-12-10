@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "name": "heavy-components",
+  "runner": "ci",
+  "workload": {"templates": 2, "schedules": 4, "posts_per_schedule": 5, "post_profile": "heavy", "article_words": 3000},
+  "ai": {"latency": {"distribution": "weighted", "slow_probability": 0.2}, "failures": {"transient_probability": 0.1, "permanent_probability": 0.02}},
+  "limits": {"max_posts": 20, "max_total_seconds": 3600, "max_provider_attempts": 5000}
+}

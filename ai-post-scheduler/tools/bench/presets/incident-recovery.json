@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "name": "incident-recovery",
+  "runner": "ci",
+  "workload": {"templates": 2, "schedules": 4, "posts_per_schedule": 5},
+  "ai": {"incidents": [{"start_seconds": 30, "duration_seconds": 300, "error": "server_error"}]},
+  "limits": {"max_posts": 20, "max_total_seconds": 1800, "max_provider_attempts": 5000}
+}

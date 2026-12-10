@@ -157,7 +157,7 @@ class Test_AIPS_AI_Request_Options_Builder extends WP_UnitTestCase {
 		$this->assertSame(96, $title['max_tokens']);
 		$this->assertSame(0.0, $title['temperature']);
 		$this->assertTrue($title['post_generation']);
-		$this->assertArrayNotHasKey('request_type', $title);
+		$this->assertSame('title', $title['request_type']);
 
 		$metadata = $builder->prepare_options(array('request_type' => 'post_metadata', 'max_tokens' => 1200));
 		$this->assertSame(96, $metadata['max_tokens']);

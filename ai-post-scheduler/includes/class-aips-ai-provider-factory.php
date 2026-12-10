@@ -43,6 +43,16 @@ class AIPS_AI_Provider_Factory {
      * @return AIPS_AI_Provider_Interface
      */
     public static function create(?string $id = null): AIPS_AI_Provider_Interface {
+        // Development/test overrides must be installed before service construction.
+        // Reject invalid overrides rather than silently making a billable real call.
+        $override = apply_filters('aips_ai_provider_override', null, $id);
+        if (null !== $override) {
+            if (!$override instanceof AIPS_AI_Provider_Interface) {
+                throw new UnexpectedValueException('AI provider override must implement AIPS_AI_Provider_Interface.');
+            }
+            return $override;
+        }
+
         // 1. Explicit id.
         if ($id !== null && $id !== '') {
             $provider = self::instantiate($id);

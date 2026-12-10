@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "local-20-post",
+  "runner": "local",
+  "workload": {"templates": 2, "schedules": 4, "posts_per_schedule": 5},
+  "execution": {"mode": "web_cron", "cron_tick_seconds": 2},
+  "ai": {"failures": {"transient_probability": 0, "permanent_probability": 0}},
+  "traffic": {"requests_per_second": 0},
+  "measurement": {"warmup_seconds": 0, "baseline_seconds": 0, "cooldown_seconds": 0, "sample_seconds": 1},
+  "limits": {"arrival_seconds": 30, "drain_seconds": 900, "max_posts": 20, "max_total_seconds": 1200, "max_provider_attempts": 300}
+}
