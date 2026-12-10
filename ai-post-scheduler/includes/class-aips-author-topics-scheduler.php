@@ -389,8 +389,24 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 			$this->logger->log("Failed to generate topics for author {$author->id}: " . $result->get_error_message(), 'error');
 			
 			$this->record_topic_generation_history($author, $result, $creation_method);
-			
-			// Still update the schedule to avoid getting stuck
+
+			// Quota, rate limit, open breaker or missing connector: the provider
+			// is unavailable, not this author. Keep the due slot so the next
+			// hourly tick retries it; on success, update_author_schedule() catches
+			// up to the next future slot with the phase preserved.
+			if (AIPS_AI_Error_Classifier::is_systemic_generation_error($result)) {
+				$this->logger->log(
+					sprintf(
+						'Keeping topic slot for author %d after a system-wide error (%s); it will be retried on the next run.',
+						(int) $author->id,
+						AIPS_AI_Error_Classifier::get_generation_error_cause($result)
+					),
+					'warning'
+				);
+				return false;
+			}
+
+			// Author-specific failure: advance so a bad prompt can't retry forever.
 			$this->update_author_schedule($author);
 			return false;
 		}
