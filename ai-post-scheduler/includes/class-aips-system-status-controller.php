@@ -100,8 +100,14 @@ class AIPS_System_Status_Controller {
 	public function ajax_reset_circuit_breaker() {
 		$this->verify_request('aips_reset_circuit_breaker');
 
+		// Optional: reset only one capability's breaker ('text' or 'embedding'). Empty resets all.
+		$capability = isset($_POST['capability']) ? sanitize_key(wp_unslash($_POST['capability'])) : '';
+		if (!in_array($capability, AIPS_Resilience_Service::get_capabilities(), true)) {
+			$capability = null;
+		}
+
 		if ($this->resilience_service && method_exists($this->resilience_service, 'reset_circuit_breaker')) {
-			$this->resilience_service->reset_circuit_breaker();
+			$this->resilience_service->reset_circuit_breaker($capability);
 		}
 
 		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')

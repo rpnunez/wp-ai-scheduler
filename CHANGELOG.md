@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed - Embedding failures no longer block text generation (issue #2493)
+- **Separate circuit breaker for embeddings:** `AIPS_Resilience_Service` now keeps one breaker per capability (`text` for text/JSON/images, `embedding` for embeddings). An OpenAI 429 or `insufficient_quota` on an embedding call opens only the embeddings breaker, so text generation on another provider (for example Gemini) keeps running. The text breaker keeps the old `aips_circuit_breaker_state` transient, so existing state carries over.
+- `is_blocking()`, `check_circuit_breaker()`, `record_success()`, `record_failure()`, `get_circuit_breaker_status()` take an optional capability (default `text`). `reset_circuit_breaker()` with no argument resets every breaker. New `get_all_circuit_breaker_statuses()`.
+- `aips_circuit_breaker_opened` / `aips_circuit_breaker_closed` payloads include `capability`; embedding events use their own dedupe keys. Closing the embeddings breaker no longer schedules a missed-run catch-up.
+- System Status shows a row per breaker with its own Reset button. Breaker notifications say which requests are blocked.
+- Embedding errors are now parsed by the provider that served the call instead of the text provider.
+
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
 - **Generation-Time AI Link Injection:**
   - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.
