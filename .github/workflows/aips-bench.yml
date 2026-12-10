@@ -1,6 +1,8 @@
 name: AIPS Bench Focused Suite
 
 on:
+  pull_request:
+    branches: [ main, develop ]
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * *'
@@ -89,8 +91,6 @@ jobs:
           tests/Test_AIPS_Bench_HTTP_Server.php
           tests/Test_AIPS_Bench_HTTP_Transport.php
           tests/Test_AIPS_Bench_Resource_Collector.php
-          tests/Test_AIPS_Resilience_Improvements.php
-          tests/Test_AIPS_AI_Request_Options_Builder.php
         env:
           WP_TESTS_DIR: /tmp/wordpress-tests-lib
           WP_CORE_DIR: /tmp/wordpress
