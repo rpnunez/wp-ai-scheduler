@@ -171,7 +171,7 @@ class AIPS_Featured_Image_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$title = isset($options['current_title']) ? (string) $options['current_title'] : '';
-		if ($title === '') {
+		if (!array_key_exists('current_title', $options)) {
 			$title = (string) get_the_title($post_id);
 		}
 

@@ -151,11 +151,14 @@ class AIPS_Generator {
         } else {
             $selection = array();
         }
+        // Identify the operation even when the caller supplies an explicit token cap.
+        $options['request_type'] = $options['request_type'] ?? $log_type;
+
         // Snapshot the caller's options for history records. The request options are
         // mutated below to carry the conversation transcript, which holds the whole
         // article and must never be serialized into a history row.
         $loggable_options = $options;
-        unset($loggable_options['_aips_on_submission']);
+        unset($loggable_options['_aips_on_submission'], $loggable_options['api_key'], $loggable_options['apiKey']);
 
         // Log AI request before making the call
         if ($this->current_history) {
@@ -169,12 +172,6 @@ class AIPS_Generator {
                 null,
                 array('component' => $log_type)
             );
-        }
-
-        // Forward the request type so AIPS_AI_Service can calculate max_tokens correctly.
-        // Only set it when the caller has not already provided an explicit token override.
-        if (!isset($options['max_tokens'])) {
-            $options['request_type'] = $log_type;
         }
 
         // Replay the run's transcript so the model can refer back to text it has
@@ -479,7 +476,11 @@ class AIPS_Generator {
         // Max tokens of 200 is sufficient for JSON responses with typical variable values.
         // This is bookkeeping rather than post content, so it reads the transcript
         // but does not append to it — the title turn should follow the article directly.
-        $options = array('max_tokens' => 200, 'conversation_turn' => false);
+        $options = array(
+            'request_type'      => 'post_ai_variables',
+            'max_tokens'        => 200,
+            'conversation_turn' => false,
+        );
         $result = $this->generate_content($resolve_prompt, $options, $log_type);
 
         if (is_wp_error($result)) {
@@ -940,6 +941,7 @@ class AIPS_Generator {
         }
 
         $options = array(
+            'request_type' => 'post_metadata',
             'json_schema'  => $schema,
             'max_tokens'   => 1200,
             'conversation' => $this->conversation,
@@ -1277,7 +1279,7 @@ class AIPS_Generator {
         if ($template_or_context instanceof AIPS_Generation_Context) {
             $result = $this->generate_post_from_context($template_or_context);
 
-            if (is_wp_error($result) && $template_or_context->get_creation_method() !== 'scheduled') {
+            if (is_wp_error($result) && !in_array($template_or_context->get_creation_method(), array('scheduled', 'catchup'), true)) {
                 $this->emit_generation_failure_notification($template_or_context, $result);
             }
 
@@ -1938,6 +1940,32 @@ class AIPS_Generator {
 		}
 
 		$content = $this->normalize_generated_content_for_wordpress($content);
+		$content = $this->strip_leading_title_block_from_content($content);
+
+		if ($content !== '' && null === $content_error) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$content_validation = $validator->validate_content($content, array(
+				'min_words'     => (int) apply_filters('aips_generator_content_min_words', 1),
+				'require_block' => (bool) apply_filters('aips_generator_content_require_block', false),
+			));
+			if (!$content_validation['valid']) {
+				$content_error = new WP_Error(
+					'invalid_content',
+					sprintf(
+						/* translators: %s: validation failure reason */
+						__('Generated post content failed quality validation (%s).', 'ai-post-scheduler'),
+						$content_validation['reason']
+					)
+				);
+				if ($this->current_history) {
+					$this->current_history->record_error($content_error->get_error_message(), array(
+						'component' => 'content',
+						'reason'    => $content_validation['reason'],
+					));
+				}
+				$content = '';
+			}
+		}
 
 		if ($content === '') {
 			// Keep the provider's reason (rate limit, timeout, quota...) on the run, so
@@ -2105,7 +2133,9 @@ class AIPS_Generator {
 
 		if ($metadata !== null) {
 			// The metadata turn already answered; do not spend another AI call if it left the slug blank.
-			$slug         = isset($metadata['slug']) ? sanitize_title((string) $metadata['slug']) : '';
+			$raw_slug     = isset($metadata['slug']) ? (string) $metadata['slug'] : '';
+			$validator    = new AIPS_Generation_Component_Validator();
+			$slug         = ($raw_slug !== '' && !$validator->has_unresolved_placeholders($raw_slug)) ? sanitize_title($raw_slug) : '';
 			$slug_success = ($slug !== '');
 		} else {
 			$slug = $this->generate_slug_from_context($context, $content, $title, array(), $slug_success);
@@ -2194,8 +2224,9 @@ class AIPS_Generator {
 		}
 
 		$options = array(
-			'json_schema' => $schema,
-			'max_tokens'  => 400,
+			'request_type' => 'post_image_prompt_recovery',
+			'json_schema'  => $schema,
+			'max_tokens'   => 400,
 		);
 		if ($conversation !== null) {
 			$options['conversation'] = $conversation;
@@ -2288,6 +2319,11 @@ class AIPS_Generator {
 
 		$generation_success = true;
 		$slug = trim($result);
+		if ((new AIPS_Generation_Component_Validator())->has_unresolved_placeholders($slug)) {
+			$generation_success = false;
+			return '';
+		}
+
 		$slug = preg_replace('/^["\']|["\']$/', '', $slug);
 
 		return sanitize_title($slug);
@@ -2319,10 +2355,14 @@ class AIPS_Generator {
 			);
 		}
 
+		$validator        = new AIPS_Generation_Component_Validator();
+		$title_validation = is_wp_error($title)
+			? array('valid' => false, 'reason' => 'wp_error')
+			: $validator->validate_title((string) $title, array('min_length' => 1));
+
 		$has_unresolved_placeholders = !is_wp_error($title)
 			&& is_string($title)
-			&& strpos($title, '{{') !== false
-			&& strpos($title, '}}') !== false;
+			&& $validator->has_unresolved_placeholders($title);
 
 		if ($has_unresolved_placeholders) {
 			$warning_context = array(
@@ -2338,7 +2378,7 @@ class AIPS_Generator {
 			}
 		}
 
-		$title_success = !is_wp_error($title) && !$has_unresolved_placeholders;
+		$title_success = $title_validation['valid'];
 
 		if (!$title_success) {
 			$base_title = __('AIPS Generated Post', 'ai-post-scheduler');
@@ -2360,8 +2400,9 @@ class AIPS_Generator {
 		}
 
 		return array(
-			'title'   => $title,
-			'success' => $title_success,
+			'title'          => $title,
+			'success'        => $title_success,
+			'is_placeholder' => !$title_success,
 		);
 	}
 
@@ -2378,17 +2419,7 @@ class AIPS_Generator {
 		if ($metadata !== null) {
 			$excerpt         = self::truncate_excerpt(isset($metadata['excerpt']) ? $metadata['excerpt'] : '');
 			$excerpt_success = ($excerpt !== '');
-			if ($excerpt_success) {
-				if ($this->current_history) {
-					$this->current_history->record(
-						'ai_response',
-						'Post excerpt generated successfully',
-						null,
-						$excerpt,
-						array('component' => 'excerpt')
-					);
-				}
-			} else {
+			if (!$excerpt_success) {
 				$this->logger->log('Metadata turn returned empty excerpt; falling back to separate excerpt generation.', 'warning');
 				if ($this->current_history) {
 					$this->current_history->record(
@@ -2404,6 +2435,32 @@ class AIPS_Generator {
 		} else {
 			$excerpt_success = false;
 			$excerpt         = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+		}
+
+		if ($excerpt_success) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$excerpt_validation = $validator->validate_excerpt((string) $excerpt, array(
+				'title'      => (string) $title,
+				'min_length' => 1,
+			));
+			$excerpt_success = $excerpt_validation['valid'];
+
+			if ($excerpt_success && $metadata !== null && $this->current_history) {
+				$this->current_history->record(
+					'ai_response',
+					'Post excerpt generated successfully',
+					null,
+					$excerpt,
+					array('component' => 'excerpt')
+				);
+			} elseif (!$excerpt_success) {
+				$warning_message = sprintf('Generated excerpt failed validation (%s); clearing invalid excerpt.', $excerpt_validation['reason']);
+				$this->logger->log($warning_message, 'warning', array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				if ($this->current_history) {
+					$this->current_history->record('warning', $warning_message, null, null, array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				}
+				$excerpt = '';
+			}
 		}
 
 		return array(

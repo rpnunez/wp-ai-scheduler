@@ -31,6 +31,8 @@ if ('engine' === $active_settings_tab || 'settings-engine' === $active_settings_
 	$active_settings_tab = 'settings-api-keys';
 } elseif ('developers' === $active_settings_tab || 'dev' === $active_settings_tab || 'debug' === $active_settings_tab) {
 	$active_settings_tab = 'settings-developers';
+} elseif ('monetization' === $active_settings_tab || 'affiliate' === $active_settings_tab || 'settings-monetization' === $active_settings_tab) {
+	$active_settings_tab = 'settings-monetization';
 }
 
 $settings_rail_items = array();

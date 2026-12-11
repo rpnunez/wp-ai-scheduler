@@ -260,6 +260,7 @@
 			$('#aips-author-form').show();
 
 			// Reset source group fields.
+			$('#author_affiliate_link_override_id').val('');
 			$('#author_include_sources').prop('checked', false);
 			$('.aips-author-source-group-cb').prop('checked', false);
 			$('#author-source-groups-selector').hide();
@@ -411,6 +412,7 @@
 
 						// Restore affiliate links setting.
 						$('#author_affiliate_links_enabled').prop('checked', author.affiliate_links_enabled == 1);
+						$('#author_affiliate_link_override_id').val(author.affiliate_link_override_id || '');
 
 						// Restore source group settings.
 						var includeSources = author.include_sources == 1;
@@ -913,6 +915,18 @@
 						match: topic.duplicate_match
 					});
 				}
+				if (topic.attempts && parseInt(topic.attempts, 10) > 0) {
+					detailContentHtml += AIPS.Templates.render('aips-tmpl-topic-detail-item', {
+						label: aipsAuthorsL10n.failedAttempts || 'Failed Attempts',
+						value: String(topic.attempts)
+					});
+				}
+				if (topic.last_error) {
+					detailContentHtml += AIPS.Templates.render('aips-tmpl-topic-detail-item', {
+						label: aipsAuthorsL10n.lastError || 'Last Error',
+						value: String(topic.last_error)
+					});
+				}
 
 				let expandBtnHtml = '';
 				let detailSectionHtml = '';
@@ -956,6 +970,11 @@
 
 				if (status === 'approved') {
 					secondaryDateValue = topic.reviewed_at || '';
+				} else if (status === 'needs_attention') {
+					// Needs Attention tab: Approve, Reject, Delete
+					$dropdown.append('<option value="approve">' + (aipsAuthorsL10n.approve || 'Approve') + '</option>');
+					$dropdown.append('<option value="reject">' + (aipsAuthorsL10n.reject || 'Reject') + '</option>');
+					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
 				} else if (status === 'rejected') {
 					secondaryDateValue = topic.reviewed_at || '';
 				} else if (status === 'posts_generated') {
@@ -985,6 +1004,16 @@
 						editLabel: AIPS.Templates.escape(aipsAuthorsL10n.edit || 'Edit'),
 						moreActionsTitle: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions'),
 						moreActionsLabel: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions')
+					});
+				} else if (status === 'needs_attention') {
+					actionsHtml = AIPS.Templates.renderRaw('aips-tmpl-topic-actions-needs-attention', {
+						id: topic.id,
+						editLabel: AIPS.Templates.escape(aipsAuthorsL10n.edit || 'Edit'),
+						editTitle: AIPS.Templates.escape(aipsAuthorsL10n.edit || 'Edit'),
+						moreActionsTitle: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions'),
+						moreActionsLabel: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions'),
+						approveLabel: AIPS.Templates.escape(aipsAuthorsL10n.approve || 'Approve'),
+						rejectLabel: AIPS.Templates.escape(aipsAuthorsL10n.reject || 'Reject')
 					});
 				} else {
 					actionsHtml = AIPS.Templates.renderRaw('aips-tmpl-topic-actions-rejected', {
@@ -1191,19 +1220,22 @@
 		 * @param {number} [counts.approved]         - Number of approved topics without generated posts.
 		 * @param {number} [counts.rejected]         - Number of rejected topics.
 		 * @param {number} [counts.posts_generated]  - Number of approved topics that have produced a post.
+		 * @param {number} [counts.needs_attention]  - Number of topics needing attention after repeated errors.
 		 */
 		updateTopicCounts: function (counts) {
 			const pending        = counts.pending         || 0;
 			const approved       = counts.approved        || 0;
 			const rejected       = counts.rejected        || 0;
 			const postsGenerated = counts.posts_generated || 0;
-			const total          = pending + approved + rejected + postsGenerated;
+			const needsAttention = counts.needs_attention || 0;
+			const total          = pending + approved + rejected + postsGenerated + needsAttention;
 
 			// Tab count badges
 			$('#pending-count').text(pending);
 			$('#approved-count').text(approved);
 			$('#rejected-count').text(rejected);
 			$('#posts-generated-count').text(postsGenerated);
+			$('#needs-attention-count').text(needsAttention);
 
 			// Stats Cards
 			$('#stat-total-count').text(total);
@@ -1211,6 +1243,7 @@
 			$('#stat-approved-count').text(approved);
 			$('#stat-rejected-count').text(rejected);
 			$('#stat-generated-count').text(postsGenerated);
+			$('#stat-needs-attention-count').text(needsAttention);
 		},
 
 		/**
@@ -1308,6 +1341,11 @@
 				} else if (status === 'approved' || status === 'posts_generated') {
 					// Approved tab: Generate Now, Delete (no Approve)
 					$dropdown.append('<option value="generate_now">' + (aipsAuthorsL10n.generateNow || 'Generate Now') + '</option>');
+					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
+				} else if (status === 'needs_attention') {
+					// Needs Attention tab: Approve, Reject, Delete
+					$dropdown.append('<option value="approve">' + (aipsAuthorsL10n.approve || 'Approve') + '</option>');
+					$dropdown.append('<option value="reject">' + (aipsAuthorsL10n.reject || 'Reject') + '</option>');
 					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
 				} else if (status === 'rejected') {
 					// Rejected tab: Delete only (no Reject, no Generate Now)

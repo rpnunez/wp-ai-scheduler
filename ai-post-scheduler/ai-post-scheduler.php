@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.8.2
+ * Version: 3.8.6
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.8.2');
+    define('AIPS_VERSION', '3.8.6');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -353,6 +353,14 @@ final class AI_Post_Scheduler {
             return $container->make(AIPS_Logger::class);
         });
 
+        $container->singleton(AIPS_Post_Generation_Limiter::class, function( $container ) {
+            return new AIPS_Post_Generation_Limiter(
+                $container->make(AIPS_Config::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_Notifications_Repository_Interface::class)
+            );
+        });
+
         $container->singleton(AIPS_AI_Provider_Interface::class, function( $container ) {
             return AIPS_AI_Provider_Factory::create();
         });
@@ -560,6 +568,11 @@ final class AI_Post_Scheduler {
             return new AIPS_Background_Processes_Controller();
         });
 
+        // Jobs panel on Diagnostics → Background Processes (list, details, cancel, retry)
+        $container->singleton(AIPS_Background_Jobs_Controller::class, function( $container ) {
+            return new AIPS_Background_Jobs_Controller();
+        });
+
         // Register the link index (actual <a href> links in post content)
         $container->singleton(AIPS_Link_Index_Repository::class, function( $container ) {
             return new AIPS_Link_Index_Repository();
@@ -674,6 +687,29 @@ final class AI_Post_Scheduler {
         // Register AIPS_Post_Insights_Controller
         $container->singleton(AIPS_Post_Insights_Controller::class, function( $container ) {
             return new AIPS_Post_Insights_Controller();
+        });
+
+        // Register Affiliate Links Repositories & Services
+        $container->singleton(AIPS_Affiliate_Links_Repository::class, function( $container ) {
+            return new AIPS_Affiliate_Links_Repository();
+        });
+
+        $container->singleton(AIPS_Affiliate_Link_Suggestions_Repository::class, function( $container ) {
+            return new AIPS_Affiliate_Link_Suggestions_Repository();
+        });
+
+        $container->singleton(AIPS_Affiliate_Links_Service::class, function( $container ) {
+            return new AIPS_Affiliate_Links_Service(
+                $container->make(AIPS_Affiliate_Links_Repository::class),
+                $container->make(AIPS_Logger_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Affiliate_Link_Inserter_Service::class, function( $container ) {
+            return new AIPS_Affiliate_Link_Inserter_Service(
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class)
+            );
         });
 
         // Register repositories needed for post lifecycle operations
@@ -852,6 +888,9 @@ final class AI_Post_Scheduler {
         // pillar, cluster and settings changes (see AIPS_Silo_Service).
         AIPS_Container::get_instance()->make(AIPS_Silo_Service::class)->register_common_hooks();
 
+        // Enforce post generation ceilings in cron, AJAX, and admin contexts.
+        AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class)->init();
+
         // Generation-time linking: when an AIPS post goes live, link older
         // related posts to it in the background (see AIPS_Publish_Linking_Service).
         add_action('transition_post_status', function ($new_status, $old_status, $post) {
@@ -958,10 +997,15 @@ final class AI_Post_Scheduler {
         // Reconciler's save_post hook fires when cron creates or updates posts.
         new AIPS_Partial_Generation_State_Reconciler();
 
-        // Post-save affiliate link injection — fires after every generated post.
-        add_action('aips_post_generated', function($post_id) {
-            (new AIPS_Affiliate_Links_Service())->inject_for_post(absint($post_id));
-        }, 10, 1);
+        // Post-save affiliate link injection fallback only when generation-time
+        // handling did not already evaluate the context (and opt-in is not disabled).
+        add_action('aips_post_generated', function($post_id, $template_or_context = null, $history_id = 0, $context = null) {
+            if ($context instanceof AIPS_Generation_Context) {
+                return;
+            }
+            $service = AIPS_Container::get_instance()->makeIfExists(AIPS_Affiliate_Links_Service::class, AIPS_Affiliate_Links_Service::class);
+            $service->inject_for_post(absint($post_id));
+        }, 10, 4);
     }
 
     /**

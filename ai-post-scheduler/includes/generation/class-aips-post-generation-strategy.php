@@ -165,6 +165,11 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		return $this->last_error;
 	}
 
+	/** Preserve a pre-execution rejection for legacy generator callers. */
+	public function set_last_error(WP_Error $error): void {
+		$this->last_error = $error;
+	}
+
 	/**
 	 * Execute the full 6-stage post generation lifecycle.
 	 *
@@ -267,30 +272,70 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$hold_for_post_images = !$pre_image_incomplete && $context->has_content_images();
 		$initial_post_status  = ($pre_image_incomplete || $hold_for_post_images) ? 'draft' : $intended_post_status;
 
-		// Generation-time affiliate link injection (when enabled on the template/author).
-		if ($context->get_affiliate_links_enabled() && !empty($content)) {
-			$raw_tags = $context->get_post_tags();
-			if (!empty($raw_tags)) {
-				$tag_names = array_filter(array_map('trim', explode(',', $raw_tags)));
-				if (!empty($tag_names)) {
-					$content = (new AIPS_Affiliate_Links_Service())->inject_into_content($content, $tag_names);
+		// Generation-time affiliate link injection & hybrid fallback guardrail.
+		$applied_offer_ids = array();
+		if ($context instanceof AIPS_Generation_Context && $context->get_affiliate_links_enabled() && !empty($content)) {
+			$aff_service = new AIPS_Affiliate_Links_Service();
+			$offers      = $aff_service->resolve_offers_for_context($context);
+			if (!empty($offers)) {
+				$inserter           = new AIPS_Affiliate_Link_Inserter_Service();
+				$enforce_sponsored  = (bool) AIPS_Config::get_instance()->get_option('aips_affiliate_enforce_sponsored_rel', true);
+				$has_affiliate_link = false;
+
+				foreach ($offers as $offer) {
+					$url      = (string) $offer->affiliate_url;
+					$variants = array_unique(array($url, esc_url_raw($url), esc_url($url), htmlspecialchars($url, ENT_QUOTES, 'UTF-8')));
+					$found    = false;
+					foreach ($variants as $v) {
+						if ('' !== $v && strpos($content, $v) !== false) {
+							$found = true;
+							break;
+						}
+					}
+					if ($found) {
+						// AI model successfully embedded the link; normalize rel/target attributes.
+						if ($enforce_sponsored) {
+							$content = $inserter->normalize_affiliate_attributes($content, $url);
+						}
+						$has_affiliate_link  = true;
+						$applied_offer_ids[] = (int) $offer->id;
+					} else {
+						// Hybrid Fallback: AI model missed the link; inject CTA or in-content anchor.
+						$updated_content = $inserter->inject_into_content($content, array($offer));
+						if ($updated_content !== $content) {
+							$content             = $updated_content;
+							$has_affiliate_link  = true;
+							$applied_offer_ids[] = (int) $offer->id;
+						}
+					}
+				}
+
+				// Apply FTC disclosure notice if enabled.
+				if ($has_affiliate_link) {
+					$content = $inserter->apply_disclosure($content);
 				}
 			}
 		}
 
+		$placeholder_components = array();
+		if (empty($component_statuses['post_title'])) {
+			$placeholder_components[] = 'post_title';
+		}
+
 		// Stage 3: Persistence.
 		$post_creation_data = array(
-			'title'                 => $title,
-			'slug'                  => $slug,
-			'content'               => $content,
-			'excerpt'               => $excerpt,
-			'context'               => $context,
-			'post_status'           => $initial_post_status,
-			'focus_keyword'         => $context->get_topic() ? $context->get_topic() : $title,
-			'meta_description'      => $excerpt,
-			'seo_title'             => $title,
-			'generation_incomplete' => $generation_incomplete,
-			'component_statuses'    => $component_statuses,
+			'title'                  => $title,
+			'slug'                   => $slug,
+			'content'                => $content,
+			'excerpt'                => $excerpt,
+			'context'                => $context,
+			'post_status'            => $initial_post_status,
+			'focus_keyword'          => $context->get_topic() ? $context->get_topic() : $title,
+			'meta_description'       => $excerpt,
+			'seo_title'              => $title,
+			'generation_incomplete'  => $generation_incomplete,
+			'component_statuses'     => $component_statuses,
+			'placeholder_components' => $placeholder_components,
 		);
 
 		do_action('aips_post_generation_before_post_create', $post_creation_data);
@@ -323,6 +368,10 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 				microtime(true) - $generation_start,
 				(int) $history->get_id()
 			);
+		}
+
+		if (!empty($applied_offer_ids)) {
+			update_post_meta($post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values(array_unique($applied_offer_ids)));
 		}
 
 		// Stage 4 & 5: Custom Meta & Media components.

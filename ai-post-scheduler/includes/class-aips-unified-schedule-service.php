@@ -658,9 +658,9 @@ class AIPS_Unified_Schedule_Service {
 		}
 
 		if ('open' === $circuit_state) {
-			$state   = 'error';
-			$label   = __('Circuit breaker tripped', 'ai-post-scheduler');
-			$message = __('Runs are blocked after repeated failures. Reset the circuit to try again.', 'ai-post-scheduler');
+			$state     = 'error';
+			$label     = __('Circuit breaker tripped', 'ai-post-scheduler');
+			$message   = __('Runs are blocked after repeated failures. Reset the circuit to try again.', 'ai-post-scheduler');
 			$actions[] = 'reset_circuit';
 		} elseif ('half_open' === $circuit_state) {
 			$state   = 'warning';

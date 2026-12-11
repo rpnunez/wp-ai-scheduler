@@ -397,6 +397,23 @@ $site_ctx = AIPS_Site_Context::get();
                 </p>
             </div>
 
+            <?php
+            $aips_affiliate_repo = AIPS_Container::get_instance()->make( AIPS_Affiliate_Links_Repository::class );
+            $aips_affiliate_offers = $aips_affiliate_repo->get_all( false );
+            ?>
+            <div class="form-group" id="author_affiliate_link_override_row" style="margin-top: 10px;">
+                <label for="author_affiliate_link_override_id"><strong><?php esc_html_e('Pinned Affiliate Offer (Optional):', 'ai-post-scheduler'); ?></strong></label>
+                <select id="author_affiliate_link_override_id" name="affiliate_link_override_id" class="aips-form-select" style="max-width: 100%;">
+                    <option value=""><?php esc_html_e('— None (Auto-match via tags/keywords/categories) —', 'ai-post-scheduler'); ?></option>
+                    <?php foreach ($aips_affiliate_offers as $offer): ?>
+                        <option value="<?php echo esc_attr($offer->id); ?>">
+                            <?php echo esc_html((!empty($offer->label) ? $offer->label : $offer->tag) . ' (' . $offer->affiliate_url . ')'); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <p class="description"><?php esc_html_e('Pin a specific offer to always be prioritized for posts generated for this author persona.', 'ai-post-scheduler'); ?></p>
+            </div>
+
             <div class="form-group">
                 <label>
                     <input type="checkbox" id="author_generate_slug" name="generate_slug" value="1">
@@ -613,6 +630,16 @@ $site_ctx = AIPS_Site_Context::get();
 <script type="text/html" id="aips-tmpl-topic-actions-rejected">
 <div class="cell-actions">
     <button class="aips-btn aips-btn-sm aips-btn-ghost aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
+</div>
+</script>
+
+<script type="text/html" id="aips-tmpl-topic-actions-needs-attention">
+<div class="cell-actions">
+    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
+</div>
+<div class="cell-actions" style="margin-top: 6px;">
+    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-approve-topic" data-id="{{id}}">{{approveLabel}}</button>
+    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-reject-topic" data-id="{{id}}">{{rejectLabel}}</button>
 </div>
 </script>
 
