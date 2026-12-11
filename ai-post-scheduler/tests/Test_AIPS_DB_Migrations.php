@@ -1081,6 +1081,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$bulk_table = $wpdb->prefix . 'aips_bulk_batch_jobs';
 		$jobs_table = $wpdb->prefix . 'aips_jobs';
 		$job_id     = wp_generate_uuid4();
+		$paused_id  = wp_generate_uuid4();
 
 		$wpdb->query( "DELETE FROM `{$jobs_table}`" );
 		$wpdb->query( "DELETE FROM `{$bulk_table}`" );
@@ -1100,6 +1101,20 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 					'updated_at'   => time() - 60,
 				)
 			);
+			$wpdb->insert(
+				$bulk_table,
+				array(
+					'job_id'       => $paused_id,
+					'job_type'     => AIPS_Autolink_Run_Service::JOB_TYPE,
+					'items_json'   => wp_json_encode( array( 9, 10 ) ),
+					'options_json' => wp_json_encode( array( 'scope' => 'orphans' ) ),
+					'status'       => 'paused',
+					'total'        => 2,
+					'processed'    => 1,
+					'created_at'   => time() - 500,
+					'updated_at'   => time() - 50,
+				)
+			);
 
 			$this->assertTrue( $this->run_migration_step( 'migrate_to_3_8_0' ) );
 
@@ -1107,13 +1122,20 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			$this->assertNotNull( $row, 'The run keeps its job ID so its state option still points at it.' );
 			$this->assertSame( AIPS_Autolink_Run_Service::JOB_TYPE, $row->job_type );
 			$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $row->group_name );
-			$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $row->status );
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $row->status );
+			$this->assertSame( 3, (int) $row->max_retries );
 			$this->assertSame( 2, (int) $row->processed );
 			$this->assertSame( array( 'items' => array( 5, 6, 7, 8 ), 'scope' => 'low' ), json_decode( $row->payload_json, true ) );
-			$this->assertFalse(
+			$this->assertNotFalse(
 				wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ),
-				'Auto-link runs tick on their own hook, never aips_job_tick.'
+				'Active migrated auto-link runs must be scheduled onto aips_job_tick.'
 			);
+
+			$paused_row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$jobs_table}` WHERE job_id = %s", $paused_id ) );
+			$this->assertNotNull( $paused_row );
+			$this->assertSame( AIPS_Job_Record::STATUS_PAUSED, $paused_row->status );
+			$this->assertSame( 3, (int) $paused_row->max_retries );
+			$this->assertFalse( wp_next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $paused_id ) ) );
 		} finally {
 			$wpdb->query( "DELETE FROM `{$jobs_table}`" );
 			$wpdb->query( "DELETE FROM `{$bulk_table}`" );

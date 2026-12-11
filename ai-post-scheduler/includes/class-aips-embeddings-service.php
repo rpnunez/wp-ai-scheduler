@@ -289,8 +289,14 @@ class AIPS_Embeddings_Service {
 		}
 
 		// Generate embedding via rate-limited service
-		$embedding = $this->generate_embedding($text);
+		$topic_epoch = (int) get_option('aips_indexer_clear_epoch_topic', 0);
+		$embedding   = $this->generate_embedding($text);
 		if (is_wp_error($embedding) || !is_array($embedding)) {
+			return $embedding;
+		}
+
+		// Skip persistence if clear_index('topic') or clear_index('') ran while embedding was in flight
+		if ((int) get_option('aips_indexer_clear_epoch_topic', 0) !== $topic_epoch) {
 			return $embedding;
 		}
 
