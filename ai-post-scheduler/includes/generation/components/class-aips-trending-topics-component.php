@@ -124,15 +124,16 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 			'items' => array(
 				'type'       => 'object',
 				'properties' => array(
-					'topic'    => array('type' => 'string'),
-					'score'    => array('type' => 'integer'),
-					'reason'   => array('type' => 'string'),
-					'keywords' => array(
+					'topic'             => array('type' => 'string'),
+					'score'             => array('type' => 'integer'),
+					'opportunity_score' => array('type' => 'integer'),
+					'reason'            => array('type' => 'string'),
+					'keywords'          => array(
 						'type'  => 'array',
 						'items' => array('type' => 'string'),
 					),
 				),
-				'required' => array('topic', 'score', 'reason', 'keywords'),
+				'required' => array('topic', 'score', 'opportunity_score', 'reason', 'keywords'),
 			),
 		);
 	}
@@ -175,9 +176,22 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 		$prompt .= "3. Search trends and user interest\n";
 		$prompt .= "4. Evergreen value combined with timeliness\n";
 		$prompt .= "5. Content gap opportunities\n\n";
-		$prompt .= 'Return a JSON array where each item has: "topic" (string), "score" (integer 1-100), "reason" (string, max 100 chars), "keywords" (array of 3-5 strings).';
+		$prompt .= $this->opportunity_score_instructions();
+		$prompt .= 'Return a JSON array where each item has: "topic" (string), "score" (integer 1-100), "opportunity_score" (integer 1-100), "reason" (string, max 100 chars), "keywords" (array of 3-5 strings).';
 
 		return $prompt;
+	}
+
+	/**
+	 * Shared prompt instructions describing how to estimate opportunity_score.
+	 *
+	 * @return string
+	 */
+	private function opportunity_score_instructions(): string {
+		return "Also estimate an \"opportunity_score\" (integer 1-100) for each topic: how easy it would realistically be " .
+			"to rank for this topic. 100 means a specific, long-tail, or question-intent angle with little competition; " .
+			"1 means a broad, generic, highly competitive term saturated with established content. Score independently " .
+			"from \"score\" (which measures relevance/trendiness, not competitiveness).\n\n";
 	}
 
 	/**
@@ -206,7 +220,8 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 		$prompt .= "- Ground your topic suggestions in the specific facts, trends, and insights from the sources above.\n";
 		$prompt .= "- Prefer specific, actionable topics over generic ones.\n";
 		$prompt .= "- Consider gaps or follow-up angles suggested by the source content.\n\n";
-		$prompt .= 'Return a JSON array where each item has: "topic" (string), "score" (integer 1-100), "reason" (string, max 100 chars), "keywords" (array of 3-5 strings).';
+		$prompt .= $this->opportunity_score_instructions();
+		$prompt .= 'Return a JSON array where each item has: "topic" (string), "score" (integer 1-100), "opportunity_score" (integer 1-100), "reason" (string, max 100 chars), "keywords" (array of 3-5 strings).';
 
 		return $prompt;
 	}
@@ -321,10 +336,11 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 				$title = trim($matches[1]);
 				if ('' !== $title) {
 					$topics[] = array(
-						'topic'    => $title,
-						'score'    => max(50, 90 - ($index * 5)),
-						'reason'   => '',
-						'keywords' => array(),
+						'topic'             => $title,
+						'score'             => max(50, 90 - ($index * 5)),
+						'opportunity_score' => 50,
+						'reason'            => '',
+						'keywords'          => array(),
 					);
 					$index++;
 				}
@@ -467,14 +483,17 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 		$validated_topics = array();
 		foreach ($topics as $topic) {
 			if (is_array($topic) && isset($topic['topic']) && isset($topic['score']) && !empty($topic['topic'])) {
+				$opportunity_score = isset($topic['opportunity_score']) ? absint($topic['opportunity_score']) : 50;
+
 				$validated_topics[] = array(
-					'topic'         => sanitize_text_field($topic['topic']),
-					'score'         => absint($topic['score']),
-					'reason'        => isset($topic['reason']) ? sanitize_text_field($topic['reason']) : '',
-					'keywords'      => isset($topic['keywords']) && is_array($topic['keywords'])
+					'topic'             => sanitize_text_field($topic['topic']),
+					'score'             => absint($topic['score']),
+					'opportunity_score' => min(100, max(1, $opportunity_score)),
+					'reason'            => isset($topic['reason']) ? sanitize_text_field($topic['reason']) : '',
+					'keywords'          => isset($topic['keywords']) && is_array($topic['keywords'])
 						? AIPS_Utilities::sanitize_string_array($topic['keywords'])
 						: array(),
-					'researched_at' => AIPS_DateTime::now()->timestamp(),
+					'researched_at'     => AIPS_DateTime::now()->timestamp(),
 				);
 			}
 		}

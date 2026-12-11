@@ -84,6 +84,45 @@ class Test_Research_Service extends WP_UnitTestCase {
     }
     
     /**
+     * Test opportunity_score defaults to 50 when the AI response omits it.
+     */
+    public function test_research_opportunity_score_defaults_when_missing() {
+        $this->mock_ai_service->method('is_available')->willReturn(true);
+
+        $mock_response = json_encode(array(
+            array('topic' => 'Topic Without Opportunity Score', 'score' => 80, 'reason' => 'Test', 'keywords' => array()),
+        ));
+
+        $this->mock_ai_service->method('generate_text')->willReturn($mock_response);
+
+        $result = $this->research_service->research_trending_topics('Test', 5);
+
+        $this->assertIsArray($result);
+        $this->assertArrayHasKey('opportunity_score', $result[0]);
+        $this->assertSame(50, $result[0]['opportunity_score']);
+    }
+
+    /**
+     * Test opportunity_score is passed through and clamped to 1-100.
+     */
+    public function test_research_opportunity_score_passthrough_and_clamping() {
+        $this->mock_ai_service->method('is_available')->willReturn(true);
+
+        $mock_response = json_encode(array(
+            array('topic' => 'Easy Win Topic', 'score' => 70, 'opportunity_score' => 95, 'reason' => 'Test', 'keywords' => array()),
+            array('topic' => 'Out Of Range Topic', 'score' => 60, 'opportunity_score' => 500, 'reason' => 'Test', 'keywords' => array()),
+        ));
+
+        $this->mock_ai_service->method('generate_text')->willReturn($mock_response);
+
+        $result = $this->research_service->research_trending_topics('Test', 5);
+
+        $this->assertIsArray($result);
+        $this->assertSame(95, $result[0]['opportunity_score']);
+        $this->assertSame(100, $result[1]['opportunity_score']);
+    }
+
+    /**
      * Test research with AI error.
      */
     public function test_research_with_ai_error() {

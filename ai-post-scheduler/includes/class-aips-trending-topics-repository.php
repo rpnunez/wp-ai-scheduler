@@ -111,7 +111,7 @@ class AIPS_Trending_Topics_Repository {
         $where_clause = implode(' AND ', $where);
         
         // Validate order_by column
-        $allowed_order_by = array('score', 'researched_at', 'topic', 'niche');
+        $allowed_order_by = array('score', 'opportunity_score', 'researched_at', 'topic', 'niche');
         $order_by = in_array($args['order_by'], $allowed_order_by) ? $args['order_by'] : 'score';
         
         // Validate order direction
@@ -363,6 +363,7 @@ class AIPS_Trending_Topics_Repository {
                 'niche' => $niche,
                 'topic' => $topic['topic'],
                 'score' => $topic['score'],
+                'opportunity_score' => isset($topic['opportunity_score']) ? $topic['opportunity_score'] : 50,
                 'reason' => isset($topic['reason']) ? $topic['reason'] : '',
                 'keywords' => isset($topic['keywords']) ? $topic['keywords'] : array(),
                 'status' => isset($topic['status']) ? $topic['status'] : 'new',
@@ -392,7 +393,7 @@ class AIPS_Trending_Topics_Repository {
 
         $values = array();
         $placeholders = array();
-        $query = "INSERT INTO {$this->table_name} (niche, topic, score, reason, keywords, status, researched_at) VALUES ";
+        $query = "INSERT INTO {$this->table_name} (niche, topic, score, opportunity_score, reason, keywords, status, researched_at) VALUES ";
 
         foreach ($topics as $data) {
             // Validate required fields.
@@ -405,6 +406,7 @@ class AIPS_Trending_Topics_Repository {
             }
 
             $score = isset($data['score']) ? absint($data['score']) : 0;
+            $opportunity_score = isset($data['opportunity_score']) ? min(100, max(1, absint($data['opportunity_score']))) : 50;
             $reason = isset($data['reason']) ? sanitize_text_field($data['reason']) : '';
 
             if (isset($data['keywords'])) {
@@ -430,12 +432,13 @@ class AIPS_Trending_Topics_Repository {
                 $niche,
                 $topic,
                 $score,
+                $opportunity_score,
                 $reason,
                 $keywords_json,
                 $status,
                 $researched_at
             );
-            $placeholders[] = "(%s, %s, %d, %s, %s, %s, %d)";
+            $placeholders[] = "(%s, %s, %d, %d, %s, %s, %s, %d)";
         }
 
         if (empty($placeholders)) {
@@ -455,9 +458,10 @@ class AIPS_Trending_Topics_Repository {
      * @param array $data {
      *     Topic data.
      *
-     *     @type string $niche         Niche/industry.
-     *     @type string $topic         Topic title.
-     *     @type int    $score         Relevance score (1-100).
+     *     @type string $niche             Niche/industry.
+     *     @type string $topic             Topic title.
+     *     @type int    $score             Relevance score (1-100).
+     *     @type int    $opportunity_score Estimated competitiveness/opportunity score (1-100).
      *     @type string $reason        Why it's trending.
      *     @type array  $keywords      Related keywords.
      *     @type string $researched_at Research timestamp.
@@ -469,6 +473,7 @@ class AIPS_Trending_Topics_Repository {
             'niche' => '',
             'topic' => '',
             'score' => 50,
+            'opportunity_score' => 50,
             'reason' => '',
             'keywords' => array(),
             'status' => 'new',
@@ -499,12 +504,13 @@ class AIPS_Trending_Topics_Repository {
                 'niche' => sanitize_text_field($data['niche']),
                 'topic' => sanitize_text_field($data['topic']),
                 'score' => absint($data['score']),
+                'opportunity_score' => min(100, max(1, absint($data['opportunity_score']))),
                 'reason' => sanitize_text_field($data['reason']),
                 'keywords' => $keywords_json,
                 'status' => $status_value,
                 'researched_at' => absint($data['researched_at']),
             ),
-            array('%s', '%s', '%d', '%s', '%s', '%s', '%d')
+            array('%s', '%s', '%d', '%d', '%s', '%s', '%s', '%d')
         );
         
         if ($result === false) {
@@ -522,19 +528,22 @@ class AIPS_Trending_Topics_Repository {
      * @return bool True on success, false on failure.
      */
     public function update($id, $data) {
-        $allowed_fields = array('topic', 'score', 'reason', 'keywords', 'niche', 'status');
+        $allowed_fields = array('topic', 'score', 'opportunity_score', 'reason', 'keywords', 'niche', 'status');
         $update_data = array();
         $format = array();
-        
+
         foreach ($allowed_fields as $field) {
             if (isset($data[$field])) {
                 if ($field === 'keywords') {
-                    $update_data[$field] = is_array($data[$field]) 
-                        ? wp_json_encode($data[$field]) 
+                    $update_data[$field] = is_array($data[$field])
+                        ? wp_json_encode($data[$field])
                         : $data[$field];
                     $format[] = '%s';
                 } elseif ($field === 'score') {
                     $update_data[$field] = absint($data[$field]);
+                    $format[] = '%d';
+                } elseif ($field === 'opportunity_score') {
+                    $update_data[$field] = min(100, max(1, absint($data[$field])));
                     $format[] = '%d';
                 } elseif ($field === 'status') {
                     $sanitized_status = sanitize_key($data[$field]);

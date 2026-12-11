@@ -1333,6 +1333,62 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	/**
+	 * migrate_to_3_8_7() must add the opportunity_score column to
+	 * aips_trending_topics, remain idempotent, and return false when the
+	 * target table is missing.
+	 */
+	public function test_migrate_to_3_8_7_adds_opportunity_score_column_and_is_idempotent() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_trending_topics';
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN opportunity_score" );
+		$this->assertNotContains(
+			'opportunity_score',
+			$wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ),
+			'Pre-condition: opportunity_score should be absent before migrate_to_3_8_7().'
+		);
+
+		$this->assertTrue( $this->run_migrate_3_8_7(), 'migrate_to_3_8_7 must add the opportunity_score column.' );
+		$this->assertContains( 'opportunity_score', $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ) );
+		$this->assertTrue( $this->run_migrate_3_8_7(), 'second run must be idempotent' );
+
+		// Full upgrade path from a pre-3.8.7 version.
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN opportunity_score" );
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.6' );
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertContains( 'opportunity_score', $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`", 0 ) );
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+
+		// Missing table must fail the migration.
+		$missing_table = static function( $query ) {
+			if ( false !== stripos( $query, 'SHOW TABLES LIKE' ) && false !== strpos( $query, 'trending' ) ) {
+				return 'SELECT NULL';
+			}
+			return $query;
+		};
+		add_filter( 'query', $missing_table );
+		try {
+			$this->assertFalse( $this->run_migrate_3_8_7(), 'migrate_to_3_8_7 must return false when aips_trending_topics table is missing.' );
+		} finally {
+			remove_filter( 'query', $missing_table );
+		}
+	}
+
+	/**
+	 * Invoke the private migrate_to_3_8_7() on a fresh instance.
+	 *
+	 * @return bool
+	 */
+	private function run_migrate_3_8_7() {
+		$migrations = new AIPS_DB_Migrations();
+		$method     = new ReflectionMethod( $migrations, 'migrate_to_3_8_7' );
+		$method->setAccessible( true );
+		return (bool) $method->invoke( $migrations );
+	}
+
+	/**
 	 * migrate_to_3_8_5() must add attempts, last_error, and status_attempts_id,
 	 * remain idempotent, and return false when the target table is missing.
 	 */

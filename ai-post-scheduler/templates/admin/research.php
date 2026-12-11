@@ -453,6 +453,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
         <li>
             <strong>{{topic}}</strong>
             <span class="aips-score-badge aips-score-{{score_class}}">{{score}}</span>
+            <span class="aips-opportunity-badge aips-opportunity-{{opportunity_class}}" title="<?php esc_attr_e('Opportunity score (higher = easier to rank for)', 'ai-post-scheduler'); ?>">{{opportunity_score}}</span>
             {{reason_html}}
         </li>
     </script>
@@ -479,6 +480,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                     <th scope="col" style="width:30px;"><input type="checkbox" id="select-all-topics" aria-label="<?php esc_attr_e('Select all topics', 'ai-post-scheduler'); ?>"></th>
                     <th scope="col"><?php esc_html_e('Topic', 'ai-post-scheduler'); ?></th>
                     <th scope="col"><?php esc_html_e('Score', 'ai-post-scheduler'); ?></th>
+                    <th scope="col" title="<?php esc_attr_e('Higher = easier to rank for (less competitive)', 'ai-post-scheduler'); ?>"><?php esc_html_e('Opportunity', 'ai-post-scheduler'); ?></th>
                     <th scope="col"><?php esc_html_e('Niche', 'ai-post-scheduler'); ?></th>
                     <th scope="col"><?php esc_html_e('Keywords', 'ai-post-scheduler'); ?></th>
                     <th scope="col"><?php esc_html_e('Researched', 'ai-post-scheduler'); ?></th>
@@ -500,6 +502,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                 {{reason_html}}
             </td>
             <td><span class="aips-score-badge aips-score-{{score_class}}">{{score}}</span></td>
+            <td><span class="aips-opportunity-badge aips-opportunity-{{opportunity_class}}">{{opportunity_score}}</span></td>
             <td>{{niche}}</td>
             <td>
                 <div class="aips-keywords-list">

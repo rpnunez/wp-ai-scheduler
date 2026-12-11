@@ -364,6 +364,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.8.7', '<' ) && ! $this->migrate_to_3_8_7() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Trending topics opportunity score migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -2114,6 +2120,32 @@ class AIPS_DB_Migrations {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Migration for version 3.8.7.
+	 *
+	 * Adds the `opportunity_score` column to `aips_trending_topics` so the
+	 * Research page can surface an AI-estimated competitiveness score
+	 * alongside the existing relevance `score`. Idempotent: the column is
+	 * checked with SHOW COLUMNS before any ALTER.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_8_7(): bool {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_trending_topics';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return false;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'opportunity_score' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `opportunity_score` int(11) NOT NULL DEFAULT 50 AFTER `score`, ADD KEY `opportunity_score_idx` (`opportunity_score`)" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'opportunity_score' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 
