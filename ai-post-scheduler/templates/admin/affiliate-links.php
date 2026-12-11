@@ -42,6 +42,11 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 			<input type="search" id="aips-afl-search" class="aips-form-input aips-min-w-240" placeholder="<?php esc_attr_e( 'Search by tag, label or keyword…', 'ai-post-scheduler' ); ?>">
 			<button type="button" id="aips-afl-search-clear" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" style="display:none;"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></button>
 		</div>
+		<div class="aips-filter-right">
+			<button type="button" id="aips-afl-orphans-scan-btn" class="aips-btn aips-btn-sm aips-btn-secondary" title="<?php esc_attr_e( 'Find posts whose injected affiliate offer was deleted', 'ai-post-scheduler' ); ?>">
+				<span class="dashicons dashicons-warning aips-afl-icon-mr"></span><?php esc_html_e( 'Find Orphaned References', 'ai-post-scheduler' ); ?>
+			</button>
+		</div>
 	</div>
 
 	<div class="aips-panel-body no-padding">
@@ -417,6 +422,37 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	</div>
 </div>
 
+<!-- Orphaned Offer References Modal -->
+<div id="aips-afl-orphans-modal" class="aips-modal aips-is-hidden" role="dialog" aria-modal="true" aria-labelledby="aips-afl-orphans-title">
+	<div class="aips-modal-overlay"></div>
+	<div class="aips-modal-content aips-modal-large">
+		<div class="aips-modal-header">
+			<h2 id="aips-afl-orphans-title" class="aips-modal-title"><?php esc_html_e( 'Orphaned Offer References', 'ai-post-scheduler' ); ?></h2>
+			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e( 'Close', 'ai-post-scheduler' ); ?>">&times;</button>
+		</div>
+		<div class="aips-modal-body">
+			<p class="aips-form-help"><?php esc_html_e( 'These posts still reference an affiliate offer that has since been deleted. Pick a replacement offer for each missing offer ID to repoint every affected post at once, or leave it as-is.', 'ai-post-scheduler' ); ?></p>
+			<div id="aips-afl-orphans-loading"><?php esc_html_e( 'Scanning…', 'ai-post-scheduler' ); ?></div>
+			<div id="aips-afl-orphans-empty" class="aips-empty-state aips-is-hidden"><p><?php esc_html_e( 'No orphaned offer references found.', 'ai-post-scheduler' ); ?></p></div>
+			<div id="aips-afl-orphans-error" class="aips-notice aips-notice-error aips-is-hidden"></div>
+			<table class="aips-table aips-is-hidden" id="aips-afl-orphans-table">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Missing Offer ID', 'ai-post-scheduler' ); ?></th>
+						<th><?php esc_html_e( 'Affected Posts', 'ai-post-scheduler' ); ?></th>
+						<th><?php esc_html_e( 'Replace With', 'ai-post-scheduler' ); ?></th>
+						<th><?php esc_html_e( 'Action', 'ai-post-scheduler' ); ?></th>
+					</tr>
+				</thead>
+				<tbody id="aips-afl-orphans-tbody"></tbody>
+			</table>
+		</div>
+		<div class="aips-modal-footer">
+			<button type="button" class="aips-btn aips-btn-ghost aips-modal-close"><?php esc_html_e( 'Close', 'ai-post-scheduler' ); ?></button>
+		</div>
+	</div>
+</div>
+
 <script type="text/javascript">
 (function($) {
 	'use strict';
@@ -648,6 +684,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		$('#aips-afl-modal').addClass('aips-is-hidden');
 		$('#aips-afl-replace-modal').addClass('aips-is-hidden');
 		$('#aips-afl-posts-modal').addClass('aips-is-hidden');
+		$('#aips-afl-orphans-modal').addClass('aips-is-hidden');
 	}
 
 	var AFL_POSTS_PER_PAGE = 20;
@@ -722,6 +759,119 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	$(document).on('click', '#aips-afl-posts-next', function() {
 		var page = parseInt($('#aips-afl-posts-page').val(), 10) + 1;
 		loadOfferPosts($('#aips-afl-posts-offer-id').val(), page);
+	});
+
+	// Orphaned Offer References (deleted-offer cleanup)
+	var orphansOffersCache = null;
+
+	function fetchAllOffersForDropdown(cb) {
+		if (orphansOffersCache) { cb(orphansOffersCache); return; }
+		aflRequest('aips_affiliate_links_list', { page: 1, per_page: 100 }, function(res) {
+			orphansOffersCache = (res.success && res.data.items) ? res.data.items : [];
+			cb(orphansOffersCache);
+		});
+	}
+
+	function buildOfferOptionsHtml(offers) {
+		var html = '<option value=""><?php echo esc_js( __( '— Select a replacement offer —', 'ai-post-scheduler' ) ); ?></option>';
+		offers.forEach(function(o) {
+			html += '<option value="' + Number(o.id) + '">#' + $('<span>').text(o.tag).html() + ' — ' + $('<span>').text(o.label || o.tag).html() + '</option>';
+		});
+		return html;
+	}
+
+	function loadOrphans() {
+		$('#aips-afl-orphans-loading').show();
+		$('#aips-afl-orphans-error, #aips-afl-orphans-empty, #aips-afl-orphans-table').addClass('aips-is-hidden');
+		orphansOffersCache = null;
+
+		aflRequest('aips_affiliate_orphans_scan', {}, function(res) {
+			$('#aips-afl-orphans-loading').hide();
+
+			if (!res.success) {
+				$('#aips-afl-orphans-error').text(res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Failed to scan for orphaned offer references.', 'ai-post-scheduler' ) ); ?>').removeClass('aips-is-hidden');
+				return;
+			}
+
+			var orphans = res.data.orphans || [];
+			var byMissingId = {};
+			orphans.forEach(function(row) {
+				(row.missing_offer_ids || []).forEach(function(mid) {
+					mid = Number(mid);
+					if (!byMissingId[mid]) { byMissingId[mid] = { count: 0, titles: [] }; }
+					byMissingId[mid].count++;
+					byMissingId[mid].titles.push(row.post_title || ('#' + row.ID));
+				});
+			});
+
+			var missingIds = Object.keys(byMissingId);
+			if (!missingIds.length) {
+				$('#aips-afl-orphans-empty').removeClass('aips-is-hidden');
+				return;
+			}
+
+			fetchAllOffersForDropdown(function(offers) {
+				var optionsHtml = buildOfferOptionsHtml(offers);
+				var rows = missingIds.map(function(mid) {
+					var info = byMissingId[mid];
+					var titleList = $('<span>').text(info.titles.join(', ')).html();
+					return '<tr data-missing-id="' + Number(mid) + '">'
+						+ '<td><code>#' + Number(mid) + '</code></td>'
+						+ '<td title="' + titleList + '">' + info.count + ' <?php echo esc_js( __( 'post(s)', 'ai-post-scheduler' ) ); ?></td>'
+						+ '<td><select class="aips-form-select aips-afl-orphan-target-select">' + optionsHtml + '</select></td>'
+						+ '<td><button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-afl-orphan-replace-btn" data-missing-id="' + Number(mid) + '" data-post-count="' + info.count + '" disabled><?php echo esc_js( __( 'Replace', 'ai-post-scheduler' ) ); ?></button></td>'
+					+ '</tr>';
+				});
+				$('#aips-afl-orphans-tbody').html(rows.join(''));
+				$('#aips-afl-orphans-table').removeClass('aips-is-hidden');
+			});
+		});
+	}
+
+	$(document).on('click', '#aips-afl-orphans-scan-btn', function() {
+		$('#aips-afl-orphans-modal').removeClass('aips-is-hidden').show();
+		loadOrphans();
+	});
+
+	$(document).on('change', '.aips-afl-orphan-target-select', function() {
+		$(this).closest('tr').find('.aips-afl-orphan-replace-btn').prop('disabled', !$(this).val());
+	});
+
+	$(document).on('click', '.aips-afl-orphan-replace-btn', function() {
+		var btn        = $(this);
+		var row        = btn.closest('tr');
+		var missingId  = btn.data('missing-id');
+		var postCount  = btn.data('post-count');
+		var targetSel  = row.find('.aips-afl-orphan-target-select');
+		var targetId   = targetSel.val();
+		if (!targetId) { return; }
+		var targetLabel = targetSel.find('option:selected').text();
+
+		/* translators: 1: number of affected posts, 2: the missing offer ID being replaced, 3: the chosen replacement offer's label */
+		var confirmMsg = '<?php echo esc_js( __( 'This repoints the stored offer reference on %1$d post(s) that currently point to the deleted offer #%2$s, so they point to "%3$s" instead. It only updates the stored reference — it does not rewrite post content — and cannot be undone.', 'ai-post-scheduler' ) ); ?>'
+			.replace('%1$d', postCount)
+			.replace('%2$s', missingId)
+			.replace('%3$s', targetLabel);
+
+		AIPS.Utilities.confirm(
+			confirmMsg,
+			'<?php echo esc_js( __( 'Replace Missing Offer Reference?', 'ai-post-scheduler' ) ); ?>',
+			[
+				{ label: '<?php echo esc_js( __( 'Cancel', 'ai-post-scheduler' ) ); ?>', className: 'aips-btn aips-btn-secondary' },
+				{ label: '<?php echo esc_js( __( 'Yes, Replace', 'ai-post-scheduler' ) ); ?>', className: 'aips-btn aips-btn-primary', action: function() {
+					btn.prop('disabled', true).text('<?php echo esc_js( __( 'Replacing…', 'ai-post-scheduler' ) ); ?>');
+					aflRequest('aips_affiliate_replace_offer', { source_offer_id: missingId, target_offer_id: targetId }, function(res) {
+						if (res.success) {
+							AIPS.Utilities.showToast(res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Offer reference replaced.', 'ai-post-scheduler' ) ); ?>', 'success');
+							loadOrphans();
+						} else {
+							AIPS.Utilities.showToast(res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Replace failed.', 'ai-post-scheduler' ) ); ?>', 'error');
+							btn.prop('disabled', false).text('<?php echo esc_js( __( 'Replace', 'ai-post-scheduler' ) ); ?>');
+						}
+					});
+				} }
+			]
+		);
 	});
 
 	$(document).on('change', '#aips-afl-cta-position', function() {
