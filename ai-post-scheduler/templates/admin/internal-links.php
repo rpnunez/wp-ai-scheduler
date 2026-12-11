@@ -120,8 +120,8 @@ $bg_is_active = !empty($bg_snapshot['is_active']);
 		<!-- Tabs & Content Panel -->
 		<div class="aips-content-panel aips-panel-with-tabs">
 			<div class="aips-tab-nav aips-panel-tab-nav">
-				<a href="#suggestions" class="aips-tab-link active" data-tab="suggestions"><?php esc_html_e('Suggestions', 'ai-post-scheduler'); ?></a>
-				<a href="#generate" class="aips-tab-link" data-tab="generate"><?php esc_html_e('Generate for Post', 'ai-post-scheduler'); ?></a>
+				<a href="#suggestions" class="aips-tab-link active" data-tab="suggestions" data-route-tab="internal-links"><?php esc_html_e('Suggestions', 'ai-post-scheduler'); ?></a>
+				<a href="#generate" class="aips-tab-link" data-tab="generate" data-route-tab="internal-links"><?php esc_html_e('Generate for Post', 'ai-post-scheduler'); ?></a>
 			</div>
 
 			<!-- Suggestions Tab -->

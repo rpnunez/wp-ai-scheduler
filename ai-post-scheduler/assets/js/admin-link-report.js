@@ -16,6 +16,17 @@
 	var AIPS = window.AIPS;
 
 	AIPS.LinkReport = {
+		/**
+		 * @type {Object} Current report filters, paging, sorting, and load state.
+		 * @property {number} paged Current result page.
+		 * @property {number} totalPages Number of available result pages.
+		 * @property {string} orderby Active result sort field.
+		 * @property {string} order Active result sort direction.
+		 * @property {string} search Current search phrase.
+		 * @property {string} postType Current post-type filter.
+		 * @property {boolean} orphansOnly Whether only orphaned posts are shown.
+		 * @property {boolean} loaded Whether the report has requested data.
+		 */
 		state: {
 			paged: 1,
 			totalPages: 1,
@@ -26,11 +37,28 @@
 			orphansOnly: false,
 			loaded: false
 		},
+		/**
+		 * @type {number|null} Debounce timer for report search.
+		 */
 		searchTimer: null,
+		/**
+		 * @type {number|null} Timer for link-index backfill polling.
+		 */
 		pollTimer: null,
+		/**
+		 * @type {number} Post ID whose affiliate suggestions are open.
+		 */
 		suggestTarget: 0,
+		/**
+		 * @type {number|null} Timer for automatic-link status polling.
+		 */
 		autolinkTimer: null,
 
+		/**
+		 * Initialize the Link Report when its root element and localized strings are present.
+		 *
+		 * @return {void}
+		 */
 		init: function() {
 			this.$root = $('#aips-link-report');
 			if (!this.$root.length || typeof aipsLinkReportL10n === 'undefined') {
@@ -40,6 +68,7 @@
 			this.bindEvents();
 			this.updateSortIndicators();
 
+			// Hidden server-routed tabs load on activation instead of page startup.
 			if (this.$root.closest('.aips-tab-content').is(':visible')) {
 				this.load();
 			}
@@ -53,8 +82,13 @@
 			}
 		},
 
+		/**
+		 * Register delegated handlers for report filters, actions, modals, and controls.
+		 *
+		 * @return {void}
+		 */
 		bindEvents: function() {
-			$(document).on('click', '.aips-rail-item[data-tab="aips-link-report"]', this.onTabShown.bind(this));
+			// Delegation keeps handlers working as AJAX replaces report rows.
 			$(document).on('input', '#aips-link-report-search', this.onSearch.bind(this));
 			$(document).on('change', '#aips-link-report-post-type, #aips-link-report-view', this.onFilterChange.bind(this));
 			$(document).on('click', '#aips-link-report-table .aips-sort-link', this.onSort.bind(this));
@@ -83,14 +117,16 @@
 			$(document).on('click', '.aips-link-suggestion-dismiss', this.onSuggestionAction.bind(this, 'aips_link_report_dismiss_suggestion'));
 		},
 
-		onTabShown: function() {
-			if (!this.state.loaded) {
-				this.load();
-			}
-		},
-
+		/**
+		 * Debounce search input before reloading the report.
+		 *
+		 * @param {Event} e
+		 *
+		 * @return {void}
+		 */
 		onSearch: function(e) {
 			var self = this;
+			// Restart the debounce so rapid keystrokes produce one request.
 			clearTimeout(this.searchTimer);
 			this.searchTimer = setTimeout(function() {
 				self.state.search = $(e.currentTarget).val();
@@ -99,6 +135,11 @@
 			}, 300);
 		},
 
+		/**
+		 * Apply the selected post-type and orphan filters.
+		 *
+		 * @return {void}
+		 */
 		onFilterChange: function() {
 			this.state.postType = $('#aips-link-report-post-type').val() || '';
 			this.state.orphansOnly = $('#aips-link-report-view').val() === 'orphans';
@@ -106,6 +147,13 @@
 			this.load();
 		},
 
+		/**
+		 * Update the sort field or direction and reload the first page.
+		 *
+		 * @param {Event} e
+		 *
+		 * @return {void}
+		 */
 		onSort: function(e) {
 			var orderby = $(e.currentTarget).data('orderby');
 
@@ -121,6 +169,11 @@
 			this.load();
 		},
 
+		/**
+		 * Load the preceding report page when one is available.
+		 *
+		 * @return {void}
+		 */
 		onPrev: function() {
 			if (this.state.paged > 1) {
 				this.state.paged--;
@@ -128,6 +181,11 @@
 			}
 		},
 
+		/**
+		 * Load the following report page when one is available.
+		 *
+		 * @return {void}
+		 */
 		onNext: function() {
 			if (this.state.paged < this.state.totalPages) {
 				this.state.paged++;
@@ -135,6 +193,11 @@
 			}
 		},
 
+		/**
+		 * Reflect the current sort field and direction in the table headers.
+		 *
+		 * @return {void}
+		 */
 		updateSortIndicators: function() {
 			var state = this.state;
 			$('#aips-link-report-table .aips-sort-link').each(function() {
@@ -147,11 +210,17 @@
 			});
 		},
 
+		/**
+		 * Fetch the current report page and render its rows and summary.
+		 *
+		 * @return {void}
+		 */
 		load: function() {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
 
 			this.state.loaded = true;
+			// Show one shared loading state while the current filter set is fetched.
 			$('#aips-link-report-loading').removeClass('aips-hidden');
 
 			$.post(ajaxurl, {
@@ -177,9 +246,17 @@
 			});
 		},
 
+		/**
+		 * Render report rows and synchronize paging controls with the response.
+		 *
+		 * @param {Object} data
+		 *
+		 * @return {void}
+		 */
 		renderRows: function(data) {
 			var html = '';
 
+			// Templates escape row values before inserting server-provided data.
 			$.each(data.rows, function(i, row) {
 				html += AIPS.Templates.render('aips-tmpl-link-report-row', {
 					id: row.id,
@@ -216,6 +293,13 @@
 			$('#aips-link-report-next').prop('disabled', data.page >= data.total_pages);
 		},
 
+		/**
+		 * Render aggregate link counts returned with the report.
+		 *
+		 * @param {Object} summary
+		 *
+		 * @return {void}
+		 */
 		renderSummary: function(summary) {
 			if (!summary) {
 				return;
@@ -230,6 +314,13 @@
 			}
 		},
 
+		/**
+		 * Load and show the link details modal for a post.
+		 *
+		 * @param {Event} e
+		 *
+		 * @return {void}
+		 */
 		onDetails: function(e) {
 			var l10n = aipsLinkReportL10n;
 			var postId = $(e.currentTarget).data('post-id');
@@ -257,6 +348,13 @@
 			});
 		},
 
+		/**
+		 * Render inbound and outbound links in the details modal.
+		 *
+		 * @param {Object} data
+		 *
+		 * @return {void}
+		 */
 		renderDetails: function(data) {
 			var l10n = aipsLinkReportL10n;
 			var inbound = '';
@@ -269,6 +367,7 @@
 			});
 
 			$.each(data.outbound, function(i, link) {
+				// Keep broken and external link labels distinct from internal links.
 				var typeLabel = l10n.internal;
 				var typeClass = 'aips-badge-success';
 
@@ -296,15 +395,26 @@
 			$('#aips-link-report-outbound-count').text(data.outbound.length);
 		},
 
+		/**
+		 * Open the link-index rebuild options modal.
+		 *
+		 * @return {void}
+		 */
 		onRebuild: function() {
 			$('#aips-link-scan-modal').show();
 		},
 
+		/**
+		 * Start a link-index backfill using the selected options.
+		 *
+		 * @return {void}
+		 */
 		startRebuild: function() {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
 			var $btn = $('#aips-link-scan-start').prop('disabled', true);
 
+			// The server owns scope validation; send only the selected mode and range.
 			$.post(ajaxurl, {
 				action: 'aips_link_report_start_backfill',
 				nonce: l10n.nonce,
@@ -326,6 +436,13 @@
 			});
 		},
 
+		/**
+		 * Pause or resume the active link-index backfill.
+		 *
+		 * @param {string} action
+		 *
+		 * @return {void}
+		 */
 		onScanControl: function(action) {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -347,6 +464,11 @@
 			});
 		},
 
+		/**
+		 * Confirm and cancel the active link-index backfill.
+		 *
+		 * @return {void}
+		 */
 		onCancel: function() {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -373,8 +495,14 @@
 			]);
 		},
 
+		/**
+		 * Begin polling for link-index backfill progress.
+		 *
+		 * @return {void}
+		 */
 		startPolling: function() {
 			var self = this;
+			// Clear the previous interval so repeated controls cannot multiply polls.
 			clearInterval(this.pollTimer);
 			$('#aips-link-report-rebuild').prop('disabled', true);
 			this.pollTimer = setInterval(function() {
@@ -382,6 +510,11 @@
 			}, 5000);
 		},
 
+		/**
+		 * Fetch the latest link-index backfill status.
+		 *
+		 * @return {void}
+		 */
 		poll: function() {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -408,6 +541,13 @@
 			});
 		},
 
+		/**
+		 * Open affiliate suggestions for the selected post.
+		 *
+		 * @param {Event} e
+		 *
+		 * @return {void}
+		 */
 		onSuggest: function(e) {
 			var $btn = $(e.currentTarget);
 			this.suggestTarget = parseInt($btn.data('post-id'), 10);
@@ -421,18 +561,35 @@
 			}
 		},
 
+		/**
+		 * Regenerate affiliate suggestions for the current report scope.
+		 *
+		 * @return {void}
+		 */
 		onRegenerate: function() {
 			if (this.suggestTarget) {
 				this.requestSuggestions('aips_link_report_suggest');
 			}
 		},
 
+		/**
+		 * Close the affiliate suggestions panel.
+		 *
+		 * @return {void}
+		 */
 		onCloseSuggestions: function() {
 			this.suggestTarget = 0;
 			$('#aips-link-suggestions-wrap').addClass('aips-hidden');
 			this.load();
 		},
 
+		/**
+		 * Request affiliate suggestions for the current target.
+		 *
+		 * @param {string} action
+		 *
+		 * @return {void}
+		 */
 		requestSuggestions: function(action) {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -457,6 +614,15 @@
 			});
 		},
 
+		/**
+		 * Apply, revert, or dismiss one affiliate suggestion.
+		 *
+		 * @param {string} action
+		 *
+		 * @param {Event} e
+		 *
+		 * @return {void}
+		 */
 		onSuggestionAction: function(action, e) {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -482,6 +648,13 @@
 			});
 		},
 
+		/**
+		 * Render pending affiliate suggestions in the review panel.
+		 *
+		 * @param {Object[]} suggestions
+		 *
+		 * @return {void}
+		 */
 		renderSuggestions: function(suggestions) {
 			var l10n = aipsLinkReportL10n;
 			var html = '';
@@ -509,6 +682,11 @@
 			$('#aips-link-suggestions-tbody').html(html || AIPS.Templates.render('aips-tmpl-link-report-empty-row', { colspan: 4, message: l10n.noSuggestions }));
 		},
 
+		/**
+		 * Start an automatic link-insertion job with the selected settings.
+		 *
+		 * @return {void}
+		 */
 		startAutolink: function() {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -534,6 +712,13 @@
 			});
 		},
 
+		/**
+		 * Send a pause, resume, or cancel action for automatic link insertion.
+		 *
+		 * @param {string} action
+		 *
+		 * @return {void}
+		 */
 		autolinkControl: function(action) {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -551,6 +736,11 @@
 			});
 		},
 
+		/**
+		 * Confirm cancellation of the current automatic link-insertion run.
+		 *
+		 * @return {void}
+		 */
 		onAutolinkCancel: function() {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -561,6 +751,13 @@
 			]);
 		},
 
+		/**
+		 * Confirm and reverse a completed automatic link-insertion run.
+		 *
+		 * @param {Event} e
+		 *
+		 * @return {void}
+		 */
 		onUndoRun: function(e) {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -587,6 +784,11 @@
 			]);
 		},
 
+		/**
+		 * Fetch the latest automatic link-insertion status and history.
+		 *
+		 * @return {void}
+		 */
 		pollAutolink: function() {
 			var self = this;
 
@@ -598,6 +800,13 @@
 			});
 		},
 
+		/**
+		 * Render the current automatic link-insertion state and run history.
+		 *
+		 * @param {*} autolink
+		 *
+		 * @return {void}
+		 */
 		renderAutolink: function(autolink) {
 			var self = this;
 			var l10n = aipsLinkReportL10n;
@@ -662,11 +871,21 @@
 		/**
 		 * Whether a job status means "working now". Jobs say 'running' since
 		 * the aips_jobs move; 'processing' is the legacy name.
+		 *
+		 * @param {string} status
+		 * @return {boolean}
 		 */
 		isRunningStatus: function(status) {
 			return status === 'running' || status === 'processing';
 		},
 
+		/**
+		 * Render link-index backfill status, controls, and progress.
+		 *
+		 * @param {Object|null} backfill
+		 *
+		 * @return {void}
+		 */
 		renderBackfill: function(backfill) {
 			var l10n = aipsLinkReportL10n;
 			var status = backfill ? backfill.status : '';
