@@ -378,6 +378,45 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	</div>
 </div>
 
+<!-- Associated Posts Modal -->
+<div id="aips-afl-posts-modal" class="aips-modal aips-is-hidden" role="dialog" aria-modal="true" aria-labelledby="aips-afl-posts-title">
+	<div class="aips-modal-overlay"></div>
+	<div class="aips-modal-content">
+		<div class="aips-modal-header">
+			<h2 id="aips-afl-posts-title" class="aips-modal-title"><?php esc_html_e( 'Associated Posts', 'ai-post-scheduler' ); ?></h2>
+			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e( 'Close', 'ai-post-scheduler' ); ?>">&times;</button>
+		</div>
+		<div class="aips-modal-body">
+			<input type="hidden" id="aips-afl-posts-offer-id" value="">
+			<input type="hidden" id="aips-afl-posts-page" value="1">
+			<div id="aips-afl-posts-loading" class="aips-afl-posts-loading aips-is-hidden"><?php esc_html_e( 'Loading…', 'ai-post-scheduler' ); ?></div>
+			<div id="aips-afl-posts-empty" class="aips-empty-state aips-is-hidden"><p><?php esc_html_e( 'No posts currently have this offer injected.', 'ai-post-scheduler' ); ?></p></div>
+			<div id="aips-afl-posts-error" class="aips-notice aips-notice-error aips-is-hidden"></div>
+			<table class="aips-table aips-is-hidden" id="aips-afl-posts-table">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Title', 'ai-post-scheduler' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'ai-post-scheduler' ); ?></th>
+						<th><?php esc_html_e( 'Date', 'ai-post-scheduler' ); ?></th>
+						<th><?php esc_html_e( 'Links', 'ai-post-scheduler' ); ?></th>
+					</tr>
+				</thead>
+				<tbody id="aips-afl-posts-tbody"></tbody>
+			</table>
+			<div class="aips-panel-footer aips-is-hidden" id="aips-afl-posts-pagination">
+				<div class="aips-pagination">
+					<button type="button" id="aips-afl-posts-prev" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( '&laquo; Prev', 'ai-post-scheduler' ); ?></button>
+					<span id="aips-afl-posts-page-info" class="aips-page-info"></span>
+					<button type="button" id="aips-afl-posts-next" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( 'Next &raquo;', 'ai-post-scheduler' ); ?></button>
+				</div>
+			</div>
+		</div>
+		<div class="aips-modal-footer">
+			<button type="button" class="aips-btn aips-btn-ghost aips-modal-close"><?php esc_html_e( 'Close', 'ai-post-scheduler' ); ?></button>
+		</div>
+	</div>
+</div>
+
 <script type="text/javascript">
 (function($) {
 	'use strict';
@@ -499,6 +538,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 				+ '<td>' + enabledToggle + '</td>'
 				+ '<td>'
 					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-edit-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Edit', 'ai-post-scheduler' ) ); ?></button> '
+					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-posts-btn" data-id="' + Number(item.id) + '" data-label="' + $('<span>').text(item.label || item.tag).html() + '"><?php echo esc_js( __( 'Posts', 'ai-post-scheduler' ) ); ?></button> '
 					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-btn-danger aips-afl-delete-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Delete', 'ai-post-scheduler' ) ); ?></button>'
 				+ '</td>'
 			+ '</tr>';
@@ -607,7 +647,82 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	function closeModal() {
 		$('#aips-afl-modal').addClass('aips-is-hidden');
 		$('#aips-afl-replace-modal').addClass('aips-is-hidden');
+		$('#aips-afl-posts-modal').addClass('aips-is-hidden');
 	}
+
+	var AFL_POSTS_PER_PAGE = 20;
+
+	function loadOfferPosts(offerId, page) {
+		$('#aips-afl-posts-page').val(page);
+		$('#aips-afl-posts-loading').removeClass('aips-is-hidden');
+		$('#aips-afl-posts-error, #aips-afl-posts-empty, #aips-afl-posts-table, #aips-afl-posts-pagination').addClass('aips-is-hidden');
+
+		aflRequest('aips_affiliate_offer_posts', { offer_id: offerId, page: page, per_page: AFL_POSTS_PER_PAGE }, function(res) {
+			$('#aips-afl-posts-loading').addClass('aips-is-hidden');
+
+			if (!res.success) {
+				$('#aips-afl-posts-error').text(res.data && res.data.message ? res.data.message : '<?php echo esc_js( __( 'Failed to load associated posts.', 'ai-post-scheduler' ) ); ?>').removeClass('aips-is-hidden');
+				return;
+			}
+
+			var posts = res.data.posts || [];
+			if (!posts.length) {
+				$('#aips-afl-posts-empty').removeClass('aips-is-hidden');
+				return;
+			}
+
+			var statusLabels = {
+				publish: '<?php echo esc_js( __( 'Published', 'ai-post-scheduler' ) ); ?>',
+				draft:   '<?php echo esc_js( __( 'Draft', 'ai-post-scheduler' ) ); ?>',
+				future:  '<?php echo esc_js( __( 'Scheduled', 'ai-post-scheduler' ) ); ?>'
+			};
+
+			var rows = posts.map(function(p) {
+				var title = $('<span>').text(p.post_title || '<?php echo esc_js( __( '(no title)', 'ai-post-scheduler' ) ); ?>').html();
+				var status = statusLabels[p.post_status] || $('<span>').text(p.post_status || '').html();
+				var date = p.post_date ? $('<span>').text(p.post_date).html() : '—';
+				var links = '';
+				if (p.edit_link) {
+					links += '<a href="' + $('<span>').text(p.edit_link).html() + '" target="_blank" rel="noopener"><?php echo esc_js( __( 'Edit', 'ai-post-scheduler' ) ); ?></a>';
+				}
+				if (p.view_link) {
+					links += (links ? ' · ' : '') + '<a href="' + $('<span>').text(p.view_link).html() + '" target="_blank" rel="noopener"><?php echo esc_js( __( 'View', 'ai-post-scheduler' ) ); ?></a>';
+				}
+				return '<tr><td>' + title + '</td><td>' + status + '</td><td>' + date + '</td><td>' + (links || '—') + '</td></tr>';
+			});
+			$('#aips-afl-posts-tbody').html(rows.join(''));
+			$('#aips-afl-posts-table').removeClass('aips-is-hidden');
+
+			var totalPages = res.data.total_pages || 1;
+			if (totalPages > 1) {
+				$('#aips-afl-posts-page-info').text(
+					'<?php echo esc_js( __( 'Page', 'ai-post-scheduler' ) ); ?> ' + page + ' <?php echo esc_js( __( 'of', 'ai-post-scheduler' ) ); ?> ' + totalPages + ' (' + res.data.total + ')'
+				);
+				$('#aips-afl-posts-prev').prop('disabled', page <= 1);
+				$('#aips-afl-posts-next').prop('disabled', page >= totalPages);
+				$('#aips-afl-posts-pagination').removeClass('aips-is-hidden');
+			}
+		});
+	}
+
+	$(document).on('click', '.aips-afl-posts-btn', function() {
+		var id = $(this).data('id');
+		var label = $(this).data('label') || '';
+		$('#aips-afl-posts-offer-id').val(id);
+		$('#aips-afl-posts-title').text('<?php echo esc_js( __( 'Associated Posts', 'ai-post-scheduler' ) ); ?>' + (label ? ' — ' + label : ''));
+		$('#aips-afl-posts-modal').removeClass('aips-is-hidden').show();
+		loadOfferPosts(id, 1);
+	});
+
+	$(document).on('click', '#aips-afl-posts-prev', function() {
+		var page = Math.max(1, parseInt($('#aips-afl-posts-page').val(), 10) - 1);
+		loadOfferPosts($('#aips-afl-posts-offer-id').val(), page);
+	});
+
+	$(document).on('click', '#aips-afl-posts-next', function() {
+		var page = parseInt($('#aips-afl-posts-page').val(), 10) + 1;
+		loadOfferPosts($('#aips-afl-posts-offer-id').val(), page);
+	});
 
 	$(document).on('change', '#aips-afl-cta-position', function() {
 		var val = $(this).val();

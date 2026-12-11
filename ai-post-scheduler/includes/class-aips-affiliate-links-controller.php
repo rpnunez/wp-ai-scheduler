@@ -496,7 +496,8 @@ class AIPS_Affiliate_Links_Controller {
 	}
 
 	/**
-	 * AJAX: Get all posts associated with a given offer ID.
+	 * AJAX: Get a bounded, paginated page of posts associated with a given offer ID,
+	 * for the admin "Associated Posts" modal.
 	 */
 	public function ajax_offer_posts() {
 		$this->verify_request();
@@ -504,7 +505,17 @@ class AIPS_Affiliate_Links_Controller {
 		if ( ! $offer_id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid offer ID.', 'ai-post-scheduler' ) ) );
 		}
-		AIPS_Ajax_Response::success( array( 'posts' => $this->repository->get_posts_by_offer_id( $offer_id ) ) );
+
+		$page     = max( 1, absint( isset( $_POST['page'] ) ? wp_unslash( $_POST['page'] ) : 1 ) );
+		$per_page = max( 1, min( 100, absint( isset( $_POST['per_page'] ) ? wp_unslash( $_POST['per_page'] ) : 20 ) ) );
+		$total    = $this->repository->count_posts_by_offer_id( $offer_id );
+
+		AIPS_Ajax_Response::success( array(
+			'posts'       => $this->repository->get_posts_by_offer_id_paginated( $offer_id, $per_page, $page ),
+			'total'       => $total,
+			'total_pages' => (int) ceil( $total / $per_page ),
+			'page'        => $page,
+		) );
 	}
 
 	/**
