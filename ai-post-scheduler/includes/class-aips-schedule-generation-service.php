@@ -478,7 +478,7 @@ class AIPS_Schedule_Generation_Service {
 			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
 		}
 
-		$schedule_obj = (object) array_merge( (array) $actual_template_model, (array) $schedule );
+		$schedule_obj = AIPS_Template_Entry::merge_schedule( $actual_template_model, $schedule );
 		$schedule_obj->schedule_id = $schedule->id;
 		$schedule_obj->name        = $actual_template_model->name;
 
@@ -503,9 +503,14 @@ class AIPS_Schedule_Generation_Service {
 
 		$article_structure_id = $this->template_type_selector->select_structure( $schedule_obj );
 
+		// This path reads template fields from the template row; only the Ad-Slot
+		// Profile can be overridden by the schedule.
+		$entry_source                     = clone $actual_template_model;
+		$entry_source->ad_slot_profile_id = $schedule_obj->ad_slot_profile_id;
+
 		$template = AIPS_Template_Entry::from_template_and_overrides(
 			(int) $schedule->template_id,
-			$actual_template_model,
+			$entry_source,
 			$total_quantity,
 			$article_structure_id
 		);
@@ -999,7 +1004,7 @@ class AIPS_Schedule_Generation_Service {
 			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
 		}
 
-		$schedule_with_template = (object) array_merge( (array) $template_data, (array) $schedule );
+		$schedule_with_template = AIPS_Template_Entry::merge_schedule( $template_data, $schedule );
 		$schedule_with_template->schedule_id = $schedule->id;
 		$schedule_with_template->name        = $template_data->name;
 		$original_next_run = isset( $schedule->next_run ) ? (int) $schedule->next_run : null;

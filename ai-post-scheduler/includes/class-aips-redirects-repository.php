@@ -130,7 +130,11 @@ class AIPS_Redirects_Repository {
 	}
 
 	/**
-	 * Delete redirect rules that originated from a specific post (e.g. consolidation).
+	 * Delete redirect rules that originated from a specific post (consolidation).
+	 *
+	 * Scoped to the consolidation origin: other origins (e.g. affiliate cloaks and
+	 * ad-set links) store offer/ad-set IDs in origin_ref, which must never be
+	 * mistaken for post IDs.
 	 *
 	 * @param int $post_id Origin post ID.
 	 * @return int Number of deleted rows.
@@ -142,8 +146,8 @@ class AIPS_Redirects_Repository {
 
 		$result = $this->wpdb->delete(
 			$this->table,
-			array('origin_ref' => $post_id),
-			array('%d')
+			array('origin' => 'consolidation', 'origin_ref' => $post_id),
+			array('%s', '%d')
 		);
 
 		return false === $result ? 0 : (int) $result;

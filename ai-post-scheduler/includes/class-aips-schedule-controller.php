@@ -374,6 +374,11 @@ class AIPS_Schedule_Controller {
             'rotation_pattern' => isset($_POST['rotation_pattern']) && $_POST['rotation_pattern'] !== '' ? sanitize_text_field(wp_unslash($_POST['rotation_pattern'])) : null,
         );
 
+        // Omitted means "leave the saved override alone" (see AIPS_Scheduler::save_schedule()).
+        if (isset($_POST['ad_slot_profile_id'])) {
+            $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
+        }
+
         if (empty($data['template_id'])) {
             AIPS_Ajax_Response::error(__('Please select a template.', 'ai-post-scheduler'));
         }
