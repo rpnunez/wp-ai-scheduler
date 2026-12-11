@@ -1476,3 +1476,30 @@ This refactoring resolves the "unexpected title prompts" issue by eliminating du
 - **Backward compatibility:** 100% backward compatible. Only unit test coverage was added; production code was not modified.
 - **Consequence:** Eliminates regression risk when refactoring or hardening security cryptographic routines.
 - **Tests:** Ran `WP_TESTS_DIR=/tmp/wordpress-tests-lib WP_CORE_DIR=/tmp/wordpress php vendor/bin/phpunit tests/Test_AIPS_Secret_Encryption.php` (7 tests, 27 assertions) and full PHPUnit test suite.
+
+
+## 2026-12-04 - Decompose History Repository & History Modal Builder
+
+**Context:** `AIPS_History_Repository` (3,225+ lines) and `AIPS_History` (2,360+ lines) had accumulated multiple distinct responsibilities, making them difficult to navigate, test, and maintain. Specifically, `AIPS_History_Repository` mixed core history CRUD/lifecycle persistence with AI error log querying and summarization, while `AIPS_History` mixed AJAX endpoint handling and page rendering with complex modal view-model construction, timeline assembly, and JSON tree rendering.
+
+**Decision:** Applied Separation of Concerns and Single Responsibility Principle while preserving 100% backward compatibility for all existing callers and interfaces:
+* Extracted `AIPS_History_Error_Repository` (`ai-post-scheduler/includes/class-aips-history-error-repository.php`) to own `get_ai_errors()`, `get_ai_error_by_id()`, `get_ai_error_summary_stats()`, and their supporting query/formatting helpers. `AIPS_History_Repository` lazy-loads and delegates to this collaborator.
+* Extracted `AIPS_History_Modal_Builder` (`ai-post-scheduler/includes/class-aips-history-modal-builder.php`) to own modal view-data preparation, timeline building, diagnostic summaries, log formatting, and JSON tree rendering. `AIPS_History` lazy-loads and delegates to this collaborator.
+
+**Consequence:**
+* `AIPS_History` reduced from 2,360+ lines to 877 lines; `AIPS_History_Repository` reduced from 3,225+ lines to 2,773 lines.
+* Zero breaking changes to `AIPS_History_Repository_Interface` or `AIPS_History` public/static APIs.
+* Trade-off: Added two new autoloaded classes (`class-aips-history-error-repository.php` and `class-aips-history-modal-builder.php`). Further decomposition of `AIPS_History_Repository` analytics/stats methods remains a clean follow-up.
+
+
+## 2026-12-05 - Extract History Analytics Repository & History Renderer
+
+**Context:** Following the Matrix Review of the History subsystem, `AIPS_History_Repository` (2,773 lines) still mixed core CRUD/lifecycle persistence with 16 analytics/stats/trend/activity-feed queries, and `AIPS_History` (877 lines) still mixed 8 AJAX controller endpoints with HTML rendering and contiguous-item grouping.
+
+**Decision:**
+* Extracted `AIPS_History_Analytics_Repository` (`ai-post-scheduler/includes/class-aips-history-analytics-repository.php`) to own stats, trends, template/schedule aggregations, stress-test run queries, and activity feed queries. `AIPS_History_Repository` lazy-loads and delegates to this collaborator.
+* Extracted `AIPS_History_Renderer` (`ai-post-scheduler/includes/class-aips-history-renderer.php`) to own table row rendering, timeline rendering, pagination rendering, and contiguous-item grouping. `AIPS_History` lazy-loads and delegates to this collaborator.
+
+**Consequence:**
+* Clearer separation between controller (`AIPS_History`), renderer (`AIPS_History_Renderer`), modal builder (`AIPS_History_Modal_Builder`), core repository (`AIPS_History_Repository`), analytics repository (`AIPS_History_Analytics_Repository`), and error repository (`AIPS_History_Error_Repository`).
+* Zero breaking changes to any existing public/static APIs.
