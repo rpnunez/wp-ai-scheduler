@@ -333,6 +333,54 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		$this->assertNull( ( new AIPS_Ad_Set_Repository() )->get_by_id( $ad_set_id ) );
 	}
 
+	// --- Preflight: scheduled runs must keep monetization settings ------------------
+
+	public function test_template_entry_keeps_monetization_settings() {
+		$row = (object) array(
+			'name'                       => 'T',
+			'prompt_template'            => 'p',
+			'affiliate_links_enabled'    => '1',
+			'affiliate_link_override_id' => '7',
+			'ad_slot_profile_id'         => '5',
+		);
+
+		$context = new AIPS_Template_Context( AIPS_Template_Entry::from_template_and_overrides( 1, $row, 1 ) );
+
+		$this->assertTrue( $context->get_affiliate_links_enabled() );
+		$this->assertSame( 7, $context->get_affiliate_link_override_id() );
+		$this->assertSame( 5, $context->get_ad_slot_profile_id() );
+	}
+
+	public function test_schedule_merge_inherits_or_overrides_ad_profile() {
+		$template = (object) array( 'id' => 1, 'ad_slot_profile_id' => '5' );
+
+		$inherits  = AIPS_Template_Entry::merge_schedule( $template, (object) array( 'id' => 3, 'ad_slot_profile_id' => '0' ) );
+		$overrides = AIPS_Template_Entry::merge_schedule( $template, (object) array( 'id' => 3, 'ad_slot_profile_id' => '9' ) );
+
+		$this->assertSame( 5, $inherits->ad_slot_profile_id );
+		$this->assertSame( 9, $overrides->ad_slot_profile_id );
+	}
+
+	public function test_offer_posts_endpoint_returns_json_instead_of_fataling() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_POST    = array( 'nonce' => wp_create_nonce( 'aips_ajax_nonce' ), 'offer_id' => 123 );
+		$_REQUEST = $_POST;
+		$controller = new AIPS_Affiliate_Links_Controller();
+
+		ob_start();
+		try {
+			$controller->ajax_offer_posts();
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected: wp_send_json() dies after printing.
+		}
+		$response = json_decode( ob_get_clean(), true );
+		$_POST    = array();
+		$_REQUEST = array();
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( array(), $response['data']['posts'] );
+	}
+
 	// --- Associated Posts modal (#2499): bounded pagination for get_posts_by_offer_id ---
 
 	private function make_offer_and_injected_posts( $offer_id, $count ) {

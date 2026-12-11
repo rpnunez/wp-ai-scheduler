@@ -161,7 +161,6 @@ class AIPS_Templates_Controller {
             'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
-            'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
                 : wp_json_encode(array()),
@@ -170,6 +169,10 @@ class AIPS_Templates_Controller {
 
         if ($data['include_sources'] && empty(array_filter(json_decode($data['source_group_ids'], true)))) {
             AIPS_Ajax_Response::error(__('Select at least one source group when sources are enabled.', 'ai-post-scheduler'));
+        }
+
+        if (isset($_POST['ad_slot_profile_id'])) {
+            $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
         }
 
         // post_type is write-once: only honor it when creating a new template
