@@ -2261,7 +2261,7 @@ class AIPS_DB_Migrations {
 		}
 
 		// 4. Clear the Cache Monitor maintenance cron hook.
-		wp_clear_scheduled_hook( 'aips_cache_monitor_maintenance' );
+		AIPS_Cron_Backend_Resolver::resolve()->unschedule_all( 'aips_cache_monitor_maintenance' );
 
 		// Resync the remaining database-prune cron so a running event adopts the
 		// renamed option. Guarded in case Settings is not loaded in this context.
@@ -2589,7 +2589,10 @@ class AIPS_DB_Migrations {
 			}
 
 			$job_id = (string) $row->job_id;
-			wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+			AIPS_Cron_Backend_Resolver::resolve()->unschedule(
+				AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+				array( $job_id )
+			);
 
 			$items      = isset( $payload['items'] ) && is_array( $payload['items'] ) ? array_values( $payload['items'] ) : array();
 			$is_current = isset( $current['job_id'], $current['status'] )
@@ -2628,12 +2631,12 @@ class AIPS_DB_Migrations {
 	}
 
 	private function schedule_migrated_job( string $job_id ): void {
-		if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_schedule_single_event' ) ) {
-			return;
-		}
+		$backend = AIPS_Cron_Backend_Resolver::resolve();
+		$hook    = AIPS_Job_Registry::DEFAULT_TICK_HOOK;
+		$args    = array( $job_id );
 
-		if ( ! wp_next_scheduled( 'aips_job_tick', array( $job_id ) ) ) {
-			wp_schedule_single_event( time(), 'aips_job_tick', array( $job_id ) );
+		if ( false === $backend->next_scheduled( $hook, $args ) ) {
+			$backend->schedule_single( time(), $hook, $args );
 		}
 	}
 

@@ -53,7 +53,7 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 	/**
 	 * @inheritDoc
 	 */
-	public function schedule_single( $timestamp, $hook, array $args = array(), $group = '' ) {
+	public function schedule_single( $timestamp, $hook, array $args = array(), $group = '', $unique = true ) {
 		if ( ! function_exists( 'as_schedule_single_action' ) ) {
 			return false;
 		}
@@ -61,7 +61,7 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 		$normalized_args = $this->normalize_args( $args );
 		$resolved_group  = $this->resolve_group( $group );
 
-		if ( $this->has_scheduled( $hook, $normalized_args, $resolved_group ) ) {
+		if ( $unique && $this->has_scheduled( $hook, $args, $resolved_group ) ) {
 			return true;
 		}
 
@@ -79,12 +79,27 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 
 		$normalized_args = $this->normalize_args( $args );
 		$resolved_group  = $this->resolve_group( $group );
+		$seconds         = is_numeric( $interval ) ? (int) $interval : $this->recurrence_to_interval( (string) $interval );
+		$wanted          = (string) $seconds;
 
-		if ( $this->has_scheduled( $hook, $normalized_args, $resolved_group ) ) {
-			return true;
+		if ( $this->has_scheduled( $hook, $args, $resolved_group ) ) {
+			$actions = $this->get_scheduled_actions( $hook, $resolved_group );
+			foreach ( $actions as $action ) {
+				$action_args = isset( $action['args'] ) && is_array( $action['args'] ) ? $action['args'] : array();
+				if ( $action_args !== $normalized_args && $action_args !== $args ) {
+					continue;
+				}
+				if ( isset( $action['schedule'] ) && (string) $action['schedule'] === $wanted ) {
+					return true;
+				}
+			}
+			if ( function_exists( 'as_unschedule_action' ) ) {
+				do {
+					$removed = as_unschedule_action( $hook, $normalized_args, $resolved_group );
+				} while ( ! empty( $removed ) );
+			}
 		}
 
-		$seconds   = is_numeric( $interval ) ? (int) $interval : $this->recurrence_to_interval( (string) $interval );
 		$action_id = as_schedule_recurring_action( $timestamp, $seconds, $hook, $normalized_args, $resolved_group );
 		return (bool) $action_id;
 	}
@@ -99,6 +114,9 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 
 		$normalized_args = $this->normalize_args( $args );
 		$timestamp       = as_next_scheduled_action( $hook, $normalized_args );
+		if ( true === $timestamp ) {
+			return time();
+		}
 		return false !== $timestamp ? (int) $timestamp : false;
 	}
 
@@ -125,7 +143,9 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 		}
 
 		$normalized_args = $this->normalize_args( $args );
-		as_unschedule_action( $hook, $normalized_args );
+		do {
+			$removed = as_unschedule_action( $hook, $normalized_args );
+		} while ( ! empty( $removed ) );
 		return true;
 	}
 
@@ -145,46 +165,111 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 	/**
 	 * @inheritDoc
 	 */
+	public function unschedule_occurrence( $timestamp, $hook, array $args = array() ) {
+		$normalized_args = $this->normalize_args( $args );
+		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! class_exists( 'ActionScheduler' ) ) {
+			return true;
+		}
+
+		$offset = 0;
+		do {
+			$raw_actions = as_get_scheduled_actions(
+				array(
+					'hook'     => $hook,
+					'status'   => 'pending',
+					'per_page' => 100,
+					'offset'   => $offset,
+				)
+			);
+			if ( ! is_array( $raw_actions ) || empty( $raw_actions ) ) {
+				break;
+			}
+			foreach ( $raw_actions as $action_id => $action ) {
+				if ( ! is_object( $action ) || ! method_exists( $action, 'get_schedule' ) ) {
+					continue;
+				}
+				$schedule_obj = $action->get_schedule();
+				$action_time  = ( $schedule_obj && method_exists( $schedule_obj, 'get_date' ) && $schedule_obj->get_date() )
+					? (int) $schedule_obj->get_date()->getTimestamp()
+					: 0;
+				if ( $action_time !== (int) $timestamp ) {
+					continue;
+				}
+				$action_args = method_exists( $action, 'get_args' ) ? $action->get_args() : array();
+				if ( $action_args !== $normalized_args && $action_args !== $args ) {
+					continue;
+				}
+				if ( ! is_numeric( $action_id ) ) {
+					return false;
+				}
+				ActionScheduler::store()->cancel_action( (int) $action_id );
+				return true;
+			}
+			$fetched = count( $raw_actions );
+			$offset += $fetched;
+		} while ( 100 === $fetched );
+
+		return true;
+	}
+
+	/**
+	 * @inheritDoc
+	 */
 	public function get_scheduled_actions( $hook = '', $group = '' ) {
 		if ( ! function_exists( 'as_get_scheduled_actions' ) ) {
 			return array();
 		}
 
-		$query_args = array(
-			'status'   => 'pending',
-			'per_page' => 100,
-		);
-		if ( ! empty( $hook ) ) {
-			$query_args['hook'] = $hook;
-		}
-		if ( ! empty( $group ) ) {
-			$query_args['group'] = $group;
-		}
+		$actions = array();
+		$offset  = 0;
+		$page    = 100;
 
-		$raw_actions = as_get_scheduled_actions( $query_args );
-		$actions     = array();
-
-		if ( ! is_array( $raw_actions ) ) {
-			return $actions;
-		}
-
-		foreach ( $raw_actions as $action ) {
-			if ( ! is_object( $action ) ) {
-				continue;
-			}
-			$schedule  = method_exists( $action, 'get_schedule' ) ? $action->get_schedule() : null;
-			$timestamp = ( $schedule && method_exists( $schedule, 'get_date' ) && $schedule->get_date() )
-				? $schedule->get_date()->getTimestamp()
-				: 0;
-
-			$actions[] = array(
-				'hook'      => method_exists( $action, 'get_hook' ) ? $action->get_hook() : '',
-				'timestamp' => $timestamp,
-				'args'      => method_exists( $action, 'get_args' ) ? $action->get_args() : array(),
-				'group'     => method_exists( $action, 'get_group' ) ? $action->get_group() : '',
-				'backend'   => 'action_scheduler',
+		do {
+			$query_args = array(
+				'status'   => 'pending',
+				'per_page' => $page,
+				'offset'   => $offset,
 			);
-		}
+			if ( ! empty( $hook ) ) {
+				$query_args['hook'] = $hook;
+			}
+			if ( ! empty( $group ) ) {
+				$query_args['group'] = $group;
+			}
+
+			$raw_actions = as_get_scheduled_actions( $query_args );
+			if ( ! is_array( $raw_actions ) || empty( $raw_actions ) ) {
+				break;
+			}
+
+			foreach ( $raw_actions as $action ) {
+				if ( ! is_object( $action ) ) {
+					continue;
+				}
+				$schedule_obj = method_exists( $action, 'get_schedule' ) ? $action->get_schedule() : null;
+				$timestamp    = ( $schedule_obj && method_exists( $schedule_obj, 'get_date' ) && $schedule_obj->get_date() )
+					? $schedule_obj->get_date()->getTimestamp()
+					: 0;
+				$schedule_key = '';
+				if ( $schedule_obj && method_exists( $schedule_obj, 'get_recurrence' ) ) {
+					$schedule_key = (string) $schedule_obj->get_recurrence();
+				} elseif ( $schedule_obj && method_exists( $schedule_obj, 'interval_in_seconds' ) ) {
+					$schedule_key = (string) $schedule_obj->interval_in_seconds();
+				}
+
+				$actions[] = array(
+					'hook'      => method_exists( $action, 'get_hook' ) ? $action->get_hook() : '',
+					'timestamp' => $timestamp,
+					'args'      => method_exists( $action, 'get_args' ) ? $action->get_args() : array(),
+					'group'     => method_exists( $action, 'get_group' ) ? $action->get_group() : '',
+					'backend'   => 'action_scheduler',
+					'schedule'  => $schedule_key,
+				);
+			}
+
+			$fetched = count( $raw_actions );
+			$offset += $fetched;
+		} while ( $fetched === $page );
 
 		return $actions;
 	}

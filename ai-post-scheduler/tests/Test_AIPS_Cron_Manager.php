@@ -109,6 +109,14 @@ class Test_AIPS_Cron_Manager extends WP_UnitTestCase {
 		$this->assertNotFalse( $this->manager->next_scheduled( 'aips_process_author_post_slice', array( 5, 'c' ) ) );
 	}
 
+	public function test_clear_hook_accepts_a_miss_without_claiming_a_row_count() {
+		$doc = ( new ReflectionMethod( AIPS_Cron_Manager::class, 'clear_hook' ) )->getDocComment();
+		$this->assertIsString( $doc );
+		$this->assertStringContainsString( 'Not a row count', $doc );
+
+		$this->assertSame( 1, $this->manager->clear_hook( 'aips_clear_hook_contract_miss' ) );
+	}
+
 	public function test_unschedule_all_for_hook_strips_parameterised_events() {
 		$this->manager->schedule_single( 'aips_process_author_post_slice', time() + 100, array( 1, 'a' ) );
 		$this->manager->schedule_single( 'aips_process_author_post_slice', time() + 200, array( 2, 'b' ) );

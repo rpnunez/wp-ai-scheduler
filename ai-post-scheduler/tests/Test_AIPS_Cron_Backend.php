@@ -36,7 +36,7 @@ class Test_AIPS_Cron_Backend extends WP_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	public function test_wp_cron_backend_schedule_single_and_dedup() {
-		$backend = new AIPS_Cron_Backend_WP_Cron( $this->cron_manager );
+		$backend = new AIPS_Cron_Backend_WP_Cron();
 		$this->assertSame( 'wp_cron', $backend->get_backend_name() );
 
 		$time = time() + 600;
@@ -58,7 +58,7 @@ class Test_AIPS_Cron_Backend extends WP_UnitTestCase {
 	}
 
 	public function test_wp_cron_backend_schedule_recurring_and_clear_all() {
-		$backend = new AIPS_Cron_Backend_WP_Cron( $this->cron_manager );
+		$backend = new AIPS_Cron_Backend_WP_Cron();
 		$time    = time() + 300;
 
 		$this->assertTrue( $backend->schedule_recurring( $time, 'hourly', 'aips_test_backend_recurring' ) );
@@ -75,7 +75,7 @@ class Test_AIPS_Cron_Backend extends WP_UnitTestCase {
 	}
 
 	public function test_wp_cron_backend_recurring_with_numeric_interval() {
-		$backend = new AIPS_Cron_Backend_WP_Cron( $this->cron_manager );
+		$backend = new AIPS_Cron_Backend_WP_Cron();
 		$time    = time() + 300;
 
 		$this->assertTrue( $backend->schedule_recurring( $time, 3600, 'aips_test_backend_recurring' ) );
