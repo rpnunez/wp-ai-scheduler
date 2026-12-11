@@ -166,6 +166,29 @@
     color: var(--aips-warning);
 }
 
+.aips-opportunity-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.aips-opportunity-badge.aips-opportunity-high {
+    background-color: #e6f7ea;
+    color: var(--aips-success);
+}
+
+.aips-opportunity-badge.aips-opportunity-medium {
+    background-color: #fdf3d6;
+    color: var(--aips-warning);
+}
+
+.aips-opportunity-badge.aips-opportunity-low {
+    background-color: #fbeaea;
+    color: var(--aips-error);
+}
+
 .aips-gap-reason {
     font-size: 13px;
     color: var(--aips-gray-600);
