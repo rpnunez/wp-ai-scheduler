@@ -548,6 +548,94 @@ class AIPS_Affiliate_Links_Repository {
 	}
 
 	/**
+	 * Get a bounded, paginated page of posts that have a given offer ID
+	 * recorded in `_aips_affiliate_injected`, for the admin "Associated
+	 * Posts" modal. Unlike get_posts_by_offer_id(), which intentionally
+	 * returns every match so offer-replacement operations stay complete,
+	 * this narrows the SQL scan with an exact serialized-int LIKE match
+	 * before paging, so the admin UI never loads every injected post on
+	 * the site to show one offer's associations.
+	 *
+	 * @param int $offer_id Offer ID.
+	 * @param int $per_page Results per page.
+	 * @param int $page     1-based page number.
+	 * @return array{ID:int,post_title:string,post_status:string,post_date:string}[]
+	 */
+	public function get_posts_by_offer_id_paginated( $offer_id, $per_page = 20, $page = 1 ) {
+		$offer_id = absint( $offer_id );
+		if ( ! $offer_id ) {
+			return array();
+		}
+
+		$per_page = max( 1, min( 100, absint( $per_page ) ) );
+		$page     = max( 1, absint( $page ) );
+		$offset   = ( $page - 1 ) * $per_page;
+
+		// A serialized PHP array stores each int element as "i:<value>;", so this
+		// exact fragment cannot false-match a different offer ID (e.g. offer 12
+		// cannot match "i:123;": the character after "12" is "3", not ";").
+		$like = '%i:' . $offer_id . ';%';
+
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT p.ID, p.post_title, p.post_status, p.post_date
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.post_status IN ('publish', 'draft', 'future')
+				   AND pm.meta_value LIKE %s
+				 ORDER BY p.post_date DESC
+				 LIMIT %d OFFSET %d",
+				'_aips_affiliate_injected',
+				$like,
+				$per_page,
+				$offset
+			)
+		);
+
+		$matched = array();
+		foreach ( $rows as $row ) {
+			$matched[] = array(
+				'ID'          => (int) $row->ID,
+				'post_title'  => $row->post_title,
+				'post_status' => $row->post_status,
+				'post_date'   => $row->post_date,
+			);
+		}
+
+		return $matched;
+	}
+
+	/**
+	 * Count of posts matching get_posts_by_offer_id_paginated()'s filter, for
+	 * the admin "Associated Posts" modal's pagination controls.
+	 *
+	 * @param int $offer_id Offer ID.
+	 * @return int
+	 */
+	public function count_posts_by_offer_id( $offer_id ) {
+		$offer_id = absint( $offer_id );
+		if ( ! $offer_id ) {
+			return 0;
+		}
+
+		$like = '%i:' . $offer_id . ';%';
+
+		return (int) $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(*)
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.post_status IN ('publish', 'draft', 'future')
+				   AND pm.meta_value LIKE %s",
+				'_aips_affiliate_injected',
+				$like
+			)
+		);
+	}
+
+	/**
 	 * Find posts whose `_aips_affiliate_injected` meta references non-existent/deleted offer IDs.
 	 *
 	 * @return array

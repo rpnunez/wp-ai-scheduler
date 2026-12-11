@@ -380,4 +380,94 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		$this->assertTrue( $response['success'] );
 		$this->assertSame( array(), $response['data']['posts'] );
 	}
+
+	// --- Associated Posts modal (#2499): bounded pagination for get_posts_by_offer_id ---
+
+	private function make_offer_and_injected_posts( $offer_id, $count ) {
+		$posts = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$post_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+			update_post_meta( $post_id, '_aips_affiliate_injected', array( $offer_id ) );
+			$posts[] = $post_id;
+		}
+		return $posts;
+	}
+
+	public function test_get_posts_by_offer_id_paginated_matches_exact_offer_only() {
+		$repo      = new AIPS_Affiliate_Links_Repository();
+		$offer_id  = $repo->insert( array( 'tag' => 'a', 'affiliate_url' => 'https://example.com/a' ) );
+		// A second offer whose ID, serialized as "i:<other>;", must not collide
+		// with a LIKE prefix/suffix match against $offer_id (e.g. 1 vs 12).
+		$other_id  = $repo->insert( array( 'tag' => 'b', 'affiliate_url' => 'https://example.com/b' ) );
+
+		$matching_posts = $this->make_offer_and_injected_posts( $offer_id, 3 );
+		$other_post     = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $other_post, '_aips_affiliate_injected', array( $other_id ) );
+
+		$result = $repo->get_posts_by_offer_id_paginated( $offer_id, 20, 1 );
+		$this->assertCount( 3, $result );
+		$ids = array_column( $result, 'ID' );
+		foreach ( $matching_posts as $post_id ) {
+			$this->assertContains( $post_id, $ids );
+		}
+		$this->assertNotContains( $other_post, $ids );
+		$this->assertSame( 3, $repo->count_posts_by_offer_id( $offer_id ) );
+	}
+
+	public function test_get_posts_by_offer_id_paginated_pages_bounded_results() {
+		$repo     = new AIPS_Affiliate_Links_Repository();
+		$offer_id = $repo->insert( array( 'tag' => 'c', 'affiliate_url' => 'https://example.com/c' ) );
+		$this->make_offer_and_injected_posts( $offer_id, 5 );
+
+		$page1 = $repo->get_posts_by_offer_id_paginated( $offer_id, 2, 1 );
+		$page2 = $repo->get_posts_by_offer_id_paginated( $offer_id, 2, 2 );
+		$page3 = $repo->get_posts_by_offer_id_paginated( $offer_id, 2, 3 );
+
+		$this->assertCount( 2, $page1 );
+		$this->assertCount( 2, $page2 );
+		$this->assertCount( 1, $page3 );
+		$this->assertSame( 5, $repo->count_posts_by_offer_id( $offer_id ) );
+
+		$all_ids = array_merge( array_column( $page1, 'ID' ), array_column( $page2, 'ID' ), array_column( $page3, 'ID' ) );
+		$this->assertCount( 5, array_unique( $all_ids ), 'Pages must not overlap or skip rows.' );
+	}
+
+	public function test_get_posts_by_offer_id_paginated_empty_when_no_matches() {
+		$repo     = new AIPS_Affiliate_Links_Repository();
+		$offer_id = $repo->insert( array( 'tag' => 'd', 'affiliate_url' => 'https://example.com/d' ) );
+		$this->assertSame( array(), $repo->get_posts_by_offer_id_paginated( $offer_id, 20, 1 ) );
+		$this->assertSame( 0, $repo->count_posts_by_offer_id( $offer_id ) );
+	}
+
+	public function test_ajax_offer_posts_returns_pagination_metadata() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$repo      = new AIPS_Affiliate_Links_Repository();
+		$offer_id  = $repo->insert( array( 'tag' => 'e', 'affiliate_url' => 'https://example.com/e' ) );
+		$this->make_offer_and_injected_posts( $offer_id, 3 );
+
+		$_POST = array(
+			'nonce'    => wp_create_nonce( 'aips_ajax_nonce' ),
+			'offer_id' => $offer_id,
+			'page'     => 1,
+			'per_page' => 2,
+		);
+		$_REQUEST   = $_POST;
+		$controller = new AIPS_Affiliate_Links_Controller();
+
+		ob_start();
+		try {
+			$controller->ajax_offer_posts();
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected: wp_send_json() dies after printing.
+		}
+		$response = json_decode( ob_get_clean(), true );
+		$_POST     = array();
+		$_REQUEST  = array();
+
+		$this->assertTrue( $response['success'] );
+		$this->assertCount( 2, $response['data']['posts'] );
+		$this->assertSame( 3, $response['data']['total'] );
+		$this->assertSame( 2, $response['data']['total_pages'] );
+		$this->assertSame( 1, $response['data']['page'] );
+	}
 }
