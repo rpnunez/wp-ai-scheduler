@@ -192,22 +192,15 @@ class AIPS_Embeddings_Service {
 			return new WP_Error('empty_text', __('Cannot generate embedding for empty text.', 'ai-post-scheduler'));
 		}
 
-		// Check in-memory cache (cached embeddings do not count towards quota)
-		$mem_key = md5($text);
-		if (isset($this->embedding_cache[$mem_key])) {
-			return $this->embedding_cache[$mem_key];
-		}
-
 		$default_env_id = (string) $this->config->get_option('aips_embeddings_env_id');
-		$default_model  = (string) $this->config->get_option('aips_embeddings_model');
 
 		if (!empty($default_env_id) && !isset($options['embeddings_env_id'])) {
 			$options['embeddings_env_id'] = $default_env_id;
 		}
 
-		if (!empty($default_model) && !isset($options['model'])) {
-			$options['model'] = $default_model;
-		}
+		// Always pass an explicit model: providers route native embeddings by model,
+		// and the cache keys below must name the model that actually produced the vector.
+		$options['model'] = !empty($options['model']) ? (string) $options['model'] : $this->get_active_model();
 
 		// Native WordPress AI embeddings honor the stored vector size so new vectors
 		// match existing ones (AI Engine ignores this parameter).
@@ -218,13 +211,19 @@ class AIPS_Embeddings_Service {
 			}
 		}
 
-		$model      = !empty($options['model']) ? (string) $options['model'] : $this->get_active_model();
-		$dimensions = isset($options['dimensions']) ? (int) $options['dimensions'] : 0;
+		$model      = $options['model'];
+		$dimensions = isset($options['dimensions']) ? max(0, (int) $options['dimensions']) : 0;
 
-		// Check persistent vector cache (transients / object cache). The key includes
-		// the dimensions so a size change cannot return vectors of the old size.
+		// Both caches are keyed by model and dimensions so a change to either cannot
+		// return vectors from the old model or of the old size. Cached embeddings do
+		// not count towards quota.
+		$mem_key = md5($text . '_' . $model . '_' . $dimensions);
+		if (isset($this->embedding_cache[$mem_key])) {
+			return $this->embedding_cache[$mem_key];
+		}
+
 		$persistent_cache_enabled = (bool) $this->config->get_option('aips_embeddings_persistent_cache_enabled', true);
-		$transient_key            = 'aips_raw_emb_' . md5($text . '_' . $model . '_' . $dimensions);
+		$transient_key            = 'aips_raw_emb_' . $mem_key;
 
 		if ($persistent_cache_enabled) {
 			$cached_transient = get_transient($transient_key);

@@ -35,7 +35,7 @@ class Test_AIPS_Embeddings_Service_Dimensions extends WP_UnitTestCase {
 		$ai->method('supports_embeddings')->willReturn(true);
 		$ai->method('generate_embedding')->willReturnCallback(function ($text, $options) {
 			$this->calls[] = $options;
-			return array_fill(0, isset($options['dimensions']) ? (int) $options['dimensions'] : 3, 0.5);
+			return array_fill(0, !empty($options['dimensions']) && $options['dimensions'] > 0 ? (int) $options['dimensions'] : 3, 0.5);
 		});
 
 		return new AIPS_Embeddings_Service($ai, new AIPS_Logger());
@@ -74,5 +74,44 @@ class Test_AIPS_Embeddings_Service_Dimensions extends WP_UnitTestCase {
 		$this->make_service()->generate_embedding('Explicit ' . wp_generate_password(8, false), array('dimensions' => 256));
 
 		$this->assertSame(256, $this->calls[0]['dimensions']);
+	}
+	public function test_same_instance_does_not_reuse_vectors_across_dimension_changes() {
+		$text    = 'Same instance ' . wp_generate_password(8, false);
+		$service = $this->make_service();
+
+		$service->generate_embedding($text, array('dimensions' => 768));
+		$vector = $service->generate_embedding($text, array('dimensions' => 1536));
+
+		$this->assertCount(2, $this->calls, 'The in-memory cache must be keyed by dimensions.');
+		$this->assertCount(1536, $vector);
+	}
+
+	public function test_same_instance_does_not_reuse_vectors_across_model_changes() {
+		$text    = 'Same instance model ' . wp_generate_password(8, false);
+		$service = $this->make_service();
+
+		$service->generate_embedding($text, array('model' => 'gemini-embedding-001'));
+		$service->generate_embedding($text, array('model' => 'gemini-embedding-2'));
+
+		$this->assertCount(2, $this->calls, 'The in-memory cache must be keyed by model.');
+	}
+
+	public function test_empty_model_setting_still_sends_the_active_model() {
+		update_option('aips_embeddings_model', '');
+		AIPS_Config::get_instance()->flush_option_cache();
+
+		$this->make_service()->generate_embedding('Empty model ' . wp_generate_password(8, false));
+
+		$this->assertSame('text-embedding-3-small', $this->calls[0]['model']);
+	}
+
+	public function test_negative_dimensions_share_the_default_size_cache_entry() {
+		$text    = 'Negative ' . wp_generate_password(8, false);
+		$service = $this->make_service();
+
+		$service->generate_embedding($text, array('dimensions' => 0));
+		$service->generate_embedding($text, array('dimensions' => -5));
+
+		$this->assertCount(1, $this->calls, 'Negative sizes mean "model default", like 0.');
 	}
 }

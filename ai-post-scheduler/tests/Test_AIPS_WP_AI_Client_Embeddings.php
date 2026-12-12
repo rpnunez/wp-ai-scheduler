@@ -240,4 +240,83 @@ class Test_AIPS_WP_AI_Client_Embeddings extends WP_UnitTestCase {
 		$this->enable_meow();
 		$this->assertTrue((new AIPS_WP_AI_Client_Provider())->supports_embeddings());
 	}
+	private function cool_down($connector_id) {
+		set_transient('aips_wp_ai_health_' . md5($connector_id), array(
+			'failures'        => 2,
+			'last_error_code' => 'server_error',
+			'cooldown_until'  => time() + 300,
+		), 600);
+	}
+
+	public function test_cooling_supporting_connector_throws_no_connector_instead_of_meow() {
+		$core = $this->enable_meow();
+		AIPS_Test_WP_AI_Embedding_Builder::$supported = array('google' => array('gemini-embedding-t8'));
+		$this->cool_down('google');
+
+		try {
+			(new AIPS_WP_AI_Client_Provider())->generate_embedding('x', array('model' => 'gemini-embedding-t8'));
+			$this->fail('Expected no_connector while the only supporting connector cools down.');
+		} catch (Exception $e) {
+			$this->assertStringStartsWith('no_connector:', $e->getMessage());
+		}
+
+		$this->assertSame(array(), $core->queries, 'A cooldown must not route embeddings to AI Engine.');
+		$this->assertSame(array(), AIPS_Test_WP_AI_Embedding_Builder::$calls);
+	}
+
+	public function test_cooling_connector_is_skipped_for_the_next_supporting_one() {
+		AIPS_Test_WP_AI_Embedding_Builder::$supported = array(
+			'google' => array('shared-embedding-t9'),
+			'openai' => array('shared-embedding-t9'),
+		);
+		$this->cool_down('google');
+
+		(new AIPS_WP_AI_Client_Provider())->generate_embedding('x', array('model' => 'shared-embedding-t9'));
+
+		$this->assertSame(array('openai'), array_column(AIPS_Test_WP_AI_Embedding_Builder::$calls, 0));
+	}
+
+	public function test_failover_off_uses_only_the_first_supporting_connector() {
+		AIPS_Config::get_instance()->set_option('aips_wp_ai_connector_failover', false);
+		AIPS_Test_WP_AI_Embedding_Builder::$supported = array(
+			'google' => array('shared-embedding-t10'),
+			'openai' => array('shared-embedding-t10'),
+		);
+		$this->cool_down('google');
+
+		try {
+			(new AIPS_WP_AI_Client_Provider())->generate_embedding('x', array('model' => 'shared-embedding-t10'));
+			$this->fail('Expected no_connector: with failover off, the cooling primary is not replaced.');
+		} catch (Exception $e) {
+			$this->assertStringStartsWith('no_connector:', $e->getMessage());
+		}
+
+		$this->assertSame(array(), AIPS_Test_WP_AI_Embedding_Builder::$calls);
+	}
+
+	public function test_failover_off_still_skips_connectors_without_the_model() {
+		AIPS_Config::get_instance()->set_option('aips_wp_ai_connector_failover', false);
+		AIPS_Test_WP_AI_Embedding_Builder::$supported = array('openai' => array('text-embedding-t11'));
+
+		(new AIPS_WP_AI_Client_Provider())->generate_embedding('x', array('model' => 'text-embedding-t11'));
+
+		$this->assertSame(array('openai'), array_column(AIPS_Test_WP_AI_Embedding_Builder::$calls, 0));
+	}
+
+	public function test_supports_embeddings_stays_true_while_connectors_cool_down() {
+		$this->cool_down('google');
+		$this->cool_down('openai');
+
+		$this->assertTrue((new AIPS_WP_AI_Client_Provider())->supports_embeddings());
+	}
+
+	public function test_support_cache_is_per_provider_instance() {
+		AIPS_Test_WP_AI_Embedding_Builder::$supported = array('google' => array('gemini-embedding-t12'));
+
+		(new AIPS_WP_AI_Client_Provider())->generate_embedding('a', array('model' => 'gemini-embedding-t12'));
+		$checks_after_first = AIPS_Test_WP_AI_Embedding_Builder::$support_checks;
+		(new AIPS_WP_AI_Client_Provider())->generate_embedding('b', array('model' => 'gemini-embedding-t12'));
+
+		$this->assertSame($checks_after_first * 2, AIPS_Test_WP_AI_Embedding_Builder::$support_checks, 'A new provider instance must re-check support.');
+	}
 }

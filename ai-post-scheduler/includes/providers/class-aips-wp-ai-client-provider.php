@@ -53,6 +53,9 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 		'ai_output_budget_invalid',
 	);
 
+	/** @var array<string,bool> Embeddings support per "connector|model|dimensions". */
+	private $embedding_support_cache = array();
+
 	/** @var array<string,mixed> Diagnostics for the latest text or JSON request. */
 	private $last_request_metadata = array();
 
@@ -1185,6 +1188,22 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
             return null;
         }
 
+        // Once a connector supports the model, embeddings stay native: a cooldown
+        // must never send them to AI Engine, whose vectors live in another space.
+        if (!$failover_enabled) {
+            $supported_ids = array_slice($supported_ids, 0, 1, true);
+        }
+
+        foreach (array_keys($supported_ids) as $connector_id) {
+            if ($this->is_connector_cooling_down((string) $connector_id)) {
+                unset($supported_ids[$connector_id]);
+            }
+        }
+
+        if (empty($supported_ids)) {
+            throw new Exception('no_connector: ' . __('Every WordPress AI connector that supports the embeddings model is cooling down after recent failures.', 'ai-post-scheduler'));
+        }
+
         $remaining = count($supported_ids);
 
         foreach ($supported_ids as $connector_id => $builder) {
@@ -1223,10 +1242,12 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
     }
 
     /**
-     * Allowed, configured, healthy connectors to try for embeddings, in priority order.
+     * Allowed, configured connectors to check for embeddings, in priority order.
      *
      * Unlike text routing, every allowed connector is considered even when failover
      * is off: a connector that cannot serve the embeddings model is not a failure.
+     * Cooldown is applied later, after model support is known, so a cooling
+     * connector neither hides embeddings support nor triggers an AI Engine fallback.
      *
      * @return string[]
      */
@@ -1240,7 +1261,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 
         foreach ($connectors as $connector_id => $connector) {
             $connector_id = (string) $connector_id;
-            if (is_array($connector) && $this->is_connector_configured($connector) && !$this->is_connector_cooling_down($connector_id)) {
+            if (is_array($connector) && $this->is_connector_configured($connector)) {
                 $ids[] = $connector_id;
             }
         }
@@ -1252,7 +1273,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * Build an embeddings request for one connector, or null when it cannot serve it.
      *
      * Support checks can query the connector's model catalog, so results are
-     * memoized per request.
+     * memoized for the lifetime of this provider instance.
      *
      * @param string $text         Text to embed.
      * @param string $connector_id Connector (provider) ID.
@@ -1261,9 +1282,8 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * @return object|null Configured builder, or null when unsupported.
      */
     private function build_embedding_request(string $text, string $connector_id, string $model, int $dimensions) {
-        static $supported = array();
-
         $support_key = $connector_id . '|' . $model . '|' . $dimensions;
+        $supported   = &$this->embedding_support_cache;
         if (isset($supported[$support_key]) && false === $supported[$support_key]) {
             return null;
         }
