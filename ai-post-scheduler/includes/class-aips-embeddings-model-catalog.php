@@ -27,6 +27,9 @@ class AIPS_Embeddings_Model_Catalog {
 
 	/** Fully-qualified AI Client classes used for discovery (guarded: absent before WordPress 7.2). */
 	private const CLIENT_CLASS       = 'WordPress\\AiClient\\AiClient';
+	/** Model used when the setting is empty, matching AIPS_Embeddings_Service::get_active_model(). */
+	public const DEFAULT_MODEL = 'text-embedding-3-small';
+
 	private const REQUIREMENTS_CLASS = 'WordPress\\AiClient\\Providers\\Models\\DTO\\ModelRequirements';
 	private const CAPABILITY_CLASS   = 'WordPress\\AiClient\\Providers\\Models\\Enums\\CapabilityEnum';
 
@@ -235,74 +238,122 @@ class AIPS_Embeddings_Model_Catalog {
 	}
 
 	/**
+	 * Sanitize the Embeddings Model setting; an empty value means the default model.
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string
+	 */
+	public static function sanitize_model($value): string {
+		$model = trim(sanitize_text_field((string) $value));
+
+		return $model !== '' ? $model : self::DEFAULT_MODEL;
+	}
+
+	/**
 	 * Describe where embeddings for a model will run, for the settings screen.
+	 *
+	 * Mirrors AIPS_AI_Service::generate_embedding(): the embeddings provider is
+	 * aips_embeddings_provider (or the text provider when empty), and when it is
+	 * unavailable embeddings fall back to the text provider if that one is
+	 * available and can embed.
 	 *
 	 * @param string $model Model ID.
 	 * @return array{backend:string,level:string,message:string,providers:string[]}
 	 */
 	public function describe_routing(string $model): array {
-		$provider_id = (string) $this->config->get_option('aips_embeddings_provider');
-		$text_id     = (string) $this->config->get_option('aips_ai_provider');
+		$text_provider = $this->use_adapter(AIPS_AI_Provider_Factory::create());
+		$selected_id   = (string) $this->config->get_option('aips_embeddings_provider');
+		$provider      = $selected_id !== '' ? $this->use_adapter(AIPS_AI_Provider_Factory::create($selected_id)) : $text_provider;
 
-		if ($provider_id === '') {
-			$provider_id = $text_id !== '' ? $text_id : AIPS_AI_Provider_Factory::create()->get_id();
+		if (!$provider->is_available()) {
+			$text_can_take_over = $provider->get_id() !== $text_provider->get_id()
+				&& $text_provider->is_available()
+				&& $text_provider->supports_embeddings();
+
+			if (!$text_can_take_over) {
+				return $this->routing(
+					'none',
+					'error',
+					'none' === $provider->get_id()
+						? __('No AI provider is available, so embeddings will fail. Set up WordPress AI or AI Engine first.', 'ai-post-scheduler')
+						/* translators: %s: provider ID */
+						: sprintf(__('The embeddings provider (%s) is not available, and the text provider cannot generate embeddings in its place. Embeddings will fail.', 'ai-post-scheduler'), $provider->get_id())
+				);
+			}
+
+			$provider = $text_provider;
 		}
 
-		$meow           = new AIPS_Meow_AI_Provider();
-		$meow_can_embed = $meow->is_available() && $meow->supports_embeddings();
+		$provider_id = $provider->get_id();
+		$text_id     = $text_provider->get_id();
 
-		if ($provider_id === 'wp_ai_client') {
+		if ('none' === $provider_id) {
+			return $this->routing('none', 'error', __('No AI provider is available, so embeddings will fail. Set up WordPress AI or AI Engine first.', 'ai-post-scheduler'));
+		}
+
+		if ('wp_ai_client' === $provider_id) {
 			$providers = $this->find_native_providers($model);
 
 			if (!empty($providers)) {
-				return array(
-					'backend'   => 'wp_ai',
-					'level'     => 'info',
-					/* translators: 1: model ID 2: comma-separated connector IDs */
-					'message'   => sprintf(__('Embeddings with %1$s run through WordPress AI (%2$s).', 'ai-post-scheduler'), $model, implode(', ', $providers)),
-					'providers' => $providers,
-				);
+				/* translators: 1: model ID 2: comma-separated connector IDs */
+				return $this->routing('wp_ai', 'info', sprintf(__('Embeddings with %1$s run through WordPress AI (%2$s).', 'ai-post-scheduler'), $model, implode(', ', $providers)), $providers);
 			}
 
-			if ($meow_can_embed) {
-				return array(
-					'backend'   => 'ai_engine',
-					'level'     => 'warning',
+			$meow = new AIPS_Meow_AI_Provider();
+			if ($meow->is_available() && $meow->supports_embeddings()) {
+				$message = 'wp_ai_client' === $text_id
 					/* translators: %s: model ID */
-					'message'   => sprintf(__('None of your WordPress AI connectors lists %s, so embeddings fall back to AI Engine (usually OpenAI) while text uses WordPress AI. Pick a model from the list to keep both on the same provider.', 'ai-post-scheduler'), $model),
-					'providers' => array(),
-				);
+					? sprintf(__('None of your WordPress AI connectors lists %s, so embeddings fall back to AI Engine (usually OpenAI) while text uses WordPress AI. Pick a model from the list to keep both on the same provider.', 'ai-post-scheduler'), $model)
+					/* translators: %s: model ID */
+					: sprintf(__('None of your WordPress AI connectors lists %s, so embeddings fall back to AI Engine. Pick a model from the list to run them on WordPress AI.', 'ai-post-scheduler'), $model);
+
+				return $this->routing('ai_engine', 'warning', $message);
 			}
 
-			return array(
-				'backend'   => 'none',
-				'level'     => 'error',
-				/* translators: %s: model ID */
-				'message'   => sprintf(__('None of your WordPress AI connectors lists %s, and AI Engine is not available. Embeddings will fail until you pick a listed model.', 'ai-post-scheduler'), $model),
-				'providers' => array(),
-			);
+			/* translators: %s: model ID */
+			return $this->routing('none', 'error', sprintf(__('None of your WordPress AI connectors lists %s, and AI Engine is not available. Embeddings will fail until you pick a listed model.', 'ai-post-scheduler'), $model));
 		}
 
-		if ($provider_id === 'meow') {
-			$level   = $text_id === 'wp_ai_client' ? 'warning' : 'info';
-			$message = $text_id === 'wp_ai_client'
-				? __('Embeddings run through AI Engine while text uses WordPress AI. If AI Engine uses OpenAI, its quota errors will affect embeddings only.', 'ai-post-scheduler')
-				: __('Embeddings run through AI Engine.', 'ai-post-scheduler');
-
-			return array(
-				'backend'   => 'ai_engine',
-				'level'     => $meow_can_embed ? $level : 'error',
-				'message'   => $meow_can_embed ? $message : __('Embeddings are set to AI Engine, but AI Engine cannot generate embeddings on this site.', 'ai-post-scheduler'),
-				'providers' => array(),
-			);
-		}
-
-		return array(
-			'backend'   => $provider_id,
-			'level'     => 'info',
+		if (!$provider->supports_embeddings()) {
 			/* translators: %s: provider ID */
-			'message'   => sprintf(__('Embeddings run through the %s provider.', 'ai-post-scheduler'), $provider_id),
-			'providers' => array(),
+			return $this->routing('none', 'error', sprintf(__('The %s provider cannot generate embeddings on this site. Embeddings will fail.', 'ai-post-scheduler'), $provider_id));
+		}
+
+		if ('meow' === $provider_id) {
+			return 'wp_ai_client' === $text_id
+				? $this->routing('ai_engine', 'warning', __('Embeddings run through AI Engine while text uses WordPress AI. If AI Engine uses OpenAI, its quota errors will affect embeddings only.', 'ai-post-scheduler'))
+				: $this->routing('ai_engine', 'info', __('Embeddings run through AI Engine.', 'ai-post-scheduler'));
+		}
+
+		/* translators: %s: provider ID */
+		return $this->routing($provider_id, 'info', sprintf(__('Embeddings run through the %s provider.', 'ai-post-scheduler'), $provider_id));
+	}
+
+	/**
+	 * Use this catalog's WordPress AI adapter in place of a factory instance.
+	 *
+	 * @param AIPS_AI_Provider_Interface $provider Provider from the factory.
+	 * @return AIPS_AI_Provider_Interface
+	 */
+	private function use_adapter(AIPS_AI_Provider_Interface $provider): AIPS_AI_Provider_Interface {
+		return 'wp_ai_client' === $provider->get_id() ? $this->wp_ai : $provider;
+	}
+
+	/**
+	 * Build a routing description.
+	 *
+	 * @param string   $backend   wp_ai, ai_engine, none, or another provider ID.
+	 * @param string   $level     info, warning, or error.
+	 * @param string   $message   Notice text.
+	 * @param string[] $providers Connectors serving the model natively.
+	 * @return array{backend:string,level:string,message:string,providers:string[]}
+	 */
+	private function routing(string $backend, string $level, string $message, array $providers = array()): array {
+		return array(
+			'backend'   => $backend,
+			'level'     => $level,
+			'message'   => $message,
+			'providers' => $providers,
 		);
 	}
 

@@ -44,7 +44,7 @@ class AIPS_Embeddings_Model_Field {
 
 		ob_start();
 		?>
-		<input type="text" name="aips_embeddings_model" id="aips_embeddings_model" value="<?php echo esc_attr($model); ?>" class="regular-text" list="aips_embeddings_model_options" autocomplete="off" data-original-model="<?php echo esc_attr($model); ?>">
+		<input type="text" name="aips_embeddings_model" id="aips_embeddings_model" value="<?php echo esc_attr($model); ?>" class="regular-text" list="aips_embeddings_model_options" autocomplete="off">
 		<datalist id="aips_embeddings_model_options">
 			<?php foreach ($choices as $choice) : ?>
 				<option value="<?php echo esc_attr($choice['id']); ?>" label="<?php echo esc_attr($choice['label']); ?>"><?php echo esc_html($choice['label']); ?></option>

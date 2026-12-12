@@ -993,9 +993,9 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_ai_embeddings_section',
 				'label'        => __( 'Embeddings Model', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
-				'sanitize_callback' => 'sanitize_text_field',
+				'sanitize_callback' => array( 'AIPS_Embeddings_Model_Catalog', 'sanitize_model' ),
 				'render_callback' => function( AIPS_Setting_Definition $def, $value ) {
-					$model = trim( (string) ( null !== $value ? $value : AIPS_Config::get_instance()->get_option( 'aips_embeddings_model', 'text-embedding-3-small' ) ) );
+					$model = AIPS_Embeddings_Model_Catalog::sanitize_model( null !== $value ? $value : AIPS_Config::get_instance()->get_option( 'aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL ) );
 					return AIPS_Embeddings_Model_Field::render_model_field( $model, new AIPS_Embeddings_Model_Catalog() );
 				},
 			),
@@ -1041,7 +1041,7 @@ class AIPS_Settings_Registry {
 				'render_callback' => function( AIPS_Setting_Definition $def, $value ) {
 					$config     = AIPS_Config::get_instance();
 					$dimensions = (int) ( null !== $value ? $value : $config->get_option( 'aips_embeddings_dimensions', 1536 ) );
-					$model      = trim( (string) $config->get_option( 'aips_embeddings_model', 'text-embedding-3-small' ) );
+					$model      = AIPS_Embeddings_Model_Catalog::sanitize_model( $config->get_option( 'aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL ) );
 					return AIPS_Embeddings_Model_Field::render_dimensions_field( $dimensions, $model );
 				},
 			),

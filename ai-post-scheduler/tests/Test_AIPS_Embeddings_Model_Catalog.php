@@ -48,6 +48,7 @@ class Test_AIPS_Embeddings_Model_Catalog extends WP_UnitTestCase {
 		$config->set_option('aips_wp_ai_connector_ids', array());
 		$config->set_option('aips_ai_provider', 'wp_ai_client');
 		$config->set_option('aips_embeddings_provider', '');
+		AIPS_AI_Provider_Factory::reset_cache();
 		$this->flush_catalog_cache();
 	}
 
@@ -62,6 +63,7 @@ class Test_AIPS_Embeddings_Model_Catalog extends WP_UnitTestCase {
 			delete_option($option);
 		}
 		AIPS_Config::get_instance()->flush_option_cache();
+		AIPS_AI_Provider_Factory::reset_cache();
 		$this->flush_catalog_cache();
 		parent::tearDown();
 	}
@@ -213,5 +215,67 @@ class Test_AIPS_Embeddings_Model_Catalog extends WP_UnitTestCase {
 		$this->assertTrue($banner['model_mismatch']);
 		$this->assertSame(array('text-embedding-3-small'), $banner['stored_models']);
 		$this->assertStringContainsString('gemini-embedding-2', $banner['message']);
+
+		// install_tables() commits implicitly, so the row outlives the test transaction.
+		$repo->delete('post', 987654);
+	}
+
+	public function test_routing_falls_back_to_wp_ai_text_provider_when_ai_engine_is_unavailable() {
+		AIPS_Config::get_instance()->set_option('aips_embeddings_provider', 'meow');
+
+		$routing = (new AIPS_Embeddings_Model_Catalog())->describe_routing('gemini-embedding-2');
+
+		$this->assertSame('wp_ai', $routing['backend'], 'AIPS_AI_Service falls back to the available text provider.');
+		$this->assertSame('info', $routing['level']);
+		$this->assertSame(array('google'), $routing['providers']);
+	}
+
+	public function test_routing_falls_back_to_ai_engine_text_provider_when_wp_ai_is_unavailable() {
+		$this->connectors = array();
+		$this->enable_meow();
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_ai_provider', 'meow');
+		$config->set_option('aips_embeddings_provider', 'wp_ai_client');
+
+		$routing = (new AIPS_Embeddings_Model_Catalog())->describe_routing('text-embedding-3-small');
+
+		$this->assertSame('ai_engine', $routing['backend']);
+		$this->assertSame('info', $routing['level'], 'Text and embeddings both use AI Engine, so there is nothing to warn about.');
+	}
+
+	public function test_routing_errors_when_wp_ai_is_unavailable_for_both_text_and_embeddings() {
+		$this->connectors = array();
+		$this->enable_meow();
+		AIPS_Config::get_instance()->set_option('aips_embeddings_provider', 'wp_ai_client');
+
+		$routing = (new AIPS_Embeddings_Model_Catalog())->describe_routing('text-embedding-3-small');
+
+		$this->assertSame('none', $routing['backend'], 'AIPS_AI_Service returns ai_unavailable here, even though AI Engine is installed.');
+		$this->assertSame('error', $routing['level']);
+	}
+
+	public function test_routing_errors_when_no_provider_is_available() {
+		$this->connectors = array();
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_ai_provider', '');
+		$config->set_option('aips_embeddings_provider', '');
+
+		$routing = (new AIPS_Embeddings_Model_Catalog())->describe_routing('text-embedding-3-small');
+
+		$this->assertSame('none', $routing['backend']);
+		$this->assertSame('error', $routing['level']);
+		$this->assertStringNotContainsString('none provider', $routing['message']);
+	}
+
+	public function test_empty_model_setting_is_normalized_to_the_default() {
+		$this->assertSame('text-embedding-3-small', AIPS_Embeddings_Model_Catalog::sanitize_model(''));
+		$this->assertSame('text-embedding-3-small', AIPS_Embeddings_Model_Catalog::sanitize_model('   '));
+		$this->assertSame('gemini-embedding-2', AIPS_Embeddings_Model_Catalog::sanitize_model(' gemini-embedding-2 '));
+
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_embeddings_model', '');
+		$html = AIPS_Embeddings_Model_Field::render_model_field(AIPS_Embeddings_Model_Catalog::sanitize_model($config->get_option('aips_embeddings_model')), new AIPS_Embeddings_Model_Catalog());
+		$this->assertStringContainsString('value="text-embedding-3-small"', $html);
+		$this->assertStringContainsString('aips-embeddings-routing-notice', $html, 'The routing notice must still render for an empty setting.');
 	}
 }
