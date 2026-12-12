@@ -727,7 +727,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             $code = $result->get_error_code();
 
             if (in_array($code, array('circuit_breaker_open', 'rate_limit_exceeded'), true)) {
-                $this->log_call('embedding', $text, $options, $result);
+                $this->log_call('embedding', $text, $options, $result, null, $provider);
                 $this->emit_quota_alert_notification('embedding', $result, $options);
             }
         }

@@ -228,6 +228,25 @@ class Test_AIPS_Resilience_Capability_Breakers extends WP_UnitTestCase {
 		$this->assertSame( array( 'text', 'embedding' ), array_keys( $service->get_all_circuit_breaker_statuses() ) );
 	}
 
+	public function test_is_blocking_accepts_null_as_text() {
+		$service = $this->make_service( 10 );
+		$service->record_failure( 'insufficient_quota' );
+
+		$this->assertTrue( $service->is_blocking( null ) );
+		$this->assertFalse( $service->is_blocking( AIPS_Resilience_Service::CAPABILITY_EMBEDDING ) );
+	}
+
+	public function test_diagnostics_breaker_keys_do_not_collide_with_queue_health() {
+		$provider = new AIPS_System_Diagnostics_Queue_Provider();
+		$method   = new ReflectionMethod( $provider, 'check_resilience' );
+		$method->setAccessible( true );
+		$checks = $method->invoke( $provider );
+
+		$this->assertArrayHasKey( 'circuit_breaker_text', $checks );
+		$this->assertArrayHasKey( 'circuit_breaker_embedding', $checks );
+		$this->assertArrayNotHasKey( 'circuit_breaker', $checks, 'check_queue_health() already uses this key.' );
+	}
+
 	public function test_unknown_capability_falls_back_to_text() {
 		$service = $this->make_service( 10 );
 		$service->record_failure( 'insufficient_quota', 'bogus' );

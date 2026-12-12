@@ -542,10 +542,10 @@ class AIPS_Resilience_Service {
      * Scheduling gates should use the default text capability: an open
      * embeddings breaker must not stop posts from being generated.
      *
-     * @param string $capability Optional. Capability key. Default 'text'.
+     * @param string|null $capability Optional. Capability key; null means 'text'. Default 'text'.
      * @return bool True if requests are currently blocked.
      */
-    public function is_blocking(string $capability = self::CAPABILITY_TEXT): bool {
+    public function is_blocking(?string $capability = self::CAPABILITY_TEXT): bool {
         $capability = $this->normalize_capability($capability);
         $this->load_circuit_breaker_state($capability);
         $cb_config = $this->config->get_circuit_breaker_config();

@@ -110,7 +110,9 @@ class AIPS_System_Status_Controller {
 			$this->resilience_service->reset_circuit_breaker($capability);
 		}
 
-		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')
+		// Catch-up only follows the text breaker: embeddings never gate scheduled posts.
+		$resets_text     = null === $capability || AIPS_Resilience_Service::CAPABILITY_TEXT === $capability;
+		$catchup_preview = $resets_text && class_exists('AIPS_Schedule_Catchup_Service')
 			? (new AIPS_Schedule_Catchup_Service())->preview()
 			: array('slots' => 0, 'posts' => 0);
 

@@ -353,7 +353,7 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 		// Circuit breakers: one per capability, so an embeddings outage is visible
 		// (and resettable) without implying that text generation is blocked.
 		$cb_labels = array(
-			AIPS_Resilience_Service::CAPABILITY_TEXT      => array( 'circuit_breaker', __( 'Circuit Breaker (text & JSON)', 'ai-post-scheduler' ) ),
+			AIPS_Resilience_Service::CAPABILITY_TEXT      => array( 'circuit_breaker_text', __( 'Circuit Breaker (text & JSON)', 'ai-post-scheduler' ) ),
 			AIPS_Resilience_Service::CAPABILITY_EMBEDDING => array( 'circuit_breaker_embedding', __( 'Circuit Breaker (embeddings)', 'ai-post-scheduler' ) ),
 		);
 
