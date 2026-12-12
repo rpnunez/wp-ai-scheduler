@@ -62,10 +62,11 @@ bash scripts/run-docker-test.sh tests/Test_AIPS_DB_Migrations.php
 
 What the script does:
 
-1. Makes sure the `db` and `web` services are up and healthy (`docker compose up -d --wait`).
-2. Creates the `wp_tests` database (root credentials come from the container's `MYSQL_ROOT_PASSWORD`). `--fresh` drops and recreates it first.
-3. Writes `/tmp/wp-tests-config.php` in the container and exports `WP_TESTS_DIR`, `WP_CORE_DIR`, `WP_PHPUNIT__TESTS_CONFIG`.
-4. Runs `php vendor/bin/phpunit` in the plugin directory. It adds `--no-coverage` by default so PHPUnit does not try to start a coverage driver while Xdebug is off; any explicit `--coverage*`/`--no-coverage` argument is honored instead.
+1. Ensures `.env` exists (creating it from `.env.example` with a unique `COMPOSE_PROJECT_NAME`, unique container names, `AIPS_SKIP_API_KEY_CHECK=1`, and free host ports if missing) and automatically reallocates colliding ports/container names on conflict.
+2. Makes sure the `db` and `web` services are up and healthy (`docker compose up -d --wait`).
+3. Creates the `wp_tests` database (root credentials come from the container's `MYSQL_ROOT_PASSWORD`). `--fresh` drops and recreates it first.
+4. Writes `/tmp/wp-tests-config.php` in the container and exports `WP_TESTS_DIR`, `WP_CORE_DIR`, `WP_PHPUNIT__TESTS_CONFIG`.
+5. Auto-runs `composer install` inside `web` if `vendor/bin/phpunit` is missing, then runs `php vendor/bin/phpunit` in the plugin directory. It adds `--no-coverage` by default so PHPUnit does not try to start a coverage driver while Xdebug is off; any explicit `--coverage*`/`--no-coverage` argument is honored instead.
 
 You do not need to run `./start-dev.sh` every time: once the stack exists, `make start` brings it back, and the test script starts `db`/`web` itself if they are stopped.
 

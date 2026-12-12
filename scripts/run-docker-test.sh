@@ -129,6 +129,13 @@ export WP_PHPUNIT__TESTS_CONFIG="$CONFIG_FILE"
 export AIPS_WP_TEST_SKIP_DB_CREATE=true
 
 if [ ! -x vendor/bin/phpunit ] && [ ! -f vendor/bin/phpunit ]; then
+  if command -v composer >/dev/null 2>&1 && [ -f composer.json ]; then
+    echo "[test] vendor/bin/phpunit not found; running composer install..."
+    composer install --no-interaction --no-progress
+  fi
+fi
+
+if [ ! -x vendor/bin/phpunit ] && [ ! -f vendor/bin/phpunit ]; then
   echo "[test] vendor/bin/phpunit not found. Run: make composer-install (dev dependencies required)." >&2
   exit 1
 fi
@@ -186,11 +193,27 @@ fi
 
 cd "$REPO_ROOT"
 
+# Ensure .env exists with unique COMPOSE_PROJECT_NAME, container names, and free ports.
+# shellcheck source=scripts/lib/env-provision.sh
+source "$SCRIPT_DIR/lib/env-provision.sh"
+aips_ensure_test_env
+
 echo "[test] Ensuring db and web services are up and healthy..."
+UP_FLAGS=(-d --pull never)
 if "${COMPOSE[@]}" up --help 2>/dev/null | grep -q -- '--wait'; then
-  "${COMPOSE[@]}" up -d --pull never --wait --wait-timeout 300 db web
-else
-  "${COMPOSE[@]}" up -d --pull never db web
+  UP_FLAGS+=(--wait --wait-timeout 300)
+fi
+
+up_err=""
+if ! up_err="$("${COMPOSE[@]}" up "${UP_FLAGS[@]}" db web 2>&1)"; then
+  echo "$up_err" >&2
+  if printf '%s' "$up_err" | grep -qiE 'port is already allocated|address already in use|is already in use by container|Conflict\.'; then
+    echo "[test] Detected port or container name collision; reallocating .env and retrying..." >&2
+    aips_ensure_test_env 1
+    "${COMPOSE[@]}" up "${UP_FLAGS[@]}" db web
+  else
+    exit 1
+  fi
 fi
 
 "${COMPOSE[@]}" exec -T \

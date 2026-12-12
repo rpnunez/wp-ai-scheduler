@@ -25,6 +25,12 @@ else
   COMPOSE=(docker-compose)
 fi
 
+# Ensure .env exists with unique COMPOSE_PROJECT_NAME, container names, and
+# free ports before checking running services.
+# shellcheck source=scripts/lib/env-provision.sh
+source "$SCRIPT_DIR/lib/env-provision.sh"
+aips_ensure_test_env
+
 # Services the test runner brings up. Only these are ever stopped here.
 MANAGED=(web db)
 
