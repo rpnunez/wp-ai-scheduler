@@ -93,4 +93,24 @@ class Test_AIPS_HTTP_Provider_Settings extends WP_UnitTestCase {
 		$this->assertSame(AIPS_OpenAI_AI_Provider::DEFAULT_BASE_URL, $def->sanitize(''));
 		$this->assertSame(AIPS_OpenAI_AI_Provider::DEFAULT_BASE_URL, $def->sanitize('javascript:alert(1)'));
 	}
+
+	public function test_image_size_sanitizer_allows_listed_sizes_only() {
+		$def = AIPS_Settings_Registry::instance()->get_definition('aips_openai_image_size');
+
+		$this->assertSame('1024x1536', $def->sanitize('1024x1536'));
+		$this->assertSame('auto', $def->sanitize('auto'));
+		$this->assertSame(AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_SIZE, $def->sanitize('4096x4096'));
+	}
+
+	public function test_direct_providers_are_listed_as_embeddings_providers_when_configured() {
+		AIPS_Config::get_instance()->set_option('aips_openai_api_key', AIPS_Secret_Encryption::encrypt('sk-test'));
+		AIPS_AI_Provider_Factory::reset_cache();
+
+		$options = AIPS_Settings_Registry::instance()->get_definition('aips_embeddings_provider')->get_control_options();
+		$choices = call_user_func($options['options']);
+
+		$this->assertArrayHasKey('openai', $choices);
+		$this->assertArrayNotHasKey('gemini', $choices);
+		AIPS_AI_Provider_Factory::reset_cache();
+	}
 }

@@ -26,7 +26,7 @@ class Test_AIPS_OpenAI_AI_Provider extends WP_UnitTestCase {
 
 	public function tearDown(): void {
 		remove_filter('pre_http_request', array($this, 'intercept_http'), 10);
-		foreach (array('aips_openai_api_key', 'aips_openai_base_url', 'aips_openai_model') as $option) {
+		foreach (array('aips_openai_api_key', 'aips_openai_base_url', 'aips_openai_model', 'aips_openai_image_model', 'aips_openai_image_size', 'aips_embeddings_dimensions') as $option) {
 			delete_option($option);
 		}
 		AIPS_Config::get_instance()->flush_option_cache();
@@ -115,7 +115,7 @@ class Test_AIPS_OpenAI_AI_Provider extends WP_UnitTestCase {
 		$this->assertTrue($provider->is_available());
 		$this->assertSame('', $provider->get_unavailable_reason());
 		$this->assertSame('sk-test-1234', $provider->get_api_key());
-		$this->assertFalse($provider->supports_embeddings());
+		$this->assertTrue($provider->supports_embeddings());
 	}
 
 	public function test_undecryptable_key_reports_specific_reason() {
@@ -337,14 +337,100 @@ class Test_AIPS_OpenAI_AI_Provider extends WP_UnitTestCase {
 		}));
 	}
 
-	public function test_capability_gaps_throw_permanent_codes() {
+	// ------------------------------------------------------------------
+	// Images
+	// ------------------------------------------------------------------
+
+	public function test_generate_image_returns_data_uri() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('data' => array(array('b64_json' => base64_encode('png-bytes')))));
+
+		$result = $provider->generate_image('A lighthouse at dusk', array());
+
+		$this->assertSame('data:image/png;base64,' . base64_encode('png-bytes'), $result);
+		$request = $this->requests[0];
+		$this->assertSame('https://api.openai.com/v1/images/generations', $request['url']);
+		$this->assertSame(AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_MODEL, $request['body']['model']);
+		$this->assertSame('A lighthouse at dusk', $request['body']['prompt']);
+		$this->assertSame(AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_SIZE, $request['body']['size']);
+		$this->assertSame(1, $request['body']['n']);
+		$this->assertArrayNotHasKey('response_format', $request['body']);
+		$this->assertSame(120.0, (float) $request['args']['timeout']);
+	}
+
+	public function test_generate_image_uses_output_format_and_settings() {
+		AIPS_Config::get_instance()->set_option('aips_openai_image_model', 'gpt-image-1-mini');
+		AIPS_Config::get_instance()->set_option('aips_openai_image_size', '1024x1024');
+		$provider = $this->make_provider();
+		$this->queue_response(array('output_format' => 'webp', 'data' => array(array('b64_json' => 'QUJD'))));
+
+		$this->assertSame('data:image/webp;base64,QUJD', $provider->generate_image('Prompt', array()));
+		$this->assertSame('gpt-image-1-mini', $this->requests[0]['body']['model']);
+		$this->assertSame('1024x1024', $this->requests[0]['body']['size']);
+	}
+
+	public function test_dall_e_requests_base64_with_supported_size() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('data' => array(array('b64_json' => 'QUJD'))));
+
+		$provider->generate_image('Prompt', array('model' => 'dall-e-3'));
+
+		$this->assertSame('b64_json', $this->requests[0]['body']['response_format']);
+		$this->assertSame('1792x1024', $this->requests[0]['body']['size']);
+	}
+
+	public function test_image_url_response_is_returned_unchanged() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('data' => array(array('url' => 'https://example.com/image.png'))));
+
+		$this->assertSame('https://example.com/image.png', $provider->generate_image('Prompt', array()));
+	}
+
+	public function test_moderated_image_prompt_is_content_policy_violation() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('error' => array('code' => 'moderation_blocked', 'message' => 'Your request was rejected as a result of our safety system.')), 400);
+
+		$this->assertSame('content_policy_violation', $this->capture_error_code($provider, function () use ($provider) {
+			$provider->generate_image('Prompt', array());
+		}));
+	}
+
+	// ------------------------------------------------------------------
+	// Embeddings
+	// ------------------------------------------------------------------
+
+	public function test_generate_embedding_sends_model_and_dimensions() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('data' => array(array('embedding' => array(0.1, -0.2, 3)))));
+
+		$result = $provider->generate_embedding('Some text', array('model' => 'text-embedding-3-large', 'dimensions' => 1024, 'embeddings_env_id' => 'ignored'));
+
+		$this->assertSame(array(0.1, -0.2, 3.0), $result);
+		$request = $this->requests[0];
+		$this->assertSame('https://api.openai.com/v1/embeddings', $request['url']);
+		$this->assertSame(array('model' => 'text-embedding-3-large', 'input' => 'Some text', 'dimensions' => 1024), $request['body']);
+	}
+
+	public function test_embedding_dimensions_default_to_setting_and_skip_legacy_models() {
+		AIPS_Config::get_instance()->set_option('aips_embeddings_dimensions', 512);
 		$provider = $this->make_provider();
 
-		$this->assertSame('image_generation_not_supported', $this->capture_error_code($provider, function () use ($provider) {
-			$provider->generate_image('A cat', array());
-		}));
-		$this->assertSame('embeddings_not_supported', $this->capture_error_code($provider, function () use ($provider) {
-			$provider->generate_embedding('text', array());
+		$this->queue_response(array('data' => array(array('embedding' => array(0.5)))));
+		$provider->generate_embedding('Text', array());
+		$this->assertSame(AIPS_OpenAI_AI_Provider::DEFAULT_EMBEDDING_MODEL, $this->requests[0]['body']['model']);
+		$this->assertSame(512, $this->requests[0]['body']['dimensions']);
+
+		$this->queue_response(array('data' => array(array('embedding' => array(0.5)))));
+		$provider->generate_embedding('Text', array('model' => 'text-embedding-ada-002'));
+		$this->assertArrayNotHasKey('dimensions', $this->requests[1]['body']);
+	}
+
+	public function test_malformed_embedding_is_rejected() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('data' => array(array('embedding' => array('a', 'b')))));
+
+		$this->assertSame(AIPS_Abstract_HTTP_AI_Provider::ERROR_INVALID_RESPONSE, $this->capture_error_code($provider, function () use ($provider) {
+			$provider->generate_embedding('Text', array());
 		}));
 	}
 
@@ -383,5 +469,28 @@ class Test_AIPS_OpenAI_AI_Provider extends WP_UnitTestCase {
 		$this->assertWPError($result);
 		$this->assertSame('invalid_api_key', $result->get_error_code());
 		$this->assertCount(1, $this->requests);
+	}
+
+	public function test_service_classifies_embedding_errors_with_the_embeddings_provider() {
+		// The text provider is a stub that cannot classify anything; the
+		// embeddings provider (OpenAI) must classify its own errors.
+		$text_provider = new class extends AIPS_Null_AI_Provider {
+			public function is_available(): bool { return true; }
+			public function extract_error_code(string $message): string { return ''; }
+		};
+		$this->make_provider();
+		$config = new class extends AIPS_Config {
+			public function __construct() {}
+			public function get_retry_config() { return array('enabled' => false); }
+			public function get_circuit_breaker_config() { return array('enabled' => false); }
+			public function get_rate_limit_config() { return array('enabled' => false); }
+		};
+		$service = new AIPS_AI_Service(null, null, new AIPS_Resilience_Service(null, $config), $text_provider);
+		$this->queue_response(array('error' => array('code' => 'invalid_api_key', 'message' => 'Incorrect API key provided.')), 401);
+
+		$result = $service->generate_embedding('Text', array('provider' => 'openai'));
+
+		$this->assertWPError($result);
+		$this->assertSame('invalid_api_key', $result->get_error_code());
 	}
 }

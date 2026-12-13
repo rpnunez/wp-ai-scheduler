@@ -28,6 +28,8 @@ class Test_AIPS_Gemini_AI_Provider extends WP_UnitTestCase {
 		remove_filter('pre_http_request', array($this, 'intercept_http'), 10);
 		delete_option('aips_gemini_api_key');
 		delete_option('aips_gemini_model');
+		delete_option('aips_gemini_image_model');
+		delete_option('aips_gemini_embeddings_model');
 		AIPS_Config::get_instance()->flush_option_cache();
 		AIPS_AI_Provider_Factory::reset_cache();
 		parent::tearDown();
@@ -190,6 +192,76 @@ class Test_AIPS_Gemini_AI_Provider extends WP_UnitTestCase {
 		$config = $this->requests[0]['body']['generationConfig'];
 		$this->assertSame('application/json', $config['responseMimeType']);
 		$this->assertSame($schema, $config['responseJsonSchema']);
+	}
+
+	public function test_generate_image_returns_inline_data_as_data_uri() {
+		$provider = $this->make_provider();
+		$this->queue_candidate(array(
+			array('text' => 'Here is your image.'),
+			array('inlineData' => array('mimeType' => 'image/jpeg', 'data' => base64_encode('jpeg-bytes'))),
+		));
+
+		$result = $provider->generate_image('A lighthouse at dusk', array());
+
+		$this->assertSame('data:image/jpeg;base64,' . base64_encode('jpeg-bytes'), $result);
+		$request = $this->requests[0];
+		$this->assertSame('https://generativelanguage.googleapis.com/v1beta/models/' . AIPS_Gemini_AI_Provider::DEFAULT_IMAGE_MODEL . ':generateContent', $request['url']);
+		$this->assertSame(array('IMAGE'), $request['body']['generationConfig']['responseModalities']);
+		$this->assertSame('16:9', $request['body']['generationConfig']['imageConfig']['aspectRatio']);
+		$this->assertSame('A lighthouse at dusk', $request['body']['contents'][0]['parts'][0]['text']);
+	}
+
+	public function test_generate_image_uses_image_model_setting() {
+		AIPS_Config::get_instance()->set_option('aips_gemini_image_model', 'models/gemini-3-pro-image-preview');
+		$provider = $this->make_provider();
+		$this->queue_candidate(array(array('inlineData' => array('mimeType' => 'image/png', 'data' => 'QUJD'))));
+
+		$provider->generate_image('Prompt', array());
+
+		$this->assertStringContainsString('/models/gemini-3-pro-image-preview:generateContent', $this->requests[0]['url']);
+	}
+
+	public function test_image_without_inline_data_is_reported() {
+		$provider = $this->make_provider();
+
+		$this->queue_candidate(array(), 'IMAGE_SAFETY');
+		$this->assertSame('content_policy_violation', $this->capture_error_code($provider, function () use ($provider) {
+			$provider->generate_image('Prompt', array());
+		}));
+
+		$this->queue_candidate(array(array('text' => 'I can only produce text.')));
+		$this->assertSame(AIPS_Abstract_HTTP_AI_Provider::ERROR_INVALID_RESPONSE, $this->capture_error_code($provider, function () use ($provider) {
+			$provider->generate_image('Prompt', array());
+		}));
+	}
+
+	public function test_generate_embedding_normalises_and_sends_dimensions() {
+		$provider = $this->make_provider();
+		$this->queue_response(array('embedding' => array('values' => array(3, 4))));
+
+		$result = $provider->generate_embedding('Some text', array('model' => 'gemini-embedding-001', 'dimensions' => 768));
+
+		$this->assertEqualsWithDelta(array(0.6, 0.8), $result, 0.000001);
+		$request = $this->requests[0];
+		$this->assertSame('https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent', $request['url']);
+		$this->assertSame(array('parts' => array(array('text' => 'Some text'))), $request['body']['content']);
+		$this->assertSame(768, $request['body']['outputDimensionality']);
+	}
+
+	public function test_openai_embedding_model_name_is_replaced() {
+		AIPS_Config::get_instance()->set_option('aips_gemini_embeddings_model', 'text-embedding-004');
+		$provider = $this->make_provider();
+
+		$this->queue_response(array('embedding' => array('values' => array(1))));
+		$provider->generate_embedding('Text', array('model' => 'text-embedding-3-small'));
+		$this->assertStringContainsString('/models/text-embedding-004:embedContent', $this->requests[0]['url']);
+
+		delete_option('aips_gemini_embeddings_model');
+		AIPS_Config::get_instance()->flush_option_cache();
+
+		$this->queue_response(array('embedding' => array('values' => array(1))));
+		$provider->generate_embedding('Text', array());
+		$this->assertStringContainsString('/models/' . AIPS_Gemini_AI_Provider::DEFAULT_EMBEDDING_MODEL . ':embedContent', $this->requests[1]['url']);
 	}
 
 	public function test_http_errors_map_to_canonical_codes() {

@@ -784,6 +784,54 @@ class AIPS_Settings_Registry {
 				'sanitize_callback' => 'sanitize_text_field',
 			),
 			array(
+				'key'          => 'aips_openai_image_model',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_provider_section',
+				'label'        => __( 'OpenAI Image Model', 'ai-post-scheduler' ),
+				/* translators: %s: default model id. */
+				'description'  => sprintf( __( 'Model used for AI-generated featured images (GPT Image or DALL·E). Default: %s.', 'ai-post-scheduler' ), AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_MODEL ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'control_options' => array( 'placeholder' => AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_MODEL ),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_openai_image_size',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_SIZE,
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_provider_section',
+				'label'        => __( 'OpenAI Image Size', 'ai-post-scheduler' ),
+				'description'  => __( 'DALL·E models use their closest supported size.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
+				'control_options' => array(
+					'options' => array(
+						'1536x1024' => __( 'Landscape (1536×1024)', 'ai-post-scheduler' ),
+						'1024x1024' => __( 'Square (1024×1024)', 'ai-post-scheduler' ),
+						'1024x1536' => __( 'Portrait (1024×1536)', 'ai-post-scheduler' ),
+						'auto'      => __( 'Auto', 'ai-post-scheduler' ),
+					),
+				),
+				'sanitize_callback' => static function( $value ) {
+					$value = sanitize_text_field( (string) $value );
+					return in_array( $value, array( '1536x1024', '1024x1024', '1024x1536', 'auto' ), true ) ? $value : AIPS_OpenAI_AI_Provider::DEFAULT_IMAGE_SIZE;
+				},
+			),
+			array(
+				'key'          => 'aips_gemini_image_model',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_provider_section',
+				'label'        => __( 'Gemini Image Model', 'ai-post-scheduler' ),
+				/* translators: %s: default model id. */
+				'description'  => sprintf( __( 'Image-capable Gemini model used for AI-generated featured images (Imagen models are not supported). Default: %s.', 'ai-post-scheduler' ), AIPS_Gemini_AI_Provider::DEFAULT_IMAGE_MODEL ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'control_options' => array( 'placeholder' => AIPS_Gemini_AI_Provider::DEFAULT_IMAGE_MODEL ),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
 				'key'          => 'aips_wp_ai_connectors',
 				'type'         => null,
 				'tab'          => 'settings-ai',
@@ -1040,7 +1088,21 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-ai',
 				'section'      => 'aips_ai_embeddings_section',
 				'label'        => __( 'Embeddings Model', 'ai-post-scheduler' ),
+				'description'  => __( 'Embedding model for Meow AI Engine, the WordPress AI Client and the OpenAI API provider. The Google Gemini API provider uses the Gemini Embeddings Model below.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_gemini_embeddings_model',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai',
+				'section'      => 'aips_ai_embeddings_section',
+				'label'        => __( 'Gemini Embeddings Model', 'ai-post-scheduler' ),
+				/* translators: %s: default model id. */
+				'description'  => sprintf( __( 'Used by the Google Gemini API provider. Vectors are requested at the Vector Dimensions size below. Default: %s.', 'ai-post-scheduler' ), AIPS_Gemini_AI_Provider::DEFAULT_EMBEDDING_MODEL ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'control_options' => array( 'placeholder' => AIPS_Gemini_AI_Provider::DEFAULT_EMBEDDING_MODEL ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
 			array(

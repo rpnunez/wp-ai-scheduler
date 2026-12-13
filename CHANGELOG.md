@@ -27,11 +27,13 @@
 
 ### Added
 - **Built-in OpenAI and Google Gemini providers:** AIPS can now call the OpenAI Chat Completions and Gemini `generateContent` APIs directly with a site API key, so Meow Apps AI Engine and the WordPress AI Client are no longer required (both remain available). Select **OpenAI API** or **Google Gemini API** under Settings → AI Engine and add the key under Settings → API Keys (or define `AIPS_OPENAI_API_KEY` / `AIPS_GEMINI_API_KEY` in `wp-config.php`).
-  - Supports text, native structured JSON and conversation history. Image generation and embeddings are not supported yet.
+  - Supports text, native structured JSON, conversation history, featured-image generation and vector embeddings.
+  - Images: OpenAI `images/generations` (default `gpt-image-1`, configurable size) and Gemini image models via `generateContent` (default `gemini-2.5-flash-image`, 16:9). Both return a data URI that the existing media upload path stores; Imagen models are not supported.
+  - Embeddings: OpenAI `embeddings` (uses **Embeddings Model** and sends **Vector Dimensions** to `text-embedding-3` models) and Gemini `embedContent` (new **Gemini Embeddings Model** setting, default `gemini-embedding-001`, `outputDimensionality` from **Vector Dimensions**, vectors L2-normalised). Configured providers now appear in the **Embeddings Provider** dropdown.
   - Keys are stored encrypted and never written back into the settings page. Submitting the field empty keeps the saved key, and **Remove saved key** deletes it.
   - The OpenAI provider accepts a custom API base URL for OpenAI-compatible endpoints (OpenRouter, Azure OpenAI, Groq, Ollama, LM Studio).
   - Upstream errors map to the existing resilience codes. Upstream throttling uses a new retryable `provider_rate_limited` code rather than the local limiter's `rate_limit_exceeded`, so it is retried and counted by the circuit breaker.
-  - Shared base class `AIPS_Abstract_HTTP_AI_Provider`; filters `aips_http_ai_request_body`, `aips_http_ai_request_timeout`, `aips_openai_default_model`, `aips_gemini_default_model`, `aips_openai_native_json`, `aips_openai_max_tokens_field`, `aips_openai_reasoning_effort`, `aips_openai_is_reasoning_model`.
+  - Shared base class `AIPS_Abstract_HTTP_AI_Provider`; filters `aips_http_ai_request_body`, `aips_http_ai_request_timeout`, `aips_openai_default_model`, `aips_gemini_default_model`, `aips_openai_native_json`, `aips_openai_max_tokens_field`, `aips_openai_reasoning_effort`, `aips_openai_is_reasoning_model`, `aips_openai_default_image_model`, `aips_openai_send_embedding_dimensions`, `aips_gemini_default_image_model`, `aips_gemini_image_aspect_ratio`.
   - The AI Provider setting now rejects unknown provider ids (they fall back to auto-detect).
 - **Background Jobs panel (issue #2455):**
   - Diagnostics → Background Processes now lists every background job (`wp_aips_jobs`) in one **Jobs** panel below the Processes table, replacing the two duplicate static "Recent runs" and "Background Jobs (Unified Infrastructure)" tables.
@@ -49,6 +51,7 @@
   - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
 
 ### Fixed
+- **Embedding error classification:** `AIPS_AI_Service::generate_embedding()` classified provider errors with the text provider instead of the provider that served the embedding request, so errors from a separately configured embeddings provider could lose their code (and their retry/circuit-breaker handling).
 - **Background process polish (issue #2439, H-11/H-12/H-15):**
   - Enforce a per-run AI call budget (`ai_budget` payload) in author topic embeddings and internal links indexing: a slice caps its work to the remaining budget and pauses the job once the budget is reached while items remain, clearing the exhausted budget on explicit resume. Budget consumption counts provider calls (successful items **and** genuine failures), not successes alone, so a run no longer overshoots its budget when items fail; rate-limit/exhaustion stalls never consume budget.
   - Expose `can_rebuild_all` in the Relationships Recompute snapshot and the Background Processes controller so the "Rebuild all" button stays available when no posts are missing relationships but indexed posts exist.
