@@ -581,7 +581,7 @@ class AIPS_Research_Controller {
         $generator = new AIPS_Generator();
 
         if (!$generator->is_available()) {
-            $message = __('AI Engine is not available. Please install and configure Meow Apps AI Engine before generating posts.', 'ai-post-scheduler');
+            $message = __('No AI provider is available. Configure one under Settings → AI Engine (an OpenAI or Google Gemini API key, Meow Apps AI Engine, or a WordPress AI Client connector) before generating posts.', 'ai-post-scheduler');
 
             $this->logger->log($message, 'error', array(
                 'action'      => 'ajax_generate_trending_topics_bulk',

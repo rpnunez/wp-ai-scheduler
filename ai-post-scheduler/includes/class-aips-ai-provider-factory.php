@@ -7,7 +7,9 @@
  *   1. An explicit provider id passed to create().
  *   2. The aips_ai_provider option (set via the settings dropdown).
  *   3. Auto-detection: the first *available* provider in REGISTRY order
- *      (Meow is listed first, preserving it as the default).
+ *      (Meow is listed first, preserving it as the default; the direct HTTP
+ *      providers come last so adding an API key never changes the backend an
+ *      existing install auto-detects).
  *   4. AIPS_Null_AI_Provider when nothing is available.
  *
  * Adding a new AI backend is a two-step change: write a class implementing
@@ -34,6 +36,8 @@ class AIPS_AI_Provider_Factory {
     private const REGISTRY = array(
         'meow'         => 'AIPS_Meow_AI_Provider',
         'wp_ai_client' => 'AIPS_WP_AI_Client_Provider',
+        'openai'       => 'AIPS_OpenAI_AI_Provider',
+        'gemini'       => 'AIPS_Gemini_AI_Provider',
     );
 
     /**

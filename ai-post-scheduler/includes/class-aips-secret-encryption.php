@@ -30,6 +30,73 @@ class AIPS_Secret_Encryption {
 	const CIPHER = 'aes-256-cbc';
 
 	/**
+	 * Submitted value that removes a stored secret (sent by the "Remove saved
+	 * key" control; an empty submission keeps the stored value instead).
+	 */
+	const CLEAR_SENTINEL = '__aips_clear__';
+
+	/**
+	 * Options cleared during this request.
+	 *
+	 * A save runs the sanitizer up to three times (setting definition,
+	 * sanitize_option(), update_option()); after the first pass has turned the
+	 * clear sentinel into '', later passes must not read that '' as "keep the
+	 * stored value".
+	 *
+	 * @var array<string,bool>
+	 */
+	private static $cleared = array();
+
+	/**
+	 * Settings sanitizer for an encrypted secret option (e.g. an API key).
+	 *
+	 * Empty input keeps the stored value (secret fields are never pre-filled, but
+	 * the settings form posts every input on the tab), the clear sentinel removes
+	 * it, an already-encrypted value passes through (the sanitizer runs more than
+	 * once per save), and anything else is encrypted.
+	 *
+	 * @param mixed  $value  Submitted value.
+	 * @param string $option Option name.
+	 * @return string Value to store.
+	 */
+	public static function sanitize_secret_option($value, string $option): string {
+		$value = is_string($value) ? trim($value) : '';
+
+		if ($value === self::CLEAR_SENTINEL) {
+			self::$cleared[$option] = true;
+			return '';
+		}
+
+		if ($value === '') {
+			if (isset(self::$cleared[$option])) {
+				return '';
+			}
+
+			return (string) AIPS_Config::get_instance()->get_option($option, '');
+		}
+
+		if (self::is_encrypted($value)) {
+			return $value;
+		}
+
+		unset(self::$cleared[$option]);
+
+		return self::encrypt(sanitize_text_field($value));
+	}
+
+	/**
+	 * Forget which options were cleared in this request.
+	 *
+	 * Production requests end after one save; tests that save repeatedly in one
+	 * process need this.
+	 *
+	 * @return void
+	 */
+	public static function reset_cleared_state(): void {
+		self::$cleared = array();
+	}
+
+	/**
 	 * Whether a stored value is already encrypted.
 	 *
 	 * @param mixed $value Stored value.

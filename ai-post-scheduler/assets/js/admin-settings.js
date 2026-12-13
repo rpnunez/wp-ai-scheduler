@@ -94,6 +94,7 @@
 
 			// --- 2. Interactive Form Controls ---
 			$(document).on('click.aipsSecretToggle', '.aips-secret-toggle', this.onSecretToggle.bind(this));
+			$(document).on('click.aipsSecretClear', '.aips-secret-clear', this.onSecretClear.bind(this));
 			$(document).on('change.aipsSwitch', '.aips-switch input[role="switch"]', this.onSwitchChange.bind(this));
 			$(document).on('input.aipsSlider', '.aips-slider-input', this.onSliderInput.bind(this));
 			$(document).on('click.aipsCopyShortcode', '#aips-copy-shortcode-btn', this.onCopyShortcode.bind(this));
@@ -112,6 +113,7 @@
 			}
 			$(document).on('change.aipsCacheSystem', 'input[name="aips_enable_cache_system"]', this.updateCacheSystemFields.bind(this));
 			$(document).on('change.aipsCacheDriver', '#aips_cache_driver', this.updateCacheDriverFields.bind(this));
+			$(document).on('change.aipsAiProvider', '#aips_ai_provider', this.updateDirectProviderFields.bind(this));
 		},
 
 		/**
@@ -126,6 +128,9 @@
 			}
 			if ($('#aips_cache_driver').length) {
 				this.updateCacheDriverFields();
+			}
+			if ($('#aips_ai_provider').length) {
+				this.updateDirectProviderFields();
 			}
 		},
 
@@ -381,6 +386,27 @@
 			$btn.find('.dashicons')
 				.toggleClass('dashicons-visibility', !isPass)
 				.toggleClass('dashicons-hidden', isPass);
+		},
+
+		/**
+		 * Mark a saved secret for removal on the next save.
+		 *
+		 * Secret inputs that are submitted empty keep the stored value, so removal
+		 * sends a sentinel the server-side sanitizer recognises.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onSecretClear: function(e) {
+			e.preventDefault();
+			var $btn = $(e.currentTarget);
+			var $input = $('#' + $btn.data('target'));
+			if (!$input.length) {
+				return;
+			}
+			$input.val($btn.data('sentinel')).attr('type', 'password').prop('readonly', true);
+			$input.siblings('.aips-secret-toggle').prop('disabled', true);
+			$btn.replaceWith($('<span class="description"></span>').text($btn.data('cleared-label')));
 		},
 
 		/**
@@ -688,6 +714,19 @@
 			$('.aips-cache-db-fields').each(function() {
 				$(this).closest('tr').toggle(driver === 'db');
 			});
+		},
+
+		/**
+		 * Show the OpenAI / Gemini model rows only when that provider is selected,
+		 * or when auto-detect is selected (which may resolve to either).
+		 *
+		 * @return {void}
+		 */
+		updateDirectProviderFields: function() {
+			var provider = $('#aips_ai_provider').val() || '';
+
+			$('#aips_openai_model, #aips_openai_base_url').closest('tr').toggle(provider === '' || provider === 'openai');
+			$('#aips_gemini_model').closest('tr').toggle(provider === '' || provider === 'gemini');
 		}
 	};
 

@@ -101,11 +101,12 @@ final class AI_Post_Scheduler {
     private function check_dependencies() {
         add_action('admin_init', function() {
             // The plugin needs at least one AI backend: the Meow Apps AI Engine
-            // plugin OR a ready native WordPress AI Client text-generation connector.
+            // plugin, a ready native WordPress AI Client text-generation connector,
+            // or an OpenAI / Gemini API key for the built-in HTTP providers.
             if (class_exists('AIPS_AI_Provider_Factory') && !AIPS_AI_Provider_Factory::has_available_provider()) {
                 add_action('admin_notices', function() {
                     echo '<div class="notice notice-error"><p>';
-                    echo esc_html__('AI Post Scheduler requires a configured AI provider. Activate Meow Apps AI Engine, or configure credentials for an active WordPress AI Client connector (WordPress 7.0+).', 'ai-post-scheduler');
+                    echo esc_html__('AI Post Scheduler requires a configured AI provider. Add an OpenAI or Google Gemini API key under Settings → API Keys, activate Meow Apps AI Engine, or configure credentials for an active WordPress AI Client connector (WordPress 7.0+).', 'ai-post-scheduler');
                     echo '</p></div>';
                 });
             }

@@ -196,7 +196,7 @@ $ai_provider_unavailable_msg = $ai_provider_available ? '' : $active_ai_provider
 						if (!empty($ai_provider_unavailable_msg)) {
 							echo esc_html($ai_provider_unavailable_msg);
 						} else {
-							esc_html_e('No AI provider is available. Install the Meow Apps AI Engine plugin or configure a WordPress AI Client connector.', 'ai-post-scheduler');
+							esc_html_e('No AI provider is available. Add an OpenAI or Google Gemini API key under Settings → API Keys, install the Meow Apps AI Engine plugin, or configure a WordPress AI Client connector.', 'ai-post-scheduler');
 						}
 						?>
 					</p>
