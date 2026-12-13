@@ -7312,6 +7312,29 @@ a.aips-card-btn-open:focus {
 	list-style: none !important;
 }
 
+.aips-rail-group {
+	padding: var(--aips-space-3) var(--aips-space-4) 4px !important;
+}
+
+.aips-rail-group-label {
+	display: block;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--aips-color-text-muted, #646970);
+}
+
+.aips-advanced-maintenance {
+	margin-top: var(--aips-space-4);
+}
+
+.aips-advanced-maintenance > summary {
+	cursor: pointer;
+	font-weight: 600;
+	margin-bottom: var(--aips-space-3);
+}
+
 .aips-rail-nav a.aips-rail-item,
 .aips-rail-nav button.aips-rail-item,
 a.aips-rail-item,

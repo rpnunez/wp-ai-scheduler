@@ -13,7 +13,7 @@ $markdown_report = $provider->get_markdown_report();
 		<div class="aips-system-health-header aips-flex-header">
 			<div>
 				<h2><span class="dashicons dashicons-info"></span> <?php esc_html_e('System Info', 'ai-post-scheduler'); ?></h2>
-				<p><?php esc_html_e('Environment, database, filesystem, and AI integration specifications for this WordPress installation.', 'ai-post-scheduler'); ?></p>
+				<p><?php esc_html_e('Environment, database, filesystem, and AI integration specifications. Live health lives on Overview.', 'ai-post-scheduler'); ?></p>
 			</div>
 			<div class="aips-system-info-actions">
 				<textarea id="aips-system-report-raw" class="aips-clipboard-hidden" readonly><?php echo esc_textarea($markdown_report); ?></textarea>

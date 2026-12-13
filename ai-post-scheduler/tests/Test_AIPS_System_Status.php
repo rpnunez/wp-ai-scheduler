@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for AIPS_System_Status (display-level helpers).
+ * Tests for condensed database checks on AIPS_System_Status_Diagnostics_Service.
  *
  * @package AI_Post_Scheduler
  */
@@ -8,7 +8,7 @@
 class Test_AIPS_System_Status extends WP_UnitTestCase {
 
 	public function test_condense_database_checks_collapses_all_ok_tables_to_summary_row() {
-		$status = new AIPS_System_Status();
+		$status = new AIPS_System_Status_Diagnostics_Service();
 
 		$checks = array();
 		for ($i = 1; $i <= 27; $i++) {
@@ -28,7 +28,7 @@ class Test_AIPS_System_Status extends WP_UnitTestCase {
 	}
 
 	public function test_condense_database_checks_keeps_failing_rows_with_summary() {
-		$status = new AIPS_System_Status();
+		$status = new AIPS_System_Status_Diagnostics_Service();
 
 		$checks = array(
 			'aips_ok_table' => array(
@@ -54,7 +54,7 @@ class Test_AIPS_System_Status extends WP_UnitTestCase {
 	}
 
 	public function test_condense_database_checks_handles_empty_input() {
-		$status = new AIPS_System_Status();
+		$status = new AIPS_System_Status_Diagnostics_Service();
 
 		$this->assertSame(array(), $status->condense_database_checks(array()));
 	}

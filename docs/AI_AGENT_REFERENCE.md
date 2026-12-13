@@ -31,7 +31,7 @@ Detailed context for AI agents working on AI Post Scheduler. [AGENTS.md](../AGEN
 - Admin menu registration lives in `AIPS_Admin_Menu::add_menu_pages()`.
 - Settings are split across `AIPS_Settings`, `AIPS_Settings_UI`, and `AIPS_Settings_Ajax`.
 - Dashboard is rendered by `AIPS_Dashboard_Controller`.
-- System status uses `AIPS_System_Status_Controller`, `AIPS_System_Diagnostics_Service`, and providers in `includes/diagnostics/`.
+- Diagnostics hub (`aips-diagnostics`) defaults to Overview (`AIPS_Diagnostics_Overview_Service`). Observe / Repair / Lab rail groups hold operations, insights, AI errors, logs, system info, maintenance tools, background processes, stress tests, and (when enabled) Dev Tools. Repair AJAX still uses `AIPS_System_Status_Controller` and `AIPS_System_Diagnostics_Service`. Operational KV checks use providers in `includes/diagnostics/`. Legacy `aips-status` / `tab=status` remap to Overview.
 - Hidden pages include `aips-author-topics`, `aips-campaign-wizard`, and `aips-campaign-detail`.
 
 ## Data and schema

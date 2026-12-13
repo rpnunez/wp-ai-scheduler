@@ -63,6 +63,7 @@
 			$(document).on('click', '.aips-toggle-cache-tasks', this.toggleCacheTasks.bind(this));
 			$(document).on('click', '.aips-refresh-system', this.refreshSystem.bind(this));
 			$(document).on('click', '.aips-copy-system-report', this.copySystemReport.bind(this));
+			$(document).on('click', '.aips-copy-support-bundle', this.copySupportBundle.bind(this));
 			$(document).on('click', '.aips-prune-history-logs-btn', this.pruneHistoryLogs.bind(this));
 			$(document).on('click', '.aips-clean-orphaned-embeddings-btn', this.cleanOrphanedEmbeddings.bind(this));
 			$(document).on('click', '.aips-optimize-table-btn', this.optimizeTable.bind(this));
@@ -80,8 +81,17 @@
 		 */
 		copySystemReport: function(e) {
 			e.preventDefault();
+			this.copyTextFromSelector('#aips-system-report-raw', 'System report copied to clipboard!');
+		},
+
+		copySupportBundle: function(e) {
+			e.preventDefault();
+			this.copyTextFromSelector('#aips-support-bundle-raw', 'Support bundle copied to clipboard!');
+		},
+
+		copyTextFromSelector: function(selector, successMessage) {
 			var self = this;
-			var reportText = $('#aips-system-report-raw').val() || '';
+			var reportText = $(selector).val() || '';
 
 			if (!reportText) {
 				return;
@@ -90,7 +100,7 @@
 			if (navigator.clipboard && navigator.clipboard.writeText) {
 				navigator.clipboard.writeText(reportText).then(function() {
 					if (AIPS.Utilities && AIPS.Utilities.showToast) {
-						AIPS.Utilities.showToast('System report copied to clipboard!', 'success');
+						AIPS.Utilities.showToast(successMessage, 'success');
 					}
 				}).catch(function() {
 					self.fallbackCopy(reportText);

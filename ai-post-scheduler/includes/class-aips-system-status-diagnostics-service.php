@@ -79,4 +79,44 @@ class AIPS_System_Status_Diagnostics_Service {
 
 		return $ordered_info;
 	}
+
+	/**
+	 * Condense the per-table database checks for display.
+	 *
+	 * @param array $checks Database section checks.
+	 * @return array
+	 */
+	public function condense_database_checks( array $checks ) {
+		$total   = count( $checks );
+		$failing = array();
+
+		foreach ( $checks as $key => $check ) {
+			if ( ! isset( $check['status'] ) || 'ok' !== $check['status'] ) {
+				$failing[ $key ] = $check;
+			}
+		}
+
+		if ( 0 === $total ) {
+			return $checks;
+		}
+
+		if ( empty( $failing ) ) {
+			return array(
+				'tables_summary' => array(
+					'label'  => __( 'Plugin Tables', 'ai-post-scheduler' ),
+					'value'  => sprintf( __( 'All %d tables OK', 'ai-post-scheduler' ), $total ),
+					'status' => 'ok',
+				),
+			);
+		}
+
+		$ok_count = $total - count( $failing );
+		$failing['tables_summary'] = array(
+			'label'  => __( 'Plugin Tables', 'ai-post-scheduler' ),
+			'value'  => sprintf( __( '%1$d of %2$d tables OK', 'ai-post-scheduler' ), $ok_count, $total ),
+			'status' => 'warning',
+		);
+
+		return $failing;
+	}
 }
