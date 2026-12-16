@@ -114,10 +114,42 @@ class Test_AIPS_Author_Topics_Scheduler_Systemic_Errors extends WP_UnitTestCase 
 	 */
 	public function systemic_error_codes() {
 		return array(
-			'quota exhausted'      => array( 'insufficient_quota' ),
-			'circuit breaker open' => array( 'circuit_breaker_open' ),
-			'local rate limit'     => array( 'rate_limit_exceeded' ),
+			'quota exhausted'        => array( 'insufficient_quota' ),
+			'circuit breaker open'   => array( 'circuit_breaker_open' ),
+			'local rate limit'       => array( 'rate_limit_exceeded' ),
+			'ai unavailable'         => array( 'ai_unavailable' ),
+			'missing connector'      => array( 'no_connector' ),
+			'invalid api key'        => array( 'invalid_api_key' ),
+			'billing inactive'       => array( 'billing_not_active' ),
+			'connector unapproved'   => array( 'wpai_connector_not_approved' ),
+			'ai calls disabled'      => array( 'ai_calls_disabled' ),
+			'generation rate limit'  => array( 'aips_generation_rate_limit_exceeded' ),
 		);
+	}
+
+	/**
+	 * Wrapped systemic cause_code also preserves the due slot, and recovery preserves phase.
+	 *
+	 * @return void
+	 */
+	public function test_wrapped_systemic_error_keeps_slot_and_recovery_preserves_phase() {
+		$wrapped = new WP_Error( 'aips_generation_missing_required_content', 'Wrapped.', array( 'cause_code' => 'no_connector' ) );
+		list( $scheduler, $repository ) = $this->make_scheduler( $wrapped );
+		$author = $this->make_due_author();
+		$author->topic_generation_next_run = AIPS_DateTime::now()->timestamp() - ( 2 * DAY_IN_SECONDS + HOUR_IN_SECONDS );
+
+		$this->assertFalse( $scheduler->generate_topics_for_author( $author ) );
+		$this->assertSame( array(), $repository->schedule_updates );
+
+		$this->inject_property( $scheduler, 'topics_generator', new class {
+			public function generate_topics( $author, $apply_auto_approval = true ) {
+				return array( array( 'topic_title' => 'Recovered Topic' ) );
+			}
+		} );
+
+		$this->assertTrue( $scheduler->generate_topics_for_author( $author ) );
+		$this->assertCount( 1, $repository->schedule_updates );
+		$this->assertSame( gmdate( 'H:i:s', $author->topic_generation_next_run ), gmdate( 'H:i:s', $repository->schedule_updates[0]['next_run'] ) );
 	}
 
 	/**
