@@ -19,6 +19,9 @@
   - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
 
 ### Fixed
+- **Template Code Samples Failed the Placeholder Check:**
+  - `AIPS_Generation_Component_Validator::has_unresolved_placeholders()` now ignores `{{ }}` inside `<pre>`, `<code>` and Markdown code, so Blade, Twig and Vue samples in generated posts no longer fail quality validation as `unresolved_placeholders`. A leaked template variable in prose is still flagged.
+  - `AIPS_Template_Processor` now replaces template variables written with spaces inside the braces, such as `{{ topic }}`.
 - **Affiliate Links Mapping Modal Styling:**
   - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
 

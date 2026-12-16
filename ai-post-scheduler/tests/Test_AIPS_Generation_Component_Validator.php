@@ -170,6 +170,20 @@ class Test_AIPS_Generation_Component_Validator extends WP_UnitTestCase {
 		$this->assertSame('refusal_text', $refusal['reason']);
 	}
 
+	public function test_has_unresolved_placeholders_ignores_template_syntax_in_code_samples() {
+		$blade = '<p>Render the title:</p><pre><code>&lt;h1&gt;{{ $post-&gt;title }}&lt;/h1&gt;</code></pre>';
+		$this->assertFalse($this->validator->has_unresolved_placeholders($blade));
+
+		$twig = '<p>Use <code>{{ user.name|upper }}</code> in Twig.</p>';
+		$this->assertFalse($this->validator->has_unresolved_placeholders($twig));
+
+		$fenced = "Example:\n```\n{{ \$slot }}\n```";
+		$this->assertFalse($this->validator->has_unresolved_placeholders($fenced));
+
+		$leaked = '<p>Compare {{PHPFramework1}} with Laravel.</p><pre><code>{{ $ok }}</code></pre>';
+		$this->assertTrue($this->validator->has_unresolved_placeholders($leaked));
+	}
+
 	public function test_has_unresolved_placeholders_ignores_multiline_code_braces_and_validate_slug() {
 		$code = "<pre>function demo() {\n  return {\n    ok: true\n  };\n}\n</pre>";
 		$this->assertFalse($this->validator->has_unresolved_placeholders($code));

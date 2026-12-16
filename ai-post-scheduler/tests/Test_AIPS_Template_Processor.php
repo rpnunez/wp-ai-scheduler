@@ -463,4 +463,28 @@ class Test_AIPS_Template_Processor extends WP_UnitTestCase {
         $this->assertIsArray($values);
         $this->assertEmpty($values);
     }
+
+    /**
+     * Spaced placeholders resolve like their compact form.
+     */
+    public function test_spaced_variables_are_replaced() {
+        $result = $this->processor->process('Deep dive into {{ topic }} ({{  year }})', 'Laravel queues');
+
+        $this->assertStringContainsString('Deep dive into Laravel queues', $result);
+        $this->assertStringNotContainsString('{{', $result);
+    }
+
+    /**
+     * Spaced AI variables resolve, and Blade-style code is left alone.
+     */
+    public function test_spaced_ai_variables_are_replaced_and_code_is_untouched() {
+        $result = $this->processor->process_with_ai_variables(
+            'Compare {{ PHPFramework1 }} and {{PHPFramework2}}. Blade: {{ $title }}',
+            null,
+            array('PHPFramework1' => 'Laravel', 'PHPFramework2' => 'Symfony')
+        );
+
+        $this->assertStringContainsString('Compare Laravel and Symfony.', $result);
+        $this->assertStringContainsString('{{ $title }}', $result);
+    }
 }

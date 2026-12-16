@@ -39,7 +39,34 @@ class AIPS_Template_Processor {
      */
     public function process($template, $topic = null) {
         $variables = $this->get_variables($topic);
+        $template  = $this->normalize_variable_spacing((string) $template, $this->get_variable_names($topic));
         return str_replace(array_keys($variables), array_values($variables), $template);
+    }
+
+    /**
+     * Rewrite `{{ name }}` as `{{name}}` for the given variable names.
+     *
+     * extract_ai_variables() trims names, so `{{ topic }}` is treated as a known
+     * variable, but the replacements match `{{topic}}` exactly. Without this the
+     * spaced form reaches the model verbatim and fails quality validation.
+     *
+     * @param string   $template Template text.
+     * @param string[] $names    Variable names without braces.
+     * @return string
+     */
+    private function normalize_variable_spacing($template, array $names) {
+        foreach ($names as $name) {
+            $name = trim((string) $name);
+            if ($name === '') {
+                continue;
+            }
+            $normalized = preg_replace('/\{\{\s*' . preg_quote($name, '/') . '\s*\}\}/', '{{' . $name . '}}', $template);
+            if (is_string($normalized)) {
+                $template = $normalized;
+            }
+        }
+
+        return $template;
     }
     
     /**
@@ -56,6 +83,7 @@ class AIPS_Template_Processor {
     public function process_with_ai_variables($template, $topic = null, $ai_values = array()) {
         // First replace AI variables with their resolved values
         if (!empty($ai_values)) {
+            $template = $this->normalize_variable_spacing((string) $template, array_map('strval', array_keys($ai_values)));
             foreach ($ai_values as $var_name => $value) {
                 // Sanitize AI-provided values before inserting into the template
                 if (is_string($value)) {

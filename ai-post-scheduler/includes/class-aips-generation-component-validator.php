@@ -196,7 +196,32 @@ class AIPS_Generation_Component_Validator {
 	 * @return bool
 	 */
 	public function has_unresolved_placeholders( string $text ): bool {
-		return (bool) preg_match( '/\{\{[^{}]+\}\}/', $text );
+		return (bool) preg_match( '/\{\{[^{}]+\}\}/', $this->strip_code_regions( $text ) );
+	}
+
+	/**
+	 * Remove code samples before placeholder detection.
+	 *
+	 * Template engines such as Blade, Twig, Vue and Handlebars use {{ ... }}
+	 * as real syntax, so a code sample in <pre>/<code> or a Markdown fence is
+	 * not a leaked AIPS variable.
+	 *
+	 * @param string $text Input text.
+	 * @return string Text without code regions.
+	 */
+	private function strip_code_regions( string $text ): string {
+		$stripped = preg_replace(
+			array(
+				'#<pre\b[^>]*>.*?</pre>#is',
+				'#<code\b[^>]*>.*?</code>#is',
+				'/```.*?```/s',
+				'/`[^`\n]+`/',
+			),
+			'',
+			$text
+		);
+
+		return is_string( $stripped ) ? $stripped : $text;
 	}
 
 	/**
