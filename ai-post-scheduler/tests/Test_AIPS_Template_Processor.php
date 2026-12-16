@@ -487,4 +487,18 @@ class Test_AIPS_Template_Processor extends WP_UnitTestCase {
         $this->assertStringContainsString('Compare Laravel and Symfony.', $result);
         $this->assertStringContainsString('{{ $title }}', $result);
     }
+
+    /**
+     * Variable names that look like regex backreferences stay literal, and
+     * untrimmed AI keys still match after spacing is normalized.
+     */
+    public function test_backreference_like_and_untrimmed_ai_keys_are_replaced() {
+        $result = $this->processor->process_with_ai_variables(
+            'A {{ $1 }} B {{ Framework1 }}',
+            null,
+            array('$1' => 'One', ' Framework1 ' => 'Laravel')
+        );
+
+        $this->assertSame('A One B Laravel', $result);
+    }
 }

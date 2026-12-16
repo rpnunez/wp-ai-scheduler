@@ -39,7 +39,11 @@ class AIPS_Template_Processor {
      */
     public function process($template, $topic = null) {
         $variables = $this->get_variables($topic);
-        $template  = $this->normalize_variable_spacing((string) $template, $this->get_variable_names($topic));
+        $names     = array();
+        foreach (array_keys($variables) as $key) {
+            $names[] = str_replace(array('{{', '}}'), '', $key);
+        }
+        $template  = $this->normalize_variable_spacing((string) $template, $names);
         return str_replace(array_keys($variables), array_values($variables), $template);
     }
 
@@ -60,7 +64,14 @@ class AIPS_Template_Processor {
             if ($name === '') {
                 continue;
             }
-            $normalized = preg_replace('/\{\{\s*' . preg_quote($name, '/') . '\s*\}\}/', '{{' . $name . '}}', $template);
+            // Callback, not a replacement string, so a name like `$1` stays literal.
+            $normalized = preg_replace_callback(
+                '/\{\{\s*' . preg_quote($name, '/') . '\s*\}\}/',
+                static function () use ($name) {
+                    return '{{' . $name . '}}';
+                },
+                $template
+            );
             if (is_string($normalized)) {
                 $template = $normalized;
             }
@@ -85,6 +96,7 @@ class AIPS_Template_Processor {
         if (!empty($ai_values)) {
             $template = $this->normalize_variable_spacing((string) $template, array_map('strval', array_keys($ai_values)));
             foreach ($ai_values as $var_name => $value) {
+                $var_name = trim((string) $var_name);
                 // Sanitize AI-provided values before inserting into the template
                 if (is_string($value)) {
                     $safe_value = sanitize_textarea_field($value);

@@ -172,21 +172,44 @@ class Test_AIPS_Generation_Component_Validator extends WP_UnitTestCase {
 
 	public function test_has_unresolved_placeholders_ignores_template_syntax_in_code_samples() {
 		$blade = '<p>Render the title:</p><pre><code>&lt;h1&gt;{{ $post-&gt;title }}&lt;/h1&gt;</code></pre>';
-		$this->assertFalse($this->validator->has_unresolved_placeholders($blade));
+		$this->assertFalse($this->validator->has_unresolved_placeholders($blade, true));
 
 		$twig = '<p>Use <code>{{ user.name|upper }}</code> in Twig.</p>';
-		$this->assertFalse($this->validator->has_unresolved_placeholders($twig));
+		$this->assertFalse($this->validator->has_unresolved_placeholders($twig, true));
 
 		$fenced = "Example:\n```\n{{ \$slot }}\n```";
-		$this->assertFalse($this->validator->has_unresolved_placeholders($fenced));
+		$this->assertFalse($this->validator->has_unresolved_placeholders($fenced, true));
 
 		$leaked = '<p>Compare {{PHPFramework1}} with Laravel.</p><pre><code>{{ $ok }}</code></pre>';
-		$this->assertTrue($this->validator->has_unresolved_placeholders($leaked));
+		$this->assertTrue($this->validator->has_unresolved_placeholders($leaked, true));
+	}
+
+	public function test_code_stripping_edge_cases() {
+		// A leak between a stripped <code> span and a later backtick is still caught.
+		$this->assertTrue($this->validator->has_unresolved_placeholders('<p>Use `<code>{{ $x }}</code>` and {{leaked}} and `y`</p>', true));
+		// Removed spans don't glue the braces around them into a placeholder.
+		$this->assertFalse($this->validator->has_unresolved_placeholders('{<code>x</code>{topic}}', true));
+		// Four-backtick, tilde and double-backtick code are all skipped.
+		$this->assertFalse($this->validator->has_unresolved_placeholders("````\n```\n{{ \$title }}\n```\n````", true));
+		$this->assertFalse($this->validator->has_unresolved_placeholders("~~~\n{{ \$a }}\n~~~", true));
+		$this->assertFalse($this->validator->has_unresolved_placeholders('`` `{{ $title }}` ``', true));
+	}
+
+	public function test_only_content_ignores_code_regions() {
+		$slug = $this->validator->validate_slug('`{{MissingSlug}}`');
+		$this->assertFalse($slug['valid']);
+		$this->assertSame('unresolved_placeholders', $slug['reason']);
+
+		$title = $this->validator->validate_title('<code>{{topic}}</code>');
+		$this->assertFalse($title['valid']);
+		$this->assertSame('unresolved_placeholders', $title['reason']);
+
+		$this->assertTrue($this->validator->has_unresolved_placeholders('<code>{{topic}}</code>'));
 	}
 
 	public function test_has_unresolved_placeholders_ignores_multiline_code_braces_and_validate_slug() {
 		$code = "<pre>function demo() {\n  return {\n    ok: true\n  };\n}\n</pre>";
-		$this->assertFalse($this->validator->has_unresolved_placeholders($code));
+		$this->assertFalse($this->validator->has_unresolved_placeholders($code, true));
 
 		$empty_slug = $this->validator->validate_slug('   ');
 		$this->assertFalse($empty_slug['valid']);
