@@ -483,12 +483,14 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 		$validated_topics = array();
 		foreach ($topics as $topic) {
 			if (is_array($topic) && isset($topic['topic']) && isset($topic['score']) && !empty($topic['topic'])) {
-				$opportunity_score = isset($topic['opportunity_score']) ? absint($topic['opportunity_score']) : 50;
+				$opportunity_score = isset($topic['opportunity_score']) && is_numeric($topic['opportunity_score'])
+					? min(100, max(1, (int) $topic['opportunity_score']))
+					: 50;
 
 				$validated_topics[] = array(
 					'topic'             => sanitize_text_field($topic['topic']),
 					'score'             => absint($topic['score']),
-					'opportunity_score' => min(100, max(1, $opportunity_score)),
+					'opportunity_score' => $opportunity_score,
 					'reason'            => isset($topic['reason']) ? sanitize_text_field($topic['reason']) : '',
 					'keywords'          => isset($topic['keywords']) && is_array($topic['keywords'])
 						? AIPS_Utilities::sanitize_string_array($topic['keywords'])

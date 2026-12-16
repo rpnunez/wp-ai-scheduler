@@ -502,7 +502,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                 {{reason_html}}
             </td>
             <td><span class="aips-score-badge aips-score-{{score_class}}">{{score}}</span></td>
-            <td><span class="aips-opportunity-badge aips-opportunity-{{opportunity_class}}">{{opportunity_score}}</span></td>
+            <td><span class="aips-opportunity-badge aips-opportunity-{{opportunity_class}}" title="<?php esc_attr_e('Opportunity score (higher = easier to rank for)', 'ai-post-scheduler'); ?>">{{opportunity_score}}</span></td>
             <td>{{niche}}</td>
             <td>
                 <div class="aips-keywords-list">

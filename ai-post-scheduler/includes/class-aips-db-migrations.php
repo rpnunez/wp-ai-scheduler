@@ -2141,11 +2141,20 @@ class AIPS_DB_Migrations {
 		}
 
 		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'opportunity_score' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `opportunity_score` int(11) NOT NULL DEFAULT 50 AFTER `score`, ADD KEY `opportunity_score_idx` (`opportunity_score`)" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+		if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `opportunity_score` int(11) NOT NULL DEFAULT 50 AFTER `score`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
 			return false;
 		}
 
-		return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'opportunity_score' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'opportunity_score' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			return false;
+		}
+
+		$has_idx = $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'opportunity_score_idx'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $has_idx && false === $wpdb->query( "ALTER TABLE `{$table}` ADD KEY `opportunity_score_idx` (`opportunity_score`)" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		return (bool) $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'opportunity_score_idx'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 

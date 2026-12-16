@@ -22,39 +22,8 @@ class Test_Trending_Topics_Repository extends WP_UnitTestCase {
 
         $this->repository = new AIPS_Trending_Topics_Repository();
         
-        // Ensure table exists
-        global $wpdb;
-        $table_name = $wpdb->prefix . 'aips_trending_topics';
-        
-        // Create table if it doesn't exist (for testing)
-        $charset_collate = $wpdb->get_charset_collate();
-        $sql = "CREATE TABLE IF NOT EXISTS {$table_name} (
-            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-            niche varchar(255) NOT NULL,
-            topic varchar(500) NOT NULL,
-            score int(11) NOT NULL DEFAULT 50,
-            reason text DEFAULT NULL,
-            keywords text DEFAULT NULL,
-            status varchar(20) NOT NULL DEFAULT 'new',
-            researched_at datetime NOT NULL,
-            PRIMARY KEY  (id),
-            KEY niche_idx (niche),
-            KEY score_idx (score),
-            KEY status_idx (status),
-            KEY researched_at_idx (researched_at)
-        ) {$charset_collate};";
-        
-        if (!function_exists('dbDelta')) {
-            if (file_exists(ABSPATH . 'wp-admin/includes/upgrade.php')) {
-                require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-            } else {
-                // Mock dbDelta if file doesn't exist (test environment)
-                function dbDelta($queries, $execute = true) {
-                    return array();
-                }
-            }
-        }
-        dbDelta($sql);
+        // Ensure table exists using canonical schema
+        AIPS_DB_Manager::install_tables();
     }
     
     public function tearDown(): void {

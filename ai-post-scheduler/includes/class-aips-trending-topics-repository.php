@@ -406,7 +406,9 @@ class AIPS_Trending_Topics_Repository {
             }
 
             $score = isset($data['score']) ? absint($data['score']) : 0;
-            $opportunity_score = isset($data['opportunity_score']) ? min(100, max(1, absint($data['opportunity_score']))) : 50;
+            $opportunity_score = isset($data['opportunity_score']) && is_numeric($data['opportunity_score'])
+                ? min(100, max(1, (int) $data['opportunity_score']))
+                : 50;
             $reason = isset($data['reason']) ? sanitize_text_field($data['reason']) : '';
 
             if (isset($data['keywords'])) {
@@ -504,7 +506,9 @@ class AIPS_Trending_Topics_Repository {
                 'niche' => sanitize_text_field($data['niche']),
                 'topic' => sanitize_text_field($data['topic']),
                 'score' => absint($data['score']),
-                'opportunity_score' => min(100, max(1, absint($data['opportunity_score']))),
+                'opportunity_score' => is_numeric($data['opportunity_score'])
+                    ? min(100, max(1, (int) $data['opportunity_score']))
+                    : 50,
                 'reason' => sanitize_text_field($data['reason']),
                 'keywords' => $keywords_json,
                 'status' => $status_value,
@@ -543,7 +547,10 @@ class AIPS_Trending_Topics_Repository {
                     $update_data[$field] = absint($data[$field]);
                     $format[] = '%d';
                 } elseif ($field === 'opportunity_score') {
-                    $update_data[$field] = min(100, max(1, absint($data[$field])));
+                    if (!is_numeric($data[$field])) {
+                        continue;
+                    }
+                    $update_data[$field] = min(100, max(1, (int) $data[$field]));
                     $format[] = '%d';
                 } elseif ($field === 'status') {
                     $sanitized_status = sanitize_key($data[$field]);
