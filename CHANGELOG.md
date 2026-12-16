@@ -21,6 +21,7 @@
 ### Fixed
 - **Author Topic Generation Skipped Days on Provider Outages:**
   - `AIPS_Author_Topics_Scheduler::generate_topics_for_author()` no longer advances an author's topic slot when generation fails with a system-wide error (quota exhausted, rate limit, open circuit breaker, missing connector). The due slot is retried on the next hourly `aips_generate_author_topics` tick, and the catch-up in `calculate_next_run()` keeps the time of day once a run succeeds. Author-specific failures still advance the schedule.
+  - `AIPS_Author_Post_Generator::is_systemic_generation_error()` also stops an author post batch when a plain-text provider 429, 5xx or timeout arrives as `generation_failed`, using the same message check as `AIPS_AI_Error_Classifier`.
 - **Affiliate Links Mapping Modal Styling:**
   - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
 
