@@ -71,16 +71,16 @@ class AIPS_Partial_Generation_Repair_Service {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'ai-post-scheduler' ) );
 		}
 
-		$lock_key = 'aips_partial_repair_lock_' . $post_id;
-		if ( get_transient( $lock_key ) ) {
+		$lease = new AIPS_Sources_Fetch_Lease( 'aips_partial_repair_lock_' . $post_id );
+		$owner = $lease->acquire();
+		if ( false === $owner ) {
 			return new WP_Error( 'repair_in_progress', __( 'Partial repair is already running for this post.', 'ai-post-scheduler' ) );
 		}
 
-		set_transient( $lock_key, 1, 5 * MINUTE_IN_SECONDS );
 		try {
 			return $this->repair_unlocked( $post_id, $force );
 		} finally {
-			delete_transient( $lock_key );
+			$lease->release( $owner );
 		}
 	}
 

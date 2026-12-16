@@ -703,4 +703,58 @@ class Test_AIPS_Partial_Generation_Repair_Service extends WP_UnitTestCase {
 		$this->assertSame( AIPS_Post_Manager::META_GENERATION_RETRY, AIPS_Partial_Generation_Repair_Service::META_GENERATION_RETRY );
 		$this->assertSame( AIPS_Post_Manager::META_GENERATION_STATE, AIPS_Partial_Generation_Repair_Service::META_GENERATION_STATE );
 	}
+
+	public function test_repair_returns_in_progress_when_locked_and_cron_skips_without_consuming_cap() {
+		$locked_post_id = $this->factory->post->create( array(
+			'post_title'   => 'AIPS Generated Post: Locked Draft',
+			'post_excerpt' => 'Valid excerpt.',
+			'post_content' => '<p>Valid body.</p>',
+			'post_status'  => 'draft',
+		) );
+		update_post_meta( $locked_post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode( array(
+			'post_title'     => false,
+			'post_excerpt'   => true,
+			'featured_image' => true,
+			'post_content'   => true,
+		) ) );
+		update_post_meta( $locked_post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true' );
+
+		$due_post_id = $this->factory->post->create( array(
+			'post_title'   => 'AIPS Generated Post: Unlocked Draft',
+			'post_excerpt' => 'Valid excerpt.',
+			'post_content' => '<p>Valid body.</p>',
+			'post_status'  => 'draft',
+		) );
+		update_post_meta( $due_post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode( array(
+			'post_title'     => false,
+			'post_excerpt'   => true,
+			'featured_image' => true,
+			'post_content'   => true,
+		) ) );
+		update_post_meta( $due_post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true' );
+
+		$lease = new AIPS_Sources_Fetch_Lease( 'aips_partial_repair_lock_' . $locked_post_id );
+		$owner = $lease->acquire();
+		$this->assertIsString( $owner );
+
+		try {
+			$regen_service = $this->createMock( AIPS_Component_Regeneration_Service::class );
+			$regen_service->method( 'get_generation_context' )->willReturn( array( 'generation_context' => null ) );
+			$regen_service->expects( $this->once() )->method( 'regenerate_title' )->willReturn( 'Recovered Unlocked Title' );
+
+			$history_repo = $this->createMock( AIPS_History_Repository_Interface::class );
+			$history_repo->method( 'get_by_post_id' )->willReturn( (object) array( 'id' => 301 ) );
+
+			$service = new AIPS_Partial_Generation_Repair_Service( $regen_service, new AIPS_Generation_Component_Validator(), new AIPS_Post_Manager(), $history_repo );
+
+			$locked_res = $service->repair( $locked_post_id, true );
+			$this->assertInstanceOf( 'WP_Error', $locked_res );
+			$this->assertSame( 'repair_in_progress', $locked_res->get_error_code() );
+
+			$summary = $service->process_scheduled_repairs( 1 );
+			$this->assertSame( array( 'attempted' => 1, 'repaired' => 1, 'exhausted' => 0 ), $summary );
+		} finally {
+			$lease->release( $owner );
+		}
+	}
 }
