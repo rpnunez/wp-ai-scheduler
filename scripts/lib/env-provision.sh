@@ -94,7 +94,13 @@ aips_ensure_instance_env() {
 
 aips_init_port_probe() {
     ALLOCATED_PORTS=()
-    DOCKER_PUBLISHED_PORTS="$(docker ps --format '{{.Ports}}' 2>/dev/null || true)"
+    local own_project
+    own_project="$(get_env_var COMPOSE_PROJECT_NAME)"
+    if [ -n "$own_project" ]; then
+        DOCKER_PUBLISHED_PORTS="$(docker ps --filter "label=com.docker.compose.project!=${own_project}" --format '{{.Ports}}' 2>/dev/null || true)"
+    else
+        DOCKER_PUBLISHED_PORTS="$(docker ps --format '{{.Ports}}' 2>/dev/null || true)"
+    fi
     PY_BIN=""
     for candidate_py in python3 python; do
         if command -v "$candidate_py" >/dev/null 2>&1 && "$candidate_py" -c 'import socket' >/dev/null 2>&1; then
@@ -108,7 +114,7 @@ aips_init_port_probe() {
 
 port_in_allocated_list() {
     local p="$1" ap
-    for ap in "${ALLOCATED_PORTS[@]}"; do
+    for ap in ${ALLOCATED_PORTS[@]+"${ALLOCATED_PORTS[@]}"}; do
         [ "$ap" -eq "$p" ] && return 0
     done
     return 1
