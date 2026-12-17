@@ -222,8 +222,9 @@ class AIPS_DB_Migrations {
 		// migrate_to_3_7_12() closes History rows that one-shot event containers
 		// left in 'processing'. It reads the indexed event_status log column, so it
 		// runs after the Layer-1 schema apply.
-		if ( version_compare( $from_version, '3.7.12', '<' ) ) {
-			$this->migrate_to_3_7_12();
+		if ( version_compare( $from_version, '3.7.12', '<' ) && ! $this->migrate_to_3_7_12() ) {
+			// Return without stamping the version so the next request retries the close.
+			return;
 		}
 
 		// migrate_to_3_7_13() reads post meta, so it also runs after the schema apply.
@@ -1551,10 +1552,10 @@ class AIPS_DB_Migrations {
 	 * then close any other row that has had no activity for a day. Persistent
 	 * lifecycle containers are never touched.
 	 *
-	 * @return void
+	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_12() {
-		$repository = AIPS_History_Repository::instance();
+		$repository = AIPS_History_Maintenance_Repository::instance();
 
 		$orphans = $repository->close_orphaned_event_rows(
 			array( 'post_review_action', 'topic_post_generation', 'notification_sent' )
@@ -1567,10 +1568,18 @@ class AIPS_DB_Migrations {
 			array_diff( AIPS_History_Event_Recorder::lifecycle_creation_methods(), array( 'post_review_action' ) )
 		);
 
+		if ( false === $orphans || false === $stale ) {
+			$this->logger->log( 'Migration 3.7.12: a History close statement failed; will retry on the next request.', 'error' );
+
+			return false;
+		}
+
 		$this->logger->log(
 			sprintf( 'Migration 3.7.12: Closed %d orphaned event rows and %d abandoned in-progress rows in History.', $orphans, $stale ),
 			'info'
 		);
+
+		return true;
 	}
 
 	/**
@@ -1583,7 +1592,7 @@ class AIPS_DB_Migrations {
 	 * @return void
 	 */
 	private function migrate_to_3_7_13() {
-		$changed = AIPS_History_Repository::instance()->backfill_partial_generation_status();
+		$changed = AIPS_History_Maintenance_Repository::instance()->backfill_partial_generation_status();
 
 		$this->logger->log(
 			sprintf( 'Migration 3.7.13: Marked %d incomplete generations as partial in History.', $changed ),
@@ -1648,7 +1657,7 @@ class AIPS_DB_Migrations {
 	 * @return void
 	 */
 	private function migrate_to_3_7_15() {
-		$changed = AIPS_History_Repository::instance()->backfill_post_type();
+		$changed = AIPS_History_Maintenance_Repository::instance()->backfill_post_type();
 
 		$this->logger->log(
 			sprintf( 'Migration 3.7.15: Backfilled post_type on %d History rows.', $changed ),
@@ -1667,7 +1676,7 @@ class AIPS_DB_Migrations {
 	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_16() {
-		$repaired = AIPS_History_Repository::instance()->repair_generation_statuses();
+		$repaired = AIPS_History_Maintenance_Repository::instance()->repair_generation_statuses();
 
 		if ( $repaired['errors'] > 0 ) {
 			$this->logger->log(
@@ -1704,13 +1713,13 @@ class AIPS_DB_Migrations {
 	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_17() {
-		$history = AIPS_History_Repository::instance();
+		$history = AIPS_History_Maintenance_Repository::instance();
 
 		$classified = $history->backfill_record_kind();
 		$post_types = $history->backfill_post_type();
 		$repaired   = $history->repair_generation_statuses();
 
-		$errors = (int) $classified['errors'] + (int) $repaired['errors'];
+		$errors = (int) $classified['errors'] + (int) $repaired['errors'] + ( false === $post_types ? 1 : 0 );
 		if ( $errors > 0 ) {
 			$this->logger->log(
 				sprintf( 'Migration 3.7.17: %d History statement(s) failed; will retry on the next request.', $errors ),
@@ -1739,7 +1748,7 @@ class AIPS_DB_Migrations {
 
 			$this->logger->log(
 				sprintf(
-					'Migration 3.7.17: History rows that carry a post were left as events because their creation_method is not a known run, job or event type: %s. If any are generation runs, add them with the aips_generation_run_creation_methods filter and run AIPS_History_Repository::backfill_record_kind().',
+					'Migration 3.7.17: History rows that carry a post were left as events because their creation_method is not a known run, job or event type: %s. If any are generation runs, add them with the aips_generation_run_creation_methods filter and run AIPS_History_Maintenance_Repository::backfill_record_kind().',
 					implode( ', ', $listed )
 				),
 				'warning'

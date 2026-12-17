@@ -41,6 +41,9 @@ class AIPS_Partial_Generation_Repair_Service {
 	/** @var AIPS_Logger_Interface */
 	private $logger;
 
+	/** @var AIPS_History_Maintenance_Repository */
+	private $history_maintenance;
+
 	/**
 	 * Constructor.
 	 */
@@ -49,7 +52,8 @@ class AIPS_Partial_Generation_Repair_Service {
 		?AIPS_Generation_Component_Validator $validator = null,
 		?AIPS_Post_Manager $post_manager = null,
 		?AIPS_History_Repository_Interface $history_repo = null,
-		?AIPS_Logger_Interface $logger = null
+		?AIPS_Logger_Interface $logger = null,
+		?AIPS_History_Maintenance_Repository $history_maintenance = null
 	) {
 		$container           = AIPS_Container::get_instance();
 		$this->regen_service = $regen_service ?: new AIPS_Component_Regeneration_Service();
@@ -57,6 +61,7 @@ class AIPS_Partial_Generation_Repair_Service {
 		$this->post_manager  = $post_manager ?: new AIPS_Post_Manager();
 		$this->history_repo  = $history_repo ?: ( $container->has( AIPS_History_Repository_Interface::class ) ? $container->make( AIPS_History_Repository_Interface::class ) : new AIPS_History_Repository() );
 		$this->logger        = $logger ?: ( $container->has( AIPS_Logger_Interface::class ) ? $container->make( AIPS_Logger_Interface::class ) : new AIPS_Logger() );
+		$this->history_maintenance = $history_maintenance ?: ( $container->has( AIPS_History_Maintenance_Repository::class ) ? $container->make( AIPS_History_Maintenance_Repository::class ) : AIPS_History_Maintenance_Repository::instance() );
 	}
 
 	/**
@@ -567,9 +572,7 @@ class AIPS_Partial_Generation_Repair_Service {
 			) );
 		}
 
-		if ( method_exists( $this->history_repo, 'sync_generation_status_for_post' ) ) {
-			$this->history_repo->sync_generation_status_for_post( $post_id, false );
-		}
+		$this->history_maintenance->sync_generation_status_for_post( $post_id, false );
 	}
 
 	/**

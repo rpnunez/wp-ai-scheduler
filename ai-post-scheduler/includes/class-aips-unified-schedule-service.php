@@ -47,6 +47,11 @@ class AIPS_Unified_Schedule_Service {
 	private $history_repository;
 
 	/**
+	 * @var AIPS_History_Analytics_Repository
+	 */
+	private $history_analytics;
+
+	/**
 	 * @var AIPS_Author_Topics_Repository
 	 */
 	private $author_topics_repository;
@@ -63,6 +68,7 @@ class AIPS_Unified_Schedule_Service {
 		$this->schedule_repository          = new AIPS_Schedule_Repository();
 		$this->authors_repository           = new AIPS_Authors_Repository();
 		$this->history_repository           = new AIPS_History_Repository();
+		$this->history_analytics            = AIPS_History_Analytics_Repository::instance();
 		$this->author_topics_repository     = new AIPS_Author_Topics_Repository();
 		$this->author_topic_logs_repository = new AIPS_Author_Topic_Logs_Repository();
 	}
@@ -465,7 +471,7 @@ class AIPS_Unified_Schedule_Service {
 				return $this->format_history_logs($logs);
 
 			case self::TYPE_AUTHOR_TOPIC:
-				$logs = $this->history_repository->get_author_schedule_logs_by_event_types(
+				$logs = $this->history_analytics->get_author_schedule_logs_by_event_types(
 					$id,
 					array('author_topic_generation'),
 					$limit > 0 ? $limit : 100
@@ -473,7 +479,7 @@ class AIPS_Unified_Schedule_Service {
 				return $this->format_history_logs($logs);
 
 			case self::TYPE_AUTHOR_POST:
-				$logs = $this->history_repository->get_author_schedule_logs_by_event_types(
+				$logs = $this->history_analytics->get_author_schedule_logs_by_event_types(
 					$id,
 					array(AIPS_History_Event_Type::AUTHOR_POST_GENERATION),
 					$limit > 0 ? $limit : 100
@@ -483,7 +489,7 @@ class AIPS_Unified_Schedule_Service {
 			case self::TYPE_BLUEPRINT:
 			case self::TYPE_AUTHOR_WORKFLOW:
 				// One persona's run history is both stages interleaved by time.
-				$logs = $this->history_repository->get_author_schedule_logs_by_event_types(
+				$logs = $this->history_analytics->get_author_schedule_logs_by_event_types(
 					$id,
 					array('author_topic_generation', AIPS_History_Event_Type::AUTHOR_POST_GENERATION),
 					$limit > 0 ? $limit : 100
@@ -644,7 +650,7 @@ class AIPS_Unified_Schedule_Service {
 				$event_types[] = AIPS_History_Event_Type::AUTHOR_POST_GENERATION;
 			}
 
-			$logs = $this->history_repository->get_author_schedule_logs_by_event_types($author_id, $event_types, 20);
+			$logs = $this->history_analytics->get_author_schedule_logs_by_event_types($author_id, $event_types, 20);
 			foreach ($logs as $index => $log) {
 				if (!$this->is_failed_log($log)) {
 					continue;
@@ -712,7 +718,7 @@ class AIPS_Unified_Schedule_Service {
 
 			// One run can log several post events (draft + completion) for the same post,
 			// so over-fetch and de-duplicate by post ID.
-			$logs     = $this->history_repository->get_recent_schedule_post_logs((int) $row['history_id'], $limit * 3);
+			$logs     = $this->history_analytics->get_recent_schedule_post_logs((int) $row['history_id'], $limit * 3);
 			$post_ids = array();
 			foreach ($logs as $log) {
 				foreach ($this->extract_log_post_ids($log) as $post_id) {
@@ -968,7 +974,7 @@ class AIPS_Unified_Schedule_Service {
 					$history_ids[] = absint($schedule->schedule_history_id);
 				}
 			}
-			$schedule_stats = $this->history_repository->get_schedule_generated_post_counts($history_ids);
+			$schedule_stats = $this->history_analytics->get_schedule_generated_post_counts($history_ids);
 		}
 
 		foreach ($raw as $schedule) {

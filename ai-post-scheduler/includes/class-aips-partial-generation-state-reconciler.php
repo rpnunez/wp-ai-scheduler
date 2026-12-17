@@ -53,7 +53,7 @@ class AIPS_Partial_Generation_State_Reconciler {
 		$required_statuses = $statuses;
 		unset($required_statuses['post_slug']);
 
-		AIPS_History_Repository::instance()->sync_generation_status_for_post(
+		AIPS_History_Maintenance_Repository::instance()->sync_generation_status_for_post(
 			absint($post_id),
 			in_array(false, $required_statuses, true)
 		);
