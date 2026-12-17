@@ -67,5 +67,4 @@ $extra_wrap_class = implode(' ', array_diff(preg_split('/\s+/', trim($wrap_class
 				?>
 			</div>
 		<?php endif; ?>
-	</div>
 <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

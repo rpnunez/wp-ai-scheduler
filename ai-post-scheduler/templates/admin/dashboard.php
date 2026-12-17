@@ -524,7 +524,6 @@ $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 			</div>
 		</div>
 
-	</div>
 <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <script type="text/html" id="aips-tmpl-dashboard-posts-row">

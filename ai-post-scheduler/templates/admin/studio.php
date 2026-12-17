@@ -107,5 +107,4 @@ foreach ($tabs as $tab_key => $tab) {
 			</main>
 		</div>
 
-	</div>
 <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

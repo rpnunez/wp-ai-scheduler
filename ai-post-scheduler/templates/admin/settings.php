@@ -114,7 +114,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 			</main>
 		</div>
 
-	</div>
 <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <?php include AIPS_PLUGIN_DIR . 'templates/partials/ai-assistance.php'; ?>

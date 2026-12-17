@@ -315,7 +315,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 				</div>
 			</main>
 		</div><!-- /.aips-rail-layout -->
-	</div>
 <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <?php

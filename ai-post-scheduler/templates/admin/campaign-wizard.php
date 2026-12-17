@@ -329,7 +329,6 @@ $authors = get_users(array(
 				</p>
 			</div>
 		</form>
-	</div>
 <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <script type="application/json" id="aips-campaign-summary-json"><?php echo wp_json_encode($default_summary); ?></script>
