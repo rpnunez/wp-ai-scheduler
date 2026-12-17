@@ -553,6 +553,10 @@
 		 */
 		onSaveProfile: function(e) {
 			e.preventDefault();
+			var $btn = $('#aips-adcfg-profile-save-btn');
+			if ($btn.data('aips-in-flight') || $btn.prop('disabled')) {
+				return;
+			}
 			var self = this;
 			var payload = this.collectProfile();
 			if (!payload) {
@@ -571,7 +575,7 @@
 				AIPS.Utilities.showToast(l10n.saveFailed, 'error');
 			});
 
-			AIPS.Utilities.withLock($('#aips-adcfg-profile-save-btn'), req, { loadingText: l10n.saving });
+			AIPS.Utilities.withLock($btn, req, { loadingText: l10n.saving });
 		},
 
 		/**
@@ -1026,6 +1030,10 @@
 		 */
 		onSaveSet: function(e) {
 			e.preventDefault();
+			var $btn = $('#aips-adcfg-set-save-btn');
+			if ($btn.data('aips-in-flight') || $btn.prop('disabled')) {
+				return;
+			}
 			var self = this;
 			var payload = this.collectSet();
 			if (!payload) {
@@ -1048,7 +1056,7 @@
 				AIPS.Utilities.showToast(l10n.saveFailed, 'error');
 			});
 
-			AIPS.Utilities.withLock($('#aips-adcfg-set-save-btn'), req, { loadingText: l10n.saving });
+			AIPS.Utilities.withLock($btn, req, { loadingText: l10n.saving });
 		},
 
 		/**
