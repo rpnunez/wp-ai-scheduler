@@ -410,7 +410,6 @@
 			$wrap.show();
 		},
 
-
 		/**
 		 * Enable edit mode for the currently loaded source-data row, after
 		 * confirming with the user that editing affects future generation.
