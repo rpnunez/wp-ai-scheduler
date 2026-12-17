@@ -29,40 +29,60 @@ class AIPS_Payload_Capture_AI_Service extends AIPS_AI_Service {
 
 	public function generate_text($prompt, $options = array()) {
 		$handle = $this->capture_recorder->open_service_call('generate_text', $prompt, $options);
-		$result = parent::generate_text($prompt, $options);
-		$this->capture_recorder->close_service_call($handle, $result);
+		$result = null;
+		try {
+			$result = parent::generate_text($prompt, $options);
+		} finally {
+			$this->capture_recorder->close_service_call($handle, $result);
+		}
 
 		return $result;
 	}
 
 	public function generate_json($prompt, $options = array()) {
 		$handle = $this->capture_recorder->open_service_call('generate_json', $prompt, $options);
-		$result = parent::generate_json($prompt, $options);
-		$this->capture_recorder->close_service_call($handle, $result);
+		$result = null;
+		try {
+			$result = parent::generate_json($prompt, $options);
+		} finally {
+			$this->capture_recorder->close_service_call($handle, $result);
+		}
 
 		return $result;
 	}
 
 	public function generate_json_from_text($prompt, $options = array()) {
 		$handle = $this->capture_recorder->open_service_call('generate_json_from_text', $prompt, $options);
-		$result = parent::generate_json_from_text($prompt, $options);
-		$this->capture_recorder->close_service_call($handle, $result);
+		$result = null;
+		try {
+			$result = parent::generate_json_from_text($prompt, $options);
+		} finally {
+			$this->capture_recorder->close_service_call($handle, $result);
+		}
 
 		return $result;
 	}
 
 	public function generate_image($prompt, $options = array()) {
 		$handle = $this->capture_recorder->open_service_call('generate_image', $prompt, $options);
-		$result = parent::generate_image($prompt, $options);
-		$this->capture_recorder->close_service_call($handle, $result);
+		$result = null;
+		try {
+			$result = parent::generate_image($prompt, $options);
+		} finally {
+			$this->capture_recorder->close_service_call($handle, $result);
+		}
 
 		return $result;
 	}
 
 	public function generate_embedding($text, $options = array()) {
 		$handle = $this->capture_recorder->open_service_call('generate_embedding', $text, $options);
-		$result = parent::generate_embedding($text, $options);
-		$this->capture_recorder->close_service_call($handle, $result);
+		$result = null;
+		try {
+			$result = parent::generate_embedding($text, $options);
+		} finally {
+			$this->capture_recorder->close_service_call($handle, $result);
+		}
 
 		return $result;
 	}
