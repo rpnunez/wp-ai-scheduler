@@ -114,9 +114,9 @@ $render_campaign_table = static function($campaigns, $archived) use ($render_cam
 		</div>
 
 		<div class="aips-stats-grid">
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['total']); ?></span><span class="aips-stat-label"><?php esc_html_e('Total Campaigns', 'ai-post-scheduler'); ?></span></div></div>
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['active']); ?></span><span class="aips-stat-label"><?php esc_html_e('Not Archived', 'ai-post-scheduler'); ?></span></div></div>
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['archived']); ?></span><span class="aips-stat-label"><?php esc_html_e('Archived', 'ai-post-scheduler'); ?></span></div></div>
+			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-value"><?php echo esc_html($stats['total']); ?></span><span class="aips-stat-label"><?php esc_html_e('Total Campaigns', 'ai-post-scheduler'); ?></span></div></div>
+			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-value"><?php echo esc_html($stats['active']); ?></span><span class="aips-stat-label"><?php esc_html_e('Not Archived', 'ai-post-scheduler'); ?></span></div></div>
+			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-value"><?php echo esc_html($stats['archived']); ?></span><span class="aips-stat-label"><?php esc_html_e('Archived', 'ai-post-scheduler'); ?></span></div></div>
 		</div>
 
 		<div class="aips-content-panel">

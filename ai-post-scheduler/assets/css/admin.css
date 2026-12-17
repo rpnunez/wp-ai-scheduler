@@ -10572,6 +10572,11 @@ tr.aips-row-details > td {
 	text-decoration: underline;
 }
 
+.aips-sched-rotation {
+	color: var(--aips-gray-600);
+	font-style: italic;
+}
+
 .aips-sched-type {
 	padding: 0 8px;
 	border-radius: var(--aips-radius-full);
@@ -11308,4 +11313,11 @@ a.aips-sched-recent-title:focus {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Silos page campaign filter */
+.aips-silos-campaign-filter-wrap {
+	display: inline-flex;
+	align-items: center;
+	margin-left: auto;
 }

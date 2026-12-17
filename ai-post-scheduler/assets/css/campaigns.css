@@ -91,3 +91,83 @@
 	font-size: var(--aips-text-xs);
 	font-weight: var(--aips-font-semibold);
 }
+
+/* Campaign detail page */
+.aips-campaign-tabs {
+	margin-bottom: 16px;
+}
+
+.aips-campaign-detail-lifecycle-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.aips-campaign-detail-lifecycle-actions .aips-btn .dashicons {
+	margin-right: 4px;
+}
+
+/* Campaign wizard */
+.aips-wizard-notice-panel:empty {
+	display: none;
+}
+
+.aips-wizard-notice-panel,
+.aips-wizard-preview-panel {
+	margin-bottom: 16px;
+}
+
+.aips-wizard-steps-nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 20px;
+	padding-bottom: 16px;
+	border-bottom: 1px solid var(--aips-gray-200, #e2e8f0);
+}
+
+.aips-wizard-section-heading {
+	margin: 24px 0 8px;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.aips-wizard-rules-container {
+	margin-top: 8px;
+}
+
+.aips-wizard-btn-spaced {
+	margin-top: 8px;
+}
+
+.aips-wizard-time-window {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.aips-wizard-days-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+	gap: 6px 12px;
+}
+
+.aips-wizard-day-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.aips-campaign-summary-panel {
+	margin-top: 12px;
+}
+
+.aips-wizard-submit-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 24px;
+	padding-top: 16px;
+	border-top: 1px solid var(--aips-gray-200, #e2e8f0);
+}

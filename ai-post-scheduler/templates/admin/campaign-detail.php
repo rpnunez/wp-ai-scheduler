@@ -138,35 +138,35 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 						<div class="aips-stats-grid">
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Status', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-number"><?php echo esc_html($status_label); ?></span>
+								<span class="aips-stat-value"><?php echo esc_html($status_label); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Linked Templates', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-number"><?php echo esc_html(count($templates)); ?></span>
+								<span class="aips-stat-value"><?php echo esc_html(count($templates)); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Schedules', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-number"><?php echo esc_html(count($schedules)); ?></span>
+								<span class="aips-stat-value"><?php echo esc_html(count($schedules)); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Active Schedules', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-number"><?php echo esc_html((int) ($stats['active_schedules'] ?? 0)); ?></span>
+								<span class="aips-stat-value"><?php echo esc_html((int) ($stats['active_schedules'] ?? 0)); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Posts Generated', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-number"><?php echo esc_html((int) ($stats['generated_posts'] ?? 0)); ?></span>
+								<span class="aips-stat-value"><?php echo esc_html((int) ($stats['generated_posts'] ?? 0)); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Last Run', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-desc"><?php echo esc_html($format_campaign_datetime($stats['last_run'] ?? null, __('Never', 'ai-post-scheduler'))); ?></span>
+								<span class="aips-stat-subtext"><?php echo esc_html($format_campaign_datetime($stats['last_run'] ?? null, __('Never', 'ai-post-scheduler'))); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Next Scheduled Run', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-desc"><?php echo esc_html($format_campaign_datetime($stats['next_run'] ?? null, __('None', 'ai-post-scheduler'))); ?></span>
+								<span class="aips-stat-subtext"><?php echo esc_html($format_campaign_datetime($stats['next_run'] ?? null, __('None', 'ai-post-scheduler'))); ?></span>
 							</div>
 							<div class="aips-stat-card">
 								<span class="aips-stat-label"><?php esc_html_e('Active Alerts', 'ai-post-scheduler'); ?></span>
-								<span class="aips-stat-number"><?php echo esc_html(count($campaign_warnings)); ?></span>
+								<span class="aips-stat-value"><?php echo esc_html(count($campaign_warnings)); ?></span>
 							</div>
 						</div>
 					</div>
