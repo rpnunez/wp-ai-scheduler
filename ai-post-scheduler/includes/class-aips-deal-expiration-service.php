@@ -204,7 +204,8 @@ class AIPS_Deal_Expiration_Service {
 			AIPS_Lock::release( self::LOCK_KEY );
 		}
 
-		if ( $summary['swapped'] + $summary['expired'] + $summary['archived'] + $summary['failed'] + $summary['invalid_date'] > 0 ) {
+		// Invalid dates alone are not logged, so one bad value cannot log every hour.
+		if ( $summary['swapped'] + $summary['expired'] + $summary['archived'] + $summary['failed'] > 0 ) {
 			$this->logger->log(
 				sprintf(
 					'Deal expiration run: scanned %d, swapped %d, expired %d, archived %d, failed %d, invalid dates %d.',
