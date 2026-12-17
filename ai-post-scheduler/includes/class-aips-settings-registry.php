@@ -2058,7 +2058,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-monetization',
 				'section'      => 'aips_monetization_lifecycle_section',
 				'label'        => __( 'Move expired deals without a fallback offer to Draft', 'ai-post-scheduler' ),
-				'description'  => __( 'Off by default: when a post\'s offer_expires_at passes and it has no valid fallback_offer_id, it is only marked expired and stays published. Turn this on to unpublish such posts instead.', 'ai-post-scheduler' ),
+				'description'  => __( 'Off by default: when a post\'s offer_expires_at passes and it has no valid fallback_offer_id, or an affiliate offer injected into a published post expires with no usable fallback offer, the post is only marked expired and stays published with its content unchanged. Turn this on to unpublish such posts instead.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'sanitize_callback' => 'absint',
 			),

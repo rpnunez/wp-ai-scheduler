@@ -92,7 +92,8 @@ class AIPS_Affiliate_Scan_Process {
 
 		$processed   = 0;
 		$new_cursor  = $cursor;
-		$all_offers  = $this->repo->get_all(true);
+		// Expired offers (issue #2480) are never suggested.
+		$all_offers  = $this->repo->get_all_active();
 
 		if (empty($all_offers)) {
 			return AIPS_Job_Slice_Result::complete(

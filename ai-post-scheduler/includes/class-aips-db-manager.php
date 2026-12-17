@@ -708,12 +708,15 @@ class AIPS_DB_Manager {
             preferred_anchors text DEFAULT NULL,
             injection_mode varchar(32) NOT NULL DEFAULT 'hybrid',
             cloak_slug varchar(191) DEFAULT NULL,
+            expires_at datetime NULL DEFAULT NULL,
+            fallback_offer_id bigint(20) unsigned NULL DEFAULT NULL,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             KEY tag (tag),
             KEY enabled (enabled),
-            KEY is_global_fallback (is_global_fallback)
+            KEY is_global_fallback (is_global_fallback),
+            KEY expires_at (expires_at)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_affiliate_link_suggestions (
