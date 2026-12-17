@@ -223,6 +223,10 @@ class AIPS_Admin_Assets {
 			$this->enqueue_sources_assets();
 		}
 
+		if ($this->is_automations_tab($page, 'monetization')) {
+			$this->enqueue_monetization_blocks_assets();
+		}
+
         if (self::PAGE_SETTINGS === $page || $this->hook_contains($hook, self::PAGE_SETTINGS)) {
 			$this->enqueue_settings_assets();
 		}
@@ -2385,6 +2389,103 @@ class AIPS_Admin_Assets {
             )
         );
     }
+
+	/**
+	 * Enqueue assets for the Blocks view of the Automations > Monetization tab
+	 * (templates/admin/partials/monetization-blocks.php).
+	 *
+	 * @return void
+	 */
+	private function enqueue_monetization_blocks_assets() {
+		wp_enqueue_style(
+			'aips-admin-monetization-blocks',
+			AIPS_PLUGIN_URL . 'assets/css/admin-monetization-blocks.css',
+			array('aips-admin-style'),
+			AIPS_VERSION
+		);
+
+		wp_enqueue_script(
+			'aips-admin-monetization-blocks',
+			AIPS_PLUGIN_URL . 'assets/js/admin-monetization-blocks.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+			AIPS_VERSION,
+			true
+		);
+
+		$categories = array();
+		foreach (get_categories(array('hide_empty' => false)) as $category) {
+			$categories[(int) $category->term_id] = $category->name;
+		}
+
+		wp_localize_script(
+			'aips-admin-monetization-blocks',
+			'aipsMonetizationBlocksL10n',
+			array(
+				'ajaxUrl'            => admin_url('admin-ajax.php'),
+				'nonce'              => wp_create_nonce('aips_ajax_nonce'),
+				'wcActive'           => class_exists('WooCommerce'),
+				'categories'         => (object) $categories,
+				'types'              => array(
+					'comparison_table' => __('Comparison Table', 'ai-post-scheduler'),
+					'lead_gen'         => __('Lead Capture / CTA', 'ai-post-scheduler'),
+					'woocommerce'      => __('WooCommerce Cross-Sell', 'ai-post-scheduler'),
+					'paywall'          => __('Paywall Teaser', 'ai-post-scheduler'),
+				),
+				'placements'         => array(
+					'append'       => __('End of post', 'ai-post-scheduler'),
+					'prepend'      => __('Start of post', 'ai-post-scheduler'),
+					'after_intro'  => __('After the first paragraph', 'ai-post-scheduler'),
+					'mid_post'     => __('Middle of post', 'ai-post-scheduler'),
+					'wrap_paywall' => __('After the intro, wrapping the rest (paywall)', 'ai-post-scheduler'),
+				),
+				'loading'            => __('Loading…', 'ai-post-scheduler'),
+				'requestFailed'      => __('The request failed. Please try again.', 'ai-post-scheduler'),
+				'active'             => __('Active', 'ai-post-scheduler'),
+				'inactive'           => __('Inactive', 'ai-post-scheduler'),
+				'edit'               => __('Edit', 'ai-post-scheduler'),
+				'enable'             => __('Enable', 'ai-post-scheduler'),
+				'disable'            => __('Disable', 'ai-post-scheduler'),
+				'deleteLabel'        => __('Delete', 'ai-post-scheduler'),
+				'enabled'            => __('Block enabled.', 'ai-post-scheduler'),
+				'disabled'           => __('Block disabled.', 'ai-post-scheduler'),
+				'categoriesPrefix'   => __('Categories:', 'ai-post-scheduler'),
+				'keywordsPrefix'     => __('Keywords:', 'ai-post-scheduler'),
+				'anyCategory'        => __('any', 'ai-post-scheduler'),
+				'anyKeyword'         => __('none required', 'ai-post-scheduler'),
+				'cancel'             => __('Cancel', 'ai-post-scheduler'),
+				'deleteBlock'        => __('Delete block', 'ai-post-scheduler'),
+				'confirmDeleteTitle' => __('Delete monetization block', 'ai-post-scheduler'),
+				/* translators: %s: block name */
+				'confirmDelete'      => __('Delete "%s"? Posts generated from now on will no longer get this block. Posts that already have it keep it.', 'ai-post-scheduler'),
+				'deleted'            => __('Monetization block deleted.', 'ai-post-scheduler'),
+				'addTitle'           => __('Add Monetization Block', 'ai-post-scheduler'),
+				'editTitle'          => __('Edit Monetization Block', 'ai-post-scheduler'),
+				'nameRequired'       => __('Enter a name for the block.', 'ai-post-scheduler'),
+				'rowsRequired'       => __('Add at least one comparison row.', 'ai-post-scheduler'),
+				'rowTitleRequired'   => __('Every comparison row needs a product name.', 'ai-post-scheduler'),
+				'saving'             => __('Saving…', 'ai-post-scheduler'),
+				'saveBlock'          => __('Save Block', 'ai-post-scheduler'),
+				'saved'              => __('Monetization block saved.', 'ai-post-scheduler'),
+				'rowTitle'           => __('Product', 'ai-post-scheduler'),
+				'rowPrice'           => __('Price', 'ai-post-scheduler'),
+				'rowCta'             => __('Button label', 'ai-post-scheduler'),
+				'rowCtaPlaceholder'  => __('View Offer', 'ai-post-scheduler'),
+				'rowUrl'             => __('Button URL', 'ai-post-scheduler'),
+				'moveUp'             => __('Move row up', 'ai-post-scheduler'),
+				'moveDown'           => __('Move row down', 'ai-post-scheduler'),
+				'removeRow'          => __('Remove row', 'ai-post-scheduler'),
+				'searching'          => __('Searching…', 'ai-post-scheduler'),
+				'noProducts'         => __('No products found.', 'ai-post-scheduler'),
+				'wcInactive'         => __('WooCommerce is not active.', 'ai-post-scheduler'),
+				/* translators: %s: product name */
+				'selectedProduct'    => __('Selected: %s', 'ai-post-scheduler'),
+				'productNotFound'    => __('No published product has this ID; the fallback will be shown.', 'ai-post-scheduler'),
+				'previewIntro'       => __('Shows the block as the generator renders it, without your theme styles. Nothing is saved.', 'ai-post-scheduler'),
+				'previewLoading'     => __('Rendering preview…', 'ai-post-scheduler'),
+				'previewEmpty'       => __('This block renders nothing yet (a comparison table needs at least one row), so it would not be inserted.', 'ai-post-scheduler'),
+			)
+		);
+	}
 
     /**
      * Enqueue assets for the Redirects tab of the Content hub.

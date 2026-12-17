@@ -445,6 +445,8 @@ class AIPS_Ajax_Registry {
 		'aips_monetization_blocks_list'             => 'AIPS_Monetization_Blocks_Controller',
 		'aips_monetization_block_save'              => 'AIPS_Monetization_Blocks_Controller',
 		'aips_monetization_block_delete'            => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_preview'           => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_wc_products'             => 'AIPS_Monetization_Blocks_Controller',
 		// Revenue & Conversion Attribution
 		'aips_attribution_metrics'                  => 'AIPS_Attribution_Controller',
 		'aips_attribution_record_event'             => 'AIPS_Attribution_Controller',

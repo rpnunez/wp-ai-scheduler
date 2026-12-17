@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added - Monetization blocks administration (issue #2499)
+- **Blocks view in Automations > Monetization:** lists monetization blocks with type, placement, category/keyword matching and status, with loading, empty and error states, enable/disable, and delete behind a confirmation.
+- **Create/edit modal:** name, type, placement, active flag, categories and keywords, plus type-specific settings: comparison rows (add, remove, reorder), lead capture heading/text/button, WooCommerce cross-sell product and fallback, and paywall teaser heading/button.
+- **WooCommerce product search:** new read-only `aips_monetization_wc_products` action (uses `wc_get_products()`); without WooCommerce it answers `available: false` and the modal shows a notice and the fallback fields only.
+- **Rendered preview:** new read-only `aips_monetization_block_preview` action renders the unsaved block through `AIPS_Monetization_Block_Service::render_block()` and never saves; the modal shows it in a sandboxed iframe.
+- **Validation:** `aips_monetization_block_save` now rejects unknown block types and placements instead of silently saving a different block.
+- New `templates/admin/partials/monetization-blocks.php`, `assets/js/admin-monetization-blocks.js` and `assets/css/admin-monetization-blocks.css`, loaded only on the Monetization tab.
+
 ### Added - Affiliate offer administration (issue #2499, slices 1-3)
 - **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
 - **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).

@@ -25,6 +25,9 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="suggestions">
 			<span class="dashicons dashicons-lightbulb aips-afl-icon-mr"></span><?php esc_html_e( 'Retroactive Suggestions Queue', 'ai-post-scheduler' ); ?>
 		</button>
+		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="blocks">
+			<span class="dashicons dashicons-layout aips-afl-icon-mr"></span><?php esc_html_e( 'Blocks', 'ai-post-scheduler' ); ?>
+		</button>
 	</div>
 	<div id="aips-afl-suggestions-top-actions" class="aips-is-hidden">
 		<button type="button" id="aips-afl-scan-posts-btn" class="aips-btn aips-btn-sm aips-btn-secondary">
@@ -175,6 +178,8 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		</div>
 	</div>
 </div>
+
+<?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/monetization-blocks.php'; ?>
 
 <!-- Create / Edit Modal -->
 <div id="aips-afl-modal" class="aips-modal aips-is-hidden" role="dialog" aria-modal="true" aria-labelledby="aips-afl-modal-title">
