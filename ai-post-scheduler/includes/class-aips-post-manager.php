@@ -32,6 +32,11 @@ class AIPS_Post_Manager {
 	public const META_GENERATION_TIME                        = '_aips_generation_time';
 	public const META_TOKENS_USED                            = '_aips_tokens_used';
 	public const META_AI_EDIT_OVERRIDES                     = '_aips_ai_edit_overrides';
+	public const META_SCHEDULE_ID                            = '_aips_schedule_id';
+	public const META_SCHEDULE_SLOT                          = '_aips_schedule_slot';
+	public const META_PLACEHOLDER_COMPONENTS                 = '_aips_placeholder_components';
+	public const META_GENERATION_RETRY                       = '_aips_generation_retry';
+	public const META_GENERATION_STATE                       = '_aips_generation_state';
 	public const CANONICAL_PLUGIN_POST_META_KEYS            = array(
 		self::META_GENERATED_POST,
 		self::META_GENERATION_COMPONENT_STATUSES,
@@ -46,6 +51,11 @@ class AIPS_Post_Manager {
 		self::META_GENERATION_TIME,
 		self::META_TOKENS_USED,
 		self::META_AI_EDIT_OVERRIDES,
+		self::META_SCHEDULE_ID,
+		self::META_SCHEDULE_SLOT,
+		self::META_PLACEHOLDER_COMPONENTS,
+		self::META_GENERATION_RETRY,
+		self::META_GENERATION_STATE,
 	);
 
     /**
@@ -73,6 +83,22 @@ class AIPS_Post_Manager {
         $title = isset($data['title']) ? $data['title'] : '';
         $content = isset($data['content']) ? $data['content'] : '';
         $excerpt = isset($data['excerpt']) ? $data['excerpt'] : '';
+
+        $validator = new AIPS_Generation_Component_Validator();
+        $placeholder_components = isset($data['placeholder_components']) && is_array($data['placeholder_components'])
+            ? array_values(array_unique(array_map('strval', $data['placeholder_components'])))
+            : array();
+
+        $title_validation = $validator->validate_title($title, array('min_length' => 1));
+        if (!$title_validation['valid']) {
+            if (!in_array('post_title', $placeholder_components, true)) {
+                $placeholder_components[] = 'post_title';
+            }
+            if (isset($data['component_statuses']) && is_array($data['component_statuses'])) {
+                $data['component_statuses']['post_title'] = false;
+                $data['generation_incomplete'] = true;
+            }
+        }
 
         // Apply a final exact-title dedupe guard before insertion.
         $title = $this->ensure_unique_post_title($title, 'post');
@@ -144,6 +170,29 @@ class AIPS_Post_Manager {
         }
 
         update_post_meta($post_id, self::META_GENERATED_POST, '1');
+
+        $schedule_id   = isset($data['schedule_id']) ? absint($data['schedule_id']) : 0;
+        $schedule_slot = isset($data['schedule_slot']) ? sanitize_text_field((string) $data['schedule_slot']) : '';
+        if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_trigger_context')) {
+            $trigger_ctx = $context->get_trigger_context();
+            if (is_array($trigger_ctx)) {
+                if (!$schedule_id && !empty($trigger_ctx['schedule_id'])) {
+                    $schedule_id = absint($trigger_ctx['schedule_id']);
+                }
+                if ('' === $schedule_slot && !empty($trigger_ctx['schedule_slot'])) {
+                    $schedule_slot = sanitize_text_field((string) $trigger_ctx['schedule_slot']);
+                }
+            }
+        }
+        if ($schedule_id > 0) {
+            update_post_meta($post_id, self::META_SCHEDULE_ID, $schedule_id);
+        }
+        if ('' !== $schedule_slot) {
+            update_post_meta($post_id, self::META_SCHEDULE_SLOT, $schedule_slot);
+        }
+        if (!empty($placeholder_components)) {
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+        }
 
         if (isset($data['generation_incomplete']) || isset($data['component_statuses'])) {
             $this->update_generation_status_meta(
@@ -476,12 +525,44 @@ class AIPS_Post_Manager {
         $existing_statuses = json_decode((string) $this->get_post_meta_value($post_id, self::META_GENERATION_COMPONENT_STATUSES), true);
         $has_thumbnail = !empty(get_post_thumbnail_id($post_id));
 
+        $validator = new AIPS_Generation_Component_Validator();
+        $placeholder_raw = $this->get_post_meta_value($post_id, self::META_PLACEHOLDER_COMPONENTS);
+        $placeholder_components = is_string($placeholder_raw) && '' !== $placeholder_raw
+            ? json_decode($placeholder_raw, true)
+            : (is_array($placeholder_raw) ? $placeholder_raw : array());
+        if (!is_array($placeholder_components)) {
+            $placeholder_components = array();
+        }
+
+        $title_check = $validator->validate_title((string) $post->post_title, array('min_length' => 1));
+        if ($title_check['valid']) {
+            $placeholder_components = array_values(array_diff($placeholder_components, array('post_title', 'title')));
+            if (empty($placeholder_components)) {
+                delete_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS);
+            } else {
+                update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+            }
+        } elseif (in_array($title_check['reason'], array('fallback_title', 'unresolved_placeholders'), true) && !in_array('post_title', $placeholder_components, true)) {
+            $placeholder_components[] = 'post_title';
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+        }
+
+        $excerpt_check = $validator->validate_excerpt((string) $post->post_excerpt, array(
+            'title'      => (string) $post->post_title,
+            'min_length' => 1,
+        ));
+        $content_check = $validator->validate_content((string) $post->post_content, array(
+            'min_words'     => 1,
+            'require_block' => false,
+        ));
+        $slug_check = $validator->validate_slug((string) $post->post_name);
+
         $component_statuses = array(
-            'post_title' => '' !== trim(wp_strip_all_tags((string) $post->post_title)),
-            'post_excerpt' => '' !== trim(wp_strip_all_tags((string) $post->post_excerpt)),
-            'post_content' => '' !== trim(wp_strip_all_tags((string) $post->post_content)),
+            'post_title' => $title_check['valid'],
+            'post_excerpt' => $excerpt_check['valid'],
+            'post_content' => $content_check['valid'],
             'featured_image' => $has_thumbnail,
-            'post_slug' => '' !== trim((string) $post->post_name),
+            'post_slug' => $slug_check['valid'],
         );
 
         if (!$has_thumbnail && is_array($existing_statuses) && array_key_exists('featured_image', $existing_statuses)) {
@@ -529,5 +610,47 @@ class AIPS_Post_Manager {
         }
 
         return '';
+    }
+
+    /**
+     * Check whether a post already exists for a given schedule slot key.
+     *
+     * @param string $slot_key Slot key formatted as "<schedule_id>:<slot_time>:<index>".
+     * @return bool
+     */
+    public function has_post_for_slot(string $slot_key): bool {
+        return $this->get_post_id_for_slot($slot_key) > 0;
+    }
+
+    /**
+     * Retrieve the post ID matching a given schedule slot key, or 0 if none exists.
+     *
+     * Queries `$wpdb->postmeta` joined with `$wpdb->posts` directly so custom
+     * post types marked `exclude_from_search => true` and custom post statuses
+     * are not skipped by `WP_Query('any')` or altered by `pre_get_posts` hooks.
+     *
+     * @param string $slot_key Slot key formatted as "<schedule_id>:<slot_time>:<index>".
+     * @return int Post ID or 0.
+     */
+    public function get_post_id_for_slot(string $slot_key): int {
+        if ('' === $slot_key) {
+            return 0;
+        }
+
+        global $wpdb;
+
+        $existing_id = $wpdb->get_var($wpdb->prepare(
+            "SELECT p.ID
+            FROM {$wpdb->postmeta} pm
+            INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+            WHERE pm.meta_key = %s
+            AND pm.meta_value = %s
+            AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
+            LIMIT 1",
+            self::META_SCHEDULE_SLOT,
+            $slot_key
+        ));
+
+        return !empty($existing_id) ? (int) $existing_id : 0;
     }
 }

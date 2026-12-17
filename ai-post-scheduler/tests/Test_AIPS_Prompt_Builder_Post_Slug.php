@@ -54,8 +54,20 @@ class Test_AIPS_Prompt_Builder_Post_Slug extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Voice slug_prompt overrides template slug_prompt.
+	 * A spaced {{ title }} still gets the article title, not the topic.
 	 */
+	public function test_spaced_title_in_slug_prompt_uses_article_title() {
+		$template = (object) array(
+			'slug_prompt' => 'Match {{ title }} for {{topic}}.',
+		);
+
+		$result = $this->builder->build($template, 'AI Automation', null, 'Content...', 'Automating WordPress with AI');
+
+		$this->assertStringContainsString('Match Automating WordPress with AI for AI Automation.', $result);
+	}
+
+	/**
+	 * Voice slug_prompt overrides template slug_prompt.
 	public function test_voice_slug_prompt_overrides_template() {
 		$template = (object) array(
 			'slug_prompt' => 'Template slug prompt for {{topic}}.',

@@ -52,8 +52,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	array('summary_items' => $summary_items)
 );
 ?>
-<div class="wrap aips-wrap aips-history-page">
-    <div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-history-page'); ?>
         <!-- Page Header -->
         <?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
 
@@ -279,8 +278,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
         </div>
         <?php endif; ?>
 
-    </div><!-- .aips-page-container -->
-</div><!-- .wrap.aips-wrap -->
+    <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <!-- History Logs Modal -->
 <div id="aips-history-logs-modal" class="aips-modal aips-history-drawer" style="display: none;">
@@ -295,7 +293,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                     <div id="aips-history-logs-modal-status"></div>
                     <button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
                 </div>
-                <div class="aips-history-modal-header-diagnostic"></div>
             </div>
         </div>
         <div class="aips-modal-body aips-modal-content-body" style="white-space: normal;">
@@ -374,9 +371,8 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	<table class="aips-table aips-history-logs-table" style="width:100%;">
 		<thead>
 			<tr>
-				<th style="width:150px;">{{colTimestamp}}</th>
-				<th style="width:130px;">{{colType}}</th>
-				<th style="width:150px;">{{colLogType}}</th>
+				<th style="width:180px;">{{colTimestamp}}</th>
+				<th style="width:140px;">{{colType}}</th>
 				<th>{{colDetails}}</th>
 			</tr>
 		</thead>
@@ -387,9 +383,8 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 <!-- Template: a single log table row; {{detailsHtml}} is raw, all others are pre-escaped -->
 <script type="text/html" id="aips-tmpl-history-log-row">
 	<tr data-type-ids="{{typeIds}}">
-		<td style="white-space:nowrap;font-size:12px;">{{timestamp}}</td>
-		<td><span class="aips-badge {{typeClass}}">{{typeLabel}}</span></td>
-		<td style="font-size:12px;font-family:monospace;">{{logType}}</td>
+		<td class="aips-history-log-timestamp" style="white-space:nowrap;font-size:12px;vertical-align:middle;">{{timestamp}}</td>
+		<td class="aips-history-log-type-cell" style="vertical-align:middle;"><span class="aips-badge {{typeClass}}">{{typeLabel}}</span></td>
 		<td>{{detailsHtml}}</td>
 	</tr>
 </script>

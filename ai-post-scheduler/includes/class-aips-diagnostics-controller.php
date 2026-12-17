@@ -43,6 +43,10 @@ class AIPS_Diagnostics_Controller {
 		add_action( 'wp_ajax_aips_get_ai_error_details', array( $this, 'ajax_get_ai_error_details' ) );
 		add_action( 'wp_ajax_aips_get_ai_error_summary', array( $this, 'ajax_get_ai_error_summary' ) );
 		add_action( 'wp_ajax_aips_export_ai_errors', array( $this, 'ajax_export_ai_errors' ) );
+		add_action( 'wp_ajax_aips_get_log_files', array( $this, 'ajax_get_log_files' ) );
+		add_action( 'wp_ajax_aips_get_log_content', array( $this, 'ajax_get_log_content' ) );
+		add_action( 'wp_ajax_aips_clear_log', array( $this, 'ajax_clear_log' ) );
+		add_action( 'wp_ajax_aips_download_log', array( $this, 'ajax_download_log' ) );
 	}
 
 	/**
@@ -55,7 +59,6 @@ class AIPS_Diagnostics_Controller {
 			wp_die(esc_html__('You do not have permission to access this page.', 'ai-post-scheduler'));
 		}
 
-		$tabs                   = $this->get_tabs();
 		$active_tab             = self::get_active_tab_key();
 		$page_context           = $this->get_page_context($active_tab);
 		$diagnostics_controller = $this;
@@ -83,13 +86,23 @@ class AIPS_Diagnostics_Controller {
 				$summary_items = array(
 					array('label' => __('System Status', 'ai-post-scheduler'), 'value' => __('Operational', 'ai-post-scheduler'), 'type' => 'success', 'icon' => 'dashicons-yes-alt'),
 				);
-			} elseif ('telemetry' === $active_tab) {
-				$summary_items = array(
-					array('label' => __('Telemetry Stream', 'ai-post-scheduler'), 'value' => __('Active', 'ai-post-scheduler'), 'type' => 'info', 'icon' => 'dashicons-performance'),
-				);
 			} elseif ('ai-errors' === $active_tab) {
 				$summary_items = array(
 					array('label' => __('Scope', 'ai-post-scheduler'), 'value' => __('AI Failures', 'ai-post-scheduler'), 'type' => 'warning', 'icon' => 'dashicons-warning'),
+				);
+			} elseif ('logs' === $active_tab) {
+				$logger = AIPS_Container::get_instance()->has(AIPS_Logger::class) ? AIPS_Container::get_instance()->make(AIPS_Logger::class) : new AIPS_Logger();
+				$files = $logger->get_log_files();
+				$active_size = __('0 B', 'ai-post-scheduler');
+				foreach ($files as $f) {
+					if (!empty($f['is_active'])) {
+						$active_size = $f['size'];
+						break;
+					}
+				}
+				$summary_items = array(
+					array('label' => __('Log Files', 'ai-post-scheduler'), 'value' => count($files), 'type' => 'neutral', 'icon' => 'dashicons-media-text'),
+					array('label' => __('Active Log Size', 'ai-post-scheduler'), 'value' => $active_size, 'type' => 'info', 'icon' => 'dashicons-media-document'),
 				);
 			}
 		} catch (\Throwable $e) {
@@ -107,76 +120,16 @@ class AIPS_Diagnostics_Controller {
 	}
 
 	/**
-	 * Get available Diagnostics tabs.
+	 * Get available Diagnostics tabs, derived from the canonical hub registry.
 	 *
 	 * @return array<string, array{label:string, icon:string, description:string}>
 	 */
 	public function get_tabs() {
-		$tabs = array(
-			'system-info' => array(
-				'label'       => __('System Info', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-info',
-				'description' => __('Environment & server specifications', 'ai-post-scheduler'),
-			),
-			'health' => array(
-				'label'       => __('System Health & Tools', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-tools',
-				'description' => __('Maintenance, recovery & cache rebuild', 'ai-post-scheduler'),
-			),
-			'operations' => array(
-				'label'       => __('Operational Status', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-dashboard',
-				'description' => __('Scheduler, queue & pipeline metrics', 'ai-post-scheduler'),
-			),
-			'ai-errors' => array(
-				'label'       => __('AI Errors', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-warning',
-				'description' => __('AI call failures & generation error log', 'ai-post-scheduler'),
-			),
-		);
-
-		if (self::is_tab_available('telemetry')) {
-			$tabs['telemetry'] = array(
-				'label'       => __('Telemetry', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-chart-area',
-				'description' => __('Performance metrics & queries', 'ai-post-scheduler'),
-			);
-		}
-
-		if (self::is_tab_available('cache-monitor')) {
-			$tabs['cache-monitor'] = array(
-				'label'       => __('Cache Monitor', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-performance',
-				'description' => __('Object cache & transient stats', 'ai-post-scheduler'),
-			);
-		}
-
-		$tabs['background-processes'] = array(
-			'label'       => __('Background Processes', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-update',
-			'description' => __('Indexing & other long-running jobs', 'ai-post-scheduler'),
-		);
-
-		$tabs['stress-test'] = array(
-			'label'       => __('Stress Test', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-superhero',
-			'description' => __('AI provider load & reliability', 'ai-post-scheduler'),
-		);
-
-		$tabs['insights'] = array(
-			'label'       => __('Insights', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-lightbulb',
-			'description' => __('Generation analytics & trends', 'ai-post-scheduler'),
-		);
-
-		// The Seeder UI has been moved into the Dev Tools tab. Dev Tools is still
-		// gated by developer mode.
-		if (self::is_tab_available('dev-tools')) {
-			$tabs['dev-tools'] = array(
-				'label'       => __('Dev Tools', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-tools',
-				'description' => __('Seeder & developer utilities', 'ai-post-scheduler'),
-			);
+		$tabs = array();
+		foreach (AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_DIAGNOSTICS) as $tab_key => $tab) {
+			if (self::is_tab_available($tab_key)) {
+				$tabs[$tab_key] = $tab;
+			}
 		}
 
 		return $tabs;
@@ -214,28 +167,14 @@ class AIPS_Diagnostics_Controller {
 	public static function is_tab_available($tab) {
 		static $memo = array();
 
-		// Keep in step with get_tabs(): a tab listed there but missing here is
+		// Keep in step with the Diagnostics hub sections in AIPS_Admin_Page_Context: a tab listed there but missing here is
 		// rejected by get_active_tab_key() and silently falls back to the default.
-		if (in_array($tab, array('system-info', 'health', 'operations', 'status', 'insights', 'stress-test', 'background-processes', 'ai-errors'), true)) {
+		if (in_array($tab, array('system-info', 'health', 'operations', 'status', 'insights', 'stress-test', 'background-processes', 'ai-errors', 'logs'), true)) {
 			return true;
 		}
 
 		if (isset($memo[$tab])) {
 			return $memo[$tab];
-		}
-
-		if ('telemetry' === $tab) {
-			// Tab is available if telemetry is enabled OR if existing telemetry rows exist to inspect/prune.
-			// Memoized per request since get_tabs() and get_active_tab_key() both call this.
-			if (class_exists('AIPS_Telemetry') && AIPS_Telemetry::is_enabled()) {
-				return $memo[$tab] = true;
-			}
-			return $memo[$tab] = (bool) (class_exists('AIPS_Telemetry_Repository') && AIPS_Telemetry_Repository::instance()->count() > 0);
-		}
-
-		if ('cache-monitor' === $tab) {
-			$config = AIPS_Config::get_instance();
-			return (bool) $config->get_option('aips_cache_monitor_enabled') && $config->is_cache_system_enabled();
 		}
 
 		if ('dev-tools' === $tab) {
@@ -295,11 +234,6 @@ class AIPS_Diagnostics_Controller {
 					$this->render_operations_insights_tab();
 				}, __('Operations Insights', 'ai-post-scheduler'), true);
 				break;
-			case 'cache-monitor':
-				AIPS_Admin_Menu_Helper::safe_render(function() {
-					$this->render_cache_monitor_tab();
-				}, __('Cache Monitor', 'ai-post-scheduler'), true);
-				break;
 			case 'background-processes':
 				AIPS_Admin_Menu_Helper::safe_render(function() {
 					$this->render_background_processes_tab();
@@ -310,15 +244,15 @@ class AIPS_Diagnostics_Controller {
 					$this->render_stress_test_tab();
 				}, __('Stress Test', 'ai-post-scheduler'), true);
 				break;
-			case 'telemetry':
-				AIPS_Admin_Menu_Helper::safe_render(function() {
-					$this->render_telemetry_tab();
-				}, __('Telemetry', 'ai-post-scheduler'), true);
-				break;
 			case 'dev-tools':
 				AIPS_Admin_Menu_Helper::safe_render(function() {
 					$this->render_dev_tools_tab();
 				}, __('Dev Tools', 'ai-post-scheduler'), true);
+				break;
+			case 'logs':
+				AIPS_Admin_Menu_Helper::safe_render(function() {
+					$this->render_logs_tab();
+				}, __('Logs', 'ai-post-scheduler'), true);
 				break;
 			case 'status':
 			default:
@@ -350,37 +284,20 @@ class AIPS_Diagnostics_Controller {
 	}
 
 	/**
-	 * Render the Telemetry tab.
-	 *
-	 * @return void
-	 */
-	private function render_telemetry_tab() {
-		$controller = new AIPS_Telemetry_Controller();
-		$controller->render_page();
-	}
-
-	/**
-	 * Render the Cache Monitor tab.
-	 *
-	 * @return void
-	 */
-	private function render_cache_monitor_tab() {
-		$controller = new AIPS_Cache_Monitor_Controller();
-		$controller->render_page();
-	}
-
-	/**
 	 * Render the Background Processes tab.
 	 *
 	 * @return void
 	 */
 	private function render_background_processes_tab() {
-		$bg_processes = AIPS_Container::get_instance()->make(AIPS_Background_Process_Manager::class)->get_snapshots();
-		$bg_runs      = (new AIPS_Background_Process_Repository())->get_recent(15);
-		$job_manager  = AIPS_Container::get_instance()->has(AIPS_Job_Manager::class)
-			? AIPS_Container::get_instance()->make(AIPS_Job_Manager::class)
-			: null;
-		$jobs         = $job_manager ? $job_manager->get_jobs(array(), 15) : array();
+		$container       = AIPS_Container::get_instance();
+		$controller      = $container->make(AIPS_Background_Processes_Controller::class);
+		$jobs_controller = $container->make(AIPS_Background_Jobs_Controller::class);
+
+		$bg_processes           = $controller->get_snapshots();
+		$jobs_status_filters    = AIPS_Background_Jobs_Controller::get_status_filter_labels();
+		$jobs_type_options      = $jobs_controller->get_job_type_options();
+		$jobs_group_options     = $jobs_controller->get_group_options();
+		$jobs_process_directory = $jobs_controller->get_process_directory();
 
 		include AIPS_PLUGIN_DIR . 'templates/admin/background-processes.php';
 	}
@@ -784,5 +701,188 @@ class AIPS_Diagnostics_Controller {
 		}
 
 		AIPS_Ajax_Response::success( $error_details );
+	}
+
+	/**
+	 * Render the Logs tab.
+	 *
+	 * @return void
+	 */
+	public function render_logs_tab() {
+		$logger = AIPS_Container::get_instance()->has( AIPS_Logger::class )
+			? AIPS_Container::get_instance()->make( AIPS_Logger::class )
+			: new AIPS_Logger();
+
+		$log_files = $logger->get_log_files();
+
+		include AIPS_PLUGIN_DIR . 'templates/admin/tab-logs.php';
+	}
+
+	/**
+	 * AJAX endpoint to retrieve all available log files.
+	 *
+	 * @return void
+	 */
+	public function ajax_get_log_files() {
+		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
+			AIPS_Ajax_Response::error( __( 'Invalid nonce.', 'ai-post-scheduler' ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$logger = AIPS_Container::get_instance()->has( AIPS_Logger::class )
+			? AIPS_Container::get_instance()->make( AIPS_Logger::class )
+			: new AIPS_Logger();
+
+		$files = $logger->get_log_files();
+		AIPS_Ajax_Response::success( array( 'files' => $files ) );
+	}
+
+	/**
+	 * AJAX endpoint to retrieve parsed log content from a specific log file.
+	 *
+	 * @return void
+	 */
+	public function ajax_get_log_content() {
+		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
+			AIPS_Ajax_Response::error( __( 'Invalid nonce.', 'ai-post-scheduler' ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$file   = isset( $_POST['file'] ) ? sanitize_text_field( wp_unslash( $_POST['file'] ) ) : '';
+		$lines  = isset( $_POST['lines'] ) ? min( 2000, max( 1, absint( $_POST['lines'] ) ) ) : 100;
+		$search = isset( $_POST['search'] ) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '';
+
+		$levels = 'all';
+		if ( isset( $_POST['levels'] ) ) {
+			if ( is_array( $_POST['levels'] ) ) {
+				$levels = array_map( 'sanitize_key', wp_unslash( $_POST['levels'] ) );
+			} else {
+				$raw_levels = sanitize_text_field( wp_unslash( $_POST['levels'] ) );
+				$levels     = array_filter( array_map( 'sanitize_key', explode( ',', $raw_levels ) ) );
+			}
+		} elseif ( isset( $_POST['level'] ) ) {
+			$levels = sanitize_key( wp_unslash( $_POST['level'] ) );
+		}
+
+		$logger = AIPS_Container::get_instance()->has( AIPS_Logger::class )
+			? AIPS_Container::get_instance()->make( AIPS_Logger::class )
+			: new AIPS_Logger();
+
+		if ( empty( $file ) ) {
+			$files = $logger->get_log_files();
+			if ( ! empty( $files ) ) {
+				$file = $files[0]['name'];
+			}
+		}
+
+		$result = $logger->get_log_file_content( $file, $lines, $levels, $search );
+		if ( null === $result ) {
+			AIPS_Ajax_Response::error( __( 'Log file not found or invalid.', 'ai-post-scheduler' ) );
+		}
+
+		AIPS_Ajax_Response::success( $result );
+	}
+
+	/**
+	 * AJAX endpoint to empty (truncate) or delete a log file.
+	 *
+	 * @return void
+	 */
+	public function ajax_clear_log() {
+		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
+			AIPS_Ajax_Response::error( __( 'Invalid nonce.', 'ai-post-scheduler' ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$file = isset( $_POST['file'] ) ? sanitize_text_field( wp_unslash( $_POST['file'] ) ) : '';
+		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : 'empty';
+
+		if ( empty( $file ) ) {
+			AIPS_Ajax_Response::error( __( 'Filename required.', 'ai-post-scheduler' ) );
+		}
+
+		$logger = AIPS_Container::get_instance()->has( AIPS_Logger::class )
+			? AIPS_Container::get_instance()->make( AIPS_Logger::class )
+			: new AIPS_Logger();
+
+		if ( 'delete' === $mode ) {
+			$success = $logger->delete_log_file( $file );
+			if ( ! $success ) {
+				AIPS_Ajax_Response::error( __( 'Failed to delete log file.', 'ai-post-scheduler' ) );
+			}
+			AIPS_Ajax_Response::success( array(
+				'message' => __( 'Log file deleted successfully.', 'ai-post-scheduler' ),
+				'mode'    => 'delete',
+				'file'    => $file,
+			) );
+		} else {
+			$success = $logger->empty_log_file( $file );
+			if ( ! $success ) {
+				AIPS_Ajax_Response::error( __( 'Failed to empty log file.', 'ai-post-scheduler' ) );
+			}
+			AIPS_Ajax_Response::success( array(
+				'message' => __( 'Log file emptied successfully.', 'ai-post-scheduler' ),
+				'mode'    => 'empty',
+				'file'    => $file,
+			) );
+		}
+	}
+
+	/**
+	 * Direct download endpoint for a log file.
+	 *
+	 * @return void
+	 */
+	public function ajax_download_log() {
+		$nonce = isset( $_REQUEST['nonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['nonce'] ) ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'aips_ajax_nonce' ) ) {
+			wp_die( esc_html__( 'Invalid security token.', 'ai-post-scheduler' ), 403 );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Permission denied.', 'ai-post-scheduler' ), 403 );
+		}
+
+		$file = isset( $_REQUEST['file'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['file'] ) ) : '';
+		if ( empty( $file ) ) {
+			wp_die( esc_html__( 'Filename required.', 'ai-post-scheduler' ), 400 );
+		}
+
+		$logger = AIPS_Container::get_instance()->has( AIPS_Logger::class )
+			? AIPS_Container::get_instance()->make( AIPS_Logger::class )
+			: new AIPS_Logger();
+
+		$path = $logger->validate_log_filename( $file );
+		if ( ! $path || ! file_exists( $path ) ) {
+			wp_die( esc_html__( 'Log file not found or invalid.', 'ai-post-scheduler' ), 404 );
+		}
+
+		$filesize = filesize( $path );
+		$filename = basename( $path );
+
+		nocache_headers();
+		header( 'Content-Description: File Transfer' );
+		header( 'Content-Type: text/plain; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . esc_attr( $filename ) . '"' );
+		if ( false !== $filesize ) {
+			header( 'Content-Length: ' . (int) $filesize );
+		}
+		header( 'X-Content-Type-Options: nosniff' );
+
+		while ( ob_get_level() > 0 ) {
+			ob_end_clean();
+		}
+
+		readfile( $path );
+		exit;
 	}
 }

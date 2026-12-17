@@ -62,6 +62,42 @@ class AIPS_Admin_UI_Primitives {
 	}
 
 	/**
+	 * Render the opening markup for an admin page: the `.wrap` container, the
+	 * `wp-header-end` marker WordPress core uses to anchor relocated admin
+	 * notices (see wp-admin/js/common.js), and the `.aips-page-container`.
+	 *
+	 * Without this marker, core falls back to inserting notices after the
+	 * first `h1`/`h2` it finds inside `.wrap` — which on AIPS pages is the
+	 * `.aips-page-title` nested deep inside the custom page header, causing
+	 * notices to render inside that header instead of at the top of the page.
+	 *
+	 * @param string               $wrap_class      Extra class(es) appended to 'wrap aips-wrap'.
+	 * @param array<string, mixed> $container_attrs Optional 'class' and/or 'id' for `.aips-page-container`.
+	 * @return void
+	 */
+	public static function render_wrap_open($wrap_class = '', $container_attrs = array()) {
+		$wrap_class      = trim('wrap aips-wrap ' . $wrap_class);
+		$container_class = trim('aips-page-container ' . (isset($container_attrs['class']) ? $container_attrs['class'] : ''));
+		$container_id    = !empty($container_attrs['id']) ? ' id="' . esc_attr($container_attrs['id']) . '"' : '';
+
+		printf(
+			'<div class="%s"><hr class="wp-header-end" /><div class="%s"%s>',
+			esc_attr($wrap_class),
+			esc_attr($container_class),
+			$container_id // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Already escaped above.
+		);
+	}
+
+	/**
+	 * Close the markup opened by render_wrap_open(): `.aips-page-container` and `.wrap`.
+	 *
+	 * @return void
+	 */
+	public static function render_wrap_close() {
+		echo '</div></div>';
+	}
+
+	/**
 	 * Render a complete Hub Shell (Wrap + Header + Rail Navigation + Main Stage).
 	 *
 	 * @param array<string, mixed>|AIPS_Admin_Page_Context $args Shell configuration parameters:

@@ -17,6 +17,58 @@ class Test_AIPS_Admin_UI_Primitives extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Test that render_wrap_open() emits the wp-header-end marker WordPress core
+	 * uses to anchor relocated admin notices, before the page container opens.
+	 */
+	public function test_render_wrap_open_emits_wp_header_end_marker_before_container() {
+		ob_start();
+		AIPS_Admin_UI_Primitives::render_wrap_open('aips-example-wrap', array('class' => 'aips-example-page', 'id' => 'aips-example-panel'));
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString('class="wrap aips-wrap aips-example-wrap"', $output);
+		$this->assertStringContainsString('<hr class="wp-header-end" />', $output);
+		$this->assertStringContainsString('class="aips-page-container aips-example-page"', $output);
+		$this->assertStringContainsString('id="aips-example-panel"', $output);
+
+		$marker_pos    = strpos($output, 'wp-header-end');
+		$container_pos = strpos($output, 'aips-page-container');
+		$this->assertLessThan($container_pos, $marker_pos, 'The wp-header-end marker must precede the page container so core can anchor notices before it.');
+	}
+
+	/**
+	 * Test that render_wrap_open()/render_wrap_close() produce balanced markup.
+	 */
+	public function test_render_wrap_open_and_close_are_balanced() {
+		ob_start();
+		AIPS_Admin_UI_Primitives::render_wrap_open();
+		echo '<p>content</p>';
+		AIPS_Admin_UI_Primitives::render_wrap_close();
+		$output = ob_get_clean();
+
+		$this->assertSame(2, substr_count($output, '<div'));
+		$this->assertSame(2, substr_count($output, '</div>'));
+	}
+
+	/**
+	 * Test that render_hub_shell() emits a clean wrap class with no default wrap_class override,
+	 * and correctly isolates a custom wrap_class ending in '-wrap' without truncating it.
+	 */
+	public function test_render_hub_shell_derives_wrap_class_correctly() {
+		ob_start();
+		AIPS_Admin_UI_Primitives::render_hub_shell(array('content' => 'Default wrap class'));
+		$output = ob_get_clean();
+		$this->assertStringContainsString('class="wrap aips-wrap"', $output);
+
+		ob_start();
+		AIPS_Admin_UI_Primitives::render_hub_shell(array(
+			'wrap_class' => 'wrap aips-wrap aips-diagnostics-wrap',
+			'content'    => 'Custom wrap class',
+		));
+		$output = ob_get_clean();
+		$this->assertStringContainsString('class="wrap aips-wrap aips-diagnostics-wrap"', $output);
+	}
+
+	/**
 	 * Test status badge rendering for various badge types.
 	 */
 	public function test_render_status_badge() {
@@ -337,5 +389,20 @@ class Test_AIPS_Admin_UI_Primitives extends WP_UnitTestCase {
 		$this->assertStringContainsString('Deleting…', $localized);
 		$this->assertStringContainsString('Regenerating…', $localized);
 		$this->assertStringContainsString('Done!', $localized);
+  }
+  
+	public function test_page_header_includes_compact_hub_nav_for_flyout_hubs() {
+		$admin_id = self::factory()->user->create(array('role' => 'administrator'));
+		wp_set_current_user($admin_id);
+
+		$ctx = AIPS_Admin_Page_Context::resolve('aips-studio', 'voices');
+		ob_start();
+		AIPS_Admin_UI_Primitives::render_page_header($ctx);
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString('aips-admin-hub-nav', $output);
+		$this->assertStringContainsString('Voices', $output);
+
+		wp_set_current_user(0);
 	}
 }

@@ -247,6 +247,136 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$record = $this->manager->get_job( $job_id );
 		$this->assertSame( 2, $record->get_attempts() );
 		$this->assertTrue( $record->is_failed() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_retryable_failure_still_schedules_when_status_update_errors() {
+		$repository = new class() extends AIPS_Job_Repository {
+			public $fail_guarded_write = false;
+
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				if ( $this->fail_guarded_write ) {
+					return false;
+				}
+
+				return parent::update_if_status( $job_id, $expected_status, $fields );
+			}
+		};
+
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_write_error_job'] = array(
+					'label'             => 'Mock Write Error Job',
+					'hook'              => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'max_retries'       => 3,
+					'retry_backoff_sec' => 30,
+					'handler'           => function () {
+						throw new RuntimeException( 'Simulated failure' );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->repository = $repository;
+		$this->manager    = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id           = $this->manager->dispatch( 'mock_write_error_job' );
+
+		wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+
+		$repository->fail_guarded_write = true;
+		$before = time();
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $record->get_status() );
+		$this->assertSame( 0, $record->get_attempts() );
+
+		// The 30 s backoff would fire while the claim is still fresh; the recovery
+		// tick must land after the stale-claim threshold so claim() can take over.
+		$next = $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+		$this->assertIsInt( $next );
+		$this->assertGreaterThan( $before + 180, $next );
+	}
+
+	public function test_completed_slice_schedules_recovery_tick_when_status_update_errors() {
+		$repository = new class() extends AIPS_Job_Repository {
+			public $fail_guarded_write = false;
+
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				if ( $this->fail_guarded_write ) {
+					return false;
+				}
+
+				return parent::update_if_status( $job_id, $expected_status, $fields );
+			}
+		};
+
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_complete_write_error_job'] = array(
+					'label'   => 'Mock Complete Write Error Job',
+					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'handler' => function () {
+						return AIPS_Job_Slice_Result::complete( 1, 0 );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->repository = $repository;
+		$this->manager    = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id           = $this->manager->dispatch( 'mock_complete_write_error_job' );
+
+		wp_clear_scheduled_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+
+		$repository->fail_guarded_write = true;
+		$before = time();
+		$this->manager->handle_tick( $job_id );
+
+		// The completed status was not written, so the job is still running; a
+		// recovery tick must exist, or nothing would ever finish it.
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $this->manager->get_job( $job_id )->get_status() );
+		$next = $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) );
+		$this->assertIsInt( $next );
+		$this->assertGreaterThan( $before + 180, $next );
+	}
+
+	public function test_failing_slice_does_not_revive_a_job_cancelled_mid_slice() {
+		$manager_ref = null;
+		add_filter(
+			'aips_registered_jobs',
+			function( $defs ) use ( &$manager_ref ) {
+				$defs['mock_cancel_then_fail_job'] = array(
+					'label'             => 'Mock Cancel Then Fail Job',
+					'hook'              => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'max_retries'       => 3,
+					'retry_backoff_sec' => 30,
+					'handler'           => function( AIPS_Job_Context $context ) use ( &$manager_ref ) {
+						// An admin stops the job while this slice is still running...
+						$manager_ref->cancel( $context->get_job_id() );
+						// ...and then the slice fails.
+						throw new RuntimeException( 'Provider timeout' );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$manager_ref   = $this->manager;
+		$job_id        = $this->manager->dispatch( 'mock_cancel_then_fail_job' );
+
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_cancelled(), 'A failing slice must not overwrite an admin cancel.' );
+		$this->assertSame( 0, $record->get_attempts() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 	}
 
 	public function test_dispatch_sync_executes_immediately() {
@@ -296,5 +426,121 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$cleaned = $this->manager->cleanup_finished_jobs( 500 );
 		$this->assertSame( 1, $cleaned );
 		$this->assertNull( $this->manager->get_job( $old_job ) );
+	}
+
+	public function test_fresh_running_job_is_not_reentered() {
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_claim_job'] = array(
+					'label'   => 'Claim Job',
+					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'handler' => function () {
+						return AIPS_Job_Slice_Result::complete( 4 );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id        = $this->manager->dispatch( 'mock_claim_job', array(), array( 'total' => 4 ) );
+		$this->repository->update(
+			$job_id,
+			array(
+				'status'       => AIPS_Job_Record::STATUS_RUNNING,
+				'last_tick_at' => time(),
+			)
+		);
+
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $record->get_status() );
+		$this->assertSame( 0, $record->get_processed() );
+	}
+
+	public function test_stale_running_job_is_reclaimed() {
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_stale_job'] = array(
+					'label'   => 'Stale Job',
+					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'handler' => function () {
+						return AIPS_Job_Slice_Result::complete( 2 );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id        = $this->manager->dispatch( 'mock_stale_job' );
+		$this->repository->update(
+			$job_id,
+			array(
+				'status'       => AIPS_Job_Record::STATUS_RUNNING,
+				'last_tick_at' => time() - 1000,
+			)
+		);
+
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_completed() );
+		$this->assertSame( 2, $record->get_processed() );
+	}
+
+	public function test_terminal_failure_is_not_retried() {
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) {
+				$defs['mock_terminal_job'] = array(
+					'label'   => 'Terminal Job',
+					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'handler' => function () {
+						return AIPS_Job_Slice_Result::failure( array( 'embeddings disabled' ) );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id        = $this->manager->dispatch( 'mock_terminal_job' );
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_failed() );
+		$this->assertSame( 0, $record->get_attempts() );
+		$this->assertStringContainsString( 'embeddings disabled', (string) $record->get_error_message() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_pause_during_slice_is_not_overwritten_by_completion() {
+		$repository = $this->repository;
+		add_filter(
+			'aips_registered_jobs',
+			function ( $defs ) use ( $repository ) {
+				$defs['mock_pause_job'] = array(
+					'label'   => 'Pause Job',
+					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+					'handler' => function ( AIPS_Job_Context $context ) use ( $repository ) {
+						$repository->update( $context->get_job_id(), array( 'status' => AIPS_Job_Record::STATUS_PAUSED ) );
+						return AIPS_Job_Slice_Result::complete( 1 );
+					},
+				);
+				return $defs;
+			}
+		);
+
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
+		$job_id        = $this->manager->dispatch( 'mock_pause_job' );
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_paused() );
+		$this->assertSame( 1, $record->get_processed() );
 	}
 }
