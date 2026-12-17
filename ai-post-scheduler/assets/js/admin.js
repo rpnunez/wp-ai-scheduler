@@ -2287,6 +2287,7 @@
             var topic = $row.data('topic');
             var articleStructureId = $row.data('article-structure-id');
             var rotationPattern = $row.data('rotation-pattern');
+            var campaignId = $row.data('campaign-id');
             var adSlotProfileId = $row.data('ad-slot-profile-id');
             var nextRun = $row.data('next-run');
             var isActive = $row.data('is-active');
@@ -2301,6 +2302,7 @@
                 $('#schedule_topic').val(topic || '');
                 $('#article_structure_id').val(articleStructureId || '');
                 $('#rotation_pattern').val(rotationPattern || '');
+                $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#schedule_is_active').prop('checked', isActive == 1);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.editSchedule || 'Edit Schedule');
@@ -2348,6 +2350,7 @@
             var topic = $row.data('topic');
             var articleStructureId = $row.data('article-structure-id');
             var rotationPattern = $row.data('rotation-pattern');
+            var campaignId = $row.data('campaign-id');
             var adSlotProfileId = $row.data('ad-slot-profile-id');
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
@@ -2360,6 +2363,7 @@
                 $('#schedule_topic').val(topic);
                 $('#article_structure_id').val(articleStructureId);
                 $('#rotation_pattern').val(rotationPattern);
+                $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.cloneSchedule || 'Clone Schedule');
                 $('#aips-schedule-modal').show();
@@ -2414,6 +2418,7 @@
                     topic: $('#schedule_topic').val(),
                     article_structure_id: $('#article_structure_id').val(),
                     rotation_pattern: $('#rotation_pattern').val(),
+                    campaign_id: $('#schedule_campaign').val() || 0,
                     ad_slot_profile_id: $('#schedule_ad_slot_profile_id').val() || 0,
                     is_active: $('#schedule_is_active').is(':checked') ? 1 : 0
                 },

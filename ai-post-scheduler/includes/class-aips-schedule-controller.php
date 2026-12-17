@@ -379,8 +379,28 @@ class AIPS_Schedule_Controller {
             $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
         }
 
+        // Omitted means "leave the saved campaign alone"; 0 detaches the schedule.
+        if (isset($_POST['campaign_id'])) {
+            $data['campaign_id'] = absint($_POST['campaign_id']);
+        }
+
         if (empty($data['template_id'])) {
             AIPS_Ajax_Response::error(__('Please select a template.', 'ai-post-scheduler'));
+        }
+
+        if (!empty($data['campaign_id']) && !AIPS_Campaigns_Repository::instance()->get_campaign_by_id($data['campaign_id'])) {
+            AIPS_Ajax_Response::error(__('The selected campaign no longer exists.', 'ai-post-scheduler'), 'campaign_not_found', 404);
+        }
+
+        if (AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'])) {
+            $campaign_id = isset($data['campaign_id']) ? $data['campaign_id'] : 0;
+            if (!$campaign_id && !empty($data['id'])) {
+                $existing = $this->schedule_repository->get_by_id($data['id']);
+                $campaign_id = ($existing && !empty($existing->campaign_id)) ? absint($existing->campaign_id) : 0;
+            }
+            if (!$campaign_id) {
+                AIPS_Ajax_Response::error(__('Choose a campaign to run its templates on this schedule.', 'ai-post-scheduler'), 'campaign_required');
+            }
         }
 
         $interval_calculator = new AIPS_Interval_Calculator();
