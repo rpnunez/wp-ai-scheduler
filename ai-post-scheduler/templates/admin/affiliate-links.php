@@ -25,6 +25,9 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="suggestions">
 			<span class="dashicons dashicons-lightbulb aips-afl-icon-mr"></span><?php esc_html_e( 'Retroactive Suggestions Queue', 'ai-post-scheduler' ); ?>
 		</button>
+		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="analytics">
+			<span class="dashicons dashicons-chart-area aips-afl-icon-mr"></span><?php esc_html_e( 'Analytics', 'ai-post-scheduler' ); ?>
+		</button>
 	</div>
 	<div id="aips-afl-suggestions-top-actions" class="aips-is-hidden">
 		<button type="button" id="aips-afl-scan-posts-btn" class="aips-btn aips-btn-sm aips-btn-secondary">
@@ -453,6 +456,8 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	</div>
 </div>
 
+<?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/monetization-analytics.php'; ?>
+
 <script type="text/javascript">
 (function($) {
 	'use strict';
@@ -579,6 +584,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 				+ '<td>'
 					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-edit-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Edit', 'ai-post-scheduler' ) ); ?></button> '
 					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-posts-btn" data-id="' + Number(item.id) + '" data-label="' + $('<span>').text(item.label || item.tag).html() + '"><?php echo esc_js( __( 'Posts', 'ai-post-scheduler' ) ); ?></button> '
+					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-afl-offer-stats-btn" data-offer-id="' + Number(item.id) + '" data-offer-name="' + AIPS.Templates.escape(item.label || item.tag) + '"><?php echo esc_js( __( 'Stats', 'ai-post-scheduler' ) ); ?></button> '
 					+ '<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-btn-danger aips-afl-delete-btn" data-id="' + Number(item.id) + '"><?php echo esc_js( __( 'Delete', 'ai-post-scheduler' ) ); ?></button>'
 				+ '</td>'
 			+ '</tr>';

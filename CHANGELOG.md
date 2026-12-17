@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
+- **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.
+- **Statistics modals:** `AIPS.MonetizationStats.openAdSet(id, name)` and `openOffer(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.
+- **New AJAX actions:** `aips_attribution_offer_stats` (clicks, conversions, revenue, EPC, daily trend for one offer) and `aips_attribution_export_csv` (streamed CSV of the active range, one row per ad set and offer: `type, id, name, impressions, clicks, ctr, conversions, revenue, epc, range_start, range_end, generated_at_utc`; cells starting with `= + - @`, tab or CR are prefixed with `'`).
+- Every attribution endpoint accepts `days` or `start_date` + `end_date` (Y-m-d, UTC, at most 366 days) and returns the resolved `range`. Preset ranges now start at 00:00 UTC, so they line up with the daily buckets.
+
+### Changed - Attribution metrics report unavailable values as null (issue #2507)
+- `aips_attribution_metrics`, `aips_attribution_analytics` and `aips_attribution_ad_set_stats` return `null` instead of `0` for CTR, EPC and RPM when the denominator is zero, and for revenue when no conversion was recorded.
+- CTR is ad-set clicks over ad-set impressions; affiliate clicks are no longer counted against ad impressions. EPC is offer revenue over offer clicks. RPM is ad-set revenue over ad impressions (ad RPM, not page RPM). `total_impressions` counts only impressions tied to an ad set.
+- Totals add `ad_clicks`, `offer_clicks`, `ad_conversions`, `offer_conversions`, `ad_revenue`, `offer_revenue` and `ctr`; ad-set rows add `conversions`, `revenue` and `rpm`; daily rows add `ad_clicks`, `offer_clicks` and `conversions` and cover every day of the range.
+- A failed nonce check on attribution endpoints now answers HTTP 403 with code `invalid_nonce` (it was HTTP 200 with code `403`).
+
 ### Added - Affiliate offer administration (issue #2499, slices 1-3)
 - **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
 - **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).

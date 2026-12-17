@@ -194,7 +194,9 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 
 		$metrics = ( new AIPS_Attribution_Service() )->get_dashboard_metrics( 1 );
 		$this->assertSame( 2, $metrics['total_clicks'] );
-		$this->assertSame( 0.0, $metrics['total_revenue'], 'Clicks never add revenue.' );
+		$this->assertNull( $metrics['total_revenue'], 'Clicks never add revenue; with no conversions revenue is unavailable, not 0.' );
+		$this->assertNull( $metrics['epc'], 'EPC is unavailable without recorded revenue.' );
+		$this->assertNull( $metrics['ctr'], 'CTR is unavailable without ad impressions.' );
 	}
 
 	public function test_impressions_require_a_real_active_ad_in_a_published_post_and_dedupe() {
