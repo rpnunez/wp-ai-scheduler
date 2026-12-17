@@ -263,14 +263,6 @@ class AIPS_DB_Migrations {
 		if ( version_compare( $from_version, '3.7.19', '<' ) ) {
 			$this->migrate_to_3_7_19();
 		}
-    
-		if ( version_compare( $from_version, '3.7.19', '<' ) && ! $this->migrate_to_3_7_19() ) {
-			// install_tables() has already stamped the schema version. Restore the
-			// previous gate so a failed structural ALTER is retried next request.
-			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
-			$this->logger->log( 'Source attempt-state migration failed; database upgrade will retry.', 'error' );
-			return;
-		}
 
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
