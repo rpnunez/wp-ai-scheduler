@@ -47,8 +47,7 @@ $activity_summary = static function($details) {
 	return $details ? wp_html_excerpt($details, 160, '&hellip;') : __('No details recorded.', 'ai-post-scheduler');
 };
 ?>
-<div class="wrap aips-wrap aips-admin-page">
-	<div class="aips-page-container aips-campaigns-page">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-admin-page', array('class' => 'aips-campaigns-page')); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top">
 				<div>
@@ -231,5 +230,4 @@ $activity_summary = static function($details) {
 				<?php endif; ?>
 			</div>
 		</div>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

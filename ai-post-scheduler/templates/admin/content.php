@@ -182,8 +182,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 );
 ?>
 
-<div class="wrap aips-wrap aips-content-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-content-wrap'); ?>
 		<!-- Page Header -->
 		<?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
 
@@ -316,8 +315,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 				</div>
 			</main>
 		</div><!-- /.aips-rail-layout -->
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <?php
 // Include the Post Preview modal partial
