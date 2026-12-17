@@ -17,8 +17,7 @@ if (!defined('ABSPATH')) {
 
 ?>
 
-<div class="wrap aips-wrap aips-studio-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-studio-wrap'); ?>
 
 		<!-- Page Header -->
 		<?php
@@ -41,5 +40,4 @@ if (!defined('ABSPATH')) {
 			</div>
 		</main>
 
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

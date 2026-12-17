@@ -14,8 +14,7 @@ if (!defined('ABSPATH')) {
 /** @var string $active_tab */
 /** @var array<int, array<string, mixed>> $tab_actions */
 ?>
-<div class="wrap aips-wrap aips-automations-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-automations-wrap'); ?>
 
 		<!-- Page Header -->
 		<?php
@@ -36,5 +35,4 @@ if (!defined('ABSPATH')) {
 					<?php $automations_controller->render_tab_content($active_tab); ?>
 				</div>
 			</main>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

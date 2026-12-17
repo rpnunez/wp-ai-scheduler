@@ -46,8 +46,7 @@ $base_args        = $is_global_view ? array() : array('source_id' => $source_id)
 $base_url         = AIPS_Admin_Menu_Helper::get_page_url('aips-source-data', $base_args);
 $back_url         = AIPS_Admin_Menu_Helper::get_page_url('sources');
 ?>
-<div class="wrap aips-wrap">
-	<div class="aips-page-container aips-source-data-page">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('', array('class' => 'aips-source-data-page')); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top">
 				<div>
@@ -157,8 +156,7 @@ $back_url         = AIPS_Admin_Menu_Helper::get_page_url('sources');
 				</div>
 			<?php endif; ?>
 		</div>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <div id="aips-source-data-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-source-data-modal-title">
 	<div class="aips-modal-content">

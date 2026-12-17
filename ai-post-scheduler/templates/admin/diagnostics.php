@@ -13,8 +13,7 @@ if (!defined('ABSPATH')) {
 /** @var AIPS_Diagnostics_Controller $diagnostics_controller */
 /** @var string $active_tab */
 ?>
-<div class="wrap aips-wrap aips-diagnostics-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-diagnostics-wrap'); ?>
 		<?php
 		if (isset($page_context) && $page_context instanceof AIPS_Admin_Page_Context) {
 			AIPS_Admin_UI_Primitives::render_page_header($page_context);
@@ -32,5 +31,4 @@ if (!defined('ABSPATH')) {
 					<?php $diagnostics_controller->render_tab_content($active_tab); ?>
 				</div>
 			</main>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

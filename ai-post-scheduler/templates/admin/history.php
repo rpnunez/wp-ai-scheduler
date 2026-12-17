@@ -52,8 +52,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	array('summary_items' => $summary_items)
 );
 ?>
-<div class="wrap aips-wrap aips-history-page">
-    <div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-history-page'); ?>
         <!-- Page Header -->
         <?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
 
@@ -279,8 +278,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
         </div>
         <?php endif; ?>
 
-    </div><!-- .aips-page-container -->
-</div><!-- .wrap.aips-wrap -->
+    <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <!-- History Logs Modal -->
 <div id="aips-history-logs-modal" class="aips-modal aips-history-drawer" style="display: none;">
