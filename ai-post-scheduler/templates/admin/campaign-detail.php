@@ -70,28 +70,46 @@ $activity_summary = static function($details) {
 			<div class="aips-panel-body">
 				<div class="aips-stats-grid">
 					<div class="aips-stat-card">
-						<span class="aips-stat-label"><?php esc_html_e('Status', 'ai-post-scheduler'); ?></span>
-						<span class="aips-badge <?php echo esc_attr($status_class); ?>"><?php echo esc_html($status_label); ?></span>
+						<div class="aips-stat-icon-wrap aips-stat-icon-neutral"><span class="dashicons dashicons-flag" aria-hidden="true"></span></div>
+						<div class="aips-stat-content">
+							<span class="aips-stat-label"><?php esc_html_e('Status', 'ai-post-scheduler'); ?></span>
+							<span class="aips-badge <?php echo esc_attr($status_class); ?>"><?php echo esc_html($status_label); ?></span>
+						</div>
 					</div>
-					<div class="aips-stat-card">
-						<span class="aips-stat-label"><?php esc_html_e('Next Run', 'ai-post-scheduler'); ?></span>
-						<strong><?php echo esc_html($format_campaign_datetime($campaign->next_run, __('Not scheduled', 'ai-post-scheduler'))); ?></strong>
+<div class="aips-stat-card">
+						<div class="aips-stat-icon-wrap aips-stat-icon-neutral"><span class="dashicons dashicons-clock" aria-hidden="true"></span></div>
+						<div class="aips-stat-content">
+							<span class="aips-stat-label"><?php esc_html_e('Next Run', 'ai-post-scheduler'); ?></span>
+							<strong class="aips-stat-value"><?php echo esc_html($format_campaign_datetime($campaign->next_run, __('Not scheduled', 'ai-post-scheduler'))); ?></strong>
+						</div>
 					</div>
-					<div class="aips-stat-card">
-						<span class="aips-stat-label"><?php esc_html_e('Last Run', 'ai-post-scheduler'); ?></span>
-						<strong><?php echo esc_html($format_campaign_datetime($campaign->last_run, __('Never', 'ai-post-scheduler'))); ?></strong>
+<div class="aips-stat-card">
+						<div class="aips-stat-icon-wrap aips-stat-icon-neutral"><span class="dashicons dashicons-backup" aria-hidden="true"></span></div>
+						<div class="aips-stat-content">
+							<span class="aips-stat-label"><?php esc_html_e('Last Run', 'ai-post-scheduler'); ?></span>
+							<strong class="aips-stat-value"><?php echo esc_html($format_campaign_datetime($campaign->last_run, __('Never', 'ai-post-scheduler'))); ?></strong>
+						</div>
 					</div>
-					<div class="aips-stat-card">
-						<span class="aips-stat-label"><?php esc_html_e('Schedules', 'ai-post-scheduler'); ?></span>
-						<strong><?php echo esc_html((int) $campaign->linked_schedule_count); ?></strong>
+<div class="aips-stat-card aips-stat-info">
+						<div class="aips-stat-icon-wrap"><span class="dashicons dashicons-calendar-alt" aria-hidden="true"></span></div>
+						<div class="aips-stat-content">
+							<span class="aips-stat-label"><?php esc_html_e('Schedules', 'ai-post-scheduler'); ?></span>
+							<strong class="aips-stat-value"><?php echo esc_html((int) $campaign->linked_schedule_count); ?></strong>
+						</div>
 					</div>
-					<div class="aips-stat-card">
-						<span class="aips-stat-label"><?php esc_html_e('Failed Generations', 'ai-post-scheduler'); ?></span>
-						<strong><?php echo esc_html((int) $campaign_health['failed_generation_count']); ?></strong>
+<div class="aips-stat-card aips-stat-danger">
+						<div class="aips-stat-icon-wrap"><span class="dashicons dashicons-warning" aria-hidden="true"></span></div>
+						<div class="aips-stat-content">
+							<span class="aips-stat-label"><?php esc_html_e('Failed Generations', 'ai-post-scheduler'); ?></span>
+							<strong class="aips-stat-value"><?php echo esc_html((int) $campaign_health['failed_generation_count']); ?></strong>
+						</div>
 					</div>
-					<div class="aips-stat-card">
-						<span class="aips-stat-label"><?php esc_html_e('Pending Review', 'ai-post-scheduler'); ?></span>
-						<strong><?php echo esc_html((int) $campaign_health['pending_review_count']); ?></strong>
+<div class="aips-stat-card aips-stat-warning">
+						<div class="aips-stat-icon-wrap"><span class="dashicons dashicons-visibility" aria-hidden="true"></span></div>
+						<div class="aips-stat-content">
+							<span class="aips-stat-label"><?php esc_html_e('Pending Review', 'ai-post-scheduler'); ?></span>
+							<strong class="aips-stat-value"><?php echo esc_html((int) $campaign_health['pending_review_count']); ?></strong>
+						</div>
 					</div>
 				</div>
 			</div>

@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Changed - Shared Admin UI Components (Cards, Filters, Tables)
+- **Unified card component:** added `--aips-card-*` tokens and `assets/css/components.css`. One surface (background, border, radius, shadow, padding) now applies to every card family (stat, summary, status, item, panel). Removed the duplicate `.aips-card` block in `admin.css` that added a stray `margin-bottom` on top of the grid gap, so stacked cards are 12px apart on mobile and 16px on desktop. Added `.aips-card-grid` and `.aips-stack` layout primitives.
+- **Consistent hover:** only interactive cards (`.aips-card--interactive`, links, launchpad, selectable cards) react to hover, with a border tint and shadow. Removed background, shadow and lift effects from static cards.
+- **Consistent icons:** both legacy stat-card markups now render the same icon badge. The flat stat cards on Campaigns, Campaign Detail and Research gained icons.
+- **Collapsible filters on small screens:** new `assets/js/filters.js` enhances every `.aips-filter-bar` with a "Filters" toggle and active-filter count. Secondary controls collapse at 782px and below, actions get 44px touch targets and spacing, and desktop layouts are unchanged. Existing filter IDs and hooks are preserved.
+- **AI Errors page:** the table now scrolls horizontally on narrow screens (`.aips-table-scroll`), uses `.aips-table` instead of `wp-list-table fixed`, and long error text wraps with a 3-line clamp and a "Show more" toggle instead of being cut off. Removed `!important` from `.aips-stat-icon`.
+
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
 - **Generation-Time AI Link Injection:**
   - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.

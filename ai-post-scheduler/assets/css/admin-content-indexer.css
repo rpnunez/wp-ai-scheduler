@@ -1323,10 +1323,6 @@
 	transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.aips-cluster-card:hover {
-	border-color: var(--aips-gray-300);
-	box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.06);
-}
 
 .aips-cluster-card-header {
 	display: flex;

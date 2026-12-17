@@ -62,9 +62,27 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 ?>
 
 		<div class="aips-stats-grid">
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['total']); ?></span><span class="aips-stat-label"><?php esc_html_e('Total Campaigns', 'ai-post-scheduler'); ?></span></div></div>
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['active']); ?></span><span class="aips-stat-label"><?php esc_html_e('Campaigns', 'ai-post-scheduler'); ?></span></div></div>
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['archived']); ?></span><span class="aips-stat-label"><?php esc_html_e('Archived', 'ai-post-scheduler'); ?></span></div></div>
+			<div class="aips-stat-card">
+				<div class="aips-stat-icon-wrap aips-stat-icon-neutral"><span class="dashicons dashicons-megaphone" aria-hidden="true"></span></div>
+				<div class="aips-stat-content">
+					<span class="aips-stat-label"><?php esc_html_e('Total Campaigns', 'ai-post-scheduler'); ?></span>
+					<strong class="aips-stat-value"><?php echo esc_html($stats['total']); ?></strong>
+				</div>
+			</div>
+			<div class="aips-stat-card aips-stat-success">
+				<div class="aips-stat-icon-wrap"><span class="dashicons dashicons-controls-play" aria-hidden="true"></span></div>
+				<div class="aips-stat-content">
+					<span class="aips-stat-label"><?php esc_html_e('Campaigns', 'ai-post-scheduler'); ?></span>
+					<strong class="aips-stat-value"><?php echo esc_html($stats['active']); ?></strong>
+				</div>
+			</div>
+			<div class="aips-stat-card">
+				<div class="aips-stat-icon-wrap aips-stat-icon-neutral"><span class="dashicons dashicons-archive" aria-hidden="true"></span></div>
+				<div class="aips-stat-content">
+					<span class="aips-stat-label"><?php esc_html_e('Archived', 'ai-post-scheduler'); ?></span>
+					<strong class="aips-stat-value"><?php echo esc_html($stats['archived']); ?></strong>
+				</div>
+			</div>
 		</div>
 
 		<div class="aips-content-panel">
