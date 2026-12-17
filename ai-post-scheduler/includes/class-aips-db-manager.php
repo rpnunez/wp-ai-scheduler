@@ -710,6 +710,7 @@ class AIPS_DB_Manager {
             cloak_slug varchar(191) DEFAULT NULL,
             expires_at datetime NULL DEFAULT NULL,
             fallback_offer_id bigint(20) unsigned NULL DEFAULT NULL,
+            expiry_swept_sig varchar(32) NULL DEFAULT NULL,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),

@@ -33,16 +33,17 @@ class Test_AIPS_Monetization_Lifecycle extends WP_UnitTestCase {
 			}
 		};
 
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_CURSOR );
 		delete_option( AIPS_Deal_Expiration_Service::OPTION_UNPUBLISH );
 		AIPS_Config::get_instance()->flush_option_cache();
+
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}aips_jobs WHERE job_type = %s", AIPS_Job_Registry::TYPE_OFFER_EXPIRATION ) );
 	}
 
 	public function tearDown(): void {
 		remove_all_filters( 'aips_output_product_jsonld' );
 		remove_all_filters( 'aips_offer_expiration_batch_size' );
 		delete_option( AIPS_Deal_Expiration_Service::OPTION_UNPUBLISH );
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_CURSOR );
 		AIPS_Config::get_instance()->flush_option_cache();
 		parent::tearDown();
 	}
@@ -413,24 +414,61 @@ class Test_AIPS_Monetization_Lifecycle extends WP_UnitTestCase {
 	// Cron run
 	// -------------------------------------------------------------------------
 
+	/**
+	 * Start an offer_expiration job through the hourly entry point and drive
+	 * it through AIPS_Job_Manager until it stops.
+	 *
+	 * @param int $now Run time (UTC).
+	 * @return array The run summary plus `status` and `job_id`, or the
+	 *               run_scheduled() result when no job was started.
+	 */
+	private function run_expiry( $now ) {
+		$started = $this->service()->run_scheduled( $now );
+		if ( 'dispatched' !== $started['status'] ) {
+			return $started;
+		}
+
+		$manager = AIPS_Container::get_instance()->get_job_manager();
+		$jobs    = AIPS_Container::get_instance()->get_job_repository();
+		for ( $i = 0; $i < 50; $i++ ) {
+			$record = $jobs->find( $started['job_id'] );
+			if ( ! $record || ! in_array( $record->get_status(), array( AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING ), true ) ) {
+				break;
+			}
+			$manager->handle_tick( $started['job_id'] );
+		}
+
+		$record = $jobs->find( $started['job_id'] );
+		return array_merge(
+			$record->get_result(),
+			array(
+				'status' => $record->get_status(),
+				'job_id' => $started['job_id'],
+			)
+		);
+	}
+
 	public function test_run_scheduled_processes_due_deals_and_is_idempotent() {
 		$a      = $this->make_deal( (string) ( self::NOW - 10 ) );
 		$b      = $this->make_deal( '2020-01-01 00:00:00' );
 		$future = $this->make_deal( '2099-01-01 00:00:00' );
 		$draft  = $this->make_deal( (string) ( self::NOW - 10 ), '<p>x</p>', array(), 0, 'draft' );
 
-		$first = $this->service()->run_scheduled( self::NOW );
-		$this->assertSame( 'done', $first['status'] );
+		$this->assertSame( 2, $this->service()->count_remaining( self::NOW ) );
+
+		$first = $this->run_expiry( self::NOW );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $first['status'] );
 		$this->assertSame( 2, $first['expired'] );
 		$this->assertSame( 1, $first['not_due'] );
 		$this->assertSame( 'expired', get_post_meta( $a, AIPS_Deal_Expiration_Service::META_EXPIRY_ACTION, true ) );
 		$this->assertSame( 'expired', get_post_meta( $b, AIPS_Deal_Expiration_Service::META_EXPIRY_ACTION, true ) );
 		$this->assertSame( '', get_post_meta( $future, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
-		// Only published deals are processed by the cron.
+		// Only published deals are processed.
 		$this->assertSame( '', get_post_meta( $draft, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
 
-		$second = $this->service()->run_scheduled( self::NOW + 60 );
-		$this->assertSame( 0, $second['expired'] + $second['swapped'] + $second['archived'] );
+		// Nothing is due an hour later, so no job is started.
+		$second = $this->run_expiry( self::NOW + 60 );
+		$this->assertSame( 'nothing_to_do', $second['status'] );
 		$this->assertSame( (string) self::NOW, get_post_meta( $a, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
 	}
 
@@ -444,33 +482,53 @@ class Test_AIPS_Monetization_Lifecycle extends WP_UnitTestCase {
 			$deals[] = $this->make_deal( (string) ( self::NOW - 10 ) );
 		}
 
-		$first = $this->service()->run_scheduled( self::NOW );
-		$this->assertSame( 2, $first['expired'] );
+		$started = $this->service()->run_scheduled( self::NOW );
+		$this->assertSame( 'dispatched', $started['status'] );
+		$this->assertSame( 3, $started['total'] );
 
-		$second = $this->service()->run_scheduled( self::NOW );
-		$this->assertSame( 1, $second['expired'] );
+		$manager = AIPS_Container::get_instance()->get_job_manager();
+		$jobs    = AIPS_Container::get_instance()->get_job_repository();
+
+		$manager->handle_tick( $started['job_id'] );
+		$record = $jobs->find( $started['job_id'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $record->get_status() );
+		$this->assertSame( 2, $record->get_processed() );
+		$this->assertSame( 2, $record->get_payload()['summary']['expired'] );
+
+		$manager->handle_tick( $started['job_id'] );
+		$record = $jobs->find( $started['job_id'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $record->get_status() );
+		$this->assertSame( 3, $record->get_processed() );
+		$this->assertSame( 3, $record->get_result()['expired'] );
 
 		foreach ( $deals as $deal ) {
 			$this->assertTrue( AIPS_Deal_Expiration_Service::is_expired( $deal, self::NOW ) );
 		}
-		$this->assertSame( 0, (int) get_option( AIPS_Deal_Expiration_Service::OPTION_CURSOR ) );
 	}
 
-	public function test_lock_prevents_concurrent_run() {
+	public function test_open_job_prevents_a_second_run() {
 		$deal = $this->make_deal( (string) ( self::NOW - 10 ) );
 
-		$this->assertTrue( AIPS_Lock::acquire( AIPS_Deal_Expiration_Service::LOCK_KEY, 60 ) );
-		try {
-			$summary = $this->service()->run_scheduled( self::NOW );
-			$this->assertSame( 'locked', $summary['status'] );
-			$this->assertSame( '', get_post_meta( $deal, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
-		} finally {
-			AIPS_Lock::release( AIPS_Deal_Expiration_Service::LOCK_KEY );
-		}
+		$started = $this->service()->run_scheduled( self::NOW );
+		$this->assertSame( 'dispatched', $started['status'] );
 
-		$summary = $this->service()->run_scheduled( self::NOW );
-		$this->assertSame( 'done', $summary['status'] );
-		$this->assertSame( 1, $summary['expired'] );
+		$again = $this->service()->run_scheduled( self::NOW );
+		$this->assertSame( 'already_open', $again['status'] );
+		$this->assertSame( '', $again['job_id'] );
+		$this->assertCount( 1, AIPS_Container::get_instance()->get_job_repository()->get_open_jobs( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION ) );
+		$this->assertSame( '', get_post_meta( $deal, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
+
+		AIPS_Container::get_instance()->get_job_manager()->handle_tick( $started['job_id'] );
+		$this->assertSame( (string) self::NOW, get_post_meta( $deal, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
+	}
+
+	public function test_offer_expiration_job_type_is_registered() {
+		$type = ( new AIPS_Job_Registry() )->get( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION );
+
+		$this->assertNotNull( $type );
+		$this->assertSame( 'AIPS_Deal_Expiration_Service', $type->get_handler() );
+		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $type->get_hook() );
+		$this->assertSame( AIPS_Deal_Expiration_Service::KEY, AIPS_Job_Registry::TYPE_OFFER_EXPIRATION );
 	}
 
 	public function test_cron_hook_is_registered_hourly_with_dispatch_handler() {
