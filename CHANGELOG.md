@@ -6,6 +6,7 @@
 - **WooCommerce product search:** new read-only `aips_monetization_wc_products` action (uses `wc_get_products()`); without WooCommerce it answers `available: false` and the modal shows a notice and the fallback fields only.
 - **Rendered preview:** new read-only `aips_monetization_block_preview` action renders the unsaved block through `AIPS_Monetization_Block_Service::render_block()` and never saves; the modal shows it in a sandboxed iframe.
 - **Validation:** `aips_monetization_block_save` now rejects unknown block types and placements instead of silently saving a different block.
+- A failed nonce check on the monetization block actions now answers with HTTP 403 and code `invalid_nonce`, like a missing capability does. It used to answer HTTP 200 with the number 403 as its code.
 - New `templates/admin/partials/monetization-blocks.php`, `assets/js/admin-monetization-blocks.js` and `assets/css/admin-monetization-blocks.css`, loaded only on the Monetization tab.
 
 ### Added - Affiliate offer administration (issue #2499, slices 1-3)

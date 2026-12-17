@@ -281,6 +281,7 @@ class Test_AIPS_Monetization_Blocks_Admin extends WP_UnitTestCase {
 		foreach ( array( 'ajax_list', 'ajax_save', 'ajax_delete', 'ajax_preview', 'ajax_wc_products' ) as $method ) {
 			$response = $this->call( $method, array_merge( $this->comparison_payload(), array( 'id' => $id, 'nonce' => 'invalid' ) ) );
 			$this->assertFalse( $response['success'], $method );
+			$this->assertSame( 'invalid_nonce', $response['data']['code'], $method );
 		}
 
 		$this->assertCount( 1, $this->repo->get_all() );

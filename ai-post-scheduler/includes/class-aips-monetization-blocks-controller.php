@@ -41,7 +41,7 @@ class AIPS_Monetization_Blocks_Controller {
 
 	private function verify_request() {
 		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Security check failed.', 'ai-post-scheduler' ) ), 403 );
+			AIPS_Ajax_Response::error( __( 'Security check failed.', 'ai-post-scheduler' ), 'invalid_nonce', 403 );
 		}
 		if ( ! current_user_can( 'manage_options' ) ) {
 			AIPS_Ajax_Response::permission_denied();
