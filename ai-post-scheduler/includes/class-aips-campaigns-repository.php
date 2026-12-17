@@ -423,7 +423,10 @@ class AIPS_Campaigns_Repository {
 			);
 		}
 
-		$this->link_template($campaign_id, $template_id);
+		$link_result = $this->link_template($campaign_id, $template_id);
+		if (is_wp_error($link_result)) {
+			return $this->rollback_with_error($started_transaction, $link_result);
+		}
 
 		$scheduler = new AIPS_Scheduler();
 		$schedule_id = $scheduler->save_schedule(array(
@@ -532,6 +535,15 @@ class AIPS_Campaigns_Repository {
 				);
 			}
 
+			// Copy what a template clone copies: integration field mappings and attached images.
+			if (!$this->get_integration_mappings_repository()->clone_template_mappings((int) $template->id, (int) $new_template_id)) {
+				return $this->rollback_with_error(
+					$started_transaction,
+					$this->build_campaign_error('campaign_template_duplicate_failed', __('Campaign template could not be duplicated.', 'ai-post-scheduler'))
+				);
+			}
+			$this->get_post_images_repository()->clone_for_entity('template', (int) $template->id, 'template', (int) $new_template_id);
+
 			$link_result = $this->link_template($new_campaign_id, (int) $new_template_id, is_array($overrides) ? $overrides : array(), isset($template->sort_order) ? (int) $template->sort_order : 0);
 			if (is_wp_error($link_result)) {
 				return $this->rollback_with_error($started_transaction, $link_result);
@@ -577,6 +589,24 @@ class AIPS_Campaigns_Repository {
 		$this->invalidate_cache_domain( 'campaign', array( 'campaign_id' => absint( $new_campaign_id ) ), 'campaign_duplicated' );
 
 		return (int) $new_campaign_id;
+	}
+
+	/**
+	 * Integration field mappings repository, used when duplicating campaign templates.
+	 *
+	 * @return AIPS_Integration_Mappings_Repository
+	 */
+	protected function get_integration_mappings_repository() {
+		return new AIPS_Integration_Mappings_Repository();
+	}
+
+	/**
+	 * Post images repository, used when duplicating campaign templates.
+	 *
+	 * @return AIPS_Post_Images_Repository
+	 */
+	protected function get_post_images_repository() {
+		return new AIPS_Post_Images_Repository();
 	}
 
 	/**
@@ -700,11 +730,18 @@ class AIPS_Campaigns_Repository {
 		$started_transaction = $this->start_transaction();
 
 		// Unlink templates from this campaign.
-		$this->wpdb->delete(
+		$unlinked = $this->wpdb->delete(
 			$this->campaign_templates_table,
 			array('campaign_id' => $campaign_id),
 			array('%d')
 		);
+
+		if (false === $unlinked) {
+			return $this->rollback_with_error(
+				$started_transaction,
+				$this->build_campaign_error('campaign_template_unlink_failed', __('Failed to unlink campaign templates.', 'ai-post-scheduler'))
+			);
+		}
 
 		foreach ($this->get_schedules_by_campaign($campaign_id) as $schedule) {
 			if (!$this->schedule_repository->delete((int) $schedule->id)) {
@@ -729,12 +766,8 @@ class AIPS_Campaigns_Repository {
 			);
 		}
 
-		// Clean up any remaining non-post lifecycle entries in history for this campaign.
-		$this->wpdb->delete(
-			$this->history_table,
-			array('campaign_id' => $campaign_id),
-			array('%d')
-		);
+		// History rows are kept: they are the audit trail of what happened to this
+		// campaign, including the record of its deletion.
 
 		if ($started_transaction) {
 			$this->wpdb->query('COMMIT');
@@ -1036,10 +1069,14 @@ class AIPS_Campaigns_Repository {
 			return $this->build_campaign_error('invalid_ids', __('Invalid campaign or template ID.', 'ai-post-scheduler'));
 		}
 
+		if ($this->is_template_linked($campaign_id, $template_id)) {
+			return $this->build_campaign_error('already_linked', __('This template is already linked to the campaign.', 'ai-post-scheduler'));
+		}
+
 		$overrides_json = !empty($overrides) ? wp_json_encode($overrides) : null;
 		$now = AIPS_DateTime::now()->timestamp();
 
-		$result = $this->wpdb->replace(
+		$result = $this->wpdb->insert(
 			$this->campaign_templates_table,
 			array(
 				'campaign_id' => $campaign_id,
@@ -1117,8 +1154,36 @@ class AIPS_Campaigns_Repository {
 			return $this->build_campaign_error('update_overrides_failed', __('Failed to update template overrides.', 'ai-post-scheduler'));
 		}
 
+		// 0 rows changed means either the values were unchanged or the link doesn't exist.
+		if (0 === $updated && !$this->is_template_linked($campaign_id, $template_id)) {
+			return $this->build_campaign_error('template_not_linked', __('This template is not linked to the campaign.', 'ai-post-scheduler'));
+		}
+
 		$this->invalidate_cache_domain('campaign', array('campaign_id' => $campaign_id), 'overrides_updated');
 		return true;
+	}
+
+	/**
+	 * Check whether a template is linked to a campaign.
+	 *
+	 * @param int $campaign_id Campaign ID.
+	 * @param int $template_id Template ID.
+	 * @return bool
+	 */
+	public function is_template_linked($campaign_id, $template_id) {
+		$campaign_id = absint($campaign_id);
+		$template_id = absint($template_id);
+		if (!$campaign_id || !$template_id) {
+			return false;
+		}
+
+		$count = $this->wpdb->get_var($this->wpdb->prepare(
+			"SELECT COUNT(*) FROM {$this->campaign_templates_table} WHERE campaign_id = %d AND template_id = %d",
+			$campaign_id,
+			$template_id
+		));
+
+		return (int) $count > 0;
 	}
 
 	/**

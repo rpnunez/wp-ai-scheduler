@@ -88,7 +88,6 @@ class AIPS_Campaigns_Controller {
 		add_action('wp_ajax_aips_unlink_campaign_template', array($this, 'ajax_unlink_campaign_template'));
 		add_action('wp_ajax_aips_update_campaign_template_overrides', array($this, 'ajax_update_campaign_template_overrides'));
 		add_action('wp_ajax_aips_run_campaign_all_templates', array($this, 'ajax_run_campaign_all_templates'));
-		add_action('wp_ajax_aips_save_campaign_directives', array($this, 'ajax_save_campaign_directives'));
 		add_action('wp_ajax_aips_campaign_wizard_save_draft', array($this, 'ajax_save_draft'));
 		add_action('wp_ajax_aips_campaign_wizard_validate_step', array($this, 'ajax_validate_step'));
 		add_action('wp_ajax_aips_campaign_wizard_finalize', array($this, 'ajax_finalize_campaign'));
@@ -619,10 +618,11 @@ class AIPS_Campaigns_Controller {
 	/**
 	 * Read per-template overrides from $_POST, keeping only supported keys.
 	 *
-	 * Maps form field aliases (categories -> post_category, tags -> post_tags, author_id -> post_author)
-	 * and sanitizes/casts values to appropriate types.
+	 * Maps form field aliases (categories -> post_category, tags -> post_tags, author_id -> post_author),
+	 * sanitizes/casts values to appropriate types, and rejects a post status, post type or
+	 * author that doesn't exist on this site.
 	 *
-	 * @return array
+	 * @return array|WP_Error Clean overrides, or WP_Error 'invalid_overrides'.
 	 */
 	private function read_template_overrides_from_request() {
 		if (!isset($_POST['overrides']) || !is_array($_POST['overrides'])) {
@@ -645,11 +645,19 @@ class AIPS_Campaigns_Controller {
 		}
 
 		if (!empty($raw['post_status'])) {
-			$clean['post_status'] = sanitize_key($raw['post_status']);
+			$post_status = sanitize_key($raw['post_status']);
+			if (!in_array($post_status, get_post_stati(), true)) {
+				return new WP_Error('invalid_overrides', __('The selected post status does not exist.', 'ai-post-scheduler'));
+			}
+			$clean['post_status'] = $post_status;
 		}
 
 		if (!empty($raw['post_type'])) {
-			$clean['post_type'] = sanitize_key($raw['post_type']);
+			$post_type = sanitize_key($raw['post_type']);
+			if (!post_type_exists($post_type)) {
+				return new WP_Error('invalid_overrides', __('The selected post type does not exist.', 'ai-post-scheduler'));
+			}
+			$clean['post_type'] = $post_type;
 		}
 
 		if (!empty($raw['post_category'])) {
@@ -681,7 +689,11 @@ class AIPS_Campaigns_Controller {
 		}
 
 		if (!empty($raw['post_author'])) {
-			$clean['post_author'] = absint($raw['post_author']);
+			$post_author = absint($raw['post_author']);
+			if (!$post_author || !get_userdata($post_author)) {
+				return new WP_Error('invalid_overrides', __('The selected author does not exist.', 'ai-post-scheduler'));
+			}
+			$clean['post_author'] = $post_author;
 		}
 
 		if (!empty($raw['article_structure_id'])) {
@@ -747,6 +759,10 @@ class AIPS_Campaigns_Controller {
 			AIPS_Ajax_Response::error(__('Invalid campaign or template ID.', 'ai-post-scheduler'), 'invalid_id', 400);
 		}
 
+		if (is_wp_error($overrides)) {
+			AIPS_Ajax_Response::error($overrides->get_error_message(), $overrides->get_error_code(), 400);
+		}
+
 		$result = $this->campaigns_repository->link_template($campaign_id, $template_id, $overrides);
 		if (is_wp_error($result)) {
 			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code(), 400);
@@ -792,6 +808,10 @@ class AIPS_Campaigns_Controller {
 			AIPS_Ajax_Response::error(__('Invalid campaign or template ID.', 'ai-post-scheduler'), 'invalid_id', 400);
 		}
 
+		if (is_wp_error($overrides)) {
+			AIPS_Ajax_Response::error($overrides->get_error_message(), $overrides->get_error_code(), 400);
+		}
+
 		$result = $this->campaigns_repository->update_template_overrides($campaign_id, $template_id, $overrides);
 		if (is_wp_error($result)) {
 			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code(), 400);
@@ -801,36 +821,12 @@ class AIPS_Campaigns_Controller {
 	}
 
 	/**
-	 * AJAX: Save campaign directives and defaults.
-	 */
-	public function ajax_save_campaign_directives() {
-		$this->ajax_guard();
-
-		$campaign_id = $this->get_campaign_id_from_request();
-		if (!$campaign_id) {
-			AIPS_Ajax_Response::error(__('Invalid campaign ID.', 'ai-post-scheduler'), 'invalid_id', 400);
-		}
-
-		$data = array();
-		if (isset($_POST['name'])) {
-			$data['name'] = sanitize_text_field(wp_unslash($_POST['name']));
-		}
-		if (isset($_POST['content_goal'])) {
-			$data['content_goal'] = sanitize_textarea_field(wp_unslash($_POST['content_goal']));
-		}
-		$data = array_merge($data, $this->read_campaign_defaults_from_request(false));
-
-		$result = $this->campaigns_repository->update_campaign($campaign_id, $data);
-		if (is_wp_error($result)) {
-			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code(), 400);
-		}
-
-		$this->record_campaign_lifecycle_activity($campaign_id, AIPS_History_Event_Type::CAMPAIGN_UPDATED, __('directives updated', 'ai-post-scheduler'));
-		AIPS_Ajax_Response::success(array('campaign_id' => $campaign_id), __('Campaign directives saved.', 'ai-post-scheduler'));
-	}
-
-	/**
-	 * AJAX: Run all templates for a campaign now.
+	 * AJAX: Run every active template of a campaign, one template per request.
+	 *
+	 * Called without a template_id it returns the active templates to run, so the
+	 * browser can step through them and show progress. Called with a template_id it
+	 * generates one post for that template under a per-campaign lock, so one long
+	 * request can't time out and two clicks can't run the same campaign twice.
 	 */
 	public function ajax_run_campaign_all_templates() {
 		$this->ajax_guard();
@@ -856,8 +852,8 @@ class AIPS_Campaigns_Controller {
 
 		$active_templates = array();
 		foreach ($templates as $template) {
-			if (!isset($template->is_active) || (bool) $template->is_active) {
-				$active_templates[] = $template;
+			if (!isset($template->is_active) || (int) $template->is_active) {
+				$active_templates[(int) $template->id] = $template;
 			}
 		}
 
@@ -865,68 +861,106 @@ class AIPS_Campaigns_Controller {
 			AIPS_Ajax_Response::error(__('No active templates are linked to this campaign.', 'ai-post-scheduler'), 'no_active_templates', 400);
 		}
 
-		// Generation runs one LLM call per template; avoid the request dying mid-batch.
-		if (function_exists('set_time_limit')) {
-			@set_time_limit(0);
+		$template_id = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
+
+		if (!$template_id) {
+			$plan = array();
+			foreach ($active_templates as $template) {
+				$plan[] = array(
+					'id'   => (int) $template->id,
+					'name' => (string) $template->name,
+				);
+			}
+
+			AIPS_Ajax_Response::success(array(
+				'campaign_id' => $campaign_id,
+				'templates'   => $plan,
+			));
 		}
 
-		$generator = new AIPS_Generator();
-		$generated_count = 0;
-		$errors = array();
+		if (!isset($active_templates[$template_id])) {
+			AIPS_Ajax_Response::error(__('That template is not an active template of this campaign.', 'ai-post-scheduler'), 'template_not_in_campaign', 400);
+		}
 
-		foreach ($active_templates as $template) {
-			$overrides = array();
-			if (!empty($template->campaign_overrides)) {
-				$decoded = json_decode($template->campaign_overrides, true);
-				if (is_array($decoded)) {
-					$overrides = $decoded;
-				}
-			}
+		$lock_key = 'aips_campaign_run_' . $campaign_id;
+		if (!AIPS_Lock::acquire($lock_key, 5 * MINUTE_IN_SECONDS)) {
+			AIPS_Ajax_Response::error(__('This campaign is already generating a post. Please wait for it to finish.', 'ai-post-scheduler'), 'campaign_run_locked', 409);
+		}
 
-			$article_structure_id = !empty($overrides['article_structure_id'])
-				? absint($overrides['article_structure_id'])
-				: (!empty($campaign->default_article_structure_id)
-					? absint($campaign->default_article_structure_id)
-					: (!empty($template->article_structure_id) ? absint($template->article_structure_id) : null));
+		try {
+			$template = $active_templates[$template_id];
+			$result   = $this->generate_campaign_template_post($campaign, $template);
+		} finally {
+			AIPS_Lock::release($lock_key);
+		}
 
-			$template_entry = AIPS_Template_Entry::from_template_and_overrides(
-				(int) $template->id,
-				$template,
-				1,
-				$article_structure_id
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error(
+				sprintf(
+					/* translators: 1: template name, 2: error message */
+					__('%1$s: %2$s', 'ai-post-scheduler'),
+					$template->name,
+					$result->get_error_message()
+				),
+				'generation_failed',
+				500
 			);
-
-			$base_context = new AIPS_Template_Context($template_entry, null, null, 'manual');
-			$context      = new AIPS_Campaign_Context($base_context, $campaign, $overrides);
-
-			$result = $generator->generate_post($context);
-			if (is_wp_error($result)) {
-				$errors[] = sprintf('%s: %s', $template->name, $result->get_error_message());
-			} else {
-				$generated_count++;
-			}
 		}
 
 		$this->record_campaign_lifecycle_activity(
 			$campaign_id,
-			'campaign_run_all',
-			sprintf(__('generated %d post(s)', 'ai-post-scheduler'), $generated_count)
-		);
-
-		if ($generated_count === 0 && !empty($errors)) {
-			AIPS_Ajax_Response::error(implode('; ', $errors), 'generation_failed', 500);
-		}
-
-		$message = sprintf(
-			/* translators: %d: number of posts generated */
-			__('Batch execution complete: %d post(s) generated.', 'ai-post-scheduler'),
-			$generated_count
+			'campaign_run_template',
+			sprintf(
+				/* translators: %s: template name */
+				__('ran template "%s"', 'ai-post-scheduler'),
+				$template->name
+			)
 		);
 
 		AIPS_Ajax_Response::success(array(
-			'generated_count' => $generated_count,
-			'errors'          => $errors,
-		), $message);
+			'template_id' => $template_id,
+			'post_id'     => (int) $result,
+		), __('Post generated.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * Generate one post for a campaign template, applying the campaign's overrides.
+	 *
+	 * @param object $campaign Campaign row.
+	 * @param object $template Template row from get_templates_by_campaign().
+	 * @return int|WP_Error Post ID on success.
+	 */
+	private function generate_campaign_template_post($campaign, $template) {
+		$overrides = array();
+		if (!empty($template->campaign_overrides)) {
+			$decoded = json_decode($template->campaign_overrides, true);
+			if (is_array($decoded)) {
+				$overrides = $decoded;
+			}
+		}
+
+		if (!empty($overrides['article_structure_id'])) {
+			$article_structure_id = absint($overrides['article_structure_id']);
+		} elseif (!empty($campaign->default_article_structure_id)) {
+			$article_structure_id = absint($campaign->default_article_structure_id);
+		} elseif (!empty($template->article_structure_id)) {
+			$article_structure_id = absint($template->article_structure_id);
+		} else {
+			$article_structure_id = null;
+		}
+
+		$template_entry = AIPS_Template_Entry::from_template_and_overrides(
+			(int) $template->id,
+			$template,
+			1,
+			$article_structure_id
+		);
+
+		$base_context = new AIPS_Template_Context($template_entry, null, null, 'manual');
+		$context      = new AIPS_Campaign_Context($base_context, $campaign, $overrides);
+
+		$generator = new AIPS_Generator();
+		return $generator->generate_post($context);
 	}
 
 	/**

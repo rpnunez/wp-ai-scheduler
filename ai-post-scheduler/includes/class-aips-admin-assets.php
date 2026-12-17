@@ -823,9 +823,6 @@ class AIPS_Admin_Assets {
             'hasUnsplashAccessKey'  => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
             // Campaign batch execution strings
             'processing'            => __('Processing...', 'ai-post-scheduler'),
-            'confirmRunCampaignAll' => __('Run all active templates linked to this campaign now?', 'ai-post-scheduler'),
-            'campaignRunAllSuccess' => __('Campaign execution complete.', 'ai-post-scheduler'),
-            'campaignRunAllError'   => __('Failed to execute campaign templates.', 'ai-post-scheduler'),
             'networkError'          => __('Network error. Please try again.', 'ai-post-scheduler'),
         ));
     }
@@ -2108,7 +2105,7 @@ class AIPS_Admin_Assets {
             wp_localize_script('aips-admin-campaigns', 'aipsCampaignsL10n', array(
                 'confirmDuplicate'       => __('Duplicate this campaign? The copy will be created in a paused state.', 'ai-post-scheduler'),
                 'confirmArchive'         => __('Archive this campaign? It will be hidden from the active campaigns list.', 'ai-post-scheduler'),
-                'confirmDelete'          => __('Delete this campaign? This removes the campaign and its owned template/schedule rows.', 'ai-post-scheduler'),
+                'confirmDelete'          => __('Delete this campaign? Its schedules are deleted and its templates are unlinked. Campaigns that have generated posts can only be archived.', 'ai-post-scheduler'),
                 'errorToggle'            => __('Failed to update campaign.', 'ai-post-scheduler'),
                 'errorDuplicate'         => __('Failed to duplicate campaign.', 'ai-post-scheduler'),
                 'errorArchive'           => __('Failed to archive campaign.', 'ai-post-scheduler'),
@@ -2132,6 +2129,33 @@ class AIPS_Admin_Assets {
                 'restoring'              => __('Restoring...', 'ai-post-scheduler'),
                 'deleting'               => __('Deleting...', 'ai-post-scheduler'),
                 'processing'             => __('Processing...', 'ai-post-scheduler'),
+                'campaignsUrl'           => admin_url('admin.php?page=aips-campaigns'),
+                'errorRefresh'           => __('The page could not be refreshed. Please reload it to see the latest changes.', 'ai-post-scheduler'),
+                'errorCreate'            => __('Failed to create campaign.', 'ai-post-scheduler'),
+                'errorRunNow'            => __('Failed to run campaign schedule.', 'ai-post-scheduler'),
+                'nameRequired'           => __('Please enter a campaign name.', 'ai-post-scheduler'),
+                'confirmRunNow'          => __('Run this campaign schedule now? This will immediately generate content.', 'ai-post-scheduler'),
+                'runNowTitle'            => __('Run Now', 'ai-post-scheduler'),
+                'runNowAction'           => __('Run Now', 'ai-post-scheduler'),
+                'runNowSuccess'          => __('Campaign schedule completed.', 'ai-post-scheduler'),
+                /* translators: {current} and {total} are replaced in JavaScript with numbers. */
+                'runAllProgress'         => __('Generating {current} of {total}...', 'ai-post-scheduler'),
+                /* translators: {generated} and {total} are replaced in JavaScript with numbers. */
+                'runAllSummary'          => __('Generated {generated} of {total} posts.', 'ai-post-scheduler'),
+                'duplicateTitle'         => __('Duplicate Campaign', 'ai-post-scheduler'),
+                'duplicateAction'        => __('Duplicate', 'ai-post-scheduler'),
+                'duplicateSuccess'       => __('Campaign duplicated.', 'ai-post-scheduler'),
+                'archiveTitle'           => __('Archive Campaign', 'ai-post-scheduler'),
+                'archiveAction'          => __('Archive', 'ai-post-scheduler'),
+                'archiveSuccess'         => __('Campaign archived.', 'ai-post-scheduler'),
+                'restoreSuccess'         => __('Campaign restored.', 'ai-post-scheduler'),
+                'deleteTitle'            => __('Delete Campaign', 'ai-post-scheduler'),
+                'deleteAction'           => __('Delete', 'ai-post-scheduler'),
+                'deleteSuccess'          => __('Campaign deleted.', 'ai-post-scheduler'),
+                'toggleSuccess'          => __('Campaign updated.', 'ai-post-scheduler'),
+                'linkTemplateSuccess'    => __('Template linked to campaign.', 'ai-post-scheduler'),
+                'unlinkTemplateSuccess'  => __('Template unlinked from campaign.', 'ai-post-scheduler'),
+                'overridesSaved'         => __('Template overrides updated.', 'ai-post-scheduler'),
             ));
     }
 

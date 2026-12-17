@@ -317,12 +317,70 @@ class Test_AIPS_Campaigns_Repository extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_link_template_inserts_or_updates_pivot_record() {
+	public function test_link_template_inserts_pivot_record() {
+		$this->wpdb_stub->var_to_return = '0';
+
 		$repository = $this->new_repository();
 		$result = $repository->link_template(10, 25, array('post_status' => 'draft'));
+
 		$this->assertTrue($result);
-		$this->assertNotEmpty($this->wpdb_stub->queries);
-		$this->assertStringContainsString('aips_campaign_templates', end($this->wpdb_stub->queries));
+		$this->assertNotNull($this->wpdb_stub->last_insert_call);
+		$this->assertSame('wp_aips_campaign_templates', $this->wpdb_stub->last_insert_call['table']);
+		$this->assertSame('{"post_status":"draft"}', $this->wpdb_stub->last_insert_call['data']['overrides']);
+	}
+
+	public function test_link_template_refuses_existing_link_instead_of_wiping_overrides() {
+		$this->wpdb_stub->var_to_return = '1';
+
+		$repository = $this->new_repository();
+		$result = $repository->link_template(10, 25, array());
+
+		$this->assertInstanceOf('WP_Error', $result);
+		$this->assertSame('already_linked', $result->get_error_code());
+		$this->assertNull($this->wpdb_stub->last_insert_call);
+	}
+
+	public function test_update_template_overrides_errors_when_template_is_not_linked() {
+		$this->wpdb_stub->update_return_value = 0;
+		$this->wpdb_stub->var_to_return = '0';
+
+		$repository = $this->new_repository();
+		$result = $repository->update_template_overrides(10, 25, array('voice_id' => 3));
+
+		$this->assertInstanceOf('WP_Error', $result);
+		$this->assertSame('template_not_linked', $result->get_error_code());
+	}
+
+	public function test_update_template_overrides_succeeds_when_values_are_unchanged() {
+		$this->wpdb_stub->update_return_value = 0;
+		$this->wpdb_stub->var_to_return = '1';
+
+		$repository = $this->new_repository();
+
+		$this->assertTrue($repository->update_template_overrides(10, 25, array('voice_id' => 3)));
+	}
+
+	public function test_delete_campaign_keeps_history_rows() {
+		$this->wpdb_stub->var_to_return = '0';
+
+		$repository = $this->new_repository();
+
+		$this->assertTrue($repository->delete_campaign(88));
+		$this->assertNotContains('wp_aips_history', $this->wpdb_stub->deleted_tables);
+		$this->assertContains('wp_aips_campaign_templates', $this->wpdb_stub->deleted_tables);
+		$this->assertContains('wp_aips_campaigns', $this->wpdb_stub->deleted_tables);
+	}
+
+	public function test_delete_campaign_rolls_back_when_template_unlink_fails() {
+		$this->wpdb_stub->var_to_return = '0';
+		$this->wpdb_stub->delete_return_value = false;
+
+		$repository = $this->new_repository();
+		$result = $repository->delete_campaign(88);
+
+		$this->assertInstanceOf('WP_Error', $result);
+		$this->assertSame('campaign_template_unlink_failed', $result->get_error_code());
+		$this->assertContains('ROLLBACK', $this->wpdb_stub->queries);
 	}
 
 	public function test_unlink_template_deletes_pivot_record() {
@@ -452,9 +510,75 @@ class Test_AIPS_Campaigns_Repository extends WP_UnitTestCase {
 		}
 	}
 
-	private function new_repository() {
-		$repository = new AIPS_Campaigns_Repository($this->template_repository, $this->schedule_repository);
-		$reflection = new ReflectionClass($repository);
+	public function test_duplicate_campaign_clones_template_mappings_and_images() {
+		$this->wpdb_stub->results_queue = array(
+			array(
+				(object) array(
+					'id'            => 10,
+					'name'          => 'Original Campaign',
+					'content_goal'  => 'Goal',
+					'campaign_mode' => 'template',
+					'is_active'     => 1,
+					'is_archived'   => 0,
+				),
+			),
+			array(
+				(object) array(
+					'id'                 => 20,
+					'name'               => 'Linked Template',
+					'prompt_template'    => 'Prompt',
+					'is_active'          => 1,
+					'campaign_overrides' => '{"post_status":"publish"}',
+					'sort_order'         => 2,
+				),
+			),
+			array(),
+		);
+		$this->wpdb_stub->insert_id = 99;
+		$this->wpdb_stub->var_to_return = '0';
+
+		$mappings_repository = $this->getMockBuilder('AIPS_Integration_Mappings_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('clone_template_mappings'))
+			->getMock();
+		$mappings_repository->expects($this->once())
+			->method('clone_template_mappings')
+			->with(20, 201)
+			->willReturn(true);
+
+		$images_repository = $this->getMockBuilder('AIPS_Post_Images_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('clone_for_entity'))
+			->getMock();
+		$images_repository->expects($this->once())
+			->method('clone_for_entity')
+			->with('template', 20, 'template', 201)
+			->willReturn(0);
+
+		$repository = $this->new_repository(array(
+			'get_integration_mappings_repository' => $mappings_repository,
+			'get_post_images_repository'          => $images_repository,
+		));
+
+		$this->assertSame(99, $repository->duplicate_campaign(10));
+	}
+
+	/**
+	 * @param array<string, object> $stubbed_methods Protected factory methods to stub, mapped to their return values.
+	 */
+	private function new_repository($stubbed_methods = array()) {
+		if (empty($stubbed_methods)) {
+			$repository = new AIPS_Campaigns_Repository($this->template_repository, $this->schedule_repository);
+		} else {
+			$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+				->setConstructorArgs(array($this->template_repository, $this->schedule_repository))
+				->onlyMethods(array_keys($stubbed_methods))
+				->getMock();
+			foreach ($stubbed_methods as $method => $value) {
+				$repository->method($method)->willReturn($value);
+			}
+		}
+		$reflection = new ReflectionClass('AIPS_Campaigns_Repository');
 
 		if ($reflection->hasProperty('cache_initialized')) {
 			$cache_initialized = $reflection->getProperty('cache_initialized');
@@ -525,6 +649,16 @@ class AIPS_Test_Campaigns_Repository_WPDB_Stub {
 	public $insert_id = 321;
 
 	public $delete_return_value = 1;
+
+	/**
+	 * @var int|false
+	 */
+	public $update_return_value = 1;
+
+	/**
+	 * @var string[]
+	 */
+	public $deleted_tables = array();
 
 	public $query_return_value = true;
 
@@ -628,10 +762,11 @@ class AIPS_Test_Campaigns_Repository_WPDB_Stub {
 			'where' => $where,
 		);
 
-		return 1;
+		return $this->update_return_value;
 	}
 
 	public function delete($table, $where, $where_format = null) {
+		$this->deleted_tables[] = $table;
 		return $this->delete_return_value;
 	}
 }

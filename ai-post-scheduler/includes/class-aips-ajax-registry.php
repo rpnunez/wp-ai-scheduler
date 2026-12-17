@@ -80,7 +80,6 @@ class AIPS_Ajax_Registry {
 		'aips_unlink_campaign_template'          => 'AIPS_Campaigns_Controller',
 		'aips_update_campaign_template_overrides' => 'AIPS_Campaigns_Controller',
 		'aips_run_campaign_all_templates'        => 'AIPS_Campaigns_Controller',
-		'aips_save_campaign_directives'          => 'AIPS_Campaigns_Controller',
 
 		// Author Topics Controller
 		'aips_approve_topic'              => 'AIPS_Author_Topics_Controller',
