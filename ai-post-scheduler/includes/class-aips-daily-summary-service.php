@@ -24,31 +24,39 @@ class AIPS_Daily_Summary_Service {
 	const CRON_HOOK = 'aips_daily_summary';
 
 	/**
+	 * @var AIPS_History_Repository
+	 */
+	private $history_repo;
+
+	/**
+	 * @var AIPS_Schedule_Repository
+	 */
+	private $schedule_repo;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param AIPS_History_Repository|null  $history_repo  History repository.
+	 * @param AIPS_Schedule_Repository|null $schedule_repo Schedule repository.
+	 */
+	public function __construct(
+		?AIPS_History_Repository $history_repo = null,
+		?AIPS_Schedule_Repository $schedule_repo = null
+	) {
+		$this->history_repo  = $history_repo ?: AIPS_History_Repository::instance();
+		$this->schedule_repo = $schedule_repo ?: AIPS_Schedule_Repository::instance();
+	}
+
+	/**
 	 * Build a summary for the given date (YYYY-MM-DD in site timezone).
 	 *
 	 * @param string $date Optional date string (Y-m-d). Defaults to today.
 	 * @return array<string, mixed>
 	 */
 	public function get_summary( $date = '' ) {
-		global $wpdb;
-
 		if ( '' === $date || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
-			$date = current_time( 'Y-m-d' );
+			$date = AIPS_DateTime::now()->toSiteTimezone()->format( 'Y-m-d' );
 		}
-
-		$start_dt = $date . ' 00:00:00';
-		$end_dt   = $date . ' 23:59:59';
-
-		$history_table  = $wpdb->prefix . 'aips_history';
-		$schedule_table = $wpdb->prefix . 'aips_schedule';
-
-		$status_rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT status, COUNT(*) AS cnt FROM {$history_table} WHERE created_at BETWEEN %s AND %s GROUP BY status",
-				$start_dt,
-				$end_dt
-			)
-		);
 
 		$counts = array(
 			'completed'  => 0,
@@ -57,36 +65,57 @@ class AIPS_Daily_Summary_Service {
 			'processing' => 0,
 		);
 
-		if ( is_array( $status_rows ) ) {
-			foreach ( $status_rows as $row ) {
-				$status = (string) $row->status;
-				if ( isset( $counts[ $status ] ) ) {
-					$counts[ $status ] = (int) $row->cnt;
+		$recent_failures = array();
+		$history_result  = $this->history_repo->get_history(
+			array(
+				'per_page' => 200,
+				'page'     => 1,
+			)
+		);
+
+		$items = isset( $history_result['items'] ) && is_array( $history_result['items'] ) ? $history_result['items'] : array();
+		foreach ( $items as $item ) {
+			$created_at = isset( $item->created_at ) ? (string) $item->created_at : '';
+			if ( 0 !== strpos( $created_at, $date ) ) {
+				continue;
+			}
+			$status = isset( $item->status ) ? (string) $item->status : '';
+			if ( isset( $counts[ $status ] ) ) {
+				$counts[ $status ]++;
+			}
+			if ( in_array( $status, array( 'failed', 'partial' ), true ) && count( $recent_failures ) < 10 ) {
+				$recent_failures[] = array(
+					'id'            => (int) $item->id,
+					'template_id'   => isset( $item->template_id ) ? (int) $item->template_id : 0,
+					'status'        => $status,
+					'error_message' => isset( $item->error_message ) ? (string) $item->error_message : '',
+					'created_at'    => $created_at,
+				);
+			}
+		}
+
+		$all_schedules    = $this->schedule_repo->get_all( false );
+		$active_schedules = 0;
+		$paused_schedules = 0;
+		if ( is_array( $all_schedules ) ) {
+			foreach ( $all_schedules as $schedule ) {
+				if ( ! empty( $schedule->is_active ) ) {
+					$active_schedules++;
+				} else {
+					$paused_schedules++;
 				}
 			}
 		}
 
-		$recent_failures = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT id, template_id, status, error_message, created_at FROM {$history_table} WHERE status IN ('failed', 'partial') AND created_at BETWEEN %s AND %s ORDER BY id DESC LIMIT 10",
-				$start_dt,
-				$end_dt
-			),
-			ARRAY_A
-		);
-
-		$active_schedules = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$schedule_table} WHERE is_active = 1" );
-		$paused_schedules = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$schedule_table} WHERE is_active = 0" );
-
 		return array(
-			'date'             => $date,
-			'totals'           => $counts,
-			'schedules'        => array(
+			'date'            => $date,
+			'totals'          => $counts,
+			'schedules'       => array(
 				'active' => $active_schedules,
 				'paused' => $paused_schedules,
 			),
-			'recent_failures'  => is_array( $recent_failures ) ? $recent_failures : array(),
-			'generated_at'     => gmdate( 'c' ),
+			'recent_failures' => $recent_failures,
+			'generated_at'    => AIPS_DateTime::now()->toIso8601(),
 		);
 	}
 

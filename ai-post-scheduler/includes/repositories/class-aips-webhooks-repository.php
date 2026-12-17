@@ -118,7 +118,7 @@ class AIPS_Webhooks_Repository {
 		$existing_ids = $wpdb->get_col( "SELECT id FROM {$table}" );
 		$existing_ids = is_array( $existing_ids ) ? array_map( 'intval', $existing_ids ) : array();
 		$kept_ids     = array();
-		$now          = time();
+		$now          = AIPS_DateTime::now()->timestamp();
 
 		foreach ( $endpoints as $item ) {
 			$type = isset( $item['type'] ) && 'ntfy' === $item['type'] ? 'ntfy' : 'generic';
@@ -168,8 +168,9 @@ class AIPS_Webhooks_Repository {
 
 		$to_delete = array_diff( $existing_ids, $kept_ids );
 		if ( ! empty( $to_delete ) ) {
-			$ids_sql = implode( ',', array_map( 'intval', $to_delete ) );
-			$wpdb->query( "DELETE FROM {$table} WHERE id IN ({$ids_sql})" );
+			$to_delete    = array_values( array_map( 'intval', $to_delete ) );
+			$placeholders = implode( ',', array_fill( 0, count( $to_delete ), '%d' ) );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $to_delete ) );
 		}
 
 		return $kept_ids;

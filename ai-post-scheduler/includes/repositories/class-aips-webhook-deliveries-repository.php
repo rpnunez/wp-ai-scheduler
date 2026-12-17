@@ -57,7 +57,7 @@ class AIPS_Webhook_Deliveries_Repository {
 	 */
 	public function enqueue( $endpoint_id, $event, $payload ) {
 		global $wpdb;
-		$now = time();
+		$now = AIPS_DateTime::now()->timestamp();
 
 		$inserted = $wpdb->insert(
 			$this->get_table(),
@@ -87,7 +87,7 @@ class AIPS_Webhook_Deliveries_Repository {
 	public function get_due_deliveries( $limit = 20 ) {
 		global $wpdb;
 		$table = $this->get_table();
-		$now   = time();
+		$now   = AIPS_DateTime::now()->timestamp();
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -117,7 +117,7 @@ class AIPS_Webhook_Deliveries_Repository {
 				'response_code' => absint( $response_code ),
 				'attempts'      => absint( $attempts ),
 				'last_error'    => null,
-				'updated_at'    => time(),
+				'updated_at'    => AIPS_DateTime::now()->timestamp(),
 			),
 			array( 'id' => absint( $id ) )
 		);
@@ -143,7 +143,7 @@ class AIPS_Webhook_Deliveries_Repository {
 				'response_code'   => absint( $response_code ),
 				'last_error'      => sanitize_text_field( (string) $last_error ),
 				'next_attempt_at' => absint( $next_attempt_at ),
-				'updated_at'      => time(),
+				'updated_at'      => AIPS_DateTime::now()->timestamp(),
 			),
 			array( 'id' => absint( $id ) )
 		);
@@ -167,7 +167,7 @@ class AIPS_Webhook_Deliveries_Repository {
 				'attempts'      => absint( $attempts ),
 				'response_code' => absint( $response_code ),
 				'last_error'    => sanitize_text_field( (string) $last_error ),
-				'updated_at'    => time(),
+				'updated_at'    => AIPS_DateTime::now()->timestamp(),
 			),
 			array( 'id' => absint( $id ) )
 		);

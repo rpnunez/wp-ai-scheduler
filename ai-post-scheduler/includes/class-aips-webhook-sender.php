@@ -67,7 +67,7 @@ class AIPS_Webhook_Sender {
 
 		return array(
 			'event'          => sanitize_key( $event ),
-			'occurred_at'    => gmdate( 'c' ),
+			'occurred_at'    => AIPS_DateTime::now()->toIso8601(),
 			'site'           => array(
 				'name' => get_bloginfo( 'name' ),
 				'url'  => home_url( '/' ),
@@ -104,7 +104,7 @@ class AIPS_Webhook_Sender {
 		}
 
 		if ( $enqueued > 0 && ! wp_next_scheduled( self::CRON_HOOK ) ) {
-			wp_schedule_single_event( time(), self::CRON_HOOK );
+			wp_schedule_single_event( AIPS_DateTime::now()->timestamp(), self::CRON_HOOK );
 		}
 
 		return $enqueued;
@@ -136,7 +136,7 @@ class AIPS_Webhook_Sender {
 			} else {
 				$retry_index = $attempts - 1;
 				if ( isset( self::$retry_delays[ $retry_index ] ) ) {
-					$next_attempt = time() + self::$retry_delays[ $retry_index ];
+					$next_attempt = AIPS_DateTime::now()->timestamp() + self::$retry_delays[ $retry_index ];
 					$this->deliveries_repo->mark_retry(
 						$delivery->id,
 						$attempts,
@@ -258,7 +258,7 @@ class AIPS_Webhook_Sender {
 			$body = $payload_json;
 		}
 
-		$response = wp_remote_post(
+		$response = wp_safe_remote_post(
 			$endpoint->url,
 			array(
 				'timeout' => 15,

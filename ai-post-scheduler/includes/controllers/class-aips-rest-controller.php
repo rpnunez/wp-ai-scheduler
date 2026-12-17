@@ -25,9 +25,36 @@ class AIPS_Rest_Controller {
 	const REST_NAMESPACE = 'aips/v1';
 
 	/**
-	 * Constructor.
+	 * @var AIPS_History_Repository
 	 */
-	public function __construct() {
+	private $history_repo;
+
+	/**
+	 * @var AIPS_Schedule_Repository
+	 */
+	private $schedule_repo;
+
+	/**
+	 * @var AIPS_Webhook_Deliveries_Repository
+	 */
+	private $deliveries_repo;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param AIPS_History_Repository|null            $history_repo    History repository.
+	 * @param AIPS_Schedule_Repository|null           $schedule_repo   Schedule repository.
+	 * @param AIPS_Webhook_Deliveries_Repository|null $deliveries_repo Deliveries repository.
+	 */
+	public function __construct(
+		?AIPS_History_Repository $history_repo = null,
+		?AIPS_Schedule_Repository $schedule_repo = null,
+		?AIPS_Webhook_Deliveries_Repository $deliveries_repo = null
+	) {
+		$this->history_repo    = $history_repo ?: AIPS_History_Repository::instance();
+		$this->schedule_repo   = $schedule_repo ?: AIPS_Schedule_Repository::instance();
+		$this->deliveries_repo = $deliveries_repo ?: AIPS_Webhook_Deliveries_Repository::instance();
+
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 	}
 
@@ -153,15 +180,13 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function get_health() {
-		$deliveries_repo = AIPS_Webhook_Deliveries_Repository::instance();
-
 		return rest_ensure_response(
 			array(
 				'version'             => defined( 'AIPS_VERSION' ) ? AIPS_VERSION : 'unknown',
 				'ai_engine_available' => class_exists( 'Meow_MWAI_Core' ) || function_exists( 'mwai' ),
 				'cron_disabled'       => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
-				'webhook_queue_depth' => $deliveries_repo->count_pending(),
-				'timestamp'           => gmdate( 'c' ),
+				'webhook_queue_depth' => $this->deliveries_repo->count_pending(),
+				'timestamp'           => AIPS_DateTime::now()->toIso8601(),
 			)
 		);
 	}
@@ -173,35 +198,37 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function get_events( WP_REST_Request $request ) {
-		global $wpdb;
-		$table = $wpdb->prefix . 'aips_history';
 		$since = sanitize_text_field( (string) $request->get_param( 'since' ) );
 		$type  = sanitize_key( (string) $request->get_param( 'type' ) );
 
-		$where  = array( '1=1' );
-		$params = array();
-
-		if ( '' !== $since ) {
-			$where[]  = 'created_at >= %s';
-			$params[] = $since;
-		}
-		if ( '' !== $type ) {
-			$where[]  = 'status = %s';
-			$params[] = $type;
-		}
-
-		$sql = "SELECT id, template_id, post_id, status, error_message, created_at FROM {$table} WHERE " . implode( ' AND ', $where ) . ' ORDER BY id DESC LIMIT 50';
-		if ( ! empty( $params ) ) {
-			$sql = $wpdb->prepare( $sql, $params );
-		}
-
-		$rows = $wpdb->get_results( $sql, ARRAY_A );
-
-		return rest_ensure_response(
-			array(
-				'events' => is_array( $rows ) ? $rows : array(),
-			)
+		$args = array(
+			'per_page' => 50,
+			'page'     => 1,
 		);
+		if ( '' !== $type ) {
+			$args['status'] = $type;
+		}
+
+		$result = $this->history_repo->get_history( $args );
+		$items  = isset( $result['items'] ) && is_array( $result['items'] ) ? $result['items'] : array();
+		$events = array();
+
+		foreach ( $items as $item ) {
+			$created_at = isset( $item->created_at ) ? (string) $item->created_at : '';
+			if ( '' !== $since && $created_at < $since ) {
+				continue;
+			}
+			$events[] = array(
+				'id'            => (int) $item->id,
+				'template_id'   => isset( $item->template_id ) ? (int) $item->template_id : 0,
+				'post_id'       => isset( $item->post_id ) ? (int) $item->post_id : 0,
+				'status'        => isset( $item->status ) ? (string) $item->status : '',
+				'error_message' => isset( $item->error_message ) ? (string) $item->error_message : '',
+				'created_at'    => $created_at,
+			);
+		}
+
+		return rest_ensure_response( array( 'events' => $events ) );
 	}
 
 	/**
@@ -211,35 +238,21 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function get_history( WP_REST_Request $request ) {
-		global $wpdb;
-		$table  = $wpdb->prefix . 'aips_history';
 		$status = sanitize_key( (string) $request->get_param( 'status' ) );
 		$limit  = max( 1, min( 100, absint( $request->get_param( 'limit' ) ?: 25 ) ) );
 
+		$args = array(
+			'per_page' => $limit,
+			'page'     => 1,
+		);
 		if ( '' !== $status ) {
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d",
-					$status,
-					$limit
-				),
-				ARRAY_A
-			);
-		} else {
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d",
-					$limit
-				),
-				ARRAY_A
-			);
+			$args['status'] = $status;
 		}
 
-		return rest_ensure_response(
-			array(
-				'items' => is_array( $rows ) ? $rows : array(),
-			)
-		);
+		$result = $this->history_repo->get_history( $args );
+		$items  = isset( $result['items'] ) && is_array( $result['items'] ) ? $result['items'] : array();
+
+		return rest_ensure_response( array( 'items' => $items ) );
 	}
 
 	/**
@@ -249,10 +262,8 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function get_history_item( WP_REST_Request $request ) {
-		global $wpdb;
-		$id    = absint( $request['id'] );
-		$table = $wpdb->prefix . 'aips_history';
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A );
+		$id  = absint( $request['id'] );
+		$row = $this->history_repo->get_by_id( $id );
 
 		if ( ! $row ) {
 			return new WP_Error( 'aips_not_found', __( 'History record not found.', 'ai-post-scheduler' ), array( 'status' => 404 ) );
@@ -268,10 +279,8 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function retry_history_item( WP_REST_Request $request ) {
-		$id = absint( $request['id'] );
-		global $wpdb;
-		$table = $wpdb->prefix . 'aips_history';
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
+		$id  = absint( $request['id'] );
+		$row = $this->history_repo->get_by_id( $id );
 
 		if ( ! $row ) {
 			return new WP_Error( 'aips_not_found', __( 'History record not found.', 'ai-post-scheduler' ), array( 'status' => 404 ) );
@@ -293,9 +302,7 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function get_schedules() {
-		global $wpdb;
-		$table = $wpdb->prefix . 'aips_schedule';
-		$rows  = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY id DESC", ARRAY_A );
+		$rows = $this->schedule_repo->get_all( false );
 
 		return rest_ensure_response(
 			array(
@@ -312,7 +319,7 @@ class AIPS_Rest_Controller {
 	 */
 	public function get_summary( WP_REST_Request $request ) {
 		$date    = sanitize_text_field( (string) $request->get_param( 'date' ) );
-		$service = new AIPS_Daily_Summary_Service();
+		$service = new AIPS_Daily_Summary_Service( $this->history_repo, $this->schedule_repo );
 
 		return rest_ensure_response( $service->get_summary( $date ) );
 	}
@@ -346,10 +353,8 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function pause_schedule( WP_REST_Request $request ) {
-		global $wpdb;
-		$id    = absint( $request['id'] );
-		$table = $wpdb->prefix . 'aips_schedule';
-		$wpdb->update( $table, array( 'is_active' => 0 ), array( 'id' => $id ) );
+		$id = absint( $request['id'] );
+		$this->schedule_repo->set_active( $id, 0 );
 
 		return rest_ensure_response(
 			array(
@@ -366,10 +371,8 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function resume_schedule( WP_REST_Request $request ) {
-		global $wpdb;
-		$id    = absint( $request['id'] );
-		$table = $wpdb->prefix . 'aips_schedule';
-		$wpdb->update( $table, array( 'is_active' => 1 ), array( 'id' => $id ) );
+		$id = absint( $request['id'] );
+		$this->schedule_repo->set_active( $id, 1 );
 
 		return rest_ensure_response(
 			array(
