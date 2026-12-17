@@ -558,7 +558,7 @@ if (!defined('ABSPATH')) {
                         <div class="aips-form-row" id="template_ad_slot_profile_row" style="margin-top: 10px;">
                             <label for="template_ad_slot_profile_id"><strong><?php esc_html_e('Ad-slot profile', 'ai-post-scheduler'); ?></strong></label>
                             <select id="template_ad_slot_profile_id" name="ad_slot_profile_id" class="aips-form-select" style="max-width: 100%;">
-                                <option value="0"><?php esc_html_e('None / inherit (no ads)', 'ai-post-scheduler'); ?></option>
+                                <option value="0"><?php esc_html_e('None / inherit', 'ai-post-scheduler'); ?></option>
                                 <?php foreach ($aips_ad_slot_profiles as $aips_ad_slot_profile): ?>
                                     <option value="<?php echo esc_attr($aips_ad_slot_profile->id); ?>">
                                         <?php

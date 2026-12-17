@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Added - Ad configuration administration (issue #2499)
+- **Ads view in Monetization:** a new "Ads" sub-view lists ad-slot profiles and lets you add, edit and delete them. The profile form covers every setting, including max uses of one ad set per post (`max_per_set`, 0 = no limit), repeat spacing (`repeat_spacing`, 0 = back-to-back allowed), paragraphs before the first ad, keeping ads away from the post end and from other monetization, and a day-of-month picker for `allowed_days_of_month`. Deleting a profile warns that its ad sets and their tracked links go with it.
+- **Ad sets per profile:** open a profile to manage its ad sets: HTML snippets (saved through `wp_kses_post`, previewed in a sandboxed frame) or Media Library banner images with a destination URL, weight and active switch. Image ads show their tracked `/go/ad-<id>` link with a copy button; a failed redirect sync is shown as a warning. Each row has a Stats button (`.aips-ad-set-stats-btn`) for the ad analytics view.
+- `aips_ad_sets_list` now returns `tracked_url` for each ad set (empty unless a live `/go/ad-<id>` redirect exists).
+- **Template and schedule selectors:** the template wizard and the schedule form have an "Ad-slot profile" select. A schedule's profile overrides its template's; "Use template's profile" keeps the template's. Schedule rows carry `data-ad-slot-profile-id` so editing or cloning keeps the override.
+- New `assets/js/admin-ad-config.js` (`AIPS.AdConfig`) and `assets/css/admin-ad-config.css`, loaded only on the Monetization tab, which now also loads the Media Library.
+
 ### Added - Affiliate offer administration (issue #2499, slices 1-3)
 - **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
 - **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).
