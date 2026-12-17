@@ -414,7 +414,11 @@ class AIPS_Cron_Registry {
 				'accepted_args' => 1,
 			),
 			'aips_circuit_breaker_closed' => array(
-				'callback'      => static function () {
+				'callback'      => static function ( $payload = array() ) {
+					// Only the text breaker gates post generation; an embeddings breaker closing has no missed slots to catch up.
+					if ( is_array( $payload ) && isset( $payload['capability'] ) && AIPS_Resilience_Service::CAPABILITY_TEXT !== $payload['capability'] ) {
+						return;
+					}
 					if ( 'auto' !== AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) ) {
 						return;
 					}
