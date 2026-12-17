@@ -90,8 +90,11 @@
 			$bar.on('input change', 'select, input', function () {
 				self.updateCount($bar, $toggle);
 			});
-			$bar.on('click', '.aips-date-preset-btn, [data-preset]', function () {
-				// Presets change date inputs asynchronously.
+			$bar.on('click', 'button, .aips-btn', function () {
+				// Presets and Reset change control values programmatically (no change event).
+				if ($(this).is($toggle)) {
+					return;
+				}
 				window.setTimeout(function () {
 					self.updateCount($bar, $toggle);
 				}, 0);

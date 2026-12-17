@@ -50,8 +50,6 @@
 	border-radius: var(--aips-card-radius);
 	box-shadow: var(--aips-card-shadow);
 	box-sizing: border-box;
-	margin-top: 0;
-	margin-bottom: 0;
 }
 
 /* Cards that are laid out flat (no internal header/body sections) share one padding. */
@@ -67,13 +65,6 @@
 /* Cards that are not placed in a grid get a consistent vertical rhythm. */
 .wp-admin :where(.aips-card, .aips-stat-card) + :where(.aips-card, .aips-stat-card) {
 	margin-top: var(--aips-card-gap);
-}
-
-/* Card sub-parts reused by .aips-card */
-.aips-card-header {
-	padding-bottom: var(--aips-card-pad-sm);
-	margin-bottom: var(--aips-card-pad-sm);
-	border-bottom: 1px solid var(--aips-gray-100);
 }
 
 /* ==========================================================================
@@ -186,6 +177,12 @@
 .wp-admin .aips-stat-card > .aips-stat-subtext {
 	grid-area: sub;
 	margin: 2px 0 0;
+}
+
+/* Anything else inside a stat card (progress bars, links, notes) spans the full width below. */
+.wp-admin .aips-stat-card > :not(.aips-stat-icon-wrap):not(.aips-stat-content):not(.aips-stat-header):not(.aips-stat-value-wrap):not(.aips-stat-subtext) {
+	grid-column: 1 / -1;
+	margin-top: var(--aips-card-pad-sm);
 }
 
 /* Icon badge: same size, shape and tinting for both markups and AI Errors / Schedule cards. */
