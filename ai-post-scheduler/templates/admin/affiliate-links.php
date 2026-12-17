@@ -248,6 +248,30 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 				<p class="aips-form-help"><?php esc_html_e( 'If enabled, this offer can be chosen when no specific tag or category match is found.', 'ai-post-scheduler' ); ?></p>
 			</div>
 
+			<!-- Offer expiry (issue #2480): stored in UTC, entered in site time -->
+			<div class="aips-form-group">
+				<label class="aips-form-label" for="aips-afl-expires-at"><?php esc_html_e( 'Expires', 'ai-post-scheduler' ); ?></label>
+				<input type="datetime-local" id="aips-afl-expires-at" class="aips-form-input" step="60">
+				<p class="aips-form-help">
+					<?php
+					printf(
+						/* translators: %s: site timezone, e.g. "America/New_York" or "UTC+2". */
+						esc_html__( 'Optional. After this date and time (%s) the offer is no longer added to new or existing posts. Leave empty for an offer that never expires.', 'ai-post-scheduler' ),
+						esc_html( wp_timezone_string() )
+					);
+					?>
+				</p>
+				<p id="aips-afl-expiry-status" class="aips-notice aips-notice-warning aips-is-hidden" role="status"></p>
+			</div>
+
+			<div class="aips-form-group">
+				<label class="aips-form-label" for="aips-afl-fallback-offer"><?php esc_html_e( 'Fallback Offer After Expiry', 'ai-post-scheduler' ); ?></label>
+				<select id="aips-afl-fallback-offer" class="aips-form-select">
+					<option value=""><?php esc_html_e( 'None', 'ai-post-scheduler' ); ?></option>
+				</select>
+				<p class="aips-form-help"><?php esc_html_e( 'Optional. Once this offer expires, posts that carry it switch to this offer. It must be an enabled offer, and its own fallback chain cannot lead back to this one.', 'ai-post-scheduler' ); ?></p>
+			</div>
+
 			<hr class="aips-divider">
 
 			<!-- Monetization v2: promo code, preferred anchors, injection mode, cloak -->
@@ -567,6 +591,13 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 				? ' <span class="aips-badge aips-badge-info aips-afl-badge-sm"><?php echo esc_js( __( 'Fallback', 'ai-post-scheduler' ) ); ?></span>'
 				: '';
 
+			var expiryBadge = '';
+			if (item.is_expired) {
+				expiryBadge = ' <span class="aips-badge aips-badge-warning aips-afl-badge-sm" title="' + $('<span>').text(item.expires_at_display || '').html() + '"><?php echo esc_js( __( 'Expired', 'ai-post-scheduler' ) ); ?></span>';
+			} else if (item.expires_at_display) {
+				expiryBadge = ' <span class="aips-badge aips-badge-neutral aips-afl-badge-sm">' + $('<span>').text('<?php echo esc_js( __( 'Expires %s', 'ai-post-scheduler' ) ); ?>'.replace('%s', item.expires_at_display)).html() + '</span>';
+			}
+
 			var keywordsSnippet = item.keywords ? item.keywords : '—';
 			if (keywordsSnippet.length > 25) {
 				keywordsSnippet = keywordsSnippet.substring(0, 25) + '…';
@@ -574,7 +605,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 
 			var shortUrl = item.affiliate_url.length > 35 ? item.affiliate_url.substring(0, 35) + '…' : item.affiliate_url;
 			return '<tr data-id="' + Number(item.id) + '">'
-				+ '<td><code>' + $('<span>').text('#' + item.tag).html() + '</code>' + fallbackBadge + '</td>'
+				+ '<td><code>' + $('<span>').text('#' + item.tag).html() + '</code>' + fallbackBadge + expiryBadge + '</td>'
 				+ '<td><strong>' + $('<span>').text(item.label || item.tag).html() + '</strong></td>'
 				+ '<td><a href="' + $('<span>').text(AIPS.Utilities.sanitizeUrl(item.affiliate_url)).html() + '" target="_blank" rel="noopener">' + $('<span>').text(shortUrl).html() + '</a></td>'
 				+ '<td class="aips-text-muted aips-afl-keywords-cell">' + $('<span>').text(keywordsSnippet).html() + '</td>'
@@ -639,10 +670,86 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		$('#aips-afl-injection-mode').val(isEdit && item.injection_mode ? item.injection_mode : 'hybrid');
 		$('#aips-afl-cloak-slug').val(isEdit ? (item.cloak_slug || '') : '');
 		updateCloakPreview();
+
+		// Offer expiry (#2480). The API returns site time as 'Y-m-d H:i';
+		// a datetime-local input wants 'Y-m-dTH:i'.
+		var expiresValue = isEdit && item.expires_at_site ? String(item.expires_at_site).replace(' ', 'T') : '';
+		$('#aips-afl-expires-at').val(expiresValue).data('original', expiresValue);
+		if (isEdit && item.is_expired) {
+			$('#aips-afl-expiry-status')
+				.text('<?php echo esc_js( __( 'This offer expired on %s and is no longer being added to posts.', 'ai-post-scheduler' ) ); ?>'.replace('%s', item.expires_at_display || item.expires_at_site))
+				.removeClass('aips-is-hidden');
+		} else {
+			$('#aips-afl-expiry-status').addClass('aips-is-hidden').text('');
+		}
+		loadFallbackOfferOptions(isEdit ? Number(item.id) : 0, isEdit ? Number(item.fallback_offer_id || 0) : 0);
 		$('#aips-afl-cta-preview').addClass('aips-is-hidden').empty();
 
 		$('#aips-afl-modal').removeClass('aips-is-hidden').show();
 		$('#aips-afl-tag').focus();
+	}
+
+	var fallbackOptionsSeq = 0;
+
+	/**
+	 * Fill the "Fallback Offer After Expiry" select with every other offer.
+	 *
+	 * Pages through aips_affiliate_links_list (100 per page, at most 10
+	 * pages). Disabled offers are listed but cannot be picked, because the
+	 * server rejects them. A saved fallback that is missing from the list
+	 * stays selected as "#ID" so saving the form does not clear it.
+	 *
+	 * @param {number} currentId  Offer being edited (0 when adding).
+	 * @param {number} selectedId Saved fallback offer ID (0 for none).
+	 */
+	function loadFallbackOfferOptions(currentId, selectedId) {
+		var seq = ++fallbackOptionsSeq;
+		var select = $('#aips-afl-fallback-offer');
+		var options = [];
+		var maxPages = 10;
+
+		select.find('option').not('[value=""]').remove();
+		select.val('').prop('disabled', true).data('original', selectedId ? String(selectedId) : '');
+
+		function finish() {
+			if (seq !== fallbackOptionsSeq) { return; }
+			var found = false;
+			options.forEach(function(item) {
+				var id = Number(item.id);
+				if (!id || id === currentId) { return; }
+				var text = item.label ? item.label + ' (#' + item.tag + ')' : '#' + (item.tag || id);
+				if (item.enabled != 1) {
+					text += ' — <?php echo esc_js( __( 'disabled', 'ai-post-scheduler' ) ); ?>';
+				} else if (item.is_expired) {
+					text += ' — <?php echo esc_js( __( 'expired', 'ai-post-scheduler' ) ); ?>';
+				}
+				var option = $('<option>').val(String(id)).text(text);
+				if (item.enabled != 1 && id !== selectedId) {
+					option.prop('disabled', true);
+				}
+				if (id === selectedId) { found = true; }
+				select.append(option);
+			});
+			if (selectedId && !found) {
+				select.append($('<option>').val(String(selectedId)).text('#' + selectedId + ' — <?php echo esc_js( __( 'not found', 'ai-post-scheduler' ) ); ?>'));
+			}
+			select.val(selectedId ? String(selectedId) : '').prop('disabled', false);
+		}
+
+		function loadPage(page) {
+			aflRequest('aips_affiliate_links_list', { page: page, per_page: 100, search: '' }, function(res) {
+				if (seq !== fallbackOptionsSeq) { return; }
+				if (!res.success) { finish(); return; }
+				options = options.concat(res.data.items || []);
+				if (page < (res.data.total_pages || 1) && page < maxPages) {
+					loadPage(page + 1);
+					return;
+				}
+				finish();
+			});
+		}
+
+		loadPage(1);
 	}
 
 	function updateCloakPreview() {
@@ -960,6 +1067,28 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 			injection_mode:     $('#aips-afl-injection-mode').val(),
 			cloak_slug:         $('#aips-afl-cloak-slug').val(),
 		};
+
+		// Offer expiry (#2480). On update, send each field only when it
+		// changed: an unsent field keeps its saved value. That keeps a
+		// date-only expiry's 23:59:59 and does not re-validate a saved
+		// fallback that has since been disabled.
+		var expiresField = $('#aips-afl-expires-at');
+		var expiresAt = expiresField.val() || '';
+		if (!id || expiresAt !== (expiresField.data('original') || '')) {
+			data.expires_at = expiresAt;
+		}
+		var fallbackSelect = $('#aips-afl-fallback-offer');
+		var fallbackId = fallbackSelect.val() || '';
+		if (!fallbackSelect.prop('disabled') && (!id || fallbackId !== String(fallbackSelect.data('original') || ''))) {
+			data.fallback_offer_id = fallbackId;
+		}
+
+		var expiresInput = $('#aips-afl-expires-at')[0];
+		if (expiresInput && expiresInput.validity && expiresInput.validity.badInput) {
+			AIPS.Utilities.showToast('<?php echo esc_js( __( 'Finish the expiry date and time, or clear it.', 'ai-post-scheduler' ) ); ?>', 'error');
+			$('#aips-afl-expires-at').trigger('focus');
+			return;
+		}
 
 		if (!data.tag) { alert('<?php echo esc_js( __( 'Tag is required.', 'ai-post-scheduler' ) ); ?>'); return; }
 		if (!data.affiliate_url) { alert('<?php echo esc_js( __( 'Affiliate URL is required.', 'ai-post-scheduler' ) ); ?>'); return; }

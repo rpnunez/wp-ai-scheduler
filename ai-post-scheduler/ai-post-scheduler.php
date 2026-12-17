@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.9.1
+ * Version: 3.10.0
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.9.1');
+    define('AIPS_VERSION', '3.10.0');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -1139,6 +1139,10 @@ final class AI_Post_Scheduler {
         // Monetization tracking: ad impression beacon + click attribution for
         // cloaked affiliate offers and image-ad links served via /go/.
         (new AIPS_Monetization_Tracking_Service())->register_frontend();
+
+        // Product/Offer JSON-LD for deal and review posts with product custom
+        // fields (issue #2480). Suppressible via `aips_output_product_jsonld`.
+        (new AIPS_Schema_Jsonld_Service())->register_frontend();
     }
 }
 
