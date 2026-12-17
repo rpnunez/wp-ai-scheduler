@@ -47,8 +47,7 @@ $base_url         = AIPS_Admin_Menu_Helper::get_page_url('aips-source-data', $ba
 $back_url         = AIPS_Admin_Menu_Helper::get_page_url('sources');
 $can_edit_source_data = current_user_can('manage_options');
 ?>
-<div class="wrap aips-wrap">
-	<div class="aips-page-container aips-source-data-page">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('', array('class' => 'aips-source-data-page')); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top">
 				<div>
@@ -75,6 +74,7 @@ $can_edit_source_data = current_user_can('manage_options');
 				</div>
 			</div>
 		</div>
+		<?php AIPS_Admin_Flyout_Navigation::render_compact_nav('aips-source-data'); ?>
 
 		<div class="aips-content-panel">
 			<?php if (!$is_global_view && !$source): ?>
@@ -157,8 +157,7 @@ $can_edit_source_data = current_user_can('manage_options');
 				</div>
 			<?php endif; ?>
 		</div>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <div id="aips-source-data-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-source-data-modal-title" data-can-edit="<?php echo $can_edit_source_data ? esc_attr('1') : esc_attr('0'); ?>">
 	<div class="aips-modal-content">
