@@ -28,7 +28,7 @@
        which would otherwise beat this class rule on mobile. */
     .aips-table-responsive,
     .aips-table-responsive tbody,
-    .aips-table-responsive tr,
+    .aips-table-responsive tr:not([style*="display: none"]):not([style*="display:none"]),
     .aips-table-responsive td,
     .aips-table-responsive th {
         display: block !important;

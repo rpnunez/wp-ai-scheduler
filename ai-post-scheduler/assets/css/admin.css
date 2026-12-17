@@ -4002,29 +4002,6 @@ input[type="submit"].is-busy,
     color: #a7aaad;
 }
 
-/* These classes used to be shadowed by matching inline styles on the modal
-   markup (see history-modal-content.php), which made them unreachable by
-   any @media query. Now that the inline styles are gone, this is the only
-   override needed to stack the summary panel on phones. */
-@media (max-width: 600px) {
-    .aips-history-summary-panel,
-    .aips-history-summary-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .aips-history-summary-meta {
-        padding-left: 0;
-        padding-top: 12px;
-        border-left: 0;
-        border-top: 1px solid #eceff1;
-    }
-
-    #aips-history-logs-modal .aips-history-drawer-panel {
-        width: 100% !important;
-        height: 100%;
-    }
-}
-
 .aips-history-log-type-filter {
     display: flex;
     align-items: center;
