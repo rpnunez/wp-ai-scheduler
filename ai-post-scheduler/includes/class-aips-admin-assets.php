@@ -2158,7 +2158,6 @@ class AIPS_Admin_Assets {
 		wp_localize_script( 'aips-monetization-analytics', 'aipsMonetizationAnalyticsL10n', array(
 			'ajaxUrl'              => admin_url( 'admin-ajax.php' ),
 			'nonce'                => wp_create_nonce( 'aips_ajax_nonce' ),
-			'loading'              => __( 'Loading…', 'ai-post-scheduler' ),
 			'loadFailed'           => __( 'Could not load analytics. Please try again.', 'ai-post-scheduler' ),
 			'statsLoadFailed'      => __( 'Could not load statistics. Please try again.', 'ai-post-scheduler' ),
 			'exportFailed'         => __( 'The CSV export failed. Please try again.', 'ai-post-scheduler' ),
@@ -2193,7 +2192,6 @@ class AIPS_Admin_Assets {
 			'labelConversions'     => __( 'Conversions', 'ai-post-scheduler' ),
 			'labelRevenue'         => __( 'Revenue', 'ai-post-scheduler' ),
 			'labelEpc'             => __( 'EPC', 'ai-post-scheduler' ),
-			'labelAdRpm'           => __( 'Ad RPM', 'ai-post-scheduler' ),
 			/* translators: %d: numeric ID */
 			'unnamed'              => __( '(unnamed #%d)', 'ai-post-scheduler' ),
 		) );
