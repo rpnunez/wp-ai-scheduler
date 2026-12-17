@@ -166,12 +166,6 @@
 		 * @return {void}
 		 */
 		init: function () {
-			// Ensure only the active tab panel is displayed on load
-			if ($('.aips-tab-content').length) {
-				$('.aips-tab-content:not(.active)').hide();
-				$('.aips-tab-content.active').show();
-			}
-
 			// Bind all delegated and static DOM events
 			this.bindEvents();
 
@@ -198,26 +192,6 @@
 		 * @return {void}
 		 */
 		bindEvents: function () {
-			var self = this;
-
-			// Tab navigation
-			$(document).on('click', '.aips-tab-link', this.onTabClick.bind(this));
-
-			// Listen for tab switch events from main admin rail
-			$(document).on('aips:tabSwitch', function (e, targetTab) {
-				if (targetTab === 'aips-content-indexer' || targetTab === 'visualizer') {
-					if (self.graphData) {
-						self.renderSvgGraph(self.graphData);
-					} else {
-						self.loadInitialGraph();
-					}
-				} else if (targetTab === 'aips-content-clusters' || targetTab === 'clusters') {
-					if (!self.clustersData) {
-						self.onRefreshClustersClick();
-					}
-				}
-			});
-
 			// Exploration history navigation
 			$('#aips-history-back-btn').on('click', this.onHistoryBackClick.bind(this));
 
@@ -314,33 +288,6 @@
 		 * @param {jQuery.Event} e Click event.
 		 * @return {void}
 		 */
-		onTabClick: function (e) {
-			var tab = $(e.currentTarget).data('tab');
-			if (!tab) {
-				return;
-			}
-
-			e.preventDefault();
-
-			// Deactivate all tab links and panels
-			$('.aips-tab-link').removeClass('active');
-			$('.aips-tab-content').removeClass('active').hide();
-
-			// Activate target tab link and panel
-			$(e.currentTarget).addClass('active');
-			$('#' + tab + '-tab').addClass('active').show();
-
-			// If switching back to visualizer, re-render the graph SVG to ensure correct viewport dimensions
-			if (tab === 'visualizer' && this.graphData) {
-				this.renderSvgGraph(this.graphData);
-			}
-
-			// If switching to clusters and data not loaded, automatically fetch
-			if (tab === 'clusters' && !this.clustersData) {
-				this.onRefreshClustersClick();
-			}
-		},
-
 		/**
 		 * Handle clicking the history back button to step back to the previous center post.
 		 *

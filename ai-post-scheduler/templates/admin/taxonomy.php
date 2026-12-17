@@ -68,7 +68,7 @@ $initial_tab = ($categories_total === 0 && $tags_total > 0) ? 'tags' : 'categori
 		<!-- Taxonomy Panel -->
 		<div class="aips-content-panel aips-panel-with-tabs" id="aips-taxonomy-panel">
 			<!-- Tabs -->
-			<div class="aips-tab-nav aips-panel-tab-nav aips-topics-tabs aips-page-tabs">
+			<div class="aips-tab-nav aips-panel-tab-nav aips-topics-tabs aips-page-tabs" data-aips-tab-group="taxonomy">
 				<button type="button" class="aips-tab-link<?php echo 'categories' === $initial_tab ? ' active' : ''; ?>" data-tab="categories" data-route-tab="taxonomy">
 					<?php esc_html_e('Categories', 'ai-post-scheduler'); ?>
 					<span class="aips-tab-count" id="categories-count"><?php echo esc_html($categories_total); ?></span>
