@@ -97,7 +97,7 @@ class AIPS_Attribution_Controller {
 		$this->verify_request();
 		$ad_set_id = absint( $this->param( 'ad_set_id' ) );
 		if ( ! $ad_set_id ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid ad set ID.', 'ai-post-scheduler' ) ) );
+			AIPS_Ajax_Response::invalid_request( __( 'Invalid ad set ID.', 'ai-post-scheduler' ) );
 		}
 		AIPS_Ajax_Response::success( array( 'stats' => $this->service->get_ad_set_stats( $ad_set_id, $this->request_range() ) ) );
 	}
@@ -109,7 +109,7 @@ class AIPS_Attribution_Controller {
 		$this->verify_request();
 		$offer_id = absint( $this->param( 'offer_id' ) );
 		if ( ! $offer_id ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid offer ID.', 'ai-post-scheduler' ) ) );
+			AIPS_Ajax_Response::invalid_request( __( 'Invalid offer ID.', 'ai-post-scheduler' ) );
 		}
 		AIPS_Ajax_Response::success( array( 'stats' => $this->service->get_offer_stats( $offer_id, $this->request_range() ) ) );
 	}
