@@ -83,29 +83,29 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 <div class="aips-stat-card">
                 <div class="aips-stat-icon-wrap aips-stat-icon-neutral"><span class="dashicons dashicons-lightbulb" aria-hidden="true"></span></div>
                 <div class="aips-stat-content">
-                	<span class="aips-stat-label"><?php echo esc_html__('Total Topics', 'ai-post-scheduler'); ?></span>
-                	<strong class="aips-stat-value"><?php echo esc_html(number_format($stats['total_topics'])); ?></strong>
+                    <span class="aips-stat-label"><?php echo esc_html__('Total Topics', 'ai-post-scheduler'); ?></span>
+                    <strong class="aips-stat-value"><?php echo esc_html(number_format($stats['total_topics'])); ?></strong>
                 </div>
             </div>
 <div class="aips-stat-card aips-stat-info">
                 <div class="aips-stat-icon-wrap"><span class="dashicons dashicons-category" aria-hidden="true"></span></div>
                 <div class="aips-stat-content">
-                	<span class="aips-stat-label"><?php echo esc_html__('Niches', 'ai-post-scheduler'); ?></span>
-                	<strong class="aips-stat-value"><?php echo esc_html(number_format($stats['niches_count'])); ?></strong>
+                    <span class="aips-stat-label"><?php echo esc_html__('Niches', 'ai-post-scheduler'); ?></span>
+                    <strong class="aips-stat-value"><?php echo esc_html(number_format($stats['niches_count'])); ?></strong>
                 </div>
             </div>
 <div class="aips-stat-card aips-stat-success">
                 <div class="aips-stat-icon-wrap"><span class="dashicons dashicons-chart-line" aria-hidden="true"></span></div>
                 <div class="aips-stat-content">
-                	<span class="aips-stat-label"><?php echo esc_html__('Avg Score', 'ai-post-scheduler'); ?></span>
-                	<strong class="aips-stat-value"><?php echo esc_html($stats['avg_score']); ?></strong>
+                    <span class="aips-stat-label"><?php echo esc_html__('Avg Score', 'ai-post-scheduler'); ?></span>
+                    <strong class="aips-stat-value"><?php echo esc_html($stats['avg_score']); ?></strong>
                 </div>
             </div>
 <div class="aips-stat-card aips-stat-warning">
                 <div class="aips-stat-icon-wrap"><span class="dashicons dashicons-calendar-alt" aria-hidden="true"></span></div>
                 <div class="aips-stat-content">
-                	<span class="aips-stat-label"><?php echo esc_html__('Last 7 Days', 'ai-post-scheduler'); ?></span>
-                	<strong class="aips-stat-value"><?php echo esc_html(number_format($stats['recent_research_count'])); ?></strong>
+                    <span class="aips-stat-label"><?php echo esc_html__('Last 7 Days', 'ai-post-scheduler'); ?></span>
+                    <strong class="aips-stat-value"><?php echo esc_html(number_format($stats['recent_research_count'])); ?></strong>
                 </div>
             </div>
         </div>
