@@ -66,25 +66,46 @@ class AIPS_Affiliate_Links_Repository {
 	}
 
 	/**
-	 * Get enabled mappings whose tag matches any of the given post tags.
+	 * Get enabled mappings that are not expired, ordered by tag.
 	 *
-	 * Matching is case-insensitive.
+	 * An offer is expired once its `expires_at` (UTC) is at or before now;
+	 * offers without an expiry never expire (issue #2480).
 	 *
-	 * @param string[] $tags Array of post tag names.
+	 * @param int|null $now_ts Optional Unix timestamp (UTC) used as "now".
+	 * @return object[]
+	 */
+	public function get_all_active( $now_ts = null ) {
+		return $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->table} WHERE enabled = 1 AND ( expires_at IS NULL OR expires_at > %s ) ORDER BY tag ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->now_mysql( $now_ts )
+			)
+		);
+	}
+
+	/**
+	 * Get enabled, non-expired mappings whose tag matches any of the given post tags.
+	 *
+	 * Matching is case-insensitive. Expired offers are excluded so they are
+	 * never injected into new content (issue #2480).
+	 *
+	 * @param string[] $tags   Array of post tag names.
+	 * @param int|null $now_ts Optional Unix timestamp (UTC) used as "now".
 	 * @return object[] Matching mapping rows.
 	 */
-	public function get_enabled_by_tags( array $tags ) {
+	public function get_enabled_by_tags( array $tags, $now_ts = null ) {
 		if ( empty( $tags ) ) {
 			return array();
 		}
 
 		$placeholders = implode( ', ', array_fill( 0, count( $tags ), '%s' ) );
 		$lower_tags   = array_map( 'strtolower', $tags );
+		$args         = array_merge( array( $this->now_mysql( $now_ts ) ), $lower_tags );
 
 		return $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT * FROM {$this->table} WHERE enabled = 1 AND LOWER(tag) IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				...$lower_tags
+				"SELECT * FROM {$this->table} WHERE enabled = 1 AND ( expires_at IS NULL OR expires_at > %s ) AND LOWER(tag) IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				...$args
 			)
 		);
 	}
@@ -149,7 +170,11 @@ class AIPS_Affiliate_Links_Repository {
 	 *
 	 * @param array $data Mapping data. Keys: tag, label, affiliate_url, enabled,
 	 *                    cta_html, cta_position, cta_heading, cta_match_text,
-	 *                    cta_max_insertions, use_ai_injection.
+	 *                    cta_max_insertions, use_ai_injection, ..., expires_at
+	 *                    (UTC 'Y-m-d H:i:s' or null), fallback_offer_id (int or
+	 *                    null). Validate expiry/fallback with
+	 *                    AIPS_Affiliate_Links_Service first; this layer only
+	 *                    normalizes storage.
 	 * @return int|false Inserted row ID or false on failure.
 	 */
 	public function insert( array $data ) {
@@ -175,10 +200,13 @@ class AIPS_Affiliate_Links_Repository {
 				'preferred_anchors'    => sanitize_text_field( $data['preferred_anchors'] ?? '' ),
 				'injection_mode'       => $this->sanitize_injection_mode( $data['injection_mode'] ?? 'hybrid' ),
 				'cloak_slug'           => sanitize_title( $data['cloak_slug'] ?? '' ),
+				'expires_at'           => $this->sanitize_expires_at( $data['expires_at'] ?? null ),
+				'fallback_offer_id'    => $this->sanitize_fallback_offer_id( $data['fallback_offer_id'] ?? null ),
 				'created_at'           => $now,
 				'updated_at'           => $now,
 			),
-			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d' )
+			// wpdb writes NULL for null values regardless of the format given.
+			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d' )
 		);
 
 		return $result ? $this->wpdb->insert_id : false;
@@ -257,6 +285,25 @@ class AIPS_Affiliate_Links_Repository {
 			$format[]               = '%s';
 		}
 
+		// Offer expiry (issue #2480). Null or '' clears; an unparseable value is
+		// ignored rather than silently clearing a saved expiry.
+		if ( array_key_exists( 'expires_at', $data ) ) {
+			$expires_at = $this->sanitize_expires_at( $data['expires_at'] );
+			if ( null !== $expires_at || null === $data['expires_at'] || '' === $data['expires_at'] ) {
+				$update['expires_at'] = $expires_at;
+				$format[]             = '%s';
+			}
+		}
+
+		if ( array_key_exists( 'fallback_offer_id', $data ) ) {
+			$fallback_id = $this->sanitize_fallback_offer_id( $data['fallback_offer_id'] );
+			if ( null !== $fallback_id && absint( $id ) === $fallback_id ) {
+				$fallback_id = null; // An offer can never be its own fallback.
+			}
+			$update['fallback_offer_id'] = $fallback_id;
+			$format[]                    = '%d';
+		}
+
 		if ( array_key_exists( 'cta_max_insertions', $data ) ) {
 			$update['cta_max_insertions'] = max( 1, absint( $data['cta_max_insertions'] ) );
 			$format[]                     = '%d';
@@ -320,26 +367,32 @@ class AIPS_Affiliate_Links_Repository {
 	}
 
 	/**
-	 * Get all enabled global fallback mappings.
+	 * Get all enabled, non-expired global fallback mappings.
 	 *
+	 * @param int|null $now_ts Optional Unix timestamp (UTC) used as "now".
 	 * @return object[]
 	 */
-	public function get_enabled_fallbacks() {
+	public function get_enabled_fallbacks( $now_ts = null ) {
 		return $this->wpdb->get_results(
-			"SELECT * FROM {$this->table} WHERE enabled = 1 AND is_global_fallback = 1 ORDER BY id ASC" // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->table} WHERE enabled = 1 AND is_global_fallback = 1 AND ( expires_at IS NULL OR expires_at > %s ) ORDER BY id ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->now_mysql( $now_ts )
+			)
 		);
 	}
 
 	/**
-	 * Find enabled affiliate offers matching topic keywords, category, or tags.
+	 * Find enabled, non-expired affiliate offers matching topic keywords,
+	 * category, or tags.
 	 *
 	 * @param string          $topic        Post topic or title string.
 	 * @param int|string|null $category_id  Category ID or comma-separated category IDs.
 	 * @param array           $tags         Array of tag names or comma-separated tags.
+	 * @param int|null        $now_ts       Optional Unix timestamp (UTC) used as "now".
 	 * @return object[] Array of matched affiliate offer rows.
 	 */
-	public function find_matching_offers( $topic = '', $category_id = null, array $tags = array() ) {
-		$all_enabled = $this->get_all( true );
+	public function find_matching_offers( $topic = '', $category_id = null, array $tags = array(), $now_ts = null ) {
+		$all_enabled = $this->get_all_active( $now_ts );
 		if ( empty( $all_enabled ) ) {
 			return array();
 		}
@@ -680,6 +733,250 @@ class AIPS_Affiliate_Links_Repository {
 		}
 
 		return $orphans;
+	}
+
+	/**
+	 * Get a bounded page of published posts carrying an `offer_expires_at`
+	 * deal expiry that has not been processed yet, for the deal expiration
+	 * cron (issue #2480).
+	 *
+	 * Posts already marked with `$processed_meta_key` are skipped, so repeat
+	 * runs are idempotent. Purely numeric expiries (Unix timestamps) that are
+	 * still in the future are filtered out in SQL; any other value (a date
+	 * string) is returned so the caller can parse it in PHP, because its
+	 * timezone handling cannot be expressed reliably in SQL.
+	 *
+	 * @param int    $after_id           Return posts with an ID greater than this (cursor).
+	 * @param int    $limit              Maximum rows to return (1-500).
+	 * @param int    $now_ts             Current Unix timestamp (UTC).
+	 * @param string $expires_meta_key   Meta key holding the expiry.
+	 * @param string $processed_meta_key Meta key marking a processed post.
+	 * @return array<int,array{post_id:int,expires_at:string}> Rows ordered by post ID.
+	 */
+	public function get_offer_expiry_candidates( $after_id, $limit, $now_ts, $expires_meta_key = 'offer_expires_at', $processed_meta_key = '_aips_offer_expired_at' ) {
+		$limit = max( 1, min( 500, absint( $limit ) ) );
+
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT p.ID AS post_id, pm.meta_value AS expires_at
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = %s
+				 LEFT JOIN {$this->wpdb->postmeta} done ON p.ID = done.post_id AND done.meta_key = %s
+				 WHERE p.ID > %d
+				   AND p.post_status = 'publish'
+				   AND done.meta_id IS NULL
+				   AND pm.meta_value <> ''
+				   AND ( pm.meta_value NOT REGEXP '^[0-9]+$' OR CAST( pm.meta_value AS UNSIGNED ) <= %d )
+				 ORDER BY p.ID ASC
+				 LIMIT %d",
+				(string) $expires_meta_key,
+				(string) $processed_meta_key,
+				absint( $after_id ),
+				(int) $now_ts,
+				$limit
+			)
+		);
+
+		$candidates = array();
+		foreach ( (array) $rows as $row ) {
+			$candidates[] = array(
+				'post_id'    => (int) $row->post_id,
+				'expires_at' => (string) $row->expires_at,
+			);
+		}
+
+		return $candidates;
+	}
+
+	/**
+	 * Get a bounded page of offers whose `expires_at` is at or before now, for
+	 * the offer expiration cron (issue #2480). Disabled offers are included:
+	 * links to them may still sit in published content.
+	 *
+	 * @param int $after_id Return offers with an ID greater than this (cursor).
+	 * @param int $limit    Maximum rows to return (1-500).
+	 * @param int $now_ts   Current Unix timestamp (UTC).
+	 * @return object[] Offer rows ordered by ID.
+	 */
+	public function get_expired_offers( $after_id, $limit, $now_ts ) {
+		$limit = max( 1, min( 500, absint( $limit ) ) );
+
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->table}
+				 WHERE id > %d
+				   AND expires_at IS NOT NULL
+				   AND expires_at <= %s
+				 ORDER BY id ASC
+				 LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				absint( $after_id ),
+				$this->now_mysql( $now_ts ),
+				$limit
+			)
+		);
+	}
+
+	/**
+	 * Get a bounded page of posts (published, draft or scheduled) whose
+	 * `_aips_affiliate_injected` meta records the given offer, ordered by post
+	 * ID for cursor-based batching by the offer expiration job.
+	 *
+	 * Uses the same exact serialized-int LIKE fragment as
+	 * get_posts_by_offer_id_paginated(), then confirms the match in PHP. The
+	 * page also reports how many rows the LIKE matched and the last post ID it
+	 * read: the caller advances its cursor and decides whether more rows follow
+	 * from those, because a row the PHP check drops (for example an array key
+	 * that looks like the offer ID) must not end the walk early.
+	 *
+	 * @param int $offer_id Offer ID.
+	 * @param int $after_id Return posts with an ID greater than this (cursor).
+	 * @param int $limit    Maximum rows to read (1-500).
+	 * @return array{ids:int[],last_id:int,rows:int} Confirmed post IDs, the last
+	 *                                               post ID read, rows read.
+	 */
+	public function get_post_page_by_offer_after( $offer_id, $after_id, $limit ) {
+		$page     = array(
+			'ids'     => array(),
+			'last_id' => absint( $after_id ),
+			'rows'    => 0,
+		);
+		$offer_id = absint( $offer_id );
+		if ( ! $offer_id ) {
+			return $page;
+		}
+
+		$limit = max( 1, min( 500, absint( $limit ) ) );
+		$like  = '%i:' . $offer_id . ';%';
+
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT p.ID, pm.meta_value
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.ID > %d
+				   AND p.post_status IN ('publish', 'draft', 'future')
+				   AND pm.meta_value LIKE %s
+				 ORDER BY p.ID ASC
+				 LIMIT %d",
+				'_aips_affiliate_injected',
+				absint( $after_id ),
+				$like,
+				$limit
+			)
+		);
+
+		foreach ( $rows as $row ) {
+			$page['last_id'] = max( $page['last_id'], (int) $row->ID );
+			$injected        = maybe_unserialize( $row->meta_value );
+			if ( is_array( $injected ) && in_array( $offer_id, array_map( 'absint', $injected ), true ) ) {
+				$page['ids'][] = (int) $row->ID;
+			}
+		}
+
+		$page['rows'] = count( $rows );
+		$page['ids']  = array_values( array_unique( $page['ids'] ) );
+
+		return $page;
+	}
+
+	/**
+	 * Count the posts (published, draft or scheduled) whose
+	 * `_aips_affiliate_injected` meta matches the offer's serialized-int LIKE
+	 * fragment. This is the number of rows get_post_page_by_offer_after() reads
+	 * for the offer, used to size the offer expiration job.
+	 *
+	 * @param int $offer_id Offer ID.
+	 * @return int
+	 */
+	public function count_posts_by_offer( $offer_id ) {
+		$offer_id = absint( $offer_id );
+		if ( ! $offer_id ) {
+			return 0;
+		}
+
+		return (int) $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(*)
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.post_status IN ('publish', 'draft', 'future')
+				   AND pm.meta_value LIKE %s",
+				'_aips_affiliate_injected',
+				'%i:' . $offer_id . ';%'
+			)
+		);
+	}
+
+	/**
+	 * Record that the offer expiration job finished walking an expired offer's
+	 * posts. The signature covers the offer's expiry and resolved fallback, so
+	 * the offer is walked again only when one of those changes.
+	 *
+	 * @param int    $offer_id  Offer ID.
+	 * @param string $signature Sweep signature (md5 hex), or '' to clear it.
+	 * @return bool
+	 */
+	public function mark_offer_expiry_swept( $offer_id, $signature ) {
+		$signature = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $signature ) );
+
+		$result = $this->wpdb->update(
+			$this->table,
+			array( 'expiry_swept_sig' => '' === $signature ? null : substr( $signature, 0, 32 ) ),
+			array( 'id' => absint( $offer_id ) ),
+			array( '%s' ),
+			array( '%d' )
+		);
+
+		return false !== $result;
+	}
+
+	/**
+	 * UTC MySQL datetime string for "now" (or the given timestamp).
+	 *
+	 * Comparisons use a PHP-computed UTC value rather than SQL NOW(), whose
+	 * result depends on the MySQL session time zone.
+	 *
+	 * @param int|null $now_ts Unix timestamp (UTC) or null for the current time.
+	 * @return string 'Y-m-d H:i:s'
+	 */
+	private function now_mysql( $now_ts = null ) {
+		$ts = null === $now_ts ? AIPS_DateTime::now()->timestamp() : (int) $now_ts;
+		return AIPS_DateTime::fromTimestamp( $ts )->toMysql();
+	}
+
+	/**
+	 * Normalize a stored offer expiry: a valid UTC 'Y-m-d H:i:s' string, or
+	 * null for empty/invalid input. Timezone conversion and user-facing
+	 * validation happen in AIPS_Affiliate_Links_Service::normalize_expiry_input().
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string|null
+	 */
+	private function sanitize_expires_at( $value ) {
+		if ( ! is_string( $value ) ) {
+			return null;
+		}
+
+		$value = trim( $value );
+		if ( '' === $value ) {
+			return null;
+		}
+
+		$date = AIPS_DateTime::fromMysqlOrNull( $value );
+		return ( $date && $date->toMysql() === $value ) ? $value : null;
+	}
+
+	/**
+	 * Normalize a fallback offer ID: a positive int, or null.
+	 *
+	 * @param mixed $value Raw value.
+	 * @return int|null
+	 */
+	private function sanitize_fallback_offer_id( $value ) {
+		$id = is_scalar( $value ) ? absint( $value ) : 0;
+		return $id > 0 ? $id : null;
 	}
 
 	/**

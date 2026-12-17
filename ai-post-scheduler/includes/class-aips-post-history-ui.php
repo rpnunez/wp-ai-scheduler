@@ -428,7 +428,7 @@ class AIPS_Post_History_UI {
 			return;
 		}
 
-		global $pagenow, $wpdb;
+		global $pagenow;
 		if ($pagenow !== 'edit.php') {
 			return;
 		}
@@ -437,16 +437,12 @@ class AIPS_Post_History_UI {
 		$filter = isset($_GET['aips_status_filter']) ? sanitize_text_field(wp_unslash($_GET['aips_status_filter'])) : '';
 
 		if (!empty($filter)) {
-			$rel_table  = $wpdb->prefix . 'aips_relationships';
-			$emb_table  = $wpdb->prefix . 'aips_embeddings';
-			$hist_table = $wpdb->prefix . 'aips_history';
-
 			if ($filter === 'high_risk') {
-				$ids = $wpdb->get_col("SELECT DISTINCT source_id FROM {$rel_table} WHERE source_type = 'post' AND relation_type = 'similar' AND similarity >= 0.80 UNION SELECT DISTINCT target_id FROM {$rel_table} WHERE target_type = 'post' AND relation_type = 'similar' AND similarity >= 0.80");
-				$query->set('post__in', !empty($ids) ? array_map('intval', $ids) : array(0));
+				$ids = $this->insights_repo->get_post_ids_by_similarity_range(0.80);
+				$query->set('post__in', !empty($ids) ? $ids : array(0));
 			} elseif ($filter === 'med_risk') {
-				$ids = $wpdb->get_col("SELECT DISTINCT source_id FROM {$rel_table} WHERE source_type = 'post' AND relation_type = 'similar' AND similarity >= 0.65 AND similarity < 0.80 UNION SELECT DISTINCT target_id FROM {$rel_table} WHERE target_type = 'post' AND relation_type = 'similar' AND similarity >= 0.65 AND similarity < 0.80");
-				$query->set('post__in', !empty($ids) ? array_map('intval', $ids) : array(0));
+				$ids = $this->insights_repo->get_post_ids_by_similarity_range(0.65, 0.80);
+				$query->set('post__in', !empty($ids) ? $ids : array(0));
 			} elseif ($filter === 'pillar') {
 				$saved_clusters = (array) $this->config->get_option('aips_post_clusters', array());
 				$pillar_ids = array();
@@ -457,27 +453,19 @@ class AIPS_Post_History_UI {
 				}
 				$query->set('post__in', !empty($pillar_ids) ? $pillar_ids : array(0));
 			} elseif ($filter === 'ai_generated') {
-				$ids = $wpdb->get_col("SELECT DISTINCT post_id FROM {$hist_table} WHERE post_id IS NOT NULL AND post_id > 0");
-				$query->set('post__in', !empty($ids) ? array_map('intval', $ids) : array(0));
+				$ids = $this->history_repository->get_distinct_generated_post_ids();
+				$query->set('post__in', !empty($ids) ? $ids : array(0));
 			} elseif ($filter === 'unindexed') {
-				$indexed_ids = $wpdb->get_col("SELECT DISTINCT object_id FROM {$emb_table} WHERE object_type = 'post' AND object_id > 0");
-				$query->set('post__not_in', !empty($indexed_ids) ? array_map('intval', $indexed_ids) : array(0));
+				$indexed_ids = $this->insights_repo->get_indexed_post_ids();
+				$query->set('post__not_in', !empty($indexed_ids) ? $indexed_ids : array(0));
 			}
 		}
 
 		// Sorting
 		if ($query->get('orderby') === 'aips_similarity') {
 			$order = strtoupper($query->get('order')) === 'ASC' ? 'ASC' : 'DESC';
-			add_filter('posts_clauses', function ($clauses) use ($order, $wpdb) {
-				$rel_table = $wpdb->prefix . 'aips_relationships';
-				$clauses['join'] .= " LEFT JOIN (
-					SELECT source_id AS rel_post_id, MAX(similarity) AS max_sim 
-					FROM {$rel_table} 
-					WHERE source_type = 'post' AND relation_type = 'similar' 
-					GROUP BY source_id
-				) AS aips_sim ON aips_sim.rel_post_id = {$wpdb->posts}.ID";
-				$clauses['orderby'] = "COALESCE(aips_sim.max_sim, 0) {$order}, {$wpdb->posts}.post_date DESC";
-				return $clauses;
+			add_filter('posts_clauses', function ($clauses) use ($order) {
+				return $this->insights_repo->apply_similarity_order_clauses($clauses, $order);
 			});
 		}
 	}
