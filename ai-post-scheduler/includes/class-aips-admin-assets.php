@@ -236,6 +236,7 @@ class AIPS_Admin_Assets {
         if ($this->is_automations_tab($page, 'monetization')) {
 			wp_enqueue_media();
 			$this->enqueue_ad_config_assets();
+			$this->enqueue_monetization_analytics_assets();
 		}
 
         if (self::PAGE_INTERNAL_LINKS === $page || $this->hook_contains($hook, self::PAGE_INTERNAL_LINKS) || $this->is_automations_tab($page, 'internal-links')) {
@@ -2325,6 +2326,81 @@ class AIPS_Admin_Assets {
 			'chartErrorRateLabel'  => __('Error Rate (%)', 'ai-post-scheduler'),
 			'chartUnavailable'     => __('Chart library failed to load.', 'ai-post-scheduler'),
 		));
+	}
+
+	/**
+	 * Enqueue the Monetization > Analytics view and the reusable statistics
+	 * modals (both in AIPS.MonetizationAnalytics) for the Monetization tab.
+	 *
+	 * @return void
+	 */
+	private function enqueue_monetization_analytics_assets() {
+		wp_enqueue_style(
+			'aips-monetization-analytics',
+			AIPS_PLUGIN_URL . 'assets/css/admin-monetization-analytics.css',
+			array( 'aips-admin-style' ),
+			AIPS_VERSION
+		);
+
+		wp_enqueue_script(
+			'aips-chartjs',
+			apply_filters(
+				'aips_chartjs_src',
+				AIPS_PLUGIN_URL . 'assets/js/vendor/chart.umd.min.js'
+			),
+			array(),
+			'4.4.2',
+			true
+		);
+
+		wp_enqueue_script(
+			'aips-monetization-analytics',
+			AIPS_PLUGIN_URL . 'assets/js/admin-monetization-analytics.js',
+			array( 'jquery', 'aips-utilities-script', 'aips-templates-script', 'aips-admin-script', 'aips-chartjs' ),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script( 'aips-monetization-analytics', 'aipsMonetizationAnalyticsL10n', array(
+			'ajaxUrl'              => admin_url( 'admin-ajax.php' ),
+			'nonce'                => wp_create_nonce( 'aips_ajax_nonce' ),
+			'loadFailed'           => __( 'Could not load analytics. Please try again.', 'ai-post-scheduler' ),
+			'statsLoadFailed'      => __( 'Could not load statistics. Please try again.', 'ai-post-scheduler' ),
+			'exportFailed'         => __( 'The CSV export failed. Please try again.', 'ai-post-scheduler' ),
+			'exportStarted'        => __( 'CSV download started.', 'ai-post-scheduler' ),
+			'invalidRange'         => __( 'Choose a start and end date, with the start on or before the end.', 'ai-post-scheduler' ),
+			'unavailable'          => __( 'Unavailable', 'ai-post-scheduler' ),
+			'unavailableCtr'       => __( 'No ad impressions recorded in this range.', 'ai-post-scheduler' ),
+			'unavailableRevenue'   => __( 'No conversions with revenue were recorded in this range.', 'ai-post-scheduler' ),
+			'unavailableEpc'       => __( 'Needs affiliate clicks and recorded offer conversions.', 'ai-post-scheduler' ),
+			'unavailableRpm'       => __( 'Needs ad impressions and recorded ad-set conversions.', 'ai-post-scheduler' ),
+			/* translators: 1: ad clicks, 2: affiliate clicks */
+			'clicksBreakdown'      => __( '%1$s ad · %2$s affiliate', 'ai-post-scheduler' ),
+			/* translators: 1: range start date, 2: range end date */
+			'rangeLabel'           => __( '%1$s to %2$s (UTC)', 'ai-post-scheduler' ),
+			'chartImpressions'     => __( 'Ad impressions', 'ai-post-scheduler' ),
+			'chartAdClicks'        => __( 'Ad clicks', 'ai-post-scheduler' ),
+			'chartOfferClicks'     => __( 'Affiliate clicks', 'ai-post-scheduler' ),
+			'chartClicks'          => __( 'Clicks', 'ai-post-scheduler' ),
+			'chartConversions'     => __( 'Conversions', 'ai-post-scheduler' ),
+			'chartUnavailable'     => __( 'Chart library failed to load.', 'ai-post-scheduler' ),
+			/* translators: %s: ad set name */
+			'adSetStatsTitle'      => __( 'Ad set statistics: %s', 'ai-post-scheduler' ),
+			/* translators: %s: affiliate offer name */
+			'offerStatsTitle'      => __( 'Offer statistics: %s', 'ai-post-scheduler' ),
+			'noAdSets'             => __( 'No ad set impressions or clicks were recorded in this range.', 'ai-post-scheduler' ),
+			'noOffers'             => __( 'No affiliate offer clicks or conversions were recorded in this range.', 'ai-post-scheduler' ),
+			'noAdSetEvents'        => __( 'No impressions or clicks were recorded for this ad set in this range.', 'ai-post-scheduler' ),
+			'noOfferEvents'        => __( 'No clicks or conversions were recorded for this offer in this range.', 'ai-post-scheduler' ),
+			'labelImpressions'     => __( 'Impressions', 'ai-post-scheduler' ),
+			'labelClicks'          => __( 'Clicks', 'ai-post-scheduler' ),
+			'labelCtr'             => __( 'CTR', 'ai-post-scheduler' ),
+			'labelConversions'     => __( 'Conversions', 'ai-post-scheduler' ),
+			'labelRevenue'         => __( 'Revenue', 'ai-post-scheduler' ),
+			'labelEpc'             => __( 'EPC', 'ai-post-scheduler' ),
+			/* translators: %d: numeric ID */
+			'unnamed'              => __( '(unnamed #%d)', 'ai-post-scheduler' ),
+		) );
 	}
 
     /**
