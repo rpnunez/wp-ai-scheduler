@@ -105,6 +105,17 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_bulk_bar_sticks_on_small_screens_and_status_panels_get_icons() {
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+		$js  = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
+
+		$this->assertStringContainsString('.is-sticky:is(.aips-panel-toolbar', $css);
+		$this->assertStringContainsString('position: fixed;', $css);
+		$this->assertStringContainsString('AIPS.BulkBar', $js);
+		$this->assertStringContainsString('.aips-status-card .aips-panel-header h2::before', $css);
+		$this->assertStringContainsString('.aips-ai-errors-table :is(th, td):first-child', $css);
+	}
+
 	public function test_ai_errors_table_uses_scroll_container_and_wrapping_log_text() {
 		$template = file_get_contents(AIPS_PLUGIN_DIR . 'templates/admin/tab-ai-errors.php');
 

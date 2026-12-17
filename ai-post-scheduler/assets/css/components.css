@@ -554,6 +554,21 @@
 		flex: 1 1 140px;
 		max-width: none;
 	}
+
+	/* While rows are selected the bulk toolbar sticks to the bottom of the screen
+	   (assets/js/filters.js adds .is-sticky and a same-height spacer). */
+	.wp-admin .is-sticky:is(.aips-panel-toolbar, .aips-pending-toolbar, .aips-bulk-bar) {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: var(--aips-z-fixed);
+		box-sizing: border-box;
+		padding-bottom: calc(var(--aips-space-3) + env(safe-area-inset-bottom, 0px));
+		background: var(--aips-white);
+		border-top: 1px solid var(--aips-gray-200);
+		box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
+	}
 }
 
 /* ==========================================================================
@@ -637,5 +652,53 @@
 	.aips-filters__toggle .aips-filters__chevron,
 	.wp-admin :is(.aips-card--interactive, a.aips-stat-card, .aips-launchpad-card, .aips-il-card, .aips-post-card) {
 		transition: none;
+	}
+}
+
+/* ==========================================================================
+   8. Status panels and AI Errors table refinements
+   ========================================================================== */
+
+/* Status / health panels get the same neutral icon badge as stat cards. */
+.wp-admin .aips-status-card .aips-panel-header h2 {
+	display: flex;
+	align-items: center;
+	gap: var(--aips-space-2);
+}
+
+.wp-admin .aips-status-card .aips-panel-header h2::before {
+	content: "\f111"; /* dashicons-admin-generic */
+	font-family: dashicons;
+	font-size: 16px;
+	font-weight: 400;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--aips-radius-full);
+	background: var(--aips-gray-50);
+	color: var(--aips-gray-600);
+}
+
+/* Sticky first column while scrolling the AI Errors table sideways. */
+@media (max-width: 782px) {
+	.wp-admin .aips-ai-errors-table :is(th, td):first-child {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: var(--aips-white);
+		box-shadow: 1px 0 0 var(--aips-gray-100);
+	}
+
+	.wp-admin .aips-ai-errors-table thead th:first-child {
+		background: var(--aips-gray-50);
+		z-index: 2;
+	}
+
+	.wp-admin .aips-ai-errors-table tbody tr:hover td:first-child {
+		background: var(--aips-gray-50);
 	}
 }

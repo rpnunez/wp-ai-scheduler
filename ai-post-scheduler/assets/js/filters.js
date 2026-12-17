@@ -10,6 +10,9 @@
  *    so desktop layouts are unchanged.
  *
  * Existing element IDs, classes and page scripts are left untouched.
+ *
+ * It also provides AIPS.BulkBar: on small screens, a bulk-actions toolbar sticks
+ * to the bottom of the screen while at least one row is selected.
  */
 (function ($) {
 	'use strict';
@@ -219,7 +222,74 @@
 		}
 	};
 
+	AIPS.BulkBar = {
+		selector: '.aips-panel-toolbar, .aips-pending-toolbar, .aips-bulk-bar',
+		query: '(max-width: 782px)',
+		timer: null,
+
+		init: function () {
+			// Pages with their own floating bulk bar (Pending Review) keep it.
+			if ($('#aips-floating-bulk-bar').length) {
+				return;
+			}
+
+			var self = this;
+			var schedule = function () {
+				window.clearTimeout(self.timer);
+				self.timer = window.setTimeout(function () {
+					self.refresh();
+				}, 50);
+			};
+
+			$(document).on('change', 'input[type="checkbox"]', schedule);
+			$(document).on('ajaxComplete', schedule);
+			$(window).on('resize', schedule);
+			this.refresh();
+		},
+
+		refresh: function () {
+			var self = this;
+			$(this.selector).each(function () {
+				self.update($(this));
+			});
+		},
+
+		isBulkToolbar: function ($toolbar) {
+			return $toolbar.hasClass('aips-bulk-bar') ||
+				$toolbar.find('select[id*="bulk"], select[name*="bulk"], button[id*="bulk"], .aips-bulk-actions').length > 0;
+		},
+
+		selectedCount: function ($toolbar) {
+			var $scope = $toolbar.closest('.aips-tab-pane, .aips-page-container, .wrap');
+			if (!$scope.length) {
+				$scope = $(document);
+			}
+			return $scope.find('input[type="checkbox"]:checked')
+				.not($toolbar.find('input'))
+				.not($scope.find('.aips-filters input, .aips-filter-bar input'))
+				.length;
+		},
+
+		update: function ($toolbar) {
+			if (!this.isBulkToolbar($toolbar)) {
+				return;
+			}
+
+			var sticky = window.matchMedia(this.query).matches && this.selectedCount($toolbar) > 0;
+			var isSticky = $toolbar.hasClass('is-sticky');
+
+			if (sticky && !isSticky) {
+				// Keep the page from jumping when the toolbar leaves the flow.
+				$toolbar.before($('<div class="aips-bulk-bar-spacer" aria-hidden="true"></div>').height($toolbar.outerHeight()));
+				$toolbar.addClass('is-sticky');
+			} else if (!sticky && isSticky) {
+				$toolbar.removeClass('is-sticky').prev('.aips-bulk-bar-spacer').remove();
+			}
+		}
+	};
+
 	$(document).ready(function () {
 		AIPS.Filters.init();
+		AIPS.BulkBar.init();
 	});
 })(jQuery);

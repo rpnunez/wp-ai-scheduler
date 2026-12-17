@@ -5,6 +5,8 @@
 - **Consistent hover:** only interactive cards (`.aips-card--interactive`, links, launchpad, selectable cards) react to hover, with a border tint and shadow. Removed background, shadow and lift effects from static cards.
 - **Consistent icons:** both legacy stat-card markups now render the same icon badge. The flat stat cards on Campaigns, Campaign Detail and Research gained icons.
 - **Collapsible filters on small screens:** new `assets/js/filters.js` enhances every `.aips-filter-bar` with a "Filters" toggle and active-filter count. Secondary controls collapse at 782px and below, actions get 44px touch targets and spacing, and desktop layouts are unchanged. Existing filter IDs and hooks are preserved.
+- **Sticky bulk actions on phones:** `AIPS.BulkBar` (in `filters.js`) fixes a bulk-actions toolbar to the bottom of the screen at 782px and below while at least one row is selected. Pages with their own floating bar (Pending Review) are left alone.
+- **Status panels:** status/health panel headers get the same neutral icon badge as stat cards.
 - **AI Errors page:** the table now scrolls horizontally on narrow screens (`.aips-table-scroll`), uses `.aips-table` instead of `wp-list-table fixed`, and long error text wraps with a 3-line clamp and a "Show more" toggle instead of being cut off. Removed `!important` from `.aips-stat-icon`.
 
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
