@@ -38,6 +38,7 @@ class AIPS_Generator {
     private $current_history;
 
     private $template_processor;
+    private $content_ai_variables = array();
     private $image_service;
     private $structure_manager;
     private $post_manager;
@@ -431,8 +432,9 @@ class AIPS_Generator {
                 $this->template_processor->extract_ai_variables($additional_instructions)
             )));
         }
+        $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
         if (empty($ai_variables)) {
-            return array();
+            return $this->content_ai_variables;
         }
 
         // Build context from content prompt and generated content only when AI
@@ -449,11 +451,29 @@ class AIPS_Generator {
             $context_str .= "Generated Article Content:\n" . $this->smart_truncate_content($content, 2000);
         }
 
-        return $this->resolve_ai_variables_for_template_string(
-            $title_prompt . "\n" . $additional_instructions,
+        return array_merge($this->content_ai_variables, $this->resolve_ai_variables_for_template_string(
+            implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $ai_variables)),
             $context_str,
             'ai_variables'
-        );
+        ));
+    }
+
+    /** Resolve custom content variables before the article request, leaving code examples literal. */
+    private function prepare_content_ai_variables($prompt, $context) {
+        $this->content_ai_variables = array();
+        $code_pattern = '/(<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>|```[\s\S]*?```|`[^`\r\n]*`)/i';
+        $parts = preg_split($code_pattern, $prompt, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $plain = implode("\n", array_filter($parts, static function ($index) { return $index % 2 === 0; }, ARRAY_FILTER_USE_KEY));
+        if (empty($this->template_processor->extract_ai_variables($plain))) {
+            return $prompt;
+        }
+        $this->content_ai_variables = $this->resolve_ai_variables_for_template_string($plain, 'Content Prompt: ' . $context->get_content_prompt(), 'ai_variables');
+        foreach ($parts as $index => $part) {
+            if ($index % 2 === 0) {
+                $parts[$index] = $this->template_processor->process_with_ai_variables($part, null, $this->content_ai_variables);
+            }
+        }
+        return implode('', $parts);
     }
 
     /**
@@ -1128,6 +1148,7 @@ class AIPS_Generator {
         $this->current_source_snapshots = array();
 
         $content_prompt                  = $this->post_content_prompt_builder->build($context);
+        $content_prompt                  = $this->prepare_content_ai_variables($content_prompt, $context);
         $this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
 
         $content_context = $this->prompt_builder->build_content_context($context);
@@ -1907,6 +1928,7 @@ class AIPS_Generator {
 		// Build the full content prompt from context and capture source snapshot usage.
 		$this->current_source_snapshots = array();
 		$content_prompt = $this->post_content_prompt_builder->build($context);
+		$content_prompt = $this->prepare_content_ai_variables($content_prompt, $context);
 		$this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
 
 		if ($this->current_history) {
