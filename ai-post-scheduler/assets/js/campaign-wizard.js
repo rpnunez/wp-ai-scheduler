@@ -809,15 +809,16 @@
 		 * @return {void}
 		 */
 		renderSummary: function(summary) {
+			var l10n = window.aipsCampaignWizardL10n || {};
 			var labels = {
-				campaign_name: 'Campaign',
-				content_goal: 'Goal',
-				post_type: 'Post type',
-				template: 'Template',
-				frequency: 'Cadence',
-				start_time: 'First run',
-				review_policy: 'Review policy',
-				post_status: 'Post status',
+				campaign_name: l10n.summaryCampaign || 'Campaign',
+				content_goal: l10n.summaryGoal || 'Goal',
+				post_type: l10n.summaryPostType || 'Post type',
+				template: l10n.summaryTemplate || 'Template',
+				frequency: l10n.summaryCadence || 'Cadence',
+				start_time: l10n.summaryFirstRun || 'First run',
+				review_policy: l10n.summaryReviewPolicy || 'Review policy',
+				post_status: l10n.summaryPostStatus || 'Post status',
 			};
 			var $list = $('#aips-campaign-summary dl').empty();
 
@@ -957,10 +958,10 @@
 			var message = aipsCampaignWizardL10n.confirmFinalize || 'Create this campaign and schedule it now?';
 			var cancelLabel = aipsAdminL10n.confirmCancelButton || 'Cancel';
 
-			AIPS.Utilities.confirm(message, 'Confirm', [
+			AIPS.Utilities.confirm(message, aipsCampaignWizardL10n.confirmTitle || 'Confirm', [
 				{ label: cancelLabel, className: 'aips-btn aips-btn-secondary' },
 				{
-					label: 'Create Campaign',
+					label: aipsCampaignWizardL10n.createCampaignButton || 'Create Campaign',
 					className: 'aips-btn aips-btn-primary',
 					action: AIPS.CampaignWizard.finalizeCampaign,
 				},
