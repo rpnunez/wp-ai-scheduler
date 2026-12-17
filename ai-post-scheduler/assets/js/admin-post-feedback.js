@@ -58,7 +58,7 @@
 			$document.on('change' + this.namespace, '#aips-post-feedback-bulk-action', function () {
 				module.updateBulkDetails($(this).val());
 			});
-			$document.on('change' + this.namespace, '#aips-generated-posts-select-all', function () {
+			$document.on('change' + this.namespace, '#aips-generated-posts-select-all, #aips-generated-cb-all', function () {
 				$('.aips-generated-post-checkbox').prop('checked', this.checked);
 			});
 		},
