@@ -135,4 +135,11 @@ interface AIPS_History_Repository_Interface {
 	 * @return int|false Number of history container records deleted, or false on failure.
 	 */
 	public function delete_by_post_id($post_id);
+
+	/**
+	 * Get distinct non-zero post IDs recorded in history.
+	 *
+	 * @return int[]
+	 */
+	public function get_distinct_generated_post_ids();
 }
