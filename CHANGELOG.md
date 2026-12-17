@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added - Monetization blocks administration (issue #2499)
+- **Blocks view in Automations > Monetization:** lists monetization blocks with type, placement, category/keyword matching and status, with loading, empty and error states, enable/disable, and delete behind a confirmation.
+- **Create/edit modal:** name, type, placement, active flag, categories and keywords, plus type-specific settings: comparison rows (add, remove, reorder), lead capture heading/text/button, WooCommerce cross-sell product and fallback, and paywall teaser heading/button.
+- **WooCommerce product search:** new read-only `aips_monetization_wc_products` action (uses `wc_get_products()`); without WooCommerce it answers `available: false` and the modal shows a notice and the fallback fields only.
+- **Rendered preview:** new read-only `aips_monetization_block_preview` action renders the unsaved block through `AIPS_Monetization_Block_Service::render_block()` and never saves; the modal shows it in a sandboxed iframe.
+- **Validation:** `aips_monetization_block_save` now rejects unknown block types and placements instead of silently saving a different block.
+- A failed nonce check on the monetization block actions now answers with HTTP 403 and code `invalid_nonce`, like a missing capability does. It used to answer HTTP 200 with the number 403 as its code.
+- New `templates/admin/partials/monetization-blocks.php`, `assets/js/admin-monetization-blocks.js` and `assets/css/admin-monetization-blocks.css`, loaded only on the Monetization tab.
+
 ### Added - Monetization lifecycle wiring (issue #2480)
 - **Product JSON-LD on the frontend:** `AIPS_Schema_Jsonld_Service` now prints its `<script type="application/ld+json">` in `wp_head` on singular views of published, non-password-protected posts that have product custom fields. The new `aips_output_product_jsonld` filter (default `true`) turns it off per post. It defaults to `false` on `product` posts when WooCommerce or Yoast WooCommerce SEO is active, and on posts with a Rank Math Product schema, because those plugins print their own. New `aips_product_jsonld_schema` filter adjusts the schema.
 - **JSON-LD fields:** `description` (excerpt, or the start of the content), `image` (featured image), `url`, `availability` (only when the `availability` field maps to a schema.org value) and `priceValidUntil` (from `offer_expires_at`). The JSON is encoded with `JSON_HEX_TAG | JSON_HEX_AMP`, so a value containing `</script>` cannot break out of the tag.
