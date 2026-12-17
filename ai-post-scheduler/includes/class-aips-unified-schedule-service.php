@@ -1003,6 +1003,7 @@ class AIPS_Unified_Schedule_Service {
 				'topic'                => isset($schedule->topic) ? $schedule->topic : '',
 				'article_structure_id' => isset($schedule->article_structure_id) ? $schedule->article_structure_id : '',
 				'rotation_pattern'     => isset($schedule->rotation_pattern) ? $schedule->rotation_pattern : '',
+				'ad_slot_profile_id'   => isset($schedule->ad_slot_profile_id) ? (int) $schedule->ad_slot_profile_id : 0,
 				'last_run'             => $schedule->last_run,
 				'next_run'             => $schedule->next_run,
 				'is_active'            => (int) $schedule->is_active,

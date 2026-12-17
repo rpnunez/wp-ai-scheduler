@@ -441,10 +441,16 @@ class AIPS_Ajax_Registry {
 		'aips_ad_sets_list'                         => 'AIPS_Ad_Config_Controller',
 		'aips_ad_set_save'                          => 'AIPS_Ad_Config_Controller',
 		'aips_ad_set_delete'                        => 'AIPS_Ad_Config_Controller',
+		// ads.txt management
+		'aips_ads_txt_get'                          => 'AIPS_Ads_Txt_Controller',
+		'aips_ads_txt_save'                         => 'AIPS_Ads_Txt_Controller',
+		'aips_ads_txt_validate'                     => 'AIPS_Ads_Txt_Controller',
 		// Unified Monetization Blocks
 		'aips_monetization_blocks_list'             => 'AIPS_Monetization_Blocks_Controller',
 		'aips_monetization_block_save'              => 'AIPS_Monetization_Blocks_Controller',
 		'aips_monetization_block_delete'            => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_preview'           => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_wc_products'             => 'AIPS_Monetization_Blocks_Controller',
 		// Revenue & Conversion Attribution
 		'aips_attribution_metrics'                  => 'AIPS_Attribution_Controller',
 		'aips_attribution_record_event'             => 'AIPS_Attribution_Controller',

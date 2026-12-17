@@ -33,6 +33,7 @@ class AIPS_Job_Registry {
 	const TYPE_SCHEDULE_BATCH_SLICE     = 'schedule_batch_slice';
 	const TYPE_AFFILIATE_LINKS_SCAN     = 'affiliate_links_scan';
 	const TYPE_AFFILIATE_URL_REPLACE    = 'affiliate_url_replace';
+	const TYPE_OFFER_EXPIRATION         = 'offer_expiration';
 
 	/**
 	 * Default job tick hook name.
@@ -155,6 +156,15 @@ class AIPS_Job_Registry {
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 20,
 				'handler'           => 'AIPS_Affiliate_Url_Replace_Process',
+			),
+			self::TYPE_OFFER_EXPIRATION         => array(
+				'label'             => __( 'Offer Expiration', 'ai-post-scheduler' ),
+				'hook'              => self::DEFAULT_TICK_HOOK,
+				'group'             => self::GROUP_DEFAULT,
+				'max_retries'       => 3,
+				'retry_backoff_sec' => 60,
+				'batch_size'        => 50,
+				'handler'           => 'AIPS_Deal_Expiration_Service',
 			),
 		);
 
