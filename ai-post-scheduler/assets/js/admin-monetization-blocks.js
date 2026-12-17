@@ -586,9 +586,6 @@
 		},
 
 		/**
-		 * Show the saved product's name under the ID field (WooCommerce only).
-		 */
-		/**
 		 * Clear stale product name text when the product ID input is edited manually.
 		 *
 		 * @return {void}
@@ -597,6 +594,11 @@
 			$('#aips-mblk-wc-product-name').text('');
 		},
 
+		/**
+		 * Show the saved product's name under the ID field (WooCommerce only).
+		 *
+		 * @return {void}
+		 */
 		lookupProductName: function() {
 			var id = parseInt($('#aips-mblk-wc-product-id').val(), 10);
 			if (!l10n.wcActive || !(id > 0)) {
