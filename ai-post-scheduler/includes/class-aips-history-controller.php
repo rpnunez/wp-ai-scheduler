@@ -380,7 +380,7 @@ class AIPS_History_Controller {
 	 */
 	private function modal_builder() {
 		if (null === $this->modal_builder) {
-			$this->modal_builder = new AIPS_History_Modal_Builder($this->repository);
+			$this->modal_builder = new AIPS_History_Modal_Builder();
 		}
 		return $this->modal_builder;
 	}

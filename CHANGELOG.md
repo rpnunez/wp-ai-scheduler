@@ -13,6 +13,10 @@
 - Templates receive `$history_renderer` (an `AIPS_History_Renderer`) instead of `$history_handler`. The Templates page reads template stats from `AIPS_History_Analytics_Repository`.
 - A History page request with `paged=0` now shows page 1.
 
+### Changed - History modal builder split into focused classes
+- `AIPS_History_Modal_Builder` (1,509 lines) now only assembles the modal payload; the payload it returns is unchanged. The work moved to `AIPS_History_Display_Logs_Builder` (log normalization, AI request/response pairing, filter counts), `AIPS_History_Trigger_Resolver`, `AIPS_History_Run_Summary_Analyzer`, `AIPS_History_Modal_Overview_Builder` (header, summary, detail cards, metrics, suggested action), `AIPS_History_Timeline_Builder`, `AIPS_History_Json_Tree_Renderer`, and the static helpers `AIPS_History_Ai_Phase` and `AIPS_History_Display_Format`.
+- Removed the modal builder's unused repository constructor argument, its public `build_history_timeline_data()`, `analyze_history_modal_summary()`, `extract_history_trigger_info()` and `format_duration_for_display()`. `AIPS_History_Controller` builds the modal builder with no arguments, and tests use the new classes directly.
+
 ### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
 - **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.
 - **Statistics modals:** `AIPS.MonetizationAnalytics.openAdSetStats(id, name)` and `openOfferStats(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.

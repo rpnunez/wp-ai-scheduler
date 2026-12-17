@@ -239,15 +239,13 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 	// -- Timeline data ------------------------------------------------------------
 
 	private function timeline_for($creation_method, $post_id, $record_kind = null) {
-		$builder = new AIPS_History_Modal_Builder(new AIPS_History_Repository());
-
 		$item_data = array('post_id' => $post_id, 'creation_method' => $creation_method, 'post_type' => 'post', 'generated_title' => '', 'error_message' => '');
 		if ($record_kind !== null) {
 			$item_data['record_kind'] = $record_kind;
 		}
 		$item = (object) $item_data;
 
-		return $builder->build_history_timeline_data(array('post_id' => $post_id), $item, array());
+		return (new AIPS_History_Timeline_Builder())->build(array('post_id' => $post_id), $item, array());
 	}
 
 	public function test_review_action_rows_do_not_show_generation_milestones() {
