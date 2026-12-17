@@ -2,7 +2,7 @@
 
 ### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
 - **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.
-- **Statistics modals:** `AIPS.MonetizationStats.openAdSet(id, name)` and `openOffer(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.
+- **Statistics modals:** `AIPS.MonetizationAnalytics.openAdSetStats(id, name)` and `openOfferStats(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.
 - **New AJAX actions:** `aips_attribution_offer_stats` (clicks, conversions, revenue, EPC, daily trend for one offer) and `aips_attribution_export_csv` (streamed CSV of the active range, one row per ad set and offer: `type, id, name, impressions, clicks, ctr, conversions, revenue, epc, range_start, range_end, generated_at_utc`; cells starting with `= + - @`, tab or CR are prefixed with `'`).
 - Every attribution endpoint accepts `days` or `start_date` + `end_date` (Y-m-d, UTC, at most 366 days) and returns the resolved `range`. Preset ranges now start at 00:00 UTC, so they line up with the daily buckets.
 

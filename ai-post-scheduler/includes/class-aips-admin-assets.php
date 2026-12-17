@@ -2124,7 +2124,7 @@ class AIPS_Admin_Assets {
 
 	/**
 	 * Enqueue the Monetization > Analytics view and the reusable statistics
-	 * modals (AIPS.MonetizationStats) for the Monetization tab.
+	 * modals (both in AIPS.MonetizationAnalytics) for the Monetization tab.
 	 *
 	 * @return void
 	 */

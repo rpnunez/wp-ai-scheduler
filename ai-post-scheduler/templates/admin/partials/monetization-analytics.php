@@ -191,7 +191,7 @@ $aips_mon_offer_columns = array(
 	</div>
 </div>
 
-<!-- Reusable statistics modal (AIPS.MonetizationStats) -->
+<!-- Reusable statistics modal (AIPS.MonetizationAnalytics.openAdSetStats / openOfferStats) -->
 <div id="aips-mon-stats-modal" class="aips-modal aips-is-hidden" role="dialog" aria-modal="true" aria-labelledby="aips-mon-stats-title">
 	<div class="aips-modal-overlay"></div>
 	<div class="aips-modal-content aips-modal-large">
