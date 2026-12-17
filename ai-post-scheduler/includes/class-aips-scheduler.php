@@ -61,9 +61,14 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     private $history_repository;
 
     /**
-     * @var AIPS_Schedule_Processor Processor for executing schedules
+     * @var AIPS_Schedule_Generation_Service Processor for executing schedules
      */
     private $processor;
+
+    /**
+     * @var AIPS_Schedule_Batch_Resume_Service|null Lazily built resume service
+     */
+    private $batch_resume_service;
     
     public function __construct() {
         global $wpdb;
@@ -76,12 +81,7 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
         $this->history_service = new AIPS_History_Service($this->history_repository);
         $this->template_type_selector = new AIPS_Template_Type_Selector();
         
-        // Instantiate the processor with dependencies
-        // We pass the generator if it's already set (which it isn't in __construct usually)
-        // or let the processor instantiate its own.
-        // For consistency with current dependency injection pattern, we instantiate the processor
-        // and rely on setters or internal defaults.
-        $this->processor = new AIPS_Schedule_Processor(
+        $this->processor = new AIPS_Schedule_Generation_Service(
             $this->repository,
             $this->template_repository,
             null, // Generator will be lazy loaded or set via set_generator
@@ -130,7 +130,7 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     /**
      * Set a custom processor instance (dependency injection).
      *
-     * @param AIPS_Schedule_Processor $processor
+     * @param AIPS_Schedule_Generation_Service $processor
      */
     public function set_processor($processor) {
         $this->processor = $processor;
@@ -226,6 +226,11 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             'day_preferences' => isset($data['day_preferences']) ? sanitize_text_field($data['day_preferences']) : null,
             'season_end_date' => isset($data['season_end_date']) ? absint($data['season_end_date']) : null,
         );
+
+        // Only touch the per-schedule Ad-Slot Profile override when the caller supplies it.
+        if (array_key_exists('ad_slot_profile_id', $data)) {
+            $schedule_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+        }
 
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
@@ -455,6 +460,18 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     }
 
     /**
+     * Run one due schedule queued as a single cron event.
+     *
+     * Called by WordPress cron on the aips_process_single_due_schedule hook.
+     *
+     * @param int $schedule_id Schedule ID.
+     * @return void
+     */
+    public function process_queued_due_schedule($schedule_id) {
+        $this->processor->process_queued_due_schedule((int) $schedule_id);
+    }
+
+    /**
      * Process scheduled posts that are due.
      *
      * Called by WordPress cron on the aips_generate_scheduled_posts hook.
@@ -462,6 +479,32 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
      */
     public function process(): void {
         $this->processor->process_due_schedules();
+    }
+
+    /**
+     * Resume large-batch runs that were terminated before they finished.
+     *
+     * Called by the aips_resume_terminated_batches cron hook, which is queued
+     * when the "Prevent AI Generation" setting is switched back off.
+     *
+     * @return array{resumed: int, finished: int, skipped: int, failed: int}
+     */
+    public function resume_terminated_batches(): array {
+        if ($this->batch_resume_service === null) {
+            $this->batch_resume_service = new AIPS_Schedule_Batch_Resume_Service(
+                $this->repository,
+                new AIPS_Batch_Queue_Service(),
+                new AIPS_Schedule_Result_Handler(
+                    $this->repository,
+                    $this->history_service,
+                    $this->history_repository,
+                    new AIPS_Logger()
+                ),
+                new AIPS_Logger()
+            );
+        }
+
+        return $this->batch_resume_service->resume_all();
     }
 
     /**

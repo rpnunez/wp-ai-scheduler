@@ -6,7 +6,7 @@ Detailed context for AI agents working on AI Post Scheduler. [AGENTS.md](../AGEN
 
 `AI_Post_Scheduler::init()` boots only the request context needed:
 
-- `boot_common()`: text domain, DI bindings, optional telemetry, and `aips_source_group` taxonomy.
+- `boot_common()`: text domain, DI bindings, and `aips_source_group` taxonomy.
 - `boot_cron()`: lazy WP-Cron closures for schedulers, batch processors, embeddings, sources, notifications, reconciler, and cleanup.
 - `boot_ajax()`: resolves `AIPS_Ajax_Registry` and instantiates one mapped controller; legacy lazy hooks may remain for unmapped plugin actions.
 - `boot_admin()`: admin menu, assets, settings, onboarding, admin bar, notifications, reconciler, history, and internal links.
@@ -25,7 +25,7 @@ Detailed context for AI agents working on AI Post Scheduler. [AGENTS.md](../AGEN
 - Generated post feedback: `AIPS_Post_Feedback_Repository`, policy resolver, retrieval service, and bounded prompt context. Global enablement is a core kill switch; effective precedence is Template > Author > global, with nullable/partial overrides inheriting. Reactions are append-only events (`liked`, `disliked`, `cleared`) with optional categorized reasons, sanitized comments, content hash, origin IDs, and timestamps. Do not copy a reaction during regeneration; new output is unrated and links to `_aips_predecessor_post_id`.
 - Internal links: `AIPS_Internal_Links_Controller`, services/repository, and the `aips_index_posts_batch` cron.
 - Notifications: registry, senders, templates, event handler, plus `AIPS_Notifications_Repository`.
-- Campaigns, post slices, AI assistance, operations insights, telemetry, taxonomy, onboarding, and diagnostics each have dedicated controllers, repositories, and services.
+- Campaigns, post slices, AI assistance, operations insights, taxonomy, onboarding, and diagnostics each have dedicated controllers, repositories, and services.
 
 ## Admin/UI reference
 
@@ -63,7 +63,7 @@ Recurring hooks:
 - `aips_cleanup_export_files`
 - `aips_fetch_sources`
 - `aips_cleanup_bulk_batch_jobs`
-- `aips_cache_monitor_maintenance`
+- `aips_database_prune_cleanup`
 
 Single-event hooks:
 

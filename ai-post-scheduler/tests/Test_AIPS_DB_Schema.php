@@ -110,6 +110,7 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 			'topic',
 			'next_run',
 			'last_run',
+			'last_success_run',
 			'is_active',
 			'created_at',
 		);
@@ -447,5 +448,210 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 		// Clean up
 		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table_name} WHERE id = %d", $schedule_id ) );
 		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}aips_templates WHERE id = %d", $template_id ) );
+	}
+
+	/**
+	 * aips_jobs exists with the columns and indexes the unified job repository relies on.
+	 */
+	public function test_jobs_table_columns_and_indexes() {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'aips_jobs';
+
+		$this->assertContains( 'aips_jobs', AIPS_DB_Manager::get_table_names() );
+		// Legacy tables are intentionally retained in 3.8.0 until a follow-up drop migration.
+		$this->assertContains( 'aips_background_processes', AIPS_DB_Manager::get_table_names() );
+		$this->assertContains( 'aips_bulk_batch_jobs', AIPS_DB_Manager::get_table_names() );
+
+		$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table_name}" );
+		foreach ( array( 'job_id', 'job_type', 'group_name', 'status', 'total', 'processed', 'failed', 'cursor_id', 'payload_json', 'result_json', 'error_message', 'attempts', 'max_retries', 'next_run_at', 'last_tick_at', 'started_at', 'finished_at', 'created_at', 'updated_at' ) as $column ) {
+			$this->assertContains( $column, $columns, "Column {$column} should exist" );
+		}
+
+		$index_names = array_unique( wp_list_pluck( $wpdb->get_results( "SHOW INDEX FROM {$table_name}" ), 'Key_name' ) );
+		foreach ( array( 'PRIMARY', 'type_status', 'group_status', 'status_next_run', 'updated_at' ) as $index ) {
+			$this->assertContains( $index, $index_names, "Index {$index} should exist" );
+		}
+	}
+
+	/**
+	 * Test that aips_link_index exists with the columns and indexes the Link Index repository relies on.
+	 */
+	public function test_link_index_table_columns_and_indexes() {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'aips_link_index';
+
+		$this->assertContains( 'aips_link_index', AIPS_DB_Manager::get_table_names() );
+
+		$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table_name}" );
+		foreach ( array( 'source_post_id', 'target_post_id', 'target_url', 'url_hash', 'anchor_text', 'link_type', 'rel', 'is_nofollow', 'inserted_by_aips', 'position', 'created_at' ) as $column ) {
+			$this->assertContains( $column, $columns, "Column {$column} should exist" );
+		}
+
+		$index_names = array_unique( wp_list_pluck( $wpdb->get_results( "SHOW INDEX FROM {$table_name}" ), 'Key_name' ) );
+		foreach ( array( 'source_post_id', 'target_link', 'url_hash', 'link_type' ) as $index ) {
+			$this->assertContains( $index, $index_names, "Index {$index} should exist" );
+		}
+	}
+
+	/**
+	 * Test that aips_authors table contains post_generation_lock column and index.
+	 */
+	public function test_authors_table_has_post_generation_lock() {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'aips_authors';
+
+		$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table_name}" );
+		$this->assertContains( 'post_generation_lock', $columns, 'Column post_generation_lock should exist on aips_authors' );
+
+		$index_names = array_unique( wp_list_pluck( $wpdb->get_results( "SHOW INDEX FROM {$table_name}" ), 'Key_name' ) );
+		$this->assertContains( 'post_generation_lock', $index_names, 'Index post_generation_lock should exist on aips_authors' );
+	}
+
+	/**
+	 * Test that aips_author_topics table contains claimed_at column and index.
+	 */
+	public function test_author_topics_table_has_claimed_at() {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'aips_author_topics';
+
+		$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table_name}" );
+		$this->assertContains( 'claimed_at', $columns, 'Column claimed_at should exist on aips_author_topics' );
+
+		$index_names = array_unique( wp_list_pluck( $wpdb->get_results( "SHOW INDEX FROM {$table_name}" ), 'Key_name' ) );
+		$this->assertContains( 'claimed_at', $index_names, 'Index claimed_at should exist on aips_author_topics' );
+	}
+
+	/**
+	 * Test that aips_author_topics table contains attempt tracking columns and composite index.
+	 */
+	public function test_author_topics_table_has_attempt_tracking_columns_and_index() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$table_name = $wpdb->prefix . 'aips_author_topics';
+
+		$columns      = $wpdb->get_results( "SHOW COLUMNS FROM `{$table_name}`" );
+		$column_names = array_map( function( $col ) {
+			return $col->Field;
+		}, $columns );
+
+		$this->assertContains( 'attempts', $column_names, 'Column attempts should exist on aips_author_topics' );
+		$this->assertContains( 'last_error', $column_names, 'Column last_error should exist on aips_author_topics' );
+
+		$attempts_col   = null;
+		$last_error_col = null;
+		foreach ( $columns as $col ) {
+			if ( 'attempts' === $col->Field ) {
+				$attempts_col = $col;
+			} elseif ( 'last_error' === $col->Field ) {
+				$last_error_col = $col;
+			}
+		}
+
+		$this->assertNotNull( $attempts_col );
+		$this->assertSame( 'NO', $attempts_col->Null, 'attempts column should be NOT NULL' );
+		$this->assertSame( '0', (string) $attempts_col->Default, 'attempts column should default to 0' );
+
+		$this->assertNotNull( $last_error_col );
+		$this->assertSame( 'YES', $last_error_col->Null, 'last_error column should be nullable' );
+		$this->assertStringContainsString( 'text', strtolower( $last_error_col->Type ), 'last_error column should be TEXT type' );
+
+		$indexes       = $wpdb->get_results( "SHOW INDEX FROM `{$table_name}`" );
+		$index_columns = array();
+		foreach ( $indexes as $index ) {
+			if ( 'status_attempts_id' === $index->Key_name ) {
+				$index_columns[ (int) $index->Seq_in_index ] = $index->Column_name;
+			}
+		}
+
+		$this->assertNotEmpty( $index_columns, 'Composite index status_attempts_id should exist on aips_author_topics' );
+		$this->assertSame(
+			array(
+				1 => 'status',
+				2 => 'attempts',
+				3 => 'id',
+			),
+			$index_columns,
+			'status_attempts_id index should cover (status, attempts, id) in order'
+		);
+	}
+
+	/**
+	 * migrate_to_3_8_0() must still migrate wp_aips_background_processes when
+	 * wp_aips_bulk_batch_jobs is absent, assign canonical group names, and remain
+	 * idempotent across retries ([H-01]).
+	 */
+	public function test_migrate_to_3_8_0_migrates_background_processes_without_bulk_table_and_is_idempotent() {
+		global $wpdb;
+
+		$bulk_table = $wpdb->prefix . 'aips_bulk_batch_jobs';
+		$bg_table   = $wpdb->prefix . 'aips_background_processes';
+		$jobs_table = $wpdb->prefix . 'aips_jobs';
+
+		$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+		$wpdb->query( "DELETE FROM `{$bg_table}`" );
+		$wpdb->query( "DROP TABLE IF EXISTS `{$bulk_table}`" );
+
+		try {
+			$wpdb->insert(
+				$bg_table,
+				array(
+					'process_key'  => 'author_topic_embeddings',
+					'status'       => 'running',
+					'total'        => 12,
+					'processed'    => 4,
+					'failed'       => 1,
+					'cursor_id'    => 40,
+					'options_json' => wp_json_encode( array( 'author_id' => 7 ) ),
+					'started_at'   => time() - 60,
+					'updated_at'   => time() - 10,
+				)
+			);
+
+			$migrations = new AIPS_DB_Migrations();
+			$method     = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_8_0' );
+			$method->setAccessible( true );
+
+			$this->assertTrue( $method->invoke( $migrations ), 'migrate_to_3_8_0 should succeed when bulk table is absent' );
+
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( "SELECT * FROM `{$jobs_table}` WHERE job_type = %s", 'author_topic_embeddings' )
+			);
+			$this->assertCount( 1, $rows, 'Background process row should be migrated even without wp_aips_bulk_batch_jobs' );
+			$this->assertSame( AIPS_Job_Registry::GROUP_EMBEDDINGS, $rows[0]->group_name );
+			$this->assertSame( 'pending', $rows[0]->status );
+			$this->assertSame( 12, (int) $rows[0]->total );
+			$this->assertSame( 4, (int) $rows[0]->processed );
+			$this->assertSame( 40, (int) $rows[0]->cursor_id );
+
+			// Second invocation (simulating retry) must not insert duplicate open jobs.
+			$this->assertTrue( $method->invoke( $migrations ) );
+			$rows_after_retry = $wpdb->get_results(
+				$wpdb->prepare( "SELECT * FROM `{$jobs_table}` WHERE job_type = %s", 'author_topic_embeddings' )
+			);
+			$this->assertCount( 1, $rows_after_retry, 'Re-running migrate_to_3_8_0 must not duplicate open background jobs' );
+		} finally {
+			$wpdb->query( "DELETE FROM `{$jobs_table}`" );
+			$wpdb->query( "DELETE FROM `{$bg_table}`" );
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+			AIPS_DB_Manager::install_tables();
+		}
+	}
+
+	public function test_missed_runs_table_and_datetime_column_map() {
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'aips_schedule_missed_runs';
+
+		$this->assertContains( 'aips_schedule_missed_runs', AIPS_DB_Manager::get_table_names() );
+		$columns = $wpdb->get_col( "SHOW COLUMNS FROM `{$table_name}`" );
+		foreach ( array( 'id', 'schedule_id', 'slot_time', 'reason', 'remaining_quantity', 'status', 'attempts', 'next_attempt_at', 'claimed_at', 'post_ids', 'created_at' ) as $col ) {
+			$this->assertContains( $col, $columns );
+		}
+
+		$map = AIPS_DB_Manager::get_datetime_column_map();
+		$this->assertArrayHasKey( 'aips_schedule_missed_runs', $map );
+		$mapped_cols = array_column( $map['aips_schedule_missed_runs'], 0 );
+		$this->assertSame( array( 'slot_time', 'next_attempt_at', 'claimed_at', 'created_at' ), $mapped_cols );
+		$this->assertNotContains( 'updated_at', $mapped_cols );
 	}
 }

@@ -56,10 +56,12 @@ class AIPS_Templates {
             'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
             'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
+            'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
             'image_prompt' => isset($data['image_prompt']) ? wp_kses_post($data['image_prompt']) : '',
             'generate_featured_image' => isset($data['generate_featured_image']) ? (int) $data['generate_featured_image'] : 0,
+            'generate_slug' => isset($data['generate_slug']) ? (int) $data['generate_slug'] : 0,
             'featured_image_source' => $featured_image_source,
             'featured_image_unsplash_keywords' => isset($data['featured_image_unsplash_keywords']) ? sanitize_textarea_field($data['featured_image_unsplash_keywords']) : '',
             'featured_image_media_ids' => $media_ids,
@@ -67,15 +69,22 @@ class AIPS_Templates {
             'post_category' => isset($data['post_category']) ? $data['post_category'] : array(),
             'post_tags' => isset($data['post_tags']) ? sanitize_text_field($data['post_tags']) : '',
             'post_author' => isset($data['post_author']) ? absint($data['post_author']) : get_current_user_id(),
-            'include_sources' => isset($data['include_sources']) ? (int) $data['include_sources'] : 0,
+            'include_sources' => isset($data['include_sources']) ? (filter_var($data['include_sources'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
-            'is_active' => isset($data['is_active']) ? 1 : 0,
+            'affiliate_links_enabled' => isset($data['affiliate_links_enabled']) ? (filter_var($data['affiliate_links_enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
+            'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
+            'is_active' => isset($data['is_active']) ? (filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
         );
 		if (array_key_exists('feedback_enabled', $data)) {
 			$template_data['feedback_enabled'] = $data['feedback_enabled'];
 			$template_data['feedback_config'] = isset($data['feedback_config']) ? $data['feedback_config'] : null;
 		}
         
+        // Forwarded only when supplied, so an update without it keeps the saved profile.
+        if (isset($data['ad_slot_profile_id'])) {
+            $template_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+        }
+
         if (array_key_exists('campaign_id', $data)) {
             $template_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
         }
@@ -232,9 +241,15 @@ class AIPS_Templates {
     }
 
     private function calculate_next_run($frequency, $base_time) {
-        $next_run = $this->interval_calculator->calculate_next_run(
+        // The occurrence strictly after $base_time. calculate_next_run() is
+        // not usable here: it takes a timestamp (a datetime string is read as
+        // "now") and returns a future base unchanged, so the stats loops never
+        // advanced and every schedule counted up to their iteration cap.
+        $base_time = (int) $base_time;
+        $next_run  = $this->interval_calculator->calculate_next_occurrence_after(
             $frequency,
-            AIPS_DateTime::fromTimestamp((int) $base_time)->toMysql()
+            $base_time,
+            $base_time + 1
         );
 
         return $this->normalize_schedule_timestamp($next_run);
@@ -249,7 +264,7 @@ class AIPS_Templates {
         return $date_time ? $date_time->timestamp() : 0;
     }
     
-    public function render_page($embedded = false) {
+    public function render_page() {
         $templates = $this->get_all();
         $categories = get_categories(array('hide_empty' => false));
         $users = get_users(array('role__in' => array('administrator', 'editor', 'author')));

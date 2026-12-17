@@ -57,6 +57,60 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	const MAX_POSTS_PER_RUN = 10;
 
 	/**
+	 * Error codes that mean every further request would fail too, so an author
+	 * batch should stop instead of burning its remaining topics.
+	 *
+	 * @var string[]
+	 */
+	const SYSTEMIC_ERROR_CODES = AIPS_AI_Error_Classifier::SYSTEMIC_ERROR_CODES;
+
+	/**
+	 * Resolve the underlying cause code of a generation error.
+	 *
+	 * The generator wraps a failed content request in
+	 * `aips_generation_missing_required_content` and keeps the provider's code
+	 * in the error data as `cause_code`.
+	 *
+	 * @param WP_Error $error Generation error.
+	 * @return string Cause code.
+	 */
+	public static function get_generation_error_cause($error) {
+		return AIPS_AI_Error_Classifier::get_generation_error_cause($error);
+	}
+
+	/**
+	 * Whether a generation error means the rest of the batch would fail too.
+	 *
+	 * @param WP_Error $error Generation error.
+	 * @return bool
+	 */
+	public static function is_systemic_generation_error($error) {
+		$cause = self::get_generation_error_cause($error);
+		if ('' === $cause) {
+			return false;
+		}
+
+		$base_codes = (array) apply_filters('aips_systemic_generation_error_codes', self::SYSTEMIC_ERROR_CODES);
+
+		/**
+		 * Filters the error codes that stop an author post batch early.
+		 *
+		 * @since 3.7.25
+		 *
+		 * @param string[] $codes Error codes.
+		 */
+		$codes = (array) apply_filters('aips_author_batch_stop_error_codes', $base_codes);
+
+		if (in_array($cause, $codes, true)) {
+			return true;
+		}
+
+		// Plain-text provider 429s, 5xx and timeouts arrive as generation_failed;
+		// reuse the classifier's message check so they stop the batch too.
+		return 'generation_failed' === $cause && AIPS_AI_Error_Classifier::is_systemic_generation_error($error);
+	}
+
+	/**
 	 * @var self|null Singleton instance.
 	 */
 	private static $instance = null;
@@ -94,11 +148,6 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	private $interval_calculator;
 
 	/**
-	 * @var AIPS_Topic_Expansion_Service Service for topic expansion
-	 */
-	private $expansion_service;
-
-	/**
 	 * @var AIPS_Generation_Execution_Runner Shared execution harness.
 	 */
 	private $runner;
@@ -113,7 +162,6 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		$this->generator = new AIPS_Generator();
 		$this->logger = new AIPS_Logger();
 		$this->interval_calculator = new AIPS_Interval_Calculator();
-		$this->expansion_service = new AIPS_Topic_Expansion_Service();
 		$this->history_service = new AIPS_History_Service();
 		$this->runner = new AIPS_Generation_Execution_Runner($this->history_service, $this->logger);
 		$this->job_scheduler = new AIPS_Job_Scheduler();
@@ -275,21 +323,19 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	/**
 	 * Generate a post for a specific author from their approved topics.
 	 *
-	 * SCHEDULE-ADVANCEMENT STRATEGY — advance after execution:
-	 * `post_generation_next_run` is updated *after* the generation attempt
-	 * (success or failure) rather than before it.  This is intentional and
-	 * differs from the claim-first locking used by AIPS_Schedule_Processor.
+	 * CONCURRENCY PROTECTION — Two-Tier Locking:
+	 * 1. Per-author run lock: An atomic compare-and-swap update on
+	 *    `wp_aips_authors.post_generation_lock` prevents overlapping cron
+	 *    workers or manual runs for the same author.
+	 * 2. Topic-level claim-first lock: An atomic compare-and-swap update on
+	 *    `wp_aips_author_topics.claimed_at` claims each individual topic
+	 *    before generation begins. If generation fails, the claim is released
+	 *    for retry; if generation succeeds, the post log entry permanently
+	 *    completes the topic.
 	 *
-	 * Rationale: per-author post-generation frequency is coarser (typically
-	 * daily or weekly), so the risk of two cron workers overlapping is low.
-	 * Advancing after execution ensures the schedule timestamp reflects when
-	 * work actually completed, giving a more accurate "next run" window and
-	 * avoiding the edge case where a crashed pre-execution advance could
-	 * silently delay the author's next post by a full interval.
-	 *
-	 * If concurrent-worker safety ever becomes a concern (e.g. Action
-	 * Scheduler with multiple workers), consider adding a claim-first lock
-	 * here as well.
+	 * SCHEDULE-ADVANCEMENT:
+	 * `post_generation_next_run` is updated after the generation attempt
+	 * to preserve the configured schedule intervals and avoid clock drift.
 	 *
 	 * @param object $author Author object from database.
 	 * @return int|WP_Error Post ID on success, WP_Error on failure.
@@ -318,46 +364,91 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	public function generate_posts_for_author($author, ?int $count = null, string $creation_method = 'scheduled', bool $advance_schedule = true) {
 		$this->logger->log("Generating post for author: {$author->name} (ID: {$author->id})", 'info');
 
-		$post_count = $this->resolve_post_generation_quantity($author, $creation_method, $count);
+		// Acquire per-author post-generation lock to prevent overlapping runs.
+		$lock_ttl = (int) apply_filters( 'aips_author_post_generation_lock_ttl', 900, $author );
+		if ( ! $this->authors_repository->acquire_post_generation_lock( (int) $author->id, $lock_ttl ) ) {
+			$this->logger->log(
+				"Post generation for author {$author->name} (ID: {$author->id}) is already in progress; skipping duplicate run.",
+				'info',
+				array( 'author_id' => (int) $author->id )
+			);
+			return new WP_Error(
+				'author_run_locked',
+				sprintf( __( 'Post generation for author %s is already in progress.', 'ai-post-scheduler' ), $author->name )
+			);
+		}
 
-		// Get the next approved topics for this author.
-		$topics = $this->topics_repository->get_approved_for_generation($author->id, $post_count);
-		
-		if (empty($topics)) {
-			$this->logger->log("No approved topics available for author {$author->id}", 'warning');
+		try {
+			$post_count = $this->resolve_post_generation_quantity($author, $creation_method, $count);
+
+			// Get the next approved topics for this author.
+			$topics = $this->topics_repository->get_approved_for_generation($author->id, $post_count);
 			
-			// Still update the schedule to avoid getting stuck
+			if (empty($topics)) {
+				$this->logger->log("No approved topics available for author {$author->id}", 'warning');
+				
+				// Still update the schedule to avoid getting stuck
+				if ($advance_schedule) {
+					$this->update_author_schedule($author);
+				}
+				return new WP_Error('no_topics', __('No approved topics available', 'ai-post-scheduler'));
+			}
+
+			$post_ids = array();
+			$last_error = null;
+
+			$trigger_context = array();
+			if ('scheduled' === $creation_method) {
+				$frequency       = !empty($author->post_generation_frequency) ? (string) $author->post_generation_frequency : '';
+				$trigger_context = array(
+					'detail' => $frequency !== ''
+						? sprintf(__('Author post schedule (%s)', 'ai-post-scheduler'), $frequency)
+						: __('Author post schedule', 'ai-post-scheduler'),
+				);
+			}
+
+			foreach (array_values($topics) as $topic_index => $topic) {
+				$result = $this->generate_post_from_topic($topic, $author, $creation_method, $trigger_context);
+
+				if (is_wp_error($result)) {
+					$last_error = $result;
+
+					// A rate limit or open circuit breaker fails every later post in
+					// this batch too. Stop here: the failed topic's claim is already
+					// released and the remaining topics stay approved for the next run.
+					if (self::is_systemic_generation_error($result)) {
+						$this->logger->log(
+							sprintf(
+								'Stopping author %d batch after a system-wide error (%s); %d topic(s) left for the next run.',
+								(int) $author->id,
+								self::get_generation_error_cause($result),
+								max(0, count($topics) - $topic_index - 1)
+							),
+							'warning'
+						);
+						break;
+					}
+
+					continue;
+				}
+
+				$post_ids[] = (int) $result;
+			}
+
 			if ($advance_schedule) {
 				$this->update_author_schedule($author);
 			}
-			return new WP_Error('no_topics', __('No approved topics available', 'ai-post-scheduler'));
-		}
 
-		$post_ids = array();
-		$last_error = null;
-
-		foreach ($topics as $topic) {
-			$result = $this->generate_post_from_topic($topic, $author, $creation_method);
-
-			if (is_wp_error($result)) {
-				$last_error = $result;
-				continue;
+			if (!empty($post_ids)) {
+				return $post_ids;
 			}
 
-			$post_ids[] = (int) $result;
+			return $last_error instanceof WP_Error
+				? $last_error
+				: new WP_Error('generation_failed', __('No posts were generated', 'ai-post-scheduler'));
+		} finally {
+			$this->authors_repository->release_post_generation_lock( (int) $author->id );
 		}
-
-		if ($advance_schedule) {
-			$this->update_author_schedule($author);
-		}
-
-		if (!empty($post_ids)) {
-			return $post_ids;
-		}
-
-		return $last_error instanceof WP_Error
-			? $last_error
-			: new WP_Error('generation_failed', __('No posts were generated', 'ai-post-scheduler'));
 	}
 
 	/**
@@ -404,15 +495,59 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	}
 	
 	/**
+	 * Record what triggered a topic_post_generation history container.
+	 *
+	 * @param object $history         History container.
+	 * @param object $topic           Topic object.
+	 * @param object $author          Author object.
+	 * @param string $creation_method Creation method ('manual' or 'scheduled').
+	 * @param array  $trigger_context Optional trigger details.
+	 * @return void
+	 */
+	private function record_topic_post_trigger($history, $topic, $author, $creation_method, $trigger_context = array()) {
+		$source = array(
+			'event'       => __('Author post generation', 'ai-post-scheduler'),
+			'author_id'   => (int) $author->id,
+			'author_name' => isset($author->name) ? (string) $author->name : '',
+			'topic_id'    => (int) $topic->id,
+			'topic'       => isset($topic->topic_title) ? (string) $topic->topic_title : '',
+		);
+		if (!empty($trigger_context['detail'])) {
+			$source['detail'] = (string) $trigger_context['detail'];
+		}
+
+		AIPS_Generation_Trigger::record($history, $source, $creation_method);
+	}
+
+	/**
 	 * Generate a post from a specific topic.
 	 *
 	 * @param object $topic Topic object from database.
 	 * @param object $author Author object from database.
 	 * @param string $creation_method Optional creation method ('manual' or 'scheduled'). Defaults to 'manual'.
+	 * @param array  $trigger_context Optional trigger details (e.g. 'detail') shown in History.
 	 * @return int|WP_Error Post ID on success, WP_Error on failure.
 	 */
-	public function generate_post_from_topic($topic, $author, $creation_method = 'manual') {
+	public function generate_post_from_topic($topic, $author, $creation_method = 'manual', $trigger_context = array()) {
 		$this->logger->log("Generating post from topic: {$topic->topic_title} (ID: {$topic->id})", 'info');
+
+		// Atomically claim the topic to prevent concurrent workers from generating duplicate posts.
+		$claim_timeout    = (int) apply_filters( 'aips_topic_claim_timeout_seconds', 900, $topic );
+		$allow_regenerate = ( 'regenerate' === $creation_method );
+		if ( ! $this->topics_repository->claim_topic_for_generation( (int) $topic->id, $claim_timeout, $allow_regenerate ) ) {
+			$this->logger->log(
+				"Topic {$topic->id} ('{$topic->topic_title}') was already claimed by another worker; skipping duplicate generation.",
+				'info',
+				array(
+					'topic_id'  => (int) $topic->id,
+					'author_id' => (int) $author->id,
+				)
+			);
+			return new WP_Error(
+				'topic_already_claimed',
+				sprintf( __( 'Topic %d is already claimed by another worker.', 'ai-post-scheduler' ), $topic->id )
+			);
+		}
 		
 		// Get expanded context from similar approved topics.
 		// The limit is filterable so installations with many related topics can
@@ -424,8 +559,12 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		 * @since 2.6.0
 		 * @param int $limit Default context limit. Default 5.
 		 */
+		$similarity_evaluator = AIPS_Container::get_instance()->has(AIPS_Similarity_Evaluator::class)
+			? AIPS_Container::get_instance()->make(AIPS_Similarity_Evaluator::class)
+			: new AIPS_Similarity_Evaluator();
+
 		$context_limit    = max(1, (int) apply_filters('aips_topic_expansion_context_limit', 5));
-		$expanded_context = $this->expansion_service->get_expanded_context($author->id, $topic->id, $context_limit);
+		$expanded_context = $similarity_evaluator->get_expanded_context($author->id, $topic->id, $context_limit);
 		
 		if (!empty($expanded_context)) {
 			$this->logger->log("Added expanded context to prompt for topic {$topic->id}", 'debug');
@@ -433,7 +572,10 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		
 		// Build a context object for the generator with the creation method
 		$context = new AIPS_Topic_Context($author, $topic, $expanded_context, $creation_method);
-		
+		if (!empty($trigger_context) && is_array($trigger_context)) {
+			$context->set_trigger_context($trigger_context);
+		}
+
 		// Generate the post using the context
 		// Note: The Generator internally creates its own history container
 		try {
@@ -441,13 +583,22 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			
 			if (is_wp_error($post_id)) {
 				$this->logger->log("Failed to generate post for topic {$topic->id}: " . $post_id->get_error_message(), 'error');
-				
+
+				if ($allow_regenerate || self::is_systemic_generation_error($post_id)) {
+					// Systemic errors and post regenerations do not consume topic retry attempts.
+					$this->topics_repository->release_topic_claim((int) $topic->id);
+				} else {
+					$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
+					$this->topics_repository->record_generation_failure((int) $topic->id, $post_id->get_error_message(), $max_attempts);
+				}
+
 				// The Generator now handles all logging internally via History Container
 				// We can optionally log additional high-level activity here
 				$history = $this->history_service->create('topic_post_generation', array(
 					'topic_id' => $topic->id,
 					'author_id' => $author->id,
 				));
+				$this->record_topic_post_trigger($history, $topic, $author, $creation_method, $trigger_context);
 				
 				$history->record(
 					'activity',
@@ -469,7 +620,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 						'error' => $post_id->get_error_message(),
 					)
 				);
-				
+				$history->complete_failure($post_id->get_error_message());
+
 				return $post_id;
 			}
 			
@@ -481,6 +633,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 					'author_id' => $author->id
 				))
 			);
+			// The new log row moves the topic from the Approved to the Posts Generated bucket.
+			$this->topics_repository->invalidate_topic_cache($topic->id, $author->id);
 
 			// Always record author's last run timestamp on successful generation.
 			$this->authors_repository->update_post_generation_last_run($author->id, AIPS_DateTime::now()->timestamp());
@@ -496,6 +650,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 				'topic_id' => $topic->id,
 				'author_id' => $author->id,
 			));
+			$this->record_topic_post_trigger($history, $topic, $author, $creation_method, $trigger_context);
 			
 			$history->record(
 				'activity',
@@ -521,13 +676,21 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 					'author_name' => $author->name,
 				)
 			);
-			
+			$history->complete_success(array('post_id' => $post_id));
+
 			$this->logger->log("Successfully generated post {$post_id} from topic {$topic->id}", 'info');
 			
 			return $post_id;
 			
 		} catch (Exception $e) {
 			$this->logger->log("Exception generating post for topic {$topic->id}: " . $e->getMessage(), 'error');
+
+			if ($allow_regenerate) {
+				$this->topics_repository->release_topic_claim((int) $topic->id);
+			} else {
+				$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
+				$this->topics_repository->record_generation_failure((int) $topic->id, $e->getMessage(), $max_attempts);
+			}
 
 			$payload = array(
 				'resource_label'  => sprintf(__('author topic "%s"', 'ai-post-scheduler'), $topic->topic_title),
@@ -556,7 +719,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 				'topic_id' => $topic->id,
 				'author_id' => $author->id,
 			));
-			
+			$this->record_topic_post_trigger($history, $topic, $author, $creation_method, $trigger_context);
+
 			$history->record(
 				'activity',
 				sprintf(
@@ -577,7 +741,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 					'error' => $e->getMessage(),
 				)
 			);
-			
+			$history->complete_failure($e->getMessage());
+
 			return new WP_Error('generation_failed', $e->getMessage());
 		}
 	}
@@ -607,10 +772,12 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	 * meta so that the bulk-generation progress bar can build increasingly accurate
 	 * time estimates over time.
 	 *
-	 * @param int $topic_id Topic ID.
+	 * @param int    $topic_id        Topic ID.
+	 * @param string $creation_method Creation method recorded in History. Defaults to 'manual'.
+	 * @param array  $trigger_context Optional trigger details (e.g. 'detail') shown in History.
 	 * @return int|WP_Error Post ID on success, WP_Error on failure.
 	 */
-	public function generate_now($topic_id) {
+	public function generate_now($topic_id, $creation_method = 'manual', $trigger_context = array()) {
 		$topic = $this->topics_repository->get_by_id($topic_id);
 		
 		if (!$topic) {
@@ -627,8 +794,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		// duration (including resilience/retry delays) for future estimates.
 		$start_time = microtime(true);
 		
-		// Manual generation
-		$result = $this->generate_post_from_topic($topic, $author, 'manual');
+		// Manual by default; bulk-job callers pass their own method and detail.
+		$result = $this->generate_post_from_topic($topic, $author, $creation_method, $trigger_context);
 		
 		// Store elapsed time in post meta for future progress-bar estimation.
 		if (!is_wp_error($result) && $result > 0) {
@@ -661,8 +828,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			'post_status' => 'draft',
 		));
 		
-		// Generate a new, independently rateable post and retain its lineage.
-		$new_post_id = $this->generate_now($topic_id);
+		// Generate a new, independently rateable post with 'regenerate' creation method and retain its lineage.
+		$new_post_id = $this->generate_now($topic_id, 'regenerate');
 		if (!is_wp_error($new_post_id)) {
 			AIPS_Bulk_Generator_Service::record_regeneration_lineage($new_post_id, $post_id);
 		}

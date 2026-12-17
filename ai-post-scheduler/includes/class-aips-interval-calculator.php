@@ -49,6 +49,12 @@ class AIPS_Interval_Calculator {
     public function get_intervals() {
         $intervals = array();
 
+        $intervals['fifteen_minutes'] = array(
+            'interval' => 900,
+            'display'  => __('Every 15 Minutes', 'ai-post-scheduler'),
+            'type'     => 'fixed',
+        );
+
         $intervals['hourly'] = array(
             'interval' => 3600,
             'display' => __('Hourly', 'ai-post-scheduler'),
@@ -184,6 +190,42 @@ class AIPS_Interval_Calculator {
     }
 
     /**
+     * Enumerate missed occurrence timestamps in the half-open interval [$from, $to).
+     *
+     * Handles fixed, weekly/day-specific, monthly, and DST-aware calendar intervals,
+     * capped at $cap entries to bound memory and runtime.
+     *
+     * @param string $frequency Frequency identifier.
+     * @param int    $from      Inclusive start UTC Unix timestamp.
+     * @param int    $to        Exclusive end UTC Unix timestamp.
+     * @param int    $cap       Maximum occurrences to return. Default 100.
+     * @return int[] Sorted ascending list of UTC Unix timestamps.
+     */
+    public function get_missed_occurrences( $frequency, $from, $to, $cap = 100 ) {
+        $from = (int) $from;
+        $to   = (int) $to;
+        $cap  = max( 0, (int) $cap );
+
+        if ( $cap === 0 || $from <= 0 || $from >= $to || 'once' === $frequency ) {
+            return array();
+        }
+
+        $occurrences = array();
+        $cursor      = $from;
+
+        while ( $cursor < $to && count( $occurrences ) < $cap ) {
+            $occurrences[] = $cursor;
+            $next          = (int) $this->calculate_next_timestamp( $frequency, $cursor );
+            if ( $next <= $cursor ) {
+                break;
+            }
+            $cursor = $next;
+        }
+
+        return $occurrences;
+    }
+
+    /**
      * Calculate the first scheduled occurrence on or after a given target date.
      *
      * All values are UTC Unix timestamps.
@@ -217,15 +259,18 @@ class AIPS_Interval_Calculator {
     /**
      * Calculate the next run timestamp for a given frequency.
      *
-     * Internal method that performs the actual timestamp calculations.
+     * Performs single-step timestamp calculation from a base timestamp.
      *
      * @param string $frequency The frequency identifier.
      * @param int    $base_time The base timestamp to calculate from.
      * @return int The next run timestamp.
      */
-    private function calculate_next_timestamp($frequency, $base_time) {
+    public function calculate_next_timestamp($frequency, $base_time) {
         $dt = AIPS_DateTime::fromTimestamp($base_time);
         switch ($frequency) {
+            case 'fifteen_minutes':
+                return (int) $dt->modify('+15 minutes')->timestamp();
+
             case 'hourly':
                 return (int) $dt->modify('+1 hour')->timestamp();
 
@@ -254,8 +299,16 @@ class AIPS_Interval_Calculator {
                 return (int) $dt->modify('+2 weeks')->timestamp();
                 
             case 'monthly':
-                return (int) $dt->modify('+1 month')->timestamp();
-                
+                // Clamp to the last day of the next month instead of overflowing
+                // (e.g. Jan 31 -> Feb 28/29, not Mar 3).
+                $day        = (int) $dt->format('j');
+                $time_str   = $dt->format('H:i:s');
+                $next_month = $dt->modify('first day of next month');
+                $last_day   = (int) $next_month->format('t');
+                $target_day = min($day, $last_day);
+                $target_dt  = $next_month->setDate((int) $next_month->format('Y'), (int) $next_month->format('m'), $target_day);
+                return (int) $target_dt->modify($time_str)->getTimestamp();
+
             default:
                 return $this->calculate_day_specific_interval($frequency, $base_time);
         }
@@ -283,9 +336,11 @@ class AIPS_Interval_Calculator {
             return (int) AIPS_DateTime::fromTimestamp($base_time)->modify('+1 day')->timestamp();
         }
         
-        // Calculate next occurrence of the day while preserving time
+        // Calculate next occurrence of the day while preserving time. A bare
+        // "next Monday" resets the time to midnight, so a weekday schedule
+        // would lose its time of day after its first run.
         $dt = AIPS_DateTime::fromTimestamp($base_time);
-        $next_dt = $dt->modify("next $day");
+        $next_dt = $dt->modify("next $day " . $dt->format('H:i:s'));
         
         return (int) $next_dt->timestamp();
     }

@@ -30,6 +30,7 @@ if (!defined('ABSPATH')) {
 				<div class="aips-filter-bar">
 					<form method="get" class="search-form aips-filter-form">
 						<input type="hidden" name="page" value="aips-generated-posts">
+						<input type="hidden" name="tab" value="aips-generated-posts">
 						<div class="aips-filter-left">
 							<?php if (!empty($authors)): ?>
 							<label class="screen-reader-text" for="aips-filter-author"><?php esc_html_e('Filter by Author:', 'ai-post-scheduler'); ?></label>
@@ -89,7 +90,7 @@ if (!defined('ABSPATH')) {
 								<?php esc_html_e('Filter', 'ai-post-scheduler'); ?>
 							</button>
 							<?php if (!empty($author_id) || !empty($template_id) || !empty($campaign_id) || !empty($feedback_filter) || !empty($post_type_filter)): ?>
-							<a href="<?php echo esc_url(remove_query_arg(array('author_id', 'template_id', 'campaign_id', 'feedback', 'post_type'))); ?>" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear filters', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear filters', 'ai-post-scheduler'); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></a>
+							<a href="<?php echo esc_url(remove_query_arg(array('author_id', 'template_id', 'campaign_id', 'feedback', 'post_type', 'generated_paged'))); ?>" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear filters', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear filters', 'ai-post-scheduler'); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></a>
 							<?php endif; ?>
 						</div>
 						<div class="aips-filter-right">
@@ -100,11 +101,24 @@ if (!defined('ABSPATH')) {
 								<?php esc_html_e('Search', 'ai-post-scheduler'); ?>
 							</button>
 							<?php if (!empty($search_query)): ?>
-							<a href="<?php echo esc_url(remove_query_arg('s')); ?>" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear search', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear search', 'ai-post-scheduler'); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></a>
+							<a href="<?php echo esc_url(remove_query_arg(array('s', 'generated_paged'))); ?>" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear search', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear search', 'ai-post-scheduler'); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></a>
 							<?php endif; ?>
 						</div>
 					</form>
 				</div>
+
+				<?php if (!empty($posts_data)): ?>
+				<!-- Bulk Actions Toolbar -->
+				<div class="aips-panel-toolbar">
+					<div class="aips-toolbar-left aips-btn-group aips-btn-group-inline">
+						<select id="aips-generated-bulk-action" class="aips-form-select">
+							<option value=""><?php esc_html_e('Bulk actions', 'ai-post-scheduler'); ?></option>
+							<option value="trash"><?php esc_html_e('Move to Trash', 'ai-post-scheduler'); ?></option>
+						</select>
+						<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary" id="aips-generated-bulk-apply"><?php esc_html_e('Apply', 'ai-post-scheduler'); ?></button>
+					</div>
+				</div>
+				<?php endif; ?>
 
 				<!-- Generated posts table -->
 				<div class="aips-panel-body no-padding">
@@ -124,7 +138,7 @@ if (!defined('ABSPATH')) {
 					<table class="aips-table">
 						<thead>
 							<tr>
-								<?php if (!empty($post_feedback_enabled)): ?><td class="check-column"><input type="checkbox" id="aips-generated-posts-select-all" aria-label="<?php esc_attr_e('Select all posts', 'ai-post-scheduler'); ?>"></td><?php endif; ?>
+								<th scope="col" class="manage-column column-cb check-column"><input type="checkbox" id="aips-generated-cb-all"></th>
 								<th scope="col"><?php esc_html_e('Title', 'ai-post-scheduler'); ?></th>
 								<th scope="col"><?php esc_html_e('Type', 'ai-post-scheduler'); ?></th>
 								<th scope="col"><?php esc_html_e('Scheduled', 'ai-post-scheduler'); ?></th>
@@ -137,7 +151,7 @@ if (!defined('ABSPATH')) {
 						<tbody>
 							<?php foreach ($posts_data as $post_data): ?>
 							<tr>
-								<?php if (!empty($post_feedback_enabled)): ?><th class="check-column"><input type="checkbox" class="aips-generated-post-checkbox" value="<?php echo esc_attr($post_data['post_id']); ?>" aria-label="<?php echo esc_attr(sprintf(__('Select %s', 'ai-post-scheduler'), $post_data['title'])); ?>"></th><?php endif; ?>
+								<th scope="row" class="check-column"><input type="checkbox" class="aips-generated-cb aips-generated-post-checkbox" value="<?php echo esc_attr(!empty($post_data['post_id']) ? $post_data['post_id'] : (!empty($post_data['id']) ? $post_data['id'] : '')); ?>"></th>
 								<td>
 									<a href="<?php echo esc_url($post_data['edit_link']); ?>" class="cell-primary">
 										<?php echo esc_html($post_data['title']); ?>
@@ -174,6 +188,13 @@ if (!defined('ABSPATH')) {
 												<span class="dashicons dashicons-edit" aria-hidden="true"></span>
 												<?php esc_html_e('Edit', 'ai-post-scheduler'); ?>
 											</button>
+											<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-ai-edit-btn"
+												data-post-id="<?php echo esc_attr($post_data['post_id']); ?>"
+												data-history-id="<?php echo esc_attr($post_data['history_id']); ?>"
+												title="<?php esc_attr_e('AI Edit — Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'); ?>">
+												<span class="dashicons dashicons-update" aria-hidden="true"></span>
+												<?php esc_html_e('AI Edit', 'ai-post-scheduler'); ?>
+											</button>
 											<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-row-action-overflow-toggle"
 												aria-haspopup="true"
 												aria-expanded="false"
@@ -188,13 +209,6 @@ if (!defined('ABSPATH')) {
 												title="<?php esc_attr_e('Preview this post', 'ai-post-scheduler'); ?>">
 												<span class="dashicons dashicons-visibility" aria-hidden="true"></span>
 												<span><?php esc_html_e('Preview', 'ai-post-scheduler'); ?></span>
-											</button>
-											<button type="button" class="aips-row-action-item aips-ai-edit-btn"
-												data-post-id="<?php echo esc_attr($post_data['post_id']); ?>"
-												data-history-id="<?php echo esc_attr($post_data['history_id']); ?>"
-												title="<?php esc_attr_e('AI Edit', 'ai-post-scheduler'); ?>">
-												<span class="dashicons dashicons-admin-customizer" aria-hidden="true"></span>
-												<span><?php esc_html_e('AI Edit', 'ai-post-scheduler'); ?></span>
 											</button>
 											<?php
 												$history_url = AIPS_Admin_Menu_Helper::get_page_url('history', array_filter(array(
@@ -231,7 +245,7 @@ if (!defined('ABSPATH')) {
 							<h3 class="aips-empty-state-title"><?php esc_html_e('No Posts Found', 'ai-post-scheduler'); ?></h3>
 							<p class="aips-empty-state-description"><?php esc_html_e('No generated posts match your search criteria. Try a different search term.', 'ai-post-scheduler'); ?></p>
 							<div class="aips-empty-state-actions">
-								<a href="<?php echo esc_url(remove_query_arg('s')); ?>" class="aips-btn aips-btn-primary">
+								<a href="<?php echo esc_url(remove_query_arg(array('s', 'generated_paged'))); ?>" class="aips-btn aips-btn-primary">
 									<span class="dashicons dashicons-dismiss" aria-hidden="true"></span>
 									<?php esc_html_e('Clear Search', 'ai-post-scheduler'); ?>
 								</a>

@@ -145,6 +145,7 @@ class AIPS_Template_Repository {
      *     Template data.
      *
      *     @type string       $name                    Template name.
+     *     @type string       $description             Optional template description.
      *     @type string       $prompt_template         AI prompt template.
      *     @type string       $title_prompt            Title generation prompt.
      *     @type int          $voice_id                Voice ID.
@@ -158,6 +159,8 @@ class AIPS_Template_Repository {
      *     @type int|array    $post_category           Category ID or array of category IDs.
      *     @type string       $post_tags               Comma-separated tags.
      *     @type int          $post_author             Post author ID.
+     *     @type int          $affiliate_links_enabled Affiliate link injection flag.
+     *     @type int          $affiliate_link_override_id Optional pinned affiliate link override ID.
      *     @type int          $is_active               Active status flag.
      * }
      * @return int|false The inserted ID on success, false on failure.
@@ -170,12 +173,15 @@ class AIPS_Template_Repository {
 
         $insert_data = array(
             'name' => sanitize_text_field($data['name']),
+            'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
             'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
+            'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
             'image_prompt' => isset($data['image_prompt']) ? wp_kses_post($data['image_prompt']) : '',
             'generate_featured_image' => filter_var(isset($data['generate_featured_image']) ? $data['generate_featured_image'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'generate_slug' => filter_var(isset($data['generate_slug']) ? $data['generate_slug'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'featured_image_source' => in_array($source, $allowed_sources, true) ? $source : 'ai_prompt',
             'featured_image_unsplash_keywords' => isset($data['featured_image_unsplash_keywords']) ? sanitize_textarea_field($data['featured_image_unsplash_keywords']) : '',
             'featured_image_media_ids' => isset($data['featured_image_media_ids']) ? sanitize_text_field($data['featured_image_media_ids']) : '',
@@ -188,7 +194,10 @@ class AIPS_Template_Repository {
             'post_author' => isset($data['post_author']) ? absint($data['post_author']) : get_current_user_id(),
             'include_sources' => isset($data['include_sources']) ? (int) $data['include_sources'] : 0,
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
+            'affiliate_links_enabled' => filter_var(isset($data['affiliate_links_enabled']) ? $data['affiliate_links_enabled'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'campaign_id' => !empty($data['campaign_id']) ? absint($data['campaign_id']) : null,
+            'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($data['ad_slot_profile_id']) ? absint($data['ad_slot_profile_id']) : 0,
             'is_active' => isset($data['is_active']) ? 1 : 0,
 			'feedback_enabled' => array_key_exists('feedback_enabled', $data) ? $data['feedback_enabled'] : null,
 			'feedback_config' => isset($data['feedback_config']) ? $data['feedback_config'] : null,
@@ -196,19 +205,18 @@ class AIPS_Template_Repository {
             'updated_at' => $now,
         );
 
-        // Format order must match $insert_data key order above. The feedback
-        // columns sit between is_active and created_at, not at the end — the
-        // previous ordering silently bound feedback_config (JSON) as %d and
-        // updated_at as %s, so template-level overrides were dropped on create.
-        $format = array('%s', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%s', '%d', '%d');
+        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%s', '%d', '%d');
 
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
+        // Read insert_id before cache invalidation: invalidation can write
+        // to other tables (cache, cache index), which overwrites it.
+        $insert_id = $result ? (int) $this->wpdb->insert_id : 0;
 
         if ( $result ) {
             $this->invalidate_cache_domain( 'template', array(), 'template_created' );
         }
 
-        return $result ? $this->wpdb->insert_id : false;
+        return $result ? $insert_id : false;
     }
 
     /**
@@ -237,6 +245,11 @@ class AIPS_Template_Repository {
             $format[] = '%s';
         }
 
+        if (isset($data['description'])) {
+            $update_data['description'] = sanitize_textarea_field($data['description']);
+            $format[] = '%s';
+        }
+
         if (isset($data['prompt_template'])) {
             $update_data['prompt_template'] = wp_kses_post($data['prompt_template']);
             $format[] = '%s';
@@ -244,6 +257,11 @@ class AIPS_Template_Repository {
 
         if (isset($data['title_prompt'])) {
             $update_data['title_prompt'] = sanitize_text_field($data['title_prompt']);
+            $format[] = '%s';
+        }
+
+        if (isset($data['slug_prompt'])) {
+            $update_data['slug_prompt'] = sanitize_textarea_field($data['slug_prompt']);
             $format[] = '%s';
         }
 
@@ -264,6 +282,11 @@ class AIPS_Template_Repository {
 
         if (isset($data['generate_featured_image'])) {
             $update_data['generate_featured_image'] = $data['generate_featured_image'] ? 1 : 0;
+            $format[] = '%d';
+        }
+
+        if (isset($data['generate_slug'])) {
+            $update_data['generate_slug'] = $data['generate_slug'] ? 1 : 0;
             $format[] = '%d';
         }
 
@@ -318,8 +341,23 @@ class AIPS_Template_Repository {
             $format[] = '%s';
         }
 
+        if (isset($data['affiliate_links_enabled'])) {
+            $update_data['affiliate_links_enabled'] = filter_var($data['affiliate_links_enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+            $format[] = '%d';
+        }
+
         if (array_key_exists('campaign_id', $data)) {
             $update_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
+            $format[] = '%d';
+        }
+
+        if (isset($data['affiliate_link_override_id'])) {
+            $update_data['affiliate_link_override_id'] = absint($data['affiliate_link_override_id']);
+            $format[] = '%d';
+        }
+
+        if (isset($data['ad_slot_profile_id'])) {
+            $update_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
             $format[] = '%d';
         }
 

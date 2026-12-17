@@ -2,8 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Description: Schedule AI-generated posts using advanced features & scheduling options.
- * Version: 3.6.7
+ * Version: 3.9.1
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -18,33 +17,9 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// Capture the request start time as early as possible so AIPS_Telemetry
-// can compute an accurate elapsed-time measurement.
-if (!defined('AIPS_REQUEST_START')) {
-    define('AIPS_REQUEST_START', microtime(true));
-}
-
-// Enable SAVEQUERIES as early as possible for telemetry-enabled requests so
-// slow/duplicate query analysis can inspect the collected query log.
-if (!defined('SAVEQUERIES') && function_exists('get_option') && get_option('aips_enable_telemetry', false)) {
-    define('SAVEQUERIES', true);
-}
-
-if (!defined('AIPS_TELEMETRY_SLOW_QUERY_MS')) {
-    define('AIPS_TELEMETRY_SLOW_QUERY_MS', 100);
-}
-
-if (!defined('AIPS_TELEMETRY_SLOW_REQUEST_MS')) {
-    define('AIPS_TELEMETRY_SLOW_REQUEST_MS', 1500);
-}
-
-if (!defined('AIPS_TELEMETRY_QUERY_SAMPLE_LIMIT')) {
-    define('AIPS_TELEMETRY_QUERY_SAMPLE_LIMIT', 10);
-}
-
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.6.7');
+    define('AIPS_VERSION', '3.9.1');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -87,44 +62,12 @@ final class AI_Post_Scheduler {
      * @return array<string,array<string,string>>
      */
     public static function get_cron_events() {
-        return array(
-            'aips_generate_scheduled_posts' => array(
-                'schedule' => 'hourly',
-                'label'   => __( 'Post Generation', 'ai-post-scheduler' ),
-            ),
-            'aips_generate_author_topics' => array(
-                'schedule' => 'hourly',
-                'label'   => __( 'Author Topic Generation', 'ai-post-scheduler' ),
-            ),
-            'aips_generate_author_posts' => array(
-                'schedule' => 'hourly',
-                'label'   => __( 'Author Post Generation', 'ai-post-scheduler' ),
-            ),
-            'aips_scheduled_research' => array(
-                'schedule' => 'daily',
-                'label'   => __( 'Automated Research', 'ai-post-scheduler' ),
-            ),
-            'aips_notification_rollups' => array(
-                'schedule' => 'daily',
-                'label'   => __( 'Notification Rollups', 'ai-post-scheduler' ),
-            ),
-            'aips_cleanup_export_files' => array(
-                'schedule' => 'daily',
-                'label'   => __( 'Export Cleanup', 'ai-post-scheduler' ),
-            ),
-            'aips_fetch_sources' => array(
-                'schedule' => 'daily',
-                'label'   => __( 'Sources Fetch', 'ai-post-scheduler' ),
-            ),
-            'aips_cleanup_bulk_batch_jobs' => array(
-                'schedule' => 'daily',
-                'label'   => __( 'Bulk Batch Job Cleanup', 'ai-post-scheduler' ),
-            ),
-            'aips_cache_monitor_maintenance' => array(
-                'schedule' => 'daily',
-                'label'   => __( 'Cache Monitor Maintenance', 'ai-post-scheduler' ),
-            ),
-        );
+        // Backward-compatible shim: the canonical definitions now live in
+        // AIPS_Cron_Registry (issue #2369). The registry's "active recurring"
+        // view already applies the prune/digest feature flags, so consumers of
+        // get_cron_events() (diagnostics, DB manager, the flush-cron AJAX
+        // handler) keep seeing exactly the hooks they did before.
+        return AIPS_Cron_Registry::instance()->get_active_recurring_events();
     }
 
     /**
@@ -257,29 +200,19 @@ final class AI_Post_Scheduler {
             }
         }
         
-        $crons = self::get_cron_events();
+        // Reconcile every manager-owned recurring cron against the declarative
+        // registry (issue #2369). The container is not yet bound this early in
+        // the activation request, so construct the manager directly.
+        $logger->log('Reconciling recurring cron schedules via AIPS_Cron_Manager.');
+        ( new AIPS_Cron_Manager() )->sync_recurring_schedules();
 
-        foreach ($crons as $hook => $cron_config) {
-            $schedule = $cron_config['schedule'];
-            $logger->log("Checking cron: $hook");
-
-            if (!wp_next_scheduled($hook)) {
-                $logger->log("Cron '$hook' not scheduled. Scheduling now with schedule: '$schedule'.");
-
-                wp_schedule_event(time(), $schedule, $hook);
-                
-                $next_run = wp_next_scheduled($hook);
-
-                if ($next_run) {
-                    $logger->log("Successfully scheduled '$hook'. Next run: " . date('Y-m-d H:i:s', $next_run));
-                } else {
-                    $logger->log("Failed to schedule '$hook'. wp_next_scheduled returned false.", 'error');
-                }
-            } else {
-                $logger->log("Cron '$hook' is already scheduled.");
-            }
-        }
-        
+        // Leaf-scheduled recurring jobs still own their scheduling logic. The
+        // duplicate-scan and GSC-sync schedules are reconciled on the first admin
+        // load (AIPS_Cron_Manager::reconcile_admin_schedules) and on their option
+        // changes, matching historic behaviour, so they are not force-scheduled
+        // here (and GSC cannot be built this early, before the container binds).
+        AIPS_Sources_Cron::instance()->schedule();
+        AIPS_Sources_Maintenance::instance();
         flush_rewrite_rules();
 
         $logger->log('Plugin activation finished.');
@@ -316,9 +249,12 @@ final class AI_Post_Scheduler {
      * @return void
      */
     public function deactivate() {
-        foreach (array_keys(self::get_cron_events()) as $hook) {
-            wp_clear_scheduled_hook($hook);
-        }
+        // Strip every plugin cron hook — recurring, optional leaf-scheduled,
+        // parameterised single/tick (regardless of args), and legacy — via the
+        // registry-backed manager so no orphaned events survive deactivation
+        // (issue #2369). The container is not bound this early in the request,
+        // so construct the manager directly.
+        ( new AIPS_Cron_Manager() )->unschedule_all_plugin_crons();
         flush_rewrite_rules();
     }
 
@@ -355,14 +291,31 @@ final class AI_Post_Scheduler {
      * Registers the most-duplicated singletons to validate the container works
      * correctly before more complex refactors.
      *
+     * Public so tests that call AIPS_Container::clear() (e.g. to isolate
+     * container behavior) can re-register the real bindings afterward and
+     * avoid leaking an empty container into every later test in the process.
+     *
      * @return void
      */
-    private function register_container_bindings() {
+    public function register_container_bindings() {
         $container = AIPS_Container::get_instance();
 
         // Register AIPS_Config (uses get_instance() instead of instance())
         $container->singleton(AIPS_Config::class, function( $container ) {
             return AIPS_Config::get_instance();
+        });
+
+        // Register AIPS_Settings_Registry
+        $container->singleton(AIPS_Settings_Registry::class, function( $container ) {
+            return AIPS_Settings_Registry::instance();
+        });
+
+        // Register AIPS_Settings_Manager
+        $container->singleton(AIPS_Settings_Manager::class, function( $container ) {
+            return new AIPS_Settings_Manager(
+                $container->make(AIPS_Settings_Registry::class),
+                new AIPS_Settings_Form_Renderer()
+            );
         });
 
         // Register AIPS_History_Repository
@@ -411,6 +364,14 @@ final class AI_Post_Scheduler {
             return $container->make(AIPS_Logger::class);
         });
 
+        $container->singleton(AIPS_Post_Generation_Limiter::class, function( $container ) {
+            return new AIPS_Post_Generation_Limiter(
+                $container->make(AIPS_Config::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_Notifications_Repository_Interface::class)
+            );
+        });
+
         $container->singleton(AIPS_AI_Provider_Interface::class, function( $container ) {
             return AIPS_AI_Provider_Factory::create();
         });
@@ -425,6 +386,152 @@ final class AI_Post_Scheduler {
             return $container->make(AIPS_AI_Service::class);
         });
 
+        // Cron core layer: declarative registry + WP-Cron manager (issue #2369)
+        // and scheduling backend adapter (issue #2375).
+        $container->singleton(AIPS_Cron_Registry::class, function( $container ) {
+            return AIPS_Cron_Registry::instance();
+        });
+
+        $container->singleton(AIPS_Cron_Manager::class, function( $container ) {
+            return new AIPS_Cron_Manager( $container->make(AIPS_Cron_Registry::class) );
+        });
+
+        $container->singleton(AIPS_Cron_Backend_Interface::class, function( $container ) {
+            return AIPS_Cron_Backend_Resolver::resolve( $container->make(AIPS_Cron_Manager::class) );
+        });
+
+        // Background job infrastructure (issue #2376)
+        $container->singleton(AIPS_Job_Registry::class, function( $container ) {
+            return new AIPS_Job_Registry();
+        });
+
+        $container->singleton(AIPS_Job_Repository::class, function( $container ) {
+            return new AIPS_Job_Repository();
+        });
+
+        $container->singleton(AIPS_Job_Manager::class, function( $container ) {
+            return new AIPS_Job_Manager(
+                $container->make(AIPS_Job_Registry::class),
+                $container->make(AIPS_Job_Repository::class),
+                $container->make(AIPS_Cron_Manager::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_Cron_Backend_Interface::class)
+            );
+        });
+
+        // Universal Generation Strategy & Component Framework
+        $container->singleton(AIPS_Generation_Component_Registry::class, function( $container ) {
+            $registry = new AIPS_Generation_Component_Registry();
+            $registry->register_default_post_components();
+            $registry->register_default_topic_components();
+            $registry->register_default_persona_components();
+            $registry->register_default_campaign_components();
+            $registry->register_default_research_components();
+            $registry->register_default_taxonomy_components();
+            $registry->register_default_planner_components();
+            $registry->register_default_enrichment_components();
+            $registry->register_default_ai_assistance_components();
+            return $registry;
+        });
+
+        $container->singleton(AIPS_Post_Generation_Strategy::class, function( $container ) {
+            return new AIPS_Post_Generation_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                null,
+                null,
+                $container->make(AIPS_History_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Topic_Generation_Strategy::class, function( $container ) {
+            return new AIPS_Topic_Generation_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                $container->make(AIPS_History_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Author_Persona_Strategy::class, function( $container ) {
+            return new AIPS_Author_Persona_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_History_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Campaign_Generation_Strategy::class, function( $container ) {
+            return new AIPS_Campaign_Generation_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class),
+                $container->make(AIPS_History_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Research_Generation_Strategy::class, function( $container ) {
+            return new AIPS_Research_Generation_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Taxonomy_Generation_Strategy::class, function( $container ) {
+            return new AIPS_Taxonomy_Generation_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Planner_Topic_Strategy::class, function( $container ) {
+            return new AIPS_Planner_Topic_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class)
+            );
+        });
+
+        $container->singleton(AIPS_Consolidation_Generation_Strategy::class, function( $container ) {
+            return new AIPS_Consolidation_Generation_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Content_Audit_Strategy::class, function( $container ) {
+            return new AIPS_Content_Audit_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_AI_Assistance_Strategy::class, function( $container ) {
+            return new AIPS_AI_Assistance_Strategy(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                $container->make(AIPS_AI_Service_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Component_Regeneration_Coordinator::class, function( $container ) {
+            return new AIPS_Component_Regeneration_Coordinator(
+                $container->make(AIPS_Generation_Component_Registry::class),
+                null,
+                $container->make(AIPS_History_Repository_Interface::class)
+            );
+        });
+
         $container->singleton(AIPS_Schedule_Repository::class, function( $container ) {
             return AIPS_Schedule_Repository::instance();
         });
@@ -433,8 +540,13 @@ final class AI_Post_Scheduler {
             return $container->make(AIPS_Schedule_Repository::class);
         });
 
-        $container->singleton(AIPS_Telemetry_Repository::class, function( $container ) {
-            return AIPS_Telemetry_Repository::instance();
+        // Register AIPS_DB_Prune_Repository and AIPS_DB_Prune_Service
+        $container->singleton(AIPS_DB_Prune_Repository::class, function( $container ) {
+            return AIPS_DB_Prune_Repository::instance();
+        });
+
+        $container->singleton(AIPS_DB_Prune_Service::class, function( $container ) {
+            return AIPS_DB_Prune_Service::instance();
         });
 
         // Register AIPS_Template_Repository
@@ -460,6 +572,74 @@ final class AI_Post_Scheduler {
         // Register AIPS_Relationships_Repository
         $container->singleton(AIPS_Relationships_Repository::class, function( $container ) {
             return new AIPS_Relationships_Repository();
+        });
+
+        // Background process registry/controller (start, pause, resume, stop, Heartbeat snapshots)
+        $container->singleton(AIPS_Background_Processes_Controller::class, function( $container ) {
+            return new AIPS_Background_Processes_Controller();
+        });
+
+        // Jobs panel on Diagnostics → Background Processes (list, details, cancel, retry)
+        $container->singleton(AIPS_Background_Jobs_Controller::class, function( $container ) {
+            return new AIPS_Background_Jobs_Controller();
+        });
+
+        // Register the link index (actual <a href> links in post content)
+        $container->singleton(AIPS_Link_Index_Repository::class, function( $container ) {
+            return new AIPS_Link_Index_Repository();
+        });
+
+        $container->singleton(AIPS_Link_Index_Service::class, function( $container ) {
+            return new AIPS_Link_Index_Service(
+                $container->make(AIPS_Link_Index_Repository::class)
+            );
+        });
+
+        $container->singleton(AIPS_Link_Rules_Service::class, function( $container ) {
+            return new AIPS_Link_Rules_Service();
+        });
+
+        $container->singleton(AIPS_Redirects_Service::class, function( $container ) {
+            return new AIPS_Redirects_Service();
+        });
+
+        $container->singleton(AIPS_Publish_Linking_Service::class, function( $container ) {
+            return new AIPS_Publish_Linking_Service();
+        });
+
+        $container->singleton(AIPS_Silo_Service::class, function( $container ) {
+            return new AIPS_Silo_Service();
+        });
+
+        $container->singleton(AIPS_GSC_Client::class, function( $container ) {
+            return new AIPS_GSC_Client();
+        });
+
+        $container->singleton(AIPS_GSC_Keywords_Service::class, function( $container ) {
+            return new AIPS_GSC_Keywords_Service($container->make(AIPS_GSC_Client::class));
+        });
+
+        $container->singleton(AIPS_Link_Clicks_Repository::class, function( $container ) {
+            return new AIPS_Link_Clicks_Repository();
+        });
+
+        $container->singleton(AIPS_Link_Click_Tracking_Service::class, function( $container ) {
+            return new AIPS_Link_Click_Tracking_Service(null, $container->make(AIPS_Link_Clicks_Repository::class));
+        });
+
+        $container->singleton(AIPS_Autolink_Run_Service::class, function( $container ) {
+            return new AIPS_Autolink_Run_Service(
+                $container->make(AIPS_Inbound_Links_Service::class),
+                $container->make(AIPS_Link_Index_Service::class)
+            );
+        });
+
+        $container->singleton(AIPS_Inbound_Links_Service::class, function( $container ) {
+            return new AIPS_Inbound_Links_Service(
+                null,
+                $container->make(AIPS_Link_Index_Service::class),
+                $container->make(AIPS_Relationships_Repository::class)
+            );
         });
 
         // Register AIPS_Embeddings_Service
@@ -501,6 +681,73 @@ final class AI_Post_Scheduler {
                 $container->make(AIPS_Embeddings_Service::class),
                 $container->make(AIPS_Config::class),
                 $container->make(AIPS_Logger_Interface::class)
+            );
+        });
+
+        // Register AIPS_Similarity_Evaluator
+        $container->singleton(AIPS_Similarity_Evaluator::class, function( $container ) {
+            return new AIPS_Similarity_Evaluator(
+                $container->make(AIPS_Config::class)
+            );
+        });
+        // Register AIPS_Post_Insights_Repository
+        $container->singleton(AIPS_Post_Insights_Repository::class, function( $container ) {
+            return new AIPS_Post_Insights_Repository();
+        });
+
+        // Register AIPS_Post_Insights_Controller
+        $container->singleton(AIPS_Post_Insights_Controller::class, function( $container ) {
+            return new AIPS_Post_Insights_Controller();
+        });
+
+        // Register Affiliate Links Repositories & Services
+        $container->singleton(AIPS_Affiliate_Links_Repository::class, function( $container ) {
+            return new AIPS_Affiliate_Links_Repository();
+        });
+
+        $container->singleton(AIPS_Affiliate_Link_Suggestions_Repository::class, function( $container ) {
+            return new AIPS_Affiliate_Link_Suggestions_Repository();
+        });
+
+        $container->singleton(AIPS_Affiliate_Links_Service::class, function( $container ) {
+            return new AIPS_Affiliate_Links_Service(
+                $container->make(AIPS_Affiliate_Links_Repository::class),
+                $container->make(AIPS_Logger_Interface::class)
+            );
+        });
+
+        $container->singleton(AIPS_Affiliate_Link_Inserter_Service::class, function( $container ) {
+            return new AIPS_Affiliate_Link_Inserter_Service(
+                $container->make(AIPS_AI_Service_Interface::class),
+                $container->make(AIPS_Logger_Interface::class)
+            );
+        });
+
+        // Register repositories needed for post lifecycle operations
+        $container->singleton(AIPS_Internal_Links_Repository::class, function( $container ) {
+            return new AIPS_Internal_Links_Repository();
+        });
+
+        $container->singleton(AIPS_Author_Topic_Logs_Repository::class, function( $container ) {
+            return new AIPS_Author_Topic_Logs_Repository();
+        });
+
+        $container->singleton(AIPS_Redirects_Repository::class, function( $container ) {
+            return new AIPS_Redirects_Repository();
+        });
+
+        // Register AIPS_Post_Cleanup_Service
+        $container->singleton(AIPS_Post_Cleanup_Service::class, function( $container ) {
+            return new AIPS_Post_Cleanup_Service(
+                $container->make(AIPS_Embeddings_Repository::class),
+                $container->make(AIPS_Relationships_Repository::class),
+                $container->make(AIPS_Internal_Links_Repository::class),
+                $container->make(AIPS_Link_Index_Service::class),
+                $container->make(AIPS_Link_Click_Tracking_Service::class),
+                $container->make(AIPS_History_Repository::class),
+                $container->make(AIPS_Redirects_Service::class),
+                $container->make(AIPS_Author_Topic_Logs_Repository::class),
+                $container->make(AIPS_Logger::class)
             );
         });
     }
@@ -580,13 +827,14 @@ final class AI_Post_Scheduler {
     private function boot_common() {
         load_plugin_textdomain('ai-post-scheduler', false, dirname(AIPS_PLUGIN_BASENAME) . '/languages');
 
+        add_filter('wp_kses_allowed_html', array('AIPS_Post_Images_Service', 'allow_figure_attributes'), 10, 2);
+
         // Register initial container bindings for core singletons.
         $this->register_container_bindings();
 
-        // Boot request-level telemetry if the option is enabled.
-        if (AIPS_Config::get_instance()->get_option('aips_enable_telemetry')) {
-            AIPS_Telemetry::instance()->boot();
-        }
+        // Reconcile source scheduling in every request, including upgrades without activation.
+        AIPS_Sources_Cron::instance();
+        AIPS_Sources_Maintenance::instance();
 
         // Register the Source Group taxonomy (not attached to any post type).
         register_taxonomy(
@@ -634,10 +882,100 @@ final class AI_Post_Scheduler {
             AIPS_Container::get_instance()->make(AIPS_Content_Indexer_Service::class)->on_post_save($post_id, $post);
         }, 10, 2);
 
+        // Link index: record the links each published post contains, and turn
+        // links to a deleted post into broken internal links.
+        add_action('save_post', function ($post_id, $post) {
+            if (!is_object($post) || !isset($post->post_status)) {
+                return;
+            }
+            AIPS_Container::get_instance()->make(AIPS_Link_Index_Service::class)->on_post_save($post_id, $post);
+        }, 20, 2);
+
+        add_action('before_delete_post', function ($post_id) {
+            AIPS_Container::get_instance()->make(AIPS_Post_Cleanup_Service::class)->on_before_delete_post($post_id);
+        });
+
+        // Silos: keep the link index and the "In this guide" cache in step with
+        // pillar, cluster and settings changes (see AIPS_Silo_Service).
+        AIPS_Container::get_instance()->make(AIPS_Silo_Service::class)->register_common_hooks();
+
+        // Enforce post generation ceilings in cron, AJAX, and admin contexts.
+        AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class)->init();
+
+        // Generation-time linking: when an AIPS post goes live, link older
+        // related posts to it in the background (see AIPS_Publish_Linking_Service).
+        add_action('transition_post_status', function ($new_status, $old_status, $post) {
+            if ($new_status === 'publish' && $old_status !== 'publish') {
+                AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_transition($new_status, $old_status, $post);
+            }
+        }, 20, 3);
+
+        add_action('aips_post_generated', function ($post_id) {
+            AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_generated($post_id);
+        }, 20);
+
+        // Re-qualify a post for generation-time linking on its next save, once
+        // an earlier pass's "already linked" flag is cleared (see on_run_undone()
+        // below) — a plain save doesn't fire transition_post_status when the
+        // post was already published.
+        add_action('save_post', function ($post_id, $post) {
+            AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_saved($post_id, $post);
+        }, 20, 2);
+
+        // Undoing an auto-link run clears the one-time "already linked" flag
+        // for a publish-linking run, so the post can be linked again.
+        add_action('aips_autolink_run_undone', function ($run) {
+            AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_run_undone($run);
+        });
+
+        // Cron hooks that must be dispatchable in every request context (so a
+        // WP-CLI or "run now" invocation is handled, not consumed with no
+        // callback): the pending-indexer-queue worker and the background-process
+        // tick. Dispatch closures are defined centrally in AIPS_Cron_Registry
+        // and registered lazily via the manager (issue #2369).
+        AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->register_dispatch_handlers('common');
+
+        // Event-driven schedule reconciliation for the two leaf-scheduled
+        // recurring jobs (issue #2369). These fire only when the relevant
+        // option actually changes, so the heavy services are constructed on a
+        // real transition rather than on every request. boot_admin() keeps a
+        // lightweight drift-safety reconcile as a backstop.
+        $reconcile_duplicate_scan = function () {
+            (new AIPS_Duplicate_Group_Service())->ensure_schedule();
+        };
+        add_action('update_option_aips_duplicate_scan_schedule', $reconcile_duplicate_scan);
+        add_action('add_option_aips_duplicate_scan_schedule', $reconcile_duplicate_scan);
+        add_action('delete_option_aips_duplicate_scan_schedule', $reconcile_duplicate_scan);
+
+        $reconcile_gsc_sync = function () {
+            AIPS_Container::get_instance()->make(AIPS_GSC_Keywords_Service::class)->ensure_schedule();
+        };
+        foreach (array(AIPS_GSC_Client::CREDENTIALS_OPTION, AIPS_GSC_Client::PROPERTY_OPTION) as $gsc_option) {
+            add_action('update_option_' . $gsc_option, $reconcile_gsc_sync);
+            add_action('add_option_' . $gsc_option, $reconcile_gsc_sync);
+            add_action('delete_option_' . $gsc_option, $reconcile_gsc_sync);
+        }
+
+        // Background processes: answer Heartbeat polls from the admin bar and
+        // admin pages. Heartbeat requests are AJAX, so this must live here
+        // rather than in boot_admin().
+        add_filter('heartbeat_received', function ($response, $data) {
+            if (empty($data['aips_bg'])) {
+                return $response;
+            }
+            return AIPS_Container::get_instance()->make(AIPS_Background_Processes_Controller::class)->on_heartbeat_received($response, $data);
+        }, 10, 2);
+
         // Related Posts Frontend integration (content filter, shortcode, block)
         new AIPS_Related_Posts_Frontend(
             AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class)
         );
+
+        // Custom cron intervals (fifteen_minutes, every_2_hours, etc.) must be available
+        // in every request context so wp_schedule_event recognizes them.
+        add_filter('cron_schedules', function($schedules) {
+            return AIPS_Scheduler::instance()->add_cron_intervals($schedules);
+        });
     }
 
     /**
@@ -666,246 +1004,29 @@ final class AI_Post_Scheduler {
 				->make(AIPS_Post_Feedback_Service::class)
 				->process_index_event($event_id, $attempt);
 		}, 10, 2);
-        // Lazy-resolve the main template scheduler only when its hook fires.
-        add_action('aips_generate_scheduled_posts', function() {
-            AIPS_Scheduler::instance()->process();
-        });
-        add_filter('cron_schedules', function($schedules) {
-            return AIPS_Scheduler::instance()->add_cron_intervals($schedules);
-        });
 
-        // Batch-queue single events: each call processes one slice of a large schedule.
-        // Args: schedule_id, start_index, batch_size, total_quantity, correlation_id.
-        add_action('aips_process_schedule_batch', function(
-            $schedule_id,
-            $start_index,
-            $batch_size,
-            $total_quantity,
-            $correlation_id = ''
-        ) {
-            AIPS_Scheduler::instance()->process_batch(
-                (int) $schedule_id,
-                (int) $start_index,
-                (int) $batch_size,
-                (int) $total_quantity,
-                (string) $correlation_id
-            );
-        }, 10, 5);
-
-        // Lazy-resolve the author-topics scheduler only when its hook fires.
-        add_action('aips_generate_author_topics', function() {
-            AIPS_Author_Topics_Scheduler::instance()->process_topic_generation();
-        });
-
-        // Per-author topic-generation slice: process one author's topics in a dedicated cron event.
-        // Args: author_id, correlation_id.
-        add_action('aips_process_author_topics_slice', function( $author_id, $correlation_id = '' ) {
-            AIPS_Author_Topics_Scheduler::instance()->process_author_slice(
-                (int) $author_id,
-                (string) $correlation_id
-            );
-        }, 10, 2);
-
-        // Retry failed topic-generation slices: re-dispatch authors that failed to schedule.
-        // Args: author_ids_json, correlation_id.
-        add_action('aips_retry_failed_author_slices_topics', function( $author_ids_json, $correlation_id = '' ) {
-            AIPS_Author_Topics_Scheduler::instance()->retry_failed_topic_slices(
-                (string) $author_ids_json,
-                (string) $correlation_id
-            );
-        }, 10, 2);
-
-        // Lazy-resolve the author-post generator only when its hook fires.
-        add_action('aips_generate_author_posts', function() {
-            AIPS_Author_Post_Generator::instance()->process();
-        });
-
-        // Per-author post-generation slice: process one author's post in a dedicated cron event.
-        // Args: author_id, correlation_id.
-        add_action('aips_process_author_post_slice', function( $author_id, $correlation_id = '' ) {
-            AIPS_Author_Post_Generator::instance()->process_author_slice(
-                (int) $author_id,
-                (string) $correlation_id
-            );
-        }, 10, 2);
-
-        // Retry failed post-generation slices: re-dispatch authors that failed to schedule.
-        // Args: author_ids_json, correlation_id.
-        add_action('aips_retry_failed_author_slices_posts', function( $author_ids_json, $correlation_id = '' ) {
-            AIPS_Author_Post_Generator::instance()->retry_failed_post_slices(
-                (string) $author_ids_json,
-                (string) $correlation_id
-            );
-        }, 10, 2);
-
-        // Async bulk-batch processing: each single event processes one slice of a stored job.
-        // Args: job_id, start_index, batch_size, total_quantity, correlation_id.
-        add_action('aips_process_bulk_batch', function(
-            $job_id,
-            $start_index,
-            $batch_size,
-            $total_quantity,
-            $correlation_id = ''
-        ) {
-            AIPS_Bulk_Batch_Processor::instance()->process(
-                (string) $job_id,
-                (int)    $start_index,
-                (int)    $batch_size,
-                (int)    $total_quantity,
-                (string) $correlation_id
-            );
-        }, 10, 5);
-
-        // Register bulk-batch strategies for each supported job type.
-        // Strategies are registered directly (not via add_action) so they are
-        // available immediately when boot_cron() runs — before any later cron
-        // hook could fire in the same request.  Closures are safe here because
-        // they are never serialised; only the job_type string goes to the DB.
-        //
-        // Every handler receives ($item, $job_id, $job) so that per-job context
-        // stored in $job->options (e.g. template_id) can be read inside the closure.
-        $processor = AIPS_Bulk_Batch_Processor::instance();
-
-        $processor->register(
-            'author_topic_post',
-            function( $topic_id, $job_id, $job ) {
-                return AIPS_Author_Post_Generator::instance()->generate_now( (int) $topic_id );
-            }
-        );
-
-        $processor->register(
-            'planner_post',
-            function( $item, $job_id, $job ) {
-                $template_id = isset( $job->options['history_meta']['template_id'] )
-                    ? (int) $job->options['history_meta']['template_id']
-                    : 0;
-
-                if ( $template_id <= 0 ) {
-                    return new WP_Error(
-                        'planner_post_missing_template',
-                        __( 'planner_post strategy requires a template_id stored in job options.', 'ai-post-scheduler' )
-                    );
-                }
-
-                $template = ( new AIPS_Template_Repository() )->get_by_id( $template_id );
-
-                if ( ! $template || empty( $template->is_active ) ) {
-                    return new WP_Error(
-                        'planner_post_template_not_found',
-                        /* translators: %d: template ID */
-                        sprintf( __( 'Template %d not found or inactive for planner_post strategy.', 'ai-post-scheduler' ), $template_id )
-                    );
-                }
-
-                $topic     = is_array( $item ) ? ( $item['topic'] ?? (string) $item ) : (string) $item;
-                $generator = new AIPS_Generator();
-
-                return $generator->generate_post( $template, null, $topic );
-            }
-        );
-
-        $processor->register(
-            'trending_topic_post',
-            function( $item, $job_id, $job ) {
-                if ( ! is_array( $item ) || empty( $item['id'] ) || ! isset( $item['topic'] ) ) {
-                    return new WP_Error(
-                        'invalid_trending_topic_item',
-                        __( 'Item must be an array with id and topic keys.', 'ai-post-scheduler' )
-                    );
-                }
-
-                $template_id = isset( $job->options['history_meta']['template_id'] )
-                    ? (int) $job->options['history_meta']['template_id']
-                    : 0;
-
-                if ( $template_id <= 0 ) {
-                    return new WP_Error(
-                        'trending_topic_post_missing_template',
-                        __( 'trending_topic_post strategy requires a template_id stored in job options.', 'ai-post-scheduler' )
-                    );
-                }
-
-                $template = ( new AIPS_Template_Repository() )->get_by_id( $template_id );
-
-                if ( ! $template || empty( $template->is_active ) ) {
-                    return new WP_Error(
-                        'trending_topic_post_template_not_found',
-                        /* translators: %d: template ID */
-                        sprintf( __( 'Template %d not found or inactive for trending_topic_post strategy.', 'ai-post-scheduler' ), $template_id )
-                    );
-                }
-
-                $context   = new AIPS_Template_Context( $template, null, (string) $item['topic'], 'cron' );
-                $generator = new AIPS_Generator();
-                $post_id   = $generator->generate_post( $context );
-
-                if ( is_wp_error( $post_id ) ) {
-                    return $post_id;
-                }
-
-                update_post_meta( $post_id, AIPS_Post_Manager::META_TRENDING_TOPIC_ID,  absint( $item['id'] ) );
-                update_post_meta( $post_id, AIPS_Post_Manager::META_TRENDING_TOPIC_TEXT, sanitize_text_field( (string) $item['topic'] ) );
-
-                return $post_id;
-            }
-        );
-
-        // Daily cleanup of completed/failed bulk-batch job rows.
-        add_action('aips_cleanup_bulk_batch_jobs', function() {
-            $store   = new AIPS_Bulk_Batch_Job_Store();
-            $deleted = $store->cleanup_old_jobs();
-            if ( $deleted > 0 ) {
-                ( new AIPS_Logger() )->log(
-                    sprintf( 'Bulk batch job cleanup: deleted %d old job rows.', $deleted ),
-                    'info'
-                );
-            }
-        });
-
-        // Daily Cache Monitor maintenance (prune expired/orphan index rows + prune old events).
-        add_action('aips_cache_monitor_maintenance', function() {
-            $repository  = new AIPS_Cache_Monitor_Repository();
-            $cache_index = new AIPS_Cache_Index();
-            $service     = new AIPS_Cache_Monitor_Service( $repository, $cache_index );
-            $result      = $service->run_maintenance();
-            ( new AIPS_Logger() )->log(
-                sprintf( 'Cache Monitor maintenance complete: %s', wp_json_encode( $result ) ),
-                'info'
-            );
-        });
-
-        // Lazy-resolve the embeddings worker only when its hook fires.
-        add_action('aips_process_author_embeddings', function($args) {
-            AIPS_Embeddings_Cron::instance()->process_author_embeddings($args);
-        }, 10, 1);
+        // Register lazy cron dispatch handlers via AIPS_Cron_Manager.
+        AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->register_dispatch_handlers('cron');
 
         // Research controller registers the aips_scheduled_research cron hook.
         new AIPS_Research_Controller();
 
-        // Sources cron: fetch content for sources that have a fetch_interval configured.
-        // AIPS_Sources_Cron::schedule() handles registering the cron event at the
-        // correct recurrence (every_6_hours) during construction.
-        AIPS_Sources_Cron::instance();
-
-        // Notification event handler receives generation-failure/quota alerts from cron.
+        // Notification event handler receives generation-failure/quota alerts
+        // from cron and registers the aips_notification_rollups dispatch.
         new AIPS_Notifications();
 
         // Reconciler's save_post hook fires when cron creates or updates posts.
         new AIPS_Partial_Generation_State_Reconciler();
 
-        // Internal Links indexing cron — construct the controller lazily only
-        // when the cron hook fires to avoid eager instantiation on every cron boot.
-        add_action('aips_index_posts_batch', function($args) {
-            (new AIPS_Internal_Links_Controller())->process_indexing_batch_cron($args);
-        }, 10, 1);
-
-        // Export-file cleanup cron handler.
-        add_action('aips_cleanup_export_files', array('AIPS_Session_To_JSON', 'handle_export_cleanup'));
-
-        // Post-save affiliate link injection — fires after every generated post.
-        add_action('aips_post_generated', function($post_id) {
-            (new AIPS_Affiliate_Links_Service())->inject_for_post(absint($post_id));
-        }, 10, 1);
+        // Post-save affiliate link injection fallback only when generation-time
+        // handling did not already evaluate the context (and opt-in is not disabled).
+        add_action('aips_post_generated', function($post_id, $template_or_context = null, $history_id = 0, $context = null) {
+            if ($context instanceof AIPS_Generation_Context) {
+                return;
+            }
+            $service = AIPS_Container::get_instance()->makeIfExists(AIPS_Affiliate_Links_Service::class, AIPS_Affiliate_Links_Service::class);
+            $service->inject_for_post(absint($post_id));
+        }, 10, 4);
     }
 
     /**
@@ -973,6 +1094,21 @@ final class AI_Post_Scheduler {
         new AIPS_Post_History_UI();
 		new AIPS_Post_Feedback_Editor();
 
+        // "Internal Links" panel in the Classic and Block editors.
+        new AIPS_Internal_Links_Editor_Panel();
+
+        // Native "AI Edit" in the Classic and Block editors.
+        new AIPS_Editor_Assets();
+
+        // Lightweight drift-safety reconcile for recurring + leaf-scheduled
+        // crons. Replaces the unconditional ensure_schedule() object
+        // construction that previously ran on every admin request: the heavy
+        // duplicate-scan / Search Console services are only instantiated when
+        // there is actually something to reconcile (issue #2369). Routine
+        // enable/disable/connect transitions are handled by the event-driven
+        // reconcile hooks registered in boot_common().
+        AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->reconcile_admin_schedules();
+
         // Internal Links controller must be available globally so the admin-menu
         // render callback can call $controller->render_page() without reconstructing
         // the object (which would double-register all AJAX hooks).
@@ -987,6 +1123,8 @@ final class AI_Post_Scheduler {
             new AIPS_Seeder_Admin();
         }
 
+        // Post Insights controller for editor metabox and post list column.
+        new AIPS_Post_Insights_Controller();
     }
 
     /**
@@ -999,6 +1137,30 @@ final class AI_Post_Scheduler {
      */
     private function boot_frontend() {
         new AIPS_Admin_Bar();
+
+        // Keyword link rules are applied when posts are displayed (after
+        // blocks render, before shortcodes and the Related Posts block).
+        add_filter('the_content', function ($content) {
+            return AIPS_Container::get_instance()->make(AIPS_Link_Rules_Service::class)->filter_content($content);
+        }, 9);
+
+        // Silo pillars get an "In this guide" list of their articles when
+        // displayed (or where the [aips_silo_guide] shortcode is placed).
+        AIPS_Container::get_instance()->make(AIPS_Silo_Service::class)->register_frontend_hooks();
+
+        // Redirects AIPS serves itself (when no redirect plugin handles them).
+        // Runs early so it wins over canonical redirects and 404 handling.
+        add_action('template_redirect', function () {
+            AIPS_Container::get_instance()->make(AIPS_Redirects_Service::class)->maybe_redirect();
+        }, 1);
+
+        // Internal link click tracking (opt-in): tags content links and
+        // registers the aips/v1/link-click beacon endpoint.
+        AIPS_Container::get_instance()->make(AIPS_Link_Click_Tracking_Service::class)->register_frontend();
+
+        // Monetization tracking: ad impression beacon + click attribution for
+        // cloaked affiliate offers and image-ad links served via /go/.
+        (new AIPS_Monetization_Tracking_Service())->register_frontend();
     }
 }
 

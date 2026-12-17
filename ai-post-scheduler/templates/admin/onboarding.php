@@ -17,8 +17,7 @@ $default_template_prompt = "Write a high-quality blog post about {{topic}}.\n\nR
 $default_title_prompt = __('Create a concise, SEO-friendly title for this article.', 'ai-post-scheduler');
 ?>
 
-<div class="wrap aips-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open(); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top" style="align-items: center; justify-content: space-between;">
 				<div>
@@ -345,11 +344,12 @@ $default_title_prompt = __('Create a concise, SEO-friendly title for this articl
 				</p>
 			</div>
 		</div>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <script>
 window.aipsOnboarding = window.aipsOnboarding || {};
 window.aipsOnboarding.pageUrl = <?php echo wp_json_encode($wizard_url); ?>;
 </script>
+
+<?php include AIPS_PLUGIN_DIR . 'templates/partials/ai-assistance.php'; ?>
 

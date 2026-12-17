@@ -55,6 +55,7 @@ class Test_AIPS_Post_Review_Repository extends WP_UnitTestCase {
 			'post_id' => $post_id,
 			'template_id' => $template_id,
 			'status' => 'completed',
+			'record_kind' => 'generation',
 			'generated_title' => 'Test Generated Title',
 			'generated_content' => 'Test generated content',
 			'created_at' => current_time('mysql'),
@@ -85,6 +86,14 @@ class Test_AIPS_Post_Review_Repository extends WP_UnitTestCase {
 		$this->assertArrayHasKey('total', $result);
 		$this->assertGreaterThanOrEqual(2, $result['total']);
 		$this->assertGreaterThanOrEqual(2, count($result['items']));
+
+		$first_item = $result['items'][0];
+		$this->assertTrue(property_exists($first_item, 'snippet'));
+		$this->assertTrue(property_exists($first_item, 'featured_image'));
+		$this->assertTrue(property_exists($first_item, 'created_at_formatted'));
+		$this->assertTrue(property_exists($first_item, 'post_type_label'));
+		$this->assertTrue(property_exists($first_item, 'edit_url'));
+		$this->assertSame('Test content', $first_item->snippet);
 	}
 	
 	/**
@@ -140,7 +149,7 @@ class Test_AIPS_Post_Review_Repository extends WP_UnitTestCase {
 		$this->assertGreaterThanOrEqual(1, $result['total']);
 		$found = false;
 		foreach ($result['items'] as $item) {
-			if ($item->post_id === $test_data['post_id']) {
+			if ((int) $item->post_id === (int) $test_data['post_id']) {
 				$found = true;
 				break;
 			}

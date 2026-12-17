@@ -167,6 +167,27 @@ class AIPS_Template_Entry {
 	public readonly ?int $feedback_enabled;
 	public readonly array $feedback_config;
 
+	/**
+	 * Whether affiliate links should be woven into generated posts.
+	 *
+	 * @var bool
+	 */
+	public readonly bool $affiliate_links_enabled;
+
+	/**
+	 * Pinned affiliate offer ID, or 0 to match offers automatically.
+	 *
+	 * @var int
+	 */
+	public readonly int $affiliate_link_override_id;
+
+	/**
+	 * Effective Ad-Slot Profile ID for this execution, or 0 for none.
+	 *
+	 * @var int
+	 */
+	public readonly int $ad_slot_profile_id;
+
 	// -----------------------------------------------------------------------
 	// Constructor (private — use factory methods)
 	// -----------------------------------------------------------------------
@@ -213,7 +234,10 @@ class AIPS_Template_Entry {
 		bool $include_sources,
 		?string $source_group_ids,
 		?int $feedback_enabled,
-		array $feedback_config
+		array $feedback_config,
+		bool $affiliate_links_enabled,
+		int $affiliate_link_override_id,
+		int $ad_slot_profile_id
 	) {
 		$this->id                               = $id;
 		$this->name                             = $name;
@@ -235,6 +259,9 @@ class AIPS_Template_Entry {
 		$this->source_group_ids                 = $source_group_ids;
 		$this->feedback_enabled                 = $feedback_enabled;
 		$this->feedback_config                  = $feedback_config;
+		$this->affiliate_links_enabled          = $affiliate_links_enabled;
+		$this->affiliate_link_override_id       = $affiliate_link_override_id;
+		$this->ad_slot_profile_id               = $ad_slot_profile_id;
 	}
 
 	// -----------------------------------------------------------------------
@@ -284,8 +311,30 @@ class AIPS_Template_Entry {
 			1 === (int) ($source->include_sources ?? 0),
 			isset($source->source_group_ids) && $source->source_group_ids !== '' ? (string) $source->source_group_ids : null,
 			isset($source->feedback_enabled) && null !== $source->feedback_enabled ? (int) $source->feedback_enabled : null,
-			AIPS_Template_Data::parse_feedback_config($source->feedback_config ?? null)
+			AIPS_Template_Data::parse_feedback_config($source->feedback_config ?? null),
+			1 === (int) ($source->affiliate_links_enabled ?? 0),
+			(int) ($source->affiliate_link_override_id ?? 0),
+			(int) ($source->ad_slot_profile_id ?? 0)
 		);
+	}
+
+	/**
+	 * Merge a schedule row over its template row.
+	 *
+	 * Schedule columns win where names overlap, except that a schedule without
+	 * its own Ad-Slot Profile (0) inherits the template's.
+	 *
+	 * @param object $template Template row.
+	 * @param object $schedule Schedule row.
+	 * @return object
+	 */
+	public static function merge_schedule( object $template, object $schedule ): object {
+		$merged = (object) array_merge( (array) $template, (array) $schedule );
+
+		$merged->ad_slot_profile_id = (int) ($schedule->ad_slot_profile_id ?? 0)
+			?: (int) ($template->ad_slot_profile_id ?? 0);
+
+		return $merged;
 	}
 
 	/**

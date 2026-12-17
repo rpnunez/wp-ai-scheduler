@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-$campaigns_url       = admin_url('admin.php?page=aips-campaigns');
+$campaigns_url       = AIPS_Admin_Menu_Helper::get_page_url('campaigns');
 $schedule_url        = add_query_arg(array('page' => 'aips-schedule', 'campaign_id' => absint($campaign->id)), admin_url('admin.php'));
 $generated_posts_url = add_query_arg(array('page' => 'aips-generated-posts', 'campaign_id' => absint($campaign->id)), admin_url('admin.php'));
 $primary_schedule_id = !empty($campaign->primary_schedule_id) ? absint($campaign->primary_schedule_id) : 0;
@@ -47,8 +47,7 @@ $activity_summary = static function($details) {
 	return $details ? wp_html_excerpt($details, 160, '&hellip;') : __('No details recorded.', 'ai-post-scheduler');
 };
 ?>
-<div class="wrap aips-wrap aips-admin-page">
-	<div class="aips-page-container aips-campaigns-page">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-admin-page', array('class' => 'aips-campaigns-page')); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top">
 				<div>
@@ -60,6 +59,7 @@ $activity_summary = static function($details) {
 				</div>
 			</div>
 		</div>
+		<?php AIPS_Admin_Flyout_Navigation::render_compact_nav('aips-campaign-detail'); ?>
 
 		<?php if (!empty($detail_notice) && !empty($detail_notice['message'])) : ?>
 			<div class="notice notice-<?php echo 'error' === $detail_notice['type'] ? 'error' : 'success'; ?> is-dismissible"><p><?php echo esc_html($detail_notice['message']); ?></p></div>
@@ -195,7 +195,7 @@ $activity_summary = static function($details) {
 				<?php if (!empty($templates)) : ?>
 					<ul>
 						<?php foreach ($templates as $template) : ?>
-							<li><a href="<?php echo esc_url(add_query_arg(array('page' => 'aips-templates', 'edit' => absint($template->id)), admin_url('admin.php'))); ?>"><?php echo esc_html($template->name); ?></a></li>
+							<li><a href="<?php echo esc_url(add_query_arg(array('page' => 'aips-studio', 'tab' => 'templates', 'edit' => absint($template->id)), admin_url('admin.php'))); ?>"><?php echo esc_html($template->name); ?></a></li>
 						<?php endforeach; ?>
 					</ul>
 				<?php endif; ?>
@@ -231,5 +231,4 @@ $activity_summary = static function($details) {
 				<?php endif; ?>
 			</div>
 		</div>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

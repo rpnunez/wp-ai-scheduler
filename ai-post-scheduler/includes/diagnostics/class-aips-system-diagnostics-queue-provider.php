@@ -85,7 +85,8 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 		$checks = array();
 
 		// --- Pending / partial backlog ---
-		$backlog_total   = $qh['pending_count'] + $qh['partial_count'];
+		// 'partial' rows are finished generations with missing components, not queued work.
+		$backlog_total   = $qh['pending_count'];
 		$backlog_status  = $backlog_total === 0 ? 'ok' : 'info';
 		$checks['queue_backlog'] = array(
 			'label'   => __( 'Queue Backlog', 'ai-post-scheduler' ),
@@ -97,7 +98,7 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 			),
 			'status'  => $backlog_status,
 			'details' => $backlog_total > 0 ? array(
-				__( 'Pending jobs are waiting to run; partial jobs started but did not complete.', 'ai-post-scheduler' ),
+				__( 'Pending jobs are waiting to run. Partial runs finished but are missing a component such as the featured image.', 'ai-post-scheduler' ),
 				__( 'If counts are unexpectedly high, check WP-Cron is running and AI Engine is reachable.', 'ai-post-scheduler' ),
 			) : array(),
 		);
@@ -128,7 +129,7 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 		$stuck_details = $stuck > 0 ? array(
 			sprintf(
 				/* translators: %d: threshold in minutes */
-				__( 'A job is considered stuck when it remains in pending/partial status for more than %d minutes.', 'ai-post-scheduler' ),
+				__( 'A job is considered stuck when it stays pending for more than %d minutes, or an in-progress run logs no activity (shown as Stalled in History).', 'ai-post-scheduler' ),
 				AIPS_Metrics_Repository::STUCK_JOB_THRESHOLD_MINUTES
 			),
 			__( 'To recover: check the History log for correlation IDs, verify AI Engine is responding, then use Flush WP-Cron Events if cron events are missing.', 'ai-post-scheduler' ),
@@ -241,8 +242,8 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 			'status'  => $m['total'] > 0 ? $success_status : 'info',
 			'details' => $m['total'] > 0 ? array(
 				sprintf(
-					__( 'Total: %d | Completed: %d | Failed: %d | Partial: %d', 'ai-post-scheduler' ),
-					$m['total'], $m['successful'], $m['failed'], $m['partial']
+					__( 'Total: %1$d | Completed: %2$d | Failed: %3$d | Partial: %4$d | Terminated: %5$d', 'ai-post-scheduler' ),
+					$m['total'], $m['successful'], $m['failed'], $m['partial'], isset( $m['terminated'] ) ? (int) $m['terminated'] : 0
 				),
 			) : array(),
 		);
@@ -345,38 +346,55 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 		}
 
 		$resilience = new AIPS_Resilience_Service();
-		$cb         = $resilience->get_circuit_breaker_status();
 		$rl         = $resilience->get_rate_limiter_status();
 
 		$checks = array();
 
-		// Circuit breaker
-		$cb_state    = isset( $cb['state'] ) ? $cb['state'] : 'unknown';
-		$cb_failures = isset( $cb['failures'] ) ? (int) $cb['failures'] : 0;
-		$cb_last     = isset( $cb['last_failure_time'] ) ? (int) $cb['last_failure_time'] : 0;
+		// Circuit breakers: one per capability, so an embeddings outage is visible
+		// (and resettable) without implying that text generation is blocked.
+		$cb_labels = array(
+			AIPS_Resilience_Service::CAPABILITY_TEXT      => array( 'circuit_breaker_text', __( 'Circuit Breaker (text & JSON)', 'ai-post-scheduler' ) ),
+			AIPS_Resilience_Service::CAPABILITY_EMBEDDING => array( 'circuit_breaker_embedding', __( 'Circuit Breaker (embeddings)', 'ai-post-scheduler' ) ),
+		);
 
 		$cb_status_map = array(
 			'closed'    => 'ok',
 			'half_open' => 'warning',
 			'open'      => 'error',
 		);
-		$cb_health = isset( $cb_status_map[ $cb_state ] ) ? $cb_status_map[ $cb_state ] : 'info';
 
-		$cb_details = array(
-			sprintf( __( 'State: %s', 'ai-post-scheduler' ), strtoupper( $cb_state ) ),
-			sprintf( __( 'Failure count: %d', 'ai-post-scheduler' ), $cb_failures ),
-		);
-		if ( $cb_last > 0 ) {
-			$cb_details[] = sprintf( __( 'Last failure: %s', 'ai-post-scheduler' ), wp_date( 'Y-m-d H:i:s', $cb_last ) );
+		foreach ( $resilience->get_all_circuit_breaker_statuses() as $capability => $cb ) {
+			if ( ! isset( $cb_labels[ $capability ] ) ) {
+				continue;
+			}
+
+			$cb_state    = isset( $cb['state'] ) ? $cb['state'] : 'unknown';
+			$cb_failures = isset( $cb['failures'] ) ? (int) $cb['failures'] : 0;
+			$cb_last     = isset( $cb['last_failure_time'] ) ? (int) $cb['last_failure_time'] : 0;
+			$cb_health   = isset( $cb_status_map[ $cb_state ] ) ? $cb_status_map[ $cb_state ] : 'info';
+
+			$cb_details = array(
+				sprintf( __( 'State: %s', 'ai-post-scheduler' ), strtoupper( $cb_state ) ),
+				sprintf( __( 'Failure count: %d', 'ai-post-scheduler' ), $cb_failures ),
+			);
+			if ( $cb_last > 0 ) {
+				$cb_details[] = sprintf( __( 'Last failure: %s', 'ai-post-scheduler' ), wp_date( 'Y-m-d H:i:s', $cb_last ) );
+			}
+			if ( AIPS_Resilience_Service::CAPABILITY_EMBEDDING === $capability && 'closed' !== $cb_state ) {
+				$cb_details[] = __( 'Only embedding requests are blocked. Text and JSON generation continue.', 'ai-post-scheduler' );
+			}
+
+			list( $check_key, $check_label ) = $cb_labels[ $capability ];
+
+			$checks[ $check_key ] = array(
+				'label'         => $check_label,
+				'value'         => sprintf( __( 'State: %s | Failures: %d', 'ai-post-scheduler' ), strtoupper( $cb_state ), $cb_failures ),
+				'status'        => $cb_health,
+				'details'       => $cb_details,
+				'cb_open'       => $cb_state === 'open',
+				'cb_capability' => $capability,
+			);
 		}
-
-		$checks['circuit_breaker'] = array(
-			'label'   => __( 'Circuit Breaker', 'ai-post-scheduler' ),
-			'value'   => sprintf( __( 'State: %s | Failures: %d', 'ai-post-scheduler' ), strtoupper( $cb_state ), $cb_failures ),
-			'status'  => $cb_health,
-			'details' => $cb_details,
-			'cb_open' => $cb_state === 'open',
-		);
 
 		// Rate limiter
 		if ( $rl['enabled'] ) {

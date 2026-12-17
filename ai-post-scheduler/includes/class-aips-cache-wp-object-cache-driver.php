@@ -27,7 +27,7 @@ if (!defined('ABSPATH')) {
  * @package AI_Post_Scheduler
  * @since   2.3.0
  */
-class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver, AIPS_Cache_Monitorable_Driver {
+class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 
 	/**
 	 * Base group name used as the prefix for all groups.
@@ -91,6 +91,45 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver, AIPS_Cache
 	/**
 	 * {@inheritdoc}
 	 */
+	public function get_multiple( array $keys, $group = 'default' ) {
+		$results = array();
+		if ( empty( $keys ) ) {
+			return $results;
+		}
+
+		$resolved_group = $this->resolve_group( $group );
+
+		if ( function_exists( 'wp_cache_get_multiple' ) ) {
+			$raw_results = wp_cache_get_multiple( $keys, $resolved_group );
+			if ( is_array( $raw_results ) ) {
+				foreach ( $keys as $key ) {
+					$key_str = (string) $key;
+					if ( ! array_key_exists( $key, $raw_results ) || false === $raw_results[ $key ] ) {
+						// wp_cache_get_multiple() reports misses as false and has
+						// no $found flag, so a stored false is indistinguishable
+						// from a miss. Resolve it through get(), which does use
+						// $found, to keep get() and get_multiple() consistent.
+						$results[ $key_str ] = false === ( $raw_results[ $key ] ?? null )
+							? $this->get( $key, $group )
+							: null;
+						continue;
+					}
+					$results[ $key_str ] = $raw_results[ $key ];
+				}
+				return $results;
+			}
+		}
+
+		foreach ( $keys as $key ) {
+			$results[ (string) $key ] = $this->get( $key, $group );
+		}
+
+		return $results;
+	}
+
+	/**
+	 * {@inheritdoc}
+	 */
 	public function set( $key, $value, $ttl = 0, $group = 'default' ) {
 		return wp_cache_set( $key, $value, $this->resolve_group( $group ), (int) $ttl );
 	}
@@ -149,82 +188,13 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver, AIPS_Cache
 		return $this->generation > 0 ? $base . '_g' . $this->generation : $base;
 	}
 
-	// -----------------------------------------------------------------------
-	// AIPS_Cache_Monitorable_Driver implementation
-	// -----------------------------------------------------------------------
-
 	/**
-	 * {@inheritdoc}
+	 * WP Object Cache does not support flushing by logical group.
 	 *
-	 * WP Object Cache does not expose its internal key list.
+	 * @param string $group Cache group name.
+	 * @return bool Always false.
 	 */
-	public function get_monitor_capabilities(): array {
-		return array(
-			'list_keys'     => false,
-			'inspect_entry' => false,
-			'delete_key'    => true,
-			'delete_group'  => false,
-			'flush_plugin'  => true,
-			'size_bytes'    => false,
-			'ttl_remaining' => false,
-			'tag_versions'  => false,
-			'live_metrics'  => false,
-		);
-	}
-
-	/** {@inheritdoc} */
-	public function list_entries( array $filters = array(), int $limit = 100, int $offset = 0 ): array {
-		return array();
-	}
-
-	/** {@inheritdoc} */
-	public function count_entries( array $filters = array() ): int {
-		return 0;
-	}
-
-	/** {@inheritdoc} */
-	public function get_entry_metadata( string $key, string $group = 'default' ): array {
-		return array();
-	}
-
-	/** {@inheritdoc} */
-	public function delete_entry( string $key, string $group = 'default' ): bool {
-		return $this->delete( $key, $group );
-	}
-
-	/** {@inheritdoc} */
-	public function delete_group( string $group ): bool {
+	public function delete_group( $group ) {
 		return false;
-	}
-
-	/** {@inheritdoc} */
-	public function estimate_size( array $filters = array() ): array {
-		return array(
-			'total_bytes'   => 0,
-			'row_count'     => 0,
-			'expired_bytes' => 0,
-			'expired_count' => 0,
-			'available'     => false,
-		);
-	}
-
-	/** {@inheritdoc} */
-	public function get_driver_info(): array {
-		$has_persistent = (bool) wp_using_ext_object_cache();
-
-		return array(
-			'driver'         => 'wp_object_cache',
-			'label'          => __( 'WP Object Cache', 'ai-post-scheduler' ),
-			'persistent'     => $has_persistent,
-			'base_group'     => $this->base_group,
-			'generation'     => $this->generation,
-			'limitations'    => array(
-				__( 'Key listing is not available from the WP Object Cache API.', 'ai-post-scheduler' ),
-				__( 'Use the Cache Index tab to browse entries written through AIPS_Cache.', 'ai-post-scheduler' ),
-				$has_persistent
-					? __( 'A persistent object cache drop-in is active — data survives page loads.', 'ai-post-scheduler' )
-					: __( 'No persistent object cache detected — data is request-scoped only.', 'ai-post-scheduler' ),
-			),
-		);
 	}
 }
