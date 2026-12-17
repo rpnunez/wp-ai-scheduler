@@ -394,6 +394,10 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 	}
 
 	public function test_get_posts_by_offer_id_paginated_matches_exact_offer_only() {
+		// get_edit_post_link() is empty unless the current user can edit the
+		// post; the modal's endpoint is admin-only, so test as an admin.
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
 		$repo      = new AIPS_Affiliate_Links_Repository();
 		$offer_id  = $repo->insert( array( 'tag' => 'a', 'affiliate_url' => 'https://example.com/a' ) );
 		// A second offer whose ID, serialized as "i:<other>;", must not collide
