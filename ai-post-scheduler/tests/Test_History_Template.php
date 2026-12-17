@@ -52,7 +52,7 @@ class Test_History_Template extends WP_UnitTestCase {
     /**
      * Test that the template works when only $history_renderer is passed
      */
-    public function test_history_template_handles_stats_as_object() {
+    public function test_history_template_renders_with_only_renderer() {
         // Setup: Pass only $history_renderer; $history and $stats fall back to defaults
         $history_renderer = $this->renderer;
         
@@ -134,30 +134,6 @@ class Test_History_Template extends WP_UnitTestCase {
         } catch (Throwable $e) {
             ob_end_clean();
             $this->fail('Template threw an error when $history is an object: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * Test that the template works when only $history_renderer is passed and $history/$stats are unset
-     */
-    public function test_history_template_handles_both_as_objects() {
-        // Setup: Pass $history_renderer; $history and $stats fall back to defaults
-        $history_renderer = $this->renderer;
-        
-        // Capture output
-        ob_start();
-        
-        try {
-            include AIPS_PLUGIN_DIR . 'templates/admin/history.php';
-            $output = ob_get_clean();
-            
-            // If we got here without an exception, it works
-            $this->assertIsString($output);
-            $this->assertStringContainsString('aips-content-panel', $output);
-            
-        } catch (Throwable $e) {
-            ob_end_clean();
-            $this->fail('Template threw an error with only the renderer: ' . $e->getMessage());
         }
     }
 
