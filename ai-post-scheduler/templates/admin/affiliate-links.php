@@ -34,7 +34,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 </div>
 
 <!-- View 1: Offers Panel -->
-<div id="aips-afl-offers-view" class="aips-content-panel">
+<div id="aips-afl-offers-view" class="aips-content-panel aips-monetization-view" data-view="offers">
 	<!-- Filter Bar -->
 	<div class="aips-filter-bar">
 		<div class="aips-filter-left">
@@ -109,7 +109,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 </div>
 
 <!-- View 2: Suggestions Panel -->
-<div id="aips-afl-suggestions-view" class="aips-content-panel aips-is-hidden">
+<div id="aips-afl-suggestions-view" class="aips-content-panel aips-monetization-view aips-is-hidden" data-view="suggestions">
 	<div class="aips-filter-bar">
 		<div class="aips-filter-left aips-afl-filter-left">
 			<label for="aips-sug-filter-status" class="screen-reader-text"><?php esc_html_e( 'Filter by status', 'ai-post-scheduler' ); ?></label>
@@ -488,19 +488,23 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		$(this).removeClass('aips-btn-secondary').addClass('aips-btn-primary');
 		aflState.activeView = view;
 
+		// Every Monetization sub-view is a .aips-monetization-view panel with a
+		// matching data-view. Views other than offers and suggestions live in
+		// their own partials and scripts, and load on the event below.
+		// .aips-is-hidden is display:none !important, so toggle the class
+		// rather than calling .show()/.hide().
+		$('.aips-monetization-view').addClass('aips-is-hidden');
+		$('.aips-monetization-view[data-view="' + view + '"]').removeClass('aips-is-hidden');
+		$('#aips-afl-suggestions-top-actions').toggleClass('aips-is-hidden', view !== 'suggestions');
+		$('#aips-afl-add-btn').toggleClass('aips-is-hidden', view !== 'offers');
+
 		if (view === 'offers') {
-			$('#aips-afl-offers-view').show();
-			$('#aips-afl-suggestions-view').hide();
-			$('#aips-afl-suggestions-top-actions').hide();
-			$('#aips-afl-add-btn').show();
 			loadList();
-		} else {
-			$('#aips-afl-offers-view').hide();
-			$('#aips-afl-suggestions-view').show();
-			$('#aips-afl-suggestions-top-actions').show();
-			$('#aips-afl-add-btn').hide();
+		} else if (view === 'suggestions') {
 			loadSuggestions();
 		}
+
+		$(document).trigger('aips:monetization:view', [view]);
 	});
 
 	function loadList() {
