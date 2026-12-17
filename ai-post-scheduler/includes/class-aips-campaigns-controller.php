@@ -103,6 +103,10 @@ class AIPS_Campaigns_Controller {
 			wp_die(esc_html__('You do not have permission to access this page.', 'ai-post-scheduler'));
 		}
 
+		$active_campaigns   = $this->campaigns_repository->get_campaigns(false);
+		$archived_campaigns = $this->campaigns_repository->get_campaigns(true);
+		$stats              = $this->campaigns_repository->get_summary_stats();
+
 		include AIPS_PLUGIN_DIR . 'templates/admin/campaigns.php';
 	}
 
@@ -235,6 +239,12 @@ class AIPS_Campaigns_Controller {
 		$recent_activity        = $this->campaigns_repository->get_recent_activity($campaign_id, 10);
 		$recent_generated_posts = $this->campaigns_repository->get_recent_generated_posts($campaign_id, 10);
 		$campaign_warnings      = $this->build_campaign_warnings($campaign, $campaign_health);
+		$stats                  = array(
+			'active_schedules' => (int) $campaign->active_schedule_count,
+			'generated_posts'  => (int) $campaign->generated_posts_count,
+			'last_run'         => !empty($campaign->last_run) ? (int) $campaign->last_run : null,
+			'next_run'         => !empty($campaign->next_run) ? (int) $campaign->next_run : null,
+		);
 
 		$active_tab             = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'overview';
 		$templates_handler      = new AIPS_Templates();
@@ -248,7 +258,46 @@ class AIPS_Campaigns_Controller {
 			'orderby' => 'display_name',
 		));
 
+		$pillar_post_options    = $this->get_pillar_post_options($campaign);
+		$silo_view_data         = null;
+		if ('silo' === $active_tab) {
+			$container      = AIPS_Container::get_instance();
+			$silos          = $container->has(AIPS_Silos_Controller::class)
+				? $container->make(AIPS_Silos_Controller::class)
+				: new AIPS_Silos_Controller();
+			$silo_view_data = $silos->get_view_data();
+		}
+
 		include AIPS_PLUGIN_DIR . 'templates/admin/campaign-detail.php';
+	}
+
+	/**
+	 * Posts offered as the campaign's pillar post.
+	 *
+	 * The current pillar is always included, even when it is not published or
+	 * not among the most recent posts, so saving the form never clears it.
+	 *
+	 * @param object $campaign Campaign row.
+	 * @return WP_Post[]
+	 */
+	private function get_pillar_post_options($campaign) {
+		$posts = get_posts(array(
+			'post_type'      => 'post',
+			'post_status'    => 'publish',
+			'posts_per_page' => 100,
+			'orderby'        => 'title',
+			'order'          => 'ASC',
+		));
+
+		$current_id = !empty($campaign->pillar_post_id) ? (int) $campaign->pillar_post_id : 0;
+		if ($current_id && !in_array($current_id, wp_list_pluck($posts, 'ID'), true)) {
+			$current = get_post($current_id);
+			if ($current) {
+				array_unshift($posts, $current);
+			}
+		}
+
+		return $posts;
 	}
 
 	/**

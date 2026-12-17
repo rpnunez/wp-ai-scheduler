@@ -3,6 +3,10 @@
  * Campaigns Admin Template
  *
  * @package AI_Post_Scheduler
+ *
+ * @var object[] $active_campaigns   Campaigns that are not archived, with aggregate counts.
+ * @var object[] $archived_campaigns Archived campaigns, with aggregate counts.
+ * @var array    $stats              Summary counts: total, active, archived.
  */
 
 if (!defined('ABSPATH')) {
@@ -10,12 +14,18 @@ if (!defined('ABSPATH')) {
 }
 
 $campaign_wizard_url = admin_url('admin.php?page=' . AIPS_Campaigns_Controller::PAGE_SLUG);
-$campaigns_repo = AIPS_Campaigns_Repository::instance();
-$active_campaigns = $campaigns_repo->get_campaigns(false);
-$archived_campaigns = $campaigns_repo->get_campaigns(true);
-$stats = $campaigns_repo->get_summary_stats();
 
-$render_campaign_rows = static function($campaigns, $archived = false) {
+$campaign_detail_url = static function($campaign_id) {
+	return add_query_arg(
+		array(
+			'page'        => AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG,
+			'campaign_id' => absint($campaign_id),
+		),
+		admin_url('admin.php')
+	);
+};
+
+$render_campaign_rows = static function($campaigns, $archived = false) use ($campaign_detail_url) {
 	foreach ($campaigns as $campaign) :
 		$is_running = !$archived && (int) $campaign->active_schedule_count > 0;
 		$status_label = $archived ? __('Archived', 'ai-post-scheduler') : ($is_running ? __('Active', 'ai-post-scheduler') : __('Paused', 'ai-post-scheduler'));
@@ -23,18 +33,18 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 		?>
 		<tr data-campaign-id="<?php echo esc_attr($campaign->id); ?>">
 			<td>
-				<div class="cell-primary"><a href="<?php echo esc_url(add_query_arg(array('page' => AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG, 'campaign_id' => absint($campaign->id)), admin_url('admin.php'))); ?>"><?php echo esc_html($campaign->name); ?></a></div>
+				<div class="cell-primary"><a href="<?php echo esc_url($campaign_detail_url($campaign->id)); ?>"><?php echo esc_html($campaign->name); ?></a></div>
 				<div class="cell-meta"><?php echo esc_html($campaign->content_goal); ?></div>
 			</td>
 			<td><?php echo esc_html((int) $campaign->linked_template_count); ?></td>
 			<td><?php echo esc_html((int) $campaign->active_schedule_count); ?></td>
 			<td><?php echo esc_html((int) $campaign->generated_posts_count); ?></td>
-			<td><?php echo esc_html($campaign->last_run_at ? $campaign->last_run_at : __('Never', 'ai-post-scheduler')); ?></td>
-			<td><?php echo esc_html($campaign->next_run_at ? $campaign->next_run_at : __('None', 'ai-post-scheduler')); ?></td>
+			<td><?php echo esc_html(AIPS_DateTime::formatDisplayOrFallback(!empty($campaign->last_run) ? $campaign->last_run : null, __('Never', 'ai-post-scheduler'))); ?></td>
+			<td><?php echo esc_html(AIPS_DateTime::formatDisplayOrFallback(!empty($campaign->next_run) ? $campaign->next_run : null, __('None', 'ai-post-scheduler'))); ?></td>
 			<td><span class="aips-status-badge <?php echo esc_attr($status_class); ?>"><?php echo esc_html($status_label); ?></span></td>
 			<td>
 				<div class="row-actions visible cell-actions">
-					<a href="<?php echo esc_url(add_query_arg(array('page' => AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG, 'campaign_id' => absint($campaign->id)), admin_url('admin.php'))); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
+					<a href="<?php echo esc_url($campaign_detail_url($campaign->id)); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
 						<?php esc_html_e('View', 'ai-post-scheduler'); ?>
 					</a>
 
@@ -65,11 +75,32 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 		<?php
 	endforeach;
 };
+
+$render_campaign_table = static function($campaigns, $archived) use ($render_campaign_rows) {
+	?>
+	<table class="aips-table">
+		<thead>
+			<tr>
+				<th><?php esc_html_e('Campaign', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('Templates', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('Schedules', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('Generated Posts', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('Last Run', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('Next Run', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('State', 'ai-post-scheduler'); ?></th>
+				<th><?php esc_html_e('Actions', 'ai-post-scheduler'); ?></th>
+			</tr>
+		</thead>
+		<tbody><?php $render_campaign_rows($campaigns, $archived); ?></tbody>
+	</table>
+	<?php
+};
 ?>
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-admin-page', array('class' => 'aips-campaigns-page')); ?>
 
 		<div class="aips-page-header-top aips-flex-between">
 			<div class="aips-page-header-info">
-				<h2 class="aips-page-title"><?php esc_html_e('Campaign Management', 'ai-post-scheduler'); ?></h2>
+				<h1 class="aips-page-title"><?php esc_html_e('Campaign Management', 'ai-post-scheduler'); ?></h1>
 				<p class="description"><?php esc_html_e('Group templates, schedules, and generation workflows inside campaign containers.', 'ai-post-scheduler'); ?></p>
 			</div>
 			<div class="aips-page-actions aips-btn-group">
@@ -84,7 +115,7 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 
 		<div class="aips-stats-grid">
 			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['total']); ?></span><span class="aips-stat-label"><?php esc_html_e('Total Campaigns', 'ai-post-scheduler'); ?></span></div></div>
-			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['active']); ?></span><span class="aips-stat-label"><?php esc_html_e('Campaigns', 'ai-post-scheduler'); ?></span></div></div>
+			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['active']); ?></span><span class="aips-stat-label"><?php esc_html_e('Not Archived', 'ai-post-scheduler'); ?></span></div></div>
 			<div class="aips-stat-card"><div class="aips-stat-content"><span class="aips-stat-number"><?php echo esc_html($stats['archived']); ?></span><span class="aips-stat-label"><?php esc_html_e('Archived', 'ai-post-scheduler'); ?></span></div></div>
 		</div>
 
@@ -92,21 +123,7 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 			<div class="aips-filter-bar"><strong><?php esc_html_e('Campaigns', 'ai-post-scheduler'); ?></strong></div>
 			<div class="aips-panel-body no-padding">
 				<?php if (!empty($active_campaigns)) : ?>
-					<table class="aips-table">
-						<thead>
-							<tr>
-								<th><?php esc_html_e('Campaign', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Templates', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Schedules', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Generated Posts', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Last Run', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Next Run', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('State', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Actions', 'ai-post-scheduler'); ?></th>
-							</tr>
-						</thead>
-						<tbody><?php $render_campaign_rows($active_campaigns, false); ?></tbody>
-					</table>
+					<?php $render_campaign_table($active_campaigns, false); ?>
 				<?php else : ?>
 					<div class="aips-empty-state">
 						<div class="dashicons dashicons-megaphone aips-empty-state-icon" aria-hidden="true"></div>
@@ -126,21 +143,7 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 			<div class="aips-filter-bar"><strong><?php esc_html_e('Archived', 'ai-post-scheduler'); ?></strong></div>
 			<div class="aips-panel-body no-padding">
 				<?php if (!empty($archived_campaigns)) : ?>
-					<table class="aips-table">
-						<thead>
-							<tr>
-								<th><?php esc_html_e('Campaign', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Templates', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Schedules', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Generated Posts', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Last Run', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Next Run', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('State', 'ai-post-scheduler'); ?></th>
-								<th><?php esc_html_e('Actions', 'ai-post-scheduler'); ?></th>
-							</tr>
-						</thead>
-						<tbody><?php $render_campaign_rows($archived_campaigns, true); ?></tbody>
-					</table>
+					<?php $render_campaign_table($archived_campaigns, true); ?>
 				<?php else : ?>
 					<div class="aips-empty-state">
 						<h3 class="aips-empty-state-title"><?php esc_html_e('No Archived Campaigns', 'ai-post-scheduler'); ?></h3>
@@ -148,6 +151,8 @@ $render_campaign_rows = static function($campaigns, $archived = false) {
 				<?php endif; ?>
 			</div>
 		</div>
+
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <!-- Quick Create Campaign Modal -->
 <div id="aips-quick-create-campaign-modal" class="aips-modal" hidden role="dialog" aria-modal="true" aria-labelledby="aips-quick-create-title">

@@ -13,12 +13,14 @@
  * @var string $settings_url  Settings → Internal Linking.
  * @var string $review_url    Inbound suggestion review queue.
  * @var string $report_url    Link Report (run history and undo).
+ * @var bool   $hide_global_controls Optional. Hide the site-wide toolbar buttons (campaign detail embed).
+ * @var int    $campaign_id   Optional. Limit the silos to one campaign.
  */
 
 if (!defined('ABSPATH')) {
 	exit;
 }
-?>
+
 $hide_global_controls = !empty($hide_global_controls);
 $campaign_id          = isset($campaign_id) ? (int) $campaign_id : 0;
 ?>

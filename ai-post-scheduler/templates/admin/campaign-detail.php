@@ -6,6 +6,23 @@
  * linked templates, schedules, directives/defaults, generated posts, and scoped history.
  *
  * @package AI_Post_Scheduler
+ *
+ * @var object      $campaign               Campaign row with aggregate counts.
+ * @var array       $stats                  Overview numbers: active_schedules, generated_posts, last_run, next_run.
+ * @var object[]    $templates              Templates linked to the campaign, in sort order.
+ * @var object[]    $schedules              Schedules attached to the campaign.
+ * @var array       $campaign_health        Health counters.
+ * @var array       $campaign_warnings      Warning messages.
+ * @var object[]    $recent_activity        Recent campaign activity.
+ * @var object[]    $recent_generated_posts Recent generated posts.
+ * @var string      $active_tab             Current tab key.
+ * @var object[]    $all_templates          Every active template.
+ * @var object[]    $voices                 Active voices.
+ * @var object[]    $article_structures     Active article structures.
+ * @var array       $authors                Users offered as default author.
+ * @var WP_Post[]   $pillar_post_options    Posts offered as the pillar post.
+ * @var array|null  $silo_view_data         Silo tab view data (silo tab only).
+ * @var array|null  $detail_notice          Notice to show, or null.
  */
 
 if (!defined('ABSPATH')) {
@@ -33,7 +50,7 @@ $status_class       = (int) $campaign->is_archived === 1
 	: ($is_active_campaign ? 'success' : 'neutral');
 
 $format_campaign_datetime = static function($value, $fallback = '') {
-	return AIPS_DateTime::format_display_datetime($value, $fallback);
+	return AIPS_DateTime::formatDisplayOrFallback($value, $fallback);
 };
 
 $activity_summary = static function($details) {
@@ -563,15 +580,8 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 										<select id="pillar_post_id" name="pillar_post_id" class="aips-w-full">
 											<option value=""><?php esc_html_e('None / Select Existing Post...', 'ai-post-scheduler'); ?></option>
 											<?php
-											$published_posts = get_posts(array(
-												'post_type'      => 'post',
-												'post_status'    => 'publish',
-												'posts_per_page' => 100,
-												'orderby'        => 'title',
-												'order'          => 'ASC',
-											));
 											$current_pillar = !empty($campaign->pillar_post_id) ? (int) $campaign->pillar_post_id : 0;
-											foreach ($published_posts as $pp) :
+											foreach ($pillar_post_options as $pp) :
 												?>
 												<option value="<?php echo esc_attr($pp->ID); ?>" <?php selected($current_pillar, (int) $pp->ID); ?>>
 													<?php echo esc_html($pp->post_title); ?>
@@ -627,14 +637,10 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 					<p><?php printf(esc_html__('Viewing Content Silo scoped to campaign: %s', 'ai-post-scheduler'), '<strong>' . esc_html($campaign->name) . '</strong>'); ?></p>
 				</div>
 				<?php
-				$silos_controller = AIPS_Container::get_instance()->has(AIPS_Silos_Controller::class)
-					? AIPS_Container::get_instance()->make(AIPS_Silos_Controller::class)
-					: new AIPS_Silos_Controller();
-				$view_data            = $silos_controller->get_view_data();
-				$guide_enabled        = $view_data['guide_enabled'];
-				$settings_url         = $view_data['settings_url'];
-				$review_url           = $view_data['review_url'];
-				$report_url           = $view_data['report_url'];
+				$guide_enabled        = $silo_view_data['guide_enabled'];
+				$settings_url         = $silo_view_data['settings_url'];
+				$review_url           = $silo_view_data['review_url'];
+				$report_url           = $silo_view_data['report_url'];
 				$campaign_id          = $campaign->id;
 				$hide_global_controls = true;
 				include AIPS_PLUGIN_DIR . 'templates/admin/silos.php';
