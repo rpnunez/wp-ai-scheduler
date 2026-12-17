@@ -32,9 +32,10 @@ if ($args instanceof AIPS_Admin_Page_Context) {
 $callback    = is_array($args) && isset($args['content_callback']) && is_callable($args['content_callback'])
 	? $args['content_callback']
 	: $content_callback;
+
+$extra_wrap_class = implode(' ', array_diff(preg_split('/\s+/', trim($wrap_class)), array('wrap', 'aips-wrap')));
 ?>
-<div class="<?php echo esc_attr($wrap_class); ?>">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open($extra_wrap_class); ?>
 		<?php
 		if (!empty($header_args)) {
 			AIPS_Admin_UI_Primitives::render_page_header($header_args);
@@ -67,4 +68,4 @@ $callback    = is_array($args) && isset($args['content_callback']) && is_callabl
 			</div>
 		<?php endif; ?>
 	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

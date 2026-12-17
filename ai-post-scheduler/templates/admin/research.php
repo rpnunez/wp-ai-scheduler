@@ -36,8 +36,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 );
 ?>
 
-<div class="wrap aips-wrap aips-research-wrap">
-    <div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-research-wrap'); ?>
         <!-- Page Header -->
         <?php
         AIPS_Admin_UI_Primitives::render_page_header($page_context);
@@ -585,5 +584,4 @@ $page_context = AIPS_Admin_Page_Context::resolve(
             </div>
         </div>
     </script>
-    </div><!-- .aips-page-container -->
-</div><!-- .wrap -->
+    <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

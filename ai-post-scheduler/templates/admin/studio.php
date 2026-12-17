@@ -32,8 +32,7 @@ foreach ($tabs as $tab_key => $tab) {
 }
 ?>
 
-<div class="wrap aips-wrap aips-studio-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-studio-wrap'); ?>
 
 		<!-- Page Header -->
 		<?php
@@ -109,4 +108,4 @@ foreach ($tabs as $tab_key => $tab) {
 		</div>
 
 	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>

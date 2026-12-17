@@ -10,8 +10,7 @@ $authors = get_users(array(
 ));
 ?>
 
-<div class="wrap aips-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open(); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top" style="align-items:center; justify-content:space-between;">
 				<div>
@@ -331,6 +330,6 @@ $authors = get_users(array(
 			</div>
 		</form>
 	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <script type="application/json" id="aips-campaign-summary-json"><?php echo wp_json_encode($default_summary); ?></script>

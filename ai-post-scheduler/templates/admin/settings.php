@@ -52,8 +52,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	$active_settings_tab
 );
 ?>
-<div class="wrap aips-wrap aips-settings-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-settings-wrap'); ?>
 		<?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
 
 		<!-- Vertical Sidebar Rail Layout -->
@@ -116,6 +115,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 		</div>
 
 	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <?php include AIPS_PLUGIN_DIR . 'templates/partials/ai-assistance.php'; ?>

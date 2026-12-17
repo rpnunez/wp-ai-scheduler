@@ -15,6 +15,7 @@ if (!defined('ABSPATH')) {
 $title = !empty($title) ? $title : __('Page', 'ai-post-scheduler');
 ?>
 <div class="wrap aips-wrap">
+	<hr class="wp-header-end" />
 	<div class="aips-page-container">
 		<div class="aips-content-panel">
 			<div class="aips-panel-body">
