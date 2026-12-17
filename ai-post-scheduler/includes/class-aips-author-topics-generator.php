@@ -3,7 +3,9 @@
  * Author Topics Generator
  *
  * Generates topic ideas using AI for an Author based on their field/niche.
- * Implements feedback loop by including summaries of approved/rejected topics.
+ * Delegates execution through AIPS_Generation_Pipeline and
+ * AIPS_Topic_Generation_Strategy while preserving full backward compatibility
+ * for legacy callers and unit tests.
  *
  * @package AI_Post_Scheduler
  * @since 1.8.0
@@ -19,436 +21,236 @@ if (!defined('ABSPATH')) {
  * Generates AI-powered topic suggestions for authors.
  */
 class AIPS_Author_Topics_Generator {
-	
-	/**
-	 * @var AIPS_AI_Service_Interface AI service for making API calls
-	 */
-	private $ai_service;
-	
-	/**
-	 * @var AIPS_Logger_Interface Logger instance
-	 */
-	private $logger;
-	
-	/**
-	 * @var AIPS_Author_Topics_Repository Repository for topics
-	 */
-	private $topics_repository;
-	
-	/**
-	 * @var AIPS_Author_Topic_Logs_Repository Repository for logs
-	 */
-	private $logs_repository;
-	
-	/**
-	 * @var AIPS_Embeddings_Service Embeddings service for fuzzy duplicate checks
-	 */
-	private $embeddings_service;
 
 	/**
-	 * @var AIPS_Feedback_Repository Feedback repository for building quality context
+	 * @var array Selection metadata for the most recent run.
+	 */
+	private $last_sources_selection = array();
+
+	/**
+	 * @var AIPS_Topic_Generation_Strategy
+	 */
+	private $strategy;
+
+	/**
+	 * @var AIPS_Generation_Pipeline
+	 */
+	private $pipeline;
+
+	/**
+	 * @var object Topics repository
+	 */
+	private $topics_repository;
+
+	/**
+	 * @var object Feedback repository
 	 */
 	private $feedback_repository;
-	
+
 	/**
-	 * @var AIPS_Prompt_Builder_Topic Topic prompt builder.
+	 * Selection metadata for the most recent run; preserves the topic-array return contract.
+	 *
+	 * @return array
 	 */
-	private $prompt_builder;
+	public function get_last_sources_selection() {
+		return $this->last_sources_selection;
+	}
 
 	/**
 	 * Initialize the generator.
 	 *
-	 * @param AIPS_AI_Service_Interface|null $ai_service AI service instance (optional for testing).
-	 * @param AIPS_Logger_Interface|null $logger Logger instance (optional for testing).
-	 * @param object|null $topics_repository Topics repository (optional for testing).
-	 * @param object|null $logs_repository Logs repository (optional for testing).
-	 * @param object|null $embeddings_service Embeddings service (optional for testing).
-	 * @param object|null $feedback_repository Feedback repository (optional for testing).
-	 * @param object|null $prompt_builder Topic prompt builder (optional for testing).
+	 * @param AIPS_AI_Service_Interface|null    $ai_service            AI service instance (optional for testing).
+	 * @param AIPS_Logger_Interface|null        $logger                Logger instance (optional for testing).
+	 * @param object|null                       $topics_repository     Topics repository (optional for testing).
+	 * @param object|null                       $logs_repository       Logs repository (optional for testing).
+	 * @param object|null                       $embeddings_service    Embeddings service (optional for testing).
+	 * @param object|null                       $feedback_repository   Feedback repository (optional for testing).
+	 * @param object|null                       $prompt_builder        Topic prompt builder (optional for testing).
+	 * @param object|null                       $deduplication_service Deduplication service (optional for testing).
+	 * @param object|null                       $authors_repository    Authors repository (optional for testing).
+	 * @param object|null                       $embeddings_repo       Embeddings repository (optional for testing).
+	 * @param AIPS_Embeddings_Rate_Limiter|null $rate_limiter          Rate limiter (optional for testing).
+	 * @param AIPS_Similarity_Evaluator|null    $similarity_evaluator  Similarity evaluator (optional for testing).
+	 * @param AIPS_Content_Indexer_Service|null $indexer_service       Indexer service (optional for testing).
 	 */
-	public function __construct(?AIPS_AI_Service_Interface $ai_service = null, ?AIPS_Logger_Interface $logger = null, $topics_repository = null, $logs_repository = null, $embeddings_service = null, $feedback_repository = null, $prompt_builder = null) {
-		$container = AIPS_Container::get_instance();
-		$this->ai_service = $ai_service ?: ($container->has(AIPS_AI_Service_Interface::class) ? $container->make(AIPS_AI_Service_Interface::class) : new AIPS_AI_Service());
-		$this->logger = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
-		$this->topics_repository = $topics_repository ?: new AIPS_Author_Topics_Repository();
-		$this->logs_repository = $logs_repository ?: new AIPS_Author_Topic_Logs_Repository();
-		$this->embeddings_service = $embeddings_service ?: new AIPS_Embeddings_Service($this->ai_service, $this->logger);
+	public function __construct(
+		?AIPS_AI_Service_Interface $ai_service = null,
+		?AIPS_Logger_Interface $logger = null,
+		$topics_repository = null,
+		$logs_repository = null,
+		$embeddings_service = null,
+		$feedback_repository = null,
+		$prompt_builder = null,
+		$deduplication_service = null,
+		$authors_repository = null,
+		$embeddings_repo = null,
+		?AIPS_Embeddings_Rate_Limiter $rate_limiter = null,
+		?AIPS_Similarity_Evaluator $similarity_evaluator = null,
+		?AIPS_Content_Indexer_Service $indexer_service = null
+	) {
+		$this->topics_repository   = $topics_repository ?: new AIPS_Author_Topics_Repository();
 		$this->feedback_repository = $feedback_repository ?: new AIPS_Feedback_Repository();
-		$this->prompt_builder = $prompt_builder ?: new AIPS_Prompt_Builder_Topic(
-			null,
-			new AIPS_Prompt_Builder_Diversity_Injector(null, $this->topics_repository)
+
+		$registry = new AIPS_Generation_Component_Registry();
+		$registry->register_default_topic_components(
+			$ai_service,
+			$this->topics_repository,
+			$embeddings_service,
+			$embeddings_repo,
+			$rate_limiter,
+			$indexer_service
 		);
+
+		$this->strategy = new AIPS_Topic_Generation_Strategy(
+			$registry,
+			$ai_service,
+			$logger,
+			$this->topics_repository,
+			$logs_repository,
+			$embeddings_service,
+			$this->feedback_repository,
+			$prompt_builder,
+			$deduplication_service,
+			$authors_repository,
+			$embeddings_repo,
+			$rate_limiter,
+			$similarity_evaluator,
+			$indexer_service
+		);
+
+		$this->pipeline = new AIPS_Generation_Pipeline($this->strategy, $registry);
 	}
-	
+
+	/**
+	 * Generate topics for an author and return the strongly-typed AIPS_Generation_Result DTO.
+	 *
+	 * @param object $author              Author object from database.
+	 * @param bool   $apply_auto_approval Optional. Whether to apply author auto-approval rules. Default true.
+	 * @return AIPS_Generation_Result
+	 */
+	public function generate_topics_result($author, bool $apply_auto_approval = true): AIPS_Generation_Result {
+		$context                      = new AIPS_Author_Topic_Generation_Context($author, $apply_auto_approval);
+		$result                       = $this->pipeline->execute($context);
+		$this->last_sources_selection = $this->strategy->get_last_sources_selection();
+
+		return $result;
+	}
+
 	/**
 	 * Generate topics for an author.
 	 *
-	 * @param object $author Author object from database.
+	 * @param object $author              Author object from database.
+	 * @param bool   $apply_auto_approval Optional. Whether to apply author auto-approval rules. Default true.
 	 * @return array|WP_Error Array of generated topics or WP_Error on failure.
 	 */
-	public function generate_topics($author) {
-		if (!$author || !isset($author->id)) {
-			return new WP_Error('invalid_author', 'Invalid author object provided');
-		}
-		
-		$this->logger->log("Starting topic generation for author: {$author->name} (ID: {$author->id})", 'info', array(
-			'author_id' => $author->id,
-			'quantity' => $author->topic_generation_quantity
-		));
-		
-		// Build the prompt via the dedicated prompt builder
-		$approved_topics   = $this->topics_repository->get_approved_summary($author->id, 10);
-		$rejected_topics   = $this->topics_repository->get_rejected_summary($author->id, 10);
-		$feedback_guidance = $this->build_feedback_guidance_section($author);
+	public function generate_topics($author, $apply_auto_approval = true) {
+		$result = $this->generate_topics_result($author, (bool) $apply_auto_approval);
 
-		$prompt = $this->prompt_builder->build($author, $approved_topics, $rejected_topics, $feedback_guidance);
-		
-		// Use generate_json for structured topic data
-		$response = $this->ai_service->generate_json($prompt, array(
-			'temperature' => 0.7,
-		));
-		
-		if (is_wp_error($response)) {
-			$this->logger->log("Failed to generate topics for author {$author->id}: " . $response->get_error_message(), 'error');
-			return $response;
-		}
-		
-		// Parse the JSON response into database-ready topics
-		$topics = $this->parse_json_topics($response, $author);
-		
-		if (empty($topics)) {
-			$this->logger->log("No topics parsed from AI response for author {$author->id}", 'warning');
-			return new WP_Error('no_topics_parsed', 'Failed to parse topics from AI response');
-		}
-		
-		// Flag semantically similar candidates before they reach editorial review.
-		$topics = $this->apply_fuzzy_duplicate_flags($author, $topics);
-		
-		// Save topics to database
-		$saved_topics = array();
-
-		// Bolt Optimization: Use bulk insert to reduce database round-trips
-		if ($this->topics_repository->create_bulk($topics)) {
-			// Retrieve created topics to get IDs (fetch latest N topics for author)
-			$created_topics = $this->topics_repository->get_latest_by_author($author->id, count($topics));
-
-			// Reverse to match original order (oldest to newest ID)
-			$created_topics = array_reverse($created_topics);
-
-			foreach ($created_topics as $topic_obj) {
-				$topic_arr = (array) $topic_obj;
-				$saved_topics[] = $topic_arr;
-
-				$this->logger->log("Created topic: {$topic_arr['topic_title']}", 'info', array(
-					'topic_id' => $topic_arr['id'],
-					'author_id' => $author->id
-				));
+		if ($result->is_failure()) {
+			$last_error = $this->strategy->get_last_error();
+			if ($last_error instanceof WP_Error) {
+				return $last_error;
 			}
-		} else {
-			$this->logger->log("Failed to bulk create topics for author {$author->id}", 'error');
-			return new WP_Error('db_insert_error', 'Failed to save generated topics to database');
-		}
-		
-		$count = count($saved_topics);
-		$this->logger->log("Successfully generated {$count} topics for author {$author->id}", 'info', array(
-			'author_id' => $author->id,
-			'topic_count' => $count
-		));
-		
-		return $saved_topics;
-	}
-	
-	/**
-	 * Build feedback-derived quality guidance for the topic generation prompt.
-	 *
-	 * Analyses the admin's approval/rejection feedback patterns and translates them
-	 * into concrete instructions that the AI can act on. This helps close the loop
-	 * so that repeated rejections steer future generation away from problematic
-	 * patterns (tone, relevance, policy, duplicates) while boosting what works.
-	 *
-	 * @param object $author Author object from the database.
-	 * @return string Formatted guidance block ready to be appended to the prompt, or empty string if no feedback exists.
-	 */
-	private function build_feedback_guidance_section($author) {
-		$stats = $this->feedback_repository->get_reason_category_statistics($author->id);
 
-		if (empty($stats)) {
-			return '';
+			$errors  = $result->get_errors();
+			$message = !empty($errors) ? $errors[0] : __('Topic generation failed.', 'ai-post-scheduler');
+			return new WP_Error('topic_generation_failed', $message);
 		}
 
-		$rejection_guidance = array();
-		$approval_notes = array();
-
-		// --- Rejection patterns ---
-		if (!empty($stats['duplicate']['rejected'])) {
-			$rejection_guidance[] = 'Topics that are similar or duplicate to previous ones keep getting rejected — generate ideas with clearly distinct angles and fresh perspectives.';
-		}
-
-		if (!empty($stats['tone']['rejected'])) {
-			$tone_hint = !empty($author->voice_tone) ? " Stick to a {$author->voice_tone} tone." : '';
-			$rejection_guidance[] = "Several topics were rejected for tone mismatch.{$tone_hint} Ensure suggested topics naturally lend themselves to the author's established voice and writing style.";
-		}
-
-		if (!empty($stats['irrelevant']['rejected'])) {
-			$rejection_guidance[] = "Multiple topics were rejected as off-topic. Stay strictly within the '{$author->field_niche}' space — avoid peripheral subjects that do not directly serve this niche.";
-		}
-
-		if (!empty($stats['policy']['rejected'])) {
-			$rejection_guidance[] = 'Some topics were flagged for policy or content concerns. Avoid controversial, sensitive, or policy-violating subject matter entirely.';
-		}
-
-		if (!empty($stats['other']['rejected'])) {
-			$rejection_guidance[] = 'Some topics were rejected for miscellaneous reasons. Prioritise well-scoped, clearly defined topics that are easy to execute.';
-		}
-
-		// --- Approval patterns (positive reinforcement) ---
-		if (!empty($stats['duplicate']['approved'])) {
-			$approval_notes[] = 'Topics with unique, specific angles tend to be approved.';
-		}
-
-		if (!empty($stats['tone']['approved'])) {
-			$tone_hint = !empty($author->voice_tone) ? " in a {$author->voice_tone} tone" : '';
-			$approval_notes[] = "Topics that align well with the author's voice{$tone_hint} are consistently approved.";
-		}
-
-		if (!empty($stats['irrelevant']['approved'])) {
-			$approval_notes[] = "Topics tightly focused on '{$author->field_niche}' are well received.";
-		}
-
-		if (empty($rejection_guidance) && empty($approval_notes)) {
-			return '';
-		}
-
-		$section = "Quality guidance derived from admin feedback:\n";
-
-		if (!empty($rejection_guidance)) {
-			$section .= "Patterns to avoid:\n";
-			foreach ($rejection_guidance as $note) {
-				$section .= "- {$note}\n";
-			}
-		}
-
-		if (!empty($approval_notes)) {
-			$section .= "Patterns that work well:\n";
-			foreach ($approval_notes as $note) {
-				$section .= "- {$note}\n";
-			}
-		}
-
-		return $section . "\n";
+		$data = $result->get_data();
+		return is_array($data) ? $data : array();
 	}
 
 	/**
-	 * Parse topics from JSON response.
+	 * Whether a pending topic should get another auto-approval pass.
 	 *
-	 * Converts structured JSON data into database-ready topic arrays.
+	 * True when no auto rule has judged it yet, or when its niche relevance
+	 * could not be measured (embeddings outage). Topics already judged by a
+	 * rule (e.g. score below threshold) are left for human review.
 	 *
-	 * @param array  $json_data Parsed JSON data from AI.
-	 * @param object $author    Author object.
-	 * @return array Array of topic data arrays ready for database insertion.
+	 * @param string|array|null $metadata Topic metadata (JSON string or decoded array).
+	 * @return bool
 	 */
-	private function parse_json_topics($json_data, $author) {
-		$topics = array();
-		
-		if (!is_array($json_data)) {
-			$this->logger->log("JSON data is not an array for author {$author->id}", 'warning');
-			return array();
+	public static function is_approval_recheck_candidate($metadata): bool {
+		$meta = is_string($metadata) && '' !== $metadata ? json_decode($metadata, true) : $metadata;
+		$meta = is_array($meta) ? $meta : array();
+
+		if (empty($meta['auto_approval_rule'])) {
+			return true;
 		}
-		
-		foreach ($json_data as $item) {
-			// Validate required fields
-			if (!isset($item['title']) || empty($item['title'])) {
-				continue;
-			}
-			
-			// Extract and sanitize data
-			$title = sanitize_text_field($item['title']);
-			$score = isset($item['score']) ? absint($item['score']) : 50;
-			$keywords = isset($item['keywords']) && is_array($item['keywords']) 
-				? AIPS_Utilities::sanitize_string_array($item['keywords'])
-				: array();
-			
-			// Skip if title is too short
-			if (strlen($title) < 10) {
-				continue;
-			}
-			
-			// Create topic data
-			$topics[] = array(
-				'author_id' => $author->id,
-				'topic_title' => $title,
-				'topic_prompt' => '', // Will be built when generating post
-				'status' => 'pending',
-				'score' => $score,
-				'metadata' => wp_json_encode(array(
-					'generated_via' => 'ai_json',
-					'generation_date' => AIPS_DateTime::now()->timestamp(),
-					'keywords' => $keywords
-				))
-			);
-			
-			// Stop if we have enough topics
-			if (count($topics) >= $author->topic_generation_quantity) {
-				break;
-			}
-		}
-		
-		return $topics;
+
+		return isset($meta['auto_approval_reason']) && 'relevance_unavailable' === $meta['auto_approval_reason'];
 	}
-	
+
 	/**
-	 * Parse topics from AI response (legacy text-based method).
+	 * Re-run auto-approval on an author's pending topics that never got a decision.
 	 *
-	 * This method is kept for backward compatibility and as fallback.
+	 * Auto-approval normally runs once, when topics are created. Topics skipped
+	 * then (embeddings cooldown or quota, relevance not measurable, or created
+	 * while the policy was manual) would stay pending forever. This picks up to
+	 * $limit of them, oldest first, and applies the author's current policy.
+	 * Topics already judged by an auto rule (e.g. score below threshold) are left
+	 * for human review.
 	 *
-	 * @param string $response AI response text.
-	 * @param object $author Author object.
-	 * @return array Array of topic data arrays ready for database insertion.
+	 * @param object   $author Author object.
+	 * @param int|null $limit  Maximum topics to decide; null uses the filtered default (20).
+	 * @return array{checked:int,approved:int,rejected:int} Counts.
 	 */
-	private function parse_topics_from_response($response, $author) {
-		$topics = array();
-		
-		// Split response into lines and clean
-		$lines = explode("\n", $response);
-		foreach ($lines as $line) {
-			$line = trim($line);
-			
-			// Skip empty lines
-			if (empty($line)) {
-				continue;
-			}
-			
-			// Remove common prefixes (numbered lists, bullets, etc.)
-			$line = preg_replace('/^[\d]+[\.\)]\s*/', '', $line); // Remove "1. " or "1) "
-			$line = preg_replace('/^[-\*•]\s*/', '', $line);      // Remove "- " or "* " or "• "
-			$line = trim($line);
-			
-			// Skip if still empty or too short
-			if (strlen($line) < 10) {
-				continue;
-			}
-			
-			// Remove any quotes
-			$line = trim($line, '"\'');
-			
-			// Create topic data
-			$topics[] = array(
-				'author_id' => $author->id,
-				'topic_title' => $line,
-				'topic_prompt' => '', // Will be built when generating post
-				'status' => 'pending',
-				'score' => 50,
-				'metadata' => wp_json_encode(array(
-					'generated_via' => 'ai',
-					'generation_date' => AIPS_DateTime::now()->timestamp()
-				))
-			);
-			
-			// Stop if we have enough topics
-			if (count($topics) >= $author->topic_generation_quantity) {
-				break;
-			}
-		}
-		
-		return $topics;
+	public function recheck_pending_auto_approval($author, $limit = null): array {
+		return $this->strategy->recheck_pending_auto_approval($author, $limit);
 	}
-	
+
 	/**
 	 * Flag semantically similar generated topics as potential duplicates.
+	 *
+	 * Uses AIPS_Deduplication_Service to check candidates against both existing
+	 * topics and existing published WordPress articles.
 	 *
 	 * @param object $author Author object.
 	 * @param array  $topics Generated topic arrays.
 	 * @return array Topics with updated metadata and score adjustments.
 	 */
-	private function apply_fuzzy_duplicate_flags($author, $topics) {
-		if (empty($topics) || !$this->embeddings_service->is_embeddings_supported()) {
-			return $topics;
-		}
-
-		$existing_topics = $this->topics_repository->get_by_author($author->id);
-		if (empty($existing_topics)) {
-			return $topics;
-		}
-
-		$candidate_existing = array();
-		foreach ($existing_topics as $existing_topic) {
-			$metadata = !empty($existing_topic->metadata) ? json_decode($existing_topic->metadata, true) : array();
-			if (!is_array($metadata) || empty($metadata['embedding']) || !is_array($metadata['embedding'])) {
-				continue;
-			}
-
-			$candidate_existing[] = array(
-				'topic_title' => $existing_topic->topic_title,
-				'embedding' => $metadata['embedding'],
-			);
-		}
-
-		if (empty($candidate_existing)) {
-			return $topics;
-		}
-
-		$threshold = (float) AIPS_Config::get_instance()->get_option('aips_topic_similarity_threshold');
-		foreach ($topics as &$topic) {
-			$text = isset($topic['topic_title']) ? (string) $topic['topic_title'] : '';
-			if (empty($text)) {
-				continue;
-			}
-
-			$embedding = $this->embeddings_service->generate_embedding($text);
-			if (is_wp_error($embedding) || !is_array($embedding)) {
-				continue;
-			}
-
-			$best_similarity = 0;
-			$best_match = '';
-			foreach ($candidate_existing as $existing) {
-				$similarity = $this->embeddings_service->calculate_similarity($embedding, $existing['embedding']);
-				if (!is_wp_error($similarity) && $similarity > $best_similarity) {
-					$best_similarity = $similarity;
-					$best_match = (string) $existing['topic_title'];
-				}
-			}
-
-			$metadata = isset($topic['metadata']) ? json_decode($topic['metadata'], true) : array();
-			if (!is_array($metadata)) {
-				$metadata = array();
-			}
-			$metadata['embedding'] = $embedding;
-
-			if ($best_similarity >= $threshold) {
-				$metadata['potential_duplicate'] = true;
-				$metadata['duplicate_similarity'] = round($best_similarity, 4);
-				$metadata['duplicate_match'] = $best_match;
-				$topic['score'] = max(0, ((int) (isset($topic['score']) ? $topic['score'] : 50)) - 15);
-			} else {
-				$metadata['potential_duplicate'] = false;
-			}
-
-			$topic['metadata'] = wp_json_encode($metadata);
-		}
-		unset($topic);
-
-		return $topics;
+	public function apply_fuzzy_duplicate_flags($author, $topics) {
+		return $this->strategy->apply_fuzzy_duplicate_flags($author, $topics);
 	}
-	
+
+	/**
+	 * Compute or retrieve cached composite reference embedding vector for an Author.
+	 *
+	 * @param object $author Author object.
+	 * @return array|null Composite vector array or null if unavailable.
+	 */
+	public function get_author_composite_embedding($author): ?array {
+		return $this->strategy->get_author_composite_embedding($author);
+	}
+
+	/**
+	 * Apply author auto-approval rules to generated topics.
+	 *
+	 * @param object $author Author object.
+	 * @param array  $topics List of topic arrays.
+	 * @return array Processed topic arrays.
+	 */
+	public function apply_auto_approval_rules($author, array $topics): array {
+		return $this->strategy->apply_auto_approval_rules($author, $topics);
+	}
+
 	/**
 	 * Get feedback context summary for an author.
-	 *
-	 * This is used to provide context for topic generation.
 	 *
 	 * @param int $author_id Author ID.
 	 * @return string Summary text for inclusion in prompts.
 	 */
 	public function get_feedback_context($author_id) {
 		$context = '';
-		
+
 		$approved = $this->topics_repository->get_approved_summary($author_id, 10);
 		$rejected = $this->topics_repository->get_rejected_summary($author_id, 10);
-		
+
 		if (!empty($approved)) {
 			$context .= "Approved topics:\n" . implode("\n", $approved) . "\n\n";
 		}
-		
+
 		if (!empty($rejected)) {
 			$context .= "Rejected topics:\n" . implode("\n", $rejected) . "\n\n";
 		}
@@ -464,7 +266,7 @@ class AIPS_Author_Topics_Generator {
 				}
 			}
 		}
-		
+
 		return $context;
 	}
 }

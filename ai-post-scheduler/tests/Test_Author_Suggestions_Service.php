@@ -14,6 +14,9 @@ class AIPS_Test_Stub_AI_Service_For_Suggestions implements AIPS_AI_Service_Inter
 	public function is_available() { return true; }
 	public function generate_text($prompt, $options = array()) { return ""; }
 	public function generate_image($prompt, $options = array()) { return ""; }
+	public function generate_embedding($text, $options = array()) { return array(); }
+	public function supports_embeddings() { return false; }
+	public function supports_conversation() { return false; }
 	public function get_call_log() { return array(); }
 }
 
@@ -26,6 +29,7 @@ class AIPS_Test_Stub_Logger_For_Suggestions implements AIPS_Logger_Interface {
 }
 
 class AIPS_Test_Stub_History_Container_For_Suggestions {
+	public function get_id() { return 1; }
 	public function record( $log_type, $message, $input = null, $output = null, $context = array() ) {}
 	public function record_error( $message, $error_details = array(), $wp_error = null ) {}
 	public function complete_success( $result_data = array() ) {}

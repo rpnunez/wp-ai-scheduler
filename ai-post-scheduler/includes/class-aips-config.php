@@ -44,6 +44,22 @@ class AIPS_Config {
      *             return true for genuinely cached null values.
      */
     private $null_sentinel = null;
+
+    /**
+     * Option names whose per-request cache entry came from the registered default
+     * rather than a stored value.
+     *
+     * @var array<string,bool>
+     */
+    private $default_resolved = array();
+
+    /**
+     * @var array Options that should use persistent cache to reduce DB hits on every page load.
+     */
+    private static $persistent_cache_options = array(
+        'aips_onboarding_completed',
+        'aips_feature_flags',
+    );
     
     /**
      * Get singleton instance.
@@ -98,6 +114,12 @@ class AIPS_Config {
             if ($this->cache !== null) {
                 $this->cache->delete($option);
             }
+            // Persistent entries (up to an hour TTL) must also drop when the
+            // option is written outside set_option() — e.g. the onboarding
+            // wizard's update_option()/delete_option() or the Settings API.
+            if (in_array($option, self::$persistent_cache_options, true)) {
+                AIPS_Cache_Factory::instance()->delete($option);
+            }
         };
         add_action('updated_option', $invalidate);
         add_action('added_option',   $invalidate);
@@ -109,118 +131,58 @@ class AIPS_Config {
     // ========================================
     
     /**
-     * Get default plugin options.
+     * Return the authoritative list of plugin option defaults.
+     *
+     * Delegates directly to AIPS_Settings_Registry as the single source of truth.
      *
      * @return array Default options array.
      */
     public function get_default_options() {
-        return array(
-			// Generated posts / export thresholds
-			'generated_posts_log_threshold_tmpfile' => 200,
-			'generated_posts_log_threshold_client' => 20,
-			'history_export_max_records' => 10000,
-            // Plugin state / versioning
-            'aips_db_version' => '0',
-            'aips_onboarding_completed' => false,
-            'aips_log_secret' => '',
-            // AI model
-            'aips_ai_model' => '',
-            'aips_ai_env_id' => '',
-            'aips_max_tokens_limit' => 16000,
-            'aips_max_tokens_title' => 150,
-            'aips_max_tokens_excerpt' => 300,
-            'aips_max_tokens_content' => 4000,
-            'aips_temperature' => 0.7,
-            // Post defaults
-            'aips_default_post_status' => 'draft',
-            'aips_default_category' => 0,
-            'aips_default_post_author' => 1,
-            // General
-            'aips_unsplash_access_key' => '',
-            'aips_enable_logging' => true,
-            'aips_developer_mode' => false,
-            'aips_log_retention_days' => 30,
-            'aips_topic_similarity_threshold' => 0.85,
-            // Notifications
-            'aips_review_notifications_email' => '',
-            'aips_notification_preferences' => array(
-                'generation_failed' => 'both',
-                'quota_alert' => 'both',
-                'integration_error' => 'both',
-                'scheduler_error' => 'both',
-                'system_error' => 'both',
-				'template_generated' => 'db',
-				'manual_generation_completed' => 'db',
-				'post_ready_for_review' => 'db',
-				'post_rejected' => 'db',
-				'partial_generation_completed' => 'db',
-            ),
-            // Notification digest state (runtime markers, not user-configurable)
-            'aips_notif_daily_digest_last_sent' => '',
-            'aips_notif_weekly_summary_last_sent' => '',
-            'aips_notif_monthly_report_last_sent' => '',
-            // Resilience
-            'aips_enable_retry' => false,
-            'aips_retry_max_attempts' => 3,
-            'aips_retry_initial_delay' => 1,
-            'aips_enable_rate_limiting' => false,
-            'aips_rate_limit_requests' => 10,
-            'aips_rate_limit_period' => 60,
-            'aips_enable_circuit_breaker' => false,
-            'aips_circuit_breaker_threshold' => 5,
-            'aips_circuit_breaker_timeout' => 300,
-            // Site content strategy defaults (must match AIPS_Settings::get_content_strategy_options()).
-            'aips_site_niche' => '',
-            'aips_site_target_audience' => '',
-            'aips_site_content_goals' => '',
-            'aips_default_article_structure_id' => 0,
-            'aips_site_brand_voice' => '',
-            'aips_site_content_language' => 'en',
-            'aips_site_content_guidelines' => '',
-            'aips_site_excluded_topics' => '',
-            // Cache framework settings.
-            'aips_enable_cache_system'  => true,
-            'aips_cache_driver'         => 'array',
-            'aips_cache_db_prefix'      => '',
-            'aips_cache_default_ttl'    => 3600,
-            // Research
-            'aips_research_niches' => array(),
-            // Telemetry
-            'aips_enable_telemetry' => false,
-            // Cache Monitor
-            'aips_cache_monitor_enabled'               => true,
-            'aips_cache_monitor_index_enabled'         => true,
-            'aips_cache_monitor_metrics_enabled'       => true,
-            'aips_cache_monitor_event_retention_days'  => 30,
-            'aips_cache_monitor_max_index_entries'     => 10000,
-            'aips_cache_monitor_preview_length'        => 500,
-            'aips_cache_monitor_full_value_debug_only' => true,
-            'aips_cache_monitor_live_refresh_enabled'  => false,
-            'aips_cache_monitor_live_refresh_interval' => 30,
-        );
+        return AIPS_Settings_Registry::instance()->get_defaults();
     }
     
     /**
      * Get a specific option value with fallback to default.
      *
-     * Resolved values are stored in a per-request in-memory cache so that
-     * repeated reads of the same key within a single request do not trigger
-     * additional get_option() calls.
+     * Critical options (those accessed on every page load) use persistent cache
+     * to reduce database queries. Other values use a per-request in-memory cache.
      *
-     * When an explicit $default is supplied by the caller the result is NOT
-     * cached (to avoid polluting the cache with ad-hoc fallback values that
-     * differ from the authoritative AIPS_Config defaults).
+     * When an explicit $default is supplied by the caller and the option is not
+     * stored, the result is only cached if the default equals the authoritative
+     * AIPS_Config default (to avoid polluting the cache with ad-hoc fallback
+     * values). Stored values are always cached.
      *
      * @param string $option_name Option name.
      * @param mixed  $default     Optional. Default value if option not found.
      * @return mixed Option value or default.
      */
     public function get_option($option_name, $default = null) {
-        // Use cached value only when no caller-supplied default is in play.
-        if ($default === null && $this->cache !== null && $this->cache->has($option_name)) {
+        // For critical options, try persistent cache first to avoid DB query
+        if ($default === null && in_array($option_name, self::$persistent_cache_options)) {
+            if (AIPS_Cache_Factory::instance()->is_available()) {
+                $persistent_cache = AIPS_Cache_Factory::instance();
+                if ($persistent_cache->has($option_name)) {
+                    return $persistent_cache->get($option_name);
+                }
+                // Fetch from DB and cache persistently
+                $value = get_option($option_name);
+                if ($value !== false) {
+                    $persistent_cache->set($option_name, $value, HOUR_IN_SECONDS);
+                    return $value;
+                }
+                // Fall through to defaults if option doesn't exist in DB
+            }
+        }
+
+        // Use per-request cache for all other options
+        if ($this->cache !== null && $this->cache->has($option_name)) {
             $cached = $this->cache->get($option_name);
-            // A stored null sentinel means the resolved value is null.
-            return ($cached === $this->null_sentinel) ? null : $cached;
+            $cached = ($cached === $this->null_sentinel) ? null : $cached;
+            // A cached registered default is only valid for callers that want that
+            // same default; anything else must fall through to honour its fallback.
+            if ($default === null || empty($this->default_resolved[$option_name]) || $cached === $default) {
+                return $cached;
+            }
         }
 
         // Use a sentinel to distinguish "option not in database" from a stored
@@ -235,22 +197,26 @@ class AIPS_Config {
 
         if ($value === $not_set) {
             // Option is not stored in the database.
-            if ($default === null) {
-                $defaults = $this->get_default_options();
-                $value    = isset($defaults[$option_name]) ? $defaults[$option_name] : null;
-                // Cache only authoritative defaults; use the null sentinel when
+            $defaults     = $this->get_default_options();
+            $auth_default = isset($defaults[$option_name]) ? $defaults[$option_name] : null;
+
+            if ($default === null || $default === $auth_default) {
+                $value = $auth_default;
+                // Cache authoritative defaults; use the null sentinel when
                 // the resolved value is null so that has() returns true next time.
                 if ($this->cache !== null) {
+                    $this->default_resolved[$option_name] = true;
                     $this->cache->set($option_name, ($value === null) ? $this->null_sentinel : $value);
                 }
             } else {
-                // Caller supplied a fallback — honour it but do NOT cache.
+                // Caller supplied an ad-hoc fallback — honour it but do NOT cache.
                 $value = $default;
             }
         } else {
             // Option exists in the database — always cache the live value;
             // use the null sentinel when the DB value is null.
             if ($this->cache !== null) {
+                unset($this->default_resolved[$option_name]);
                 $this->cache->set($option_name, ($value === null) ? $this->null_sentinel : $value);
             }
         }
@@ -259,7 +225,7 @@ class AIPS_Config {
     }
 
     /**
-     * Set an option value and invalidate the per-request cache for that key.
+     * Set an option value and invalidate both per-request and persistent caches.
      *
      * @param string    $option_name Option name.
      * @param mixed     $value       Option value.
@@ -271,6 +237,9 @@ class AIPS_Config {
     public function set_option($option_name, $value, $autoload = null) {
         if ($this->cache !== null) {
             $this->cache->delete($option_name);
+        }
+        if (in_array($option_name, self::$persistent_cache_options) && AIPS_Cache_Factory::instance()->is_available()) {
+            AIPS_Cache_Factory::instance()->delete($option_name);
         }
         return update_option($option_name, $value, $autoload);
     }
@@ -367,23 +336,49 @@ class AIPS_Config {
      * Get AI model configuration.
      *
      * Returns all settings needed to configure an AI generation request,
-     * including the model identifier, optional environment/project ID,
+     * including the selected provider, model identifier, optional
+     * environment/project ID, whether scheduled AI generation is prevented,
      * token limit, and temperature.
      *
      * @return array AI model configuration with keys:
+     *               'provider'                      (string) AI provider identifier.
      *               'model'            (string) AI model identifier.
      *               'env_id'           (string) Optional AI Engine environment ID.
+     *               'prevent_scheduled_generation' (bool)  Whether schedule-driven AI
+     *                                              generation (cron and manual runs) is prevented.
      *               'max_tokens_limit' (int)    Hard cap on total tokens per request.
      *               'temperature'      (float)  Sampling temperature (creativity).
      */
     public function get_ai_config() {
         return array(
+            'provider'         => (string) $this->get_option('aips_ai_provider'),
             'model'            => (string) $this->get_option('aips_ai_model'),
             'env_id'           => (string) $this->get_option('aips_ai_env_id'),
+            'prevent_scheduled_generation' => $this->is_scheduled_ai_generation_prevented(),
             'max_tokens_limit' => (int) $this->get_option('aips_max_tokens_limit'),
             'temperature'      => (float) $this->get_option('aips_temperature'),
         );
     }
+
+	/**
+	 * Check whether schedule-driven AI generation is prevented.
+	 *
+	 * Applies to both cron-started runs and manual "Run Now" executions.
+	 *
+	 * @return bool True when schedule-driven AI generation is prevented, false otherwise.
+	 */
+	public function is_scheduled_ai_generation_prevented() {
+		return (bool) $this->get_option('aips_prevent_scheduled_ai_generation');
+	}
+
+	/**
+	 * Get the user-facing label for the AI generation prevention setting.
+	 *
+	 * @return string
+	 */
+	public function get_scheduled_ai_generation_prevention_label() {
+		return __('Prevent AI Generation (Scheduled & Manual)', 'ai-post-scheduler');
+	}
     
     /**
      * Get retry configuration.
@@ -423,6 +418,22 @@ class AIPS_Config {
             'enabled' => (bool) $this->get_option('aips_enable_circuit_breaker'),
             'failure_threshold' => (int) $this->get_option('aips_circuit_breaker_threshold'),
             'timeout' => (int) $this->get_option('aips_circuit_breaker_timeout'),
+        );
+    }
+
+    /**
+     * Get post generation limiter configuration.
+     *
+     * @return array<string, mixed>
+     */
+    public function get_post_generation_limiter_config() {
+        return array(
+            'disabled'      => (bool) $this->get_option('aips_disable_generation_limiter', false),
+            'bypass_manual' => (bool) $this->get_option('aips_generation_limiter_bypass_manual', true),
+            'hourly_limit'  => (int) $this->get_option('aips_generation_limit_hourly', 50),
+            'daily_limit'   => (int) $this->get_option('aips_generation_limit_daily', 200),
+            'weekly_limit'  => (int) $this->get_option('aips_generation_limit_weekly', 1000),
+            'monthly_limit' => (int) $this->get_option('aips_generation_limit_monthly', 3500),
         );
     }
     
@@ -501,6 +512,32 @@ class AIPS_Config {
     }
 
     /**
+     * Get summarized notification digest configuration.
+     *
+     * @return array Notification summarized digest configuration with keys:
+     *               'enabled'   (bool)  Whether summarized batching is enabled.
+     *               'threshold' (int)   Notification count to trigger immediate digest send.
+     *               'max_delay' (int)   Maximum delay window in seconds before dispatching.
+     *               'types'     (array) Eligible notification type keys to batch into digest.
+     */
+    public function get_notification_summarized_digest_config() {
+        $threshold = absint($this->get_option('aips_notif_digest_threshold'));
+        if ($threshold < 2) {
+            $threshold = 5;
+        }
+
+        $types = $this->get_option('aips_notif_digest_types');
+        $types = is_array($types) ? $types : array();
+
+        return array(
+            'enabled'   => (bool) $this->get_option('aips_notif_digest_enabled'),
+            'threshold' => $threshold,
+            'max_delay' => absint($this->get_option('aips_notif_digest_max_delay')) ?: 3600,
+            'types'     => $types,
+        );
+    }
+
+    /**
      * Get cache framework configuration.
      *
      * Returns all settings that configure the plugin's cache layer, including
@@ -565,8 +602,49 @@ class AIPS_Config {
         return array(
             'developer_mode'           => (bool) $this->get_option('aips_developer_mode'),
             'unsplash_access_key'      => (string) $this->get_option('aips_unsplash_access_key'),
+            'max_post_images_limit'    => $this->get_max_post_images_limit(),
+            'allowed_image_sources'    => $this->get_allowed_image_sources(),
             'topic_similarity_threshold' => (float) $this->get_option('aips_topic_similarity_threshold'),
         );
+    }
+
+    /**
+     * Get maximum possible post images that can be generated for a post.
+     *
+     * @return int
+     */
+    public function get_max_post_images_limit(): int {
+        return max(0, min(20, (int) $this->get_option('aips_max_post_images_limit', 5)));
+    }
+
+    /**
+     * Get allowed image sources for post images.
+     *
+     * @return array
+     */
+    public function get_allowed_image_sources(): array {
+        $allowed = $this->get_option('aips_allowed_image_sources', array('ai_prompt', 'unsplash', 'media_library'));
+        return is_array($allowed) ? $allowed : array('ai_prompt', 'unsplash', 'media_library');
+    }
+
+    /**
+     * Get generation delay in seconds between batch post generations.
+     *
+     * @return int Delay in seconds.
+     */
+    public function get_generation_delay_seconds(): int {
+        return min(30, max(0, (int) $this->get_option('aips_generation_delay_seconds', 2)));
+    }
+
+    /**
+     * Get the cooldown before an automated batch that yielded to avoid a
+     * script timeout resumes its remaining posts.
+     *
+     * @return int Cooldown in seconds (minimum one minute).
+     */
+    public function get_batch_resume_cooldown_seconds(): int {
+        $minutes = min(1440, max(1, (int) $this->get_option('aips_batch_resume_cooldown_minutes', 5)));
+        return $minutes * MINUTE_IN_SECONDS;
     }
     
     // ========================================
@@ -574,10 +652,22 @@ class AIPS_Config {
     // ========================================
     
     /**
-     * Load feature flags from database.
+     * Load feature flags from database via persistent cache.
      */
     private function load_feature_flags() {
-        $this->feature_flags = get_option('aips_feature_flags', array());
+        if (!AIPS_Cache_Factory::instance()->is_available()) {
+            $this->feature_flags = get_option('aips_feature_flags', array());
+            return;
+        }
+
+        $cache = AIPS_Cache_Factory::instance();
+        $this->feature_flags = $cache->remember(
+            'aips_feature_flags',
+            HOUR_IN_SECONDS,
+            function() {
+                return get_option('aips_feature_flags', array());
+            }
+        );
     }
     
     /**
@@ -609,9 +699,12 @@ class AIPS_Config {
      */
     public function enable_feature($feature_name) {
         $this->feature_flags[$feature_name] = true;
+        if (AIPS_Cache_Factory::instance()->is_available()) {
+            AIPS_Cache_Factory::instance()->delete('aips_feature_flags');
+        }
         return update_option('aips_feature_flags', $this->feature_flags);
     }
-    
+
     /**
      * Disable a feature.
      *
@@ -620,6 +713,9 @@ class AIPS_Config {
      */
     public function disable_feature($feature_name) {
         $this->feature_flags[$feature_name] = false;
+        if (AIPS_Cache_Factory::instance()->is_available()) {
+            AIPS_Cache_Factory::instance()->delete('aips_feature_flags');
+        }
         return update_option('aips_feature_flags', $this->feature_flags);
     }
     

@@ -19,6 +19,44 @@ if (!defined('ABSPATH')) {
  * featured image attachment, and generation metadata state updates.
  */
 class AIPS_Post_Manager {
+	public const META_GENERATED_POST                         = '_aips_generated_post';
+	public const META_GENERATION_COMPONENT_STATUSES          = '_aips_post_generation_component_statuses';
+	public const META_GENERATION_INCOMPLETE                  = '_aips_post_generation_incomplete';
+	public const META_GENERATION_HAD_PARTIAL                 = '_aips_post_generation_had_partial';
+	public const META_POST_GENERATION_TOTAL_TIME             = '_aips_post_generation_total_time';
+	public const META_TRENDING_TOPIC_ID                      = '_aips_trending_topic_id';
+	public const META_TRENDING_TOPIC_TEXT                    = '_aips_trending_topic_text';
+	public const META_ORIGINAL_POST_STATUS                   = '_aips_original_post_status';
+	public const META_AI_MODEL                               = '_aips_ai_model';
+	public const META_PROMPT                                 = '_aips_prompt';
+	public const META_GENERATION_TIME                        = '_aips_generation_time';
+	public const META_TOKENS_USED                            = '_aips_tokens_used';
+	public const META_AI_EDIT_OVERRIDES                     = '_aips_ai_edit_overrides';
+	public const META_SCHEDULE_ID                            = '_aips_schedule_id';
+	public const META_SCHEDULE_SLOT                          = '_aips_schedule_slot';
+	public const META_PLACEHOLDER_COMPONENTS                 = '_aips_placeholder_components';
+	public const META_GENERATION_RETRY                       = '_aips_generation_retry';
+	public const META_GENERATION_STATE                       = '_aips_generation_state';
+	public const CANONICAL_PLUGIN_POST_META_KEYS            = array(
+		self::META_GENERATED_POST,
+		self::META_GENERATION_COMPONENT_STATUSES,
+		self::META_GENERATION_INCOMPLETE,
+		self::META_GENERATION_HAD_PARTIAL,
+		self::META_POST_GENERATION_TOTAL_TIME,
+		self::META_TRENDING_TOPIC_ID,
+		self::META_TRENDING_TOPIC_TEXT,
+		self::META_ORIGINAL_POST_STATUS,
+		self::META_AI_MODEL,
+		self::META_PROMPT,
+		self::META_GENERATION_TIME,
+		self::META_TOKENS_USED,
+		self::META_AI_EDIT_OVERRIDES,
+		self::META_SCHEDULE_ID,
+		self::META_SCHEDULE_SLOT,
+		self::META_PLACEHOLDER_COMPONENTS,
+		self::META_GENERATION_RETRY,
+		self::META_GENERATION_STATE,
+	);
 
     /**
      * Create a new post from generated content.
@@ -46,9 +84,25 @@ class AIPS_Post_Manager {
         $content = isset($data['content']) ? $data['content'] : '';
         $excerpt = isset($data['excerpt']) ? $data['excerpt'] : '';
 
+        $validator = new AIPS_Generation_Component_Validator();
+        $placeholder_components = isset($data['placeholder_components']) && is_array($data['placeholder_components'])
+            ? array_values(array_unique(array_map('strval', $data['placeholder_components'])))
+            : array();
+
+        $title_validation = $validator->validate_title($title, array('min_length' => 1));
+        if (!$title_validation['valid']) {
+            if (!in_array('post_title', $placeholder_components, true)) {
+                $placeholder_components[] = 'post_title';
+            }
+            if (isset($data['component_statuses']) && is_array($data['component_statuses'])) {
+                $data['component_statuses']['post_title'] = false;
+                $data['generation_incomplete'] = true;
+            }
+        }
+
         // Apply a final exact-title dedupe guard before insertion.
         $title = $this->ensure_unique_post_title($title, 'post');
-        
+
         // Support both legacy template and new context approaches
         $context = isset($data['context']) ? $data['context'] : null;
         $template = isset($data['template']) ? $data['template'] : null;
@@ -75,6 +129,14 @@ class AIPS_Post_Manager {
             );
         }
 
+        // Allow the caller (service layer) to explicitly override the resolved
+        // Post Status — e.g. the generator forces 'draft' when required
+        // components failed to generate, regardless of the template/context's
+        // configured status. When not provided, behavior is unchanged.
+        if (isset($data['post_status']) && is_string($data['post_status']) && $data['post_status'] !== '') {
+            $post_status = $data['post_status'];
+        }
+
         // Normalise post_category to an array of int IDs regardless of source format.
         $post_category = $this->normalise_post_categories( $raw_category );
 
@@ -93,10 +155,43 @@ class AIPS_Post_Manager {
             $post_data['post_category'] = array((int) $default_cat);
         }
 
+        $slug = isset($data['slug']) ? $data['slug'] : (isset($data['post_name']) ? $data['post_name'] : '');
+        if (is_string($slug) && trim($slug) !== '') {
+            $sanitized_slug = sanitize_title(trim($slug));
+            if ($sanitized_slug !== '') {
+                $post_data['post_name'] = $sanitized_slug;
+            }
+        }
+
         $post_id = wp_insert_post($post_data, true);
 
         if (is_wp_error($post_id)) {
             return $post_id;
+        }
+
+        update_post_meta($post_id, self::META_GENERATED_POST, '1');
+
+        $schedule_id   = isset($data['schedule_id']) ? absint($data['schedule_id']) : 0;
+        $schedule_slot = isset($data['schedule_slot']) ? sanitize_text_field((string) $data['schedule_slot']) : '';
+        if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_trigger_context')) {
+            $trigger_ctx = $context->get_trigger_context();
+            if (is_array($trigger_ctx)) {
+                if (!$schedule_id && !empty($trigger_ctx['schedule_id'])) {
+                    $schedule_id = absint($trigger_ctx['schedule_id']);
+                }
+                if ('' === $schedule_slot && !empty($trigger_ctx['schedule_slot'])) {
+                    $schedule_slot = sanitize_text_field((string) $trigger_ctx['schedule_slot']);
+                }
+            }
+        }
+        if ($schedule_id > 0) {
+            update_post_meta($post_id, self::META_SCHEDULE_ID, $schedule_id);
+        }
+        if ('' !== $schedule_slot) {
+            update_post_meta($post_id, self::META_SCHEDULE_SLOT, $schedule_slot);
+        }
+        if (!empty($placeholder_components)) {
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
         }
 
         if (isset($data['generation_incomplete']) || isset($data['component_statuses'])) {
@@ -216,6 +311,31 @@ class AIPS_Post_Manager {
             return false;
         }
         return set_post_thumbnail($post_id, $attachment_id);
+    }
+
+    /**
+     * Force an existing post's status to a specific value, bypassing whatever
+     * status the template/context originally specified. Used by the generator
+     * to downgrade a post to 'draft' after the fact when the featured image
+     * fails post-creation.
+     *
+     * @param int    $post_id     Post ID.
+     * @param string $post_status New post status (e.g. 'draft').
+     * @return int|WP_Error Post ID on success, WP_Error on failure.
+     */
+    public function force_post_status($post_id, $post_status) {
+        $post_id = absint($post_id);
+        if (!$post_id) {
+            return new WP_Error('invalid_post_id', __('A valid post ID is required to update post status.', 'ai-post-scheduler'));
+        }
+
+        return wp_update_post(
+            array(
+                'ID'          => $post_id,
+                'post_status' => $post_status,
+            ),
+            true
+        );
     }
 
     /**
@@ -348,26 +468,38 @@ class AIPS_Post_Manager {
                 'featured_image' => !empty($component_statuses['featured_image']),
                 'post_content'   => !empty($component_statuses['post_content']),
             );
+            if (array_key_exists('post_slug', $component_statuses)) {
+                $normalized_statuses['post_slug'] = !empty($component_statuses['post_slug']);
+            }
 
-            update_post_meta($post_id, 'aips_post_generation_component_statuses', wp_json_encode($normalized_statuses));
+            // Only posts with content images track this component.
+            if (array_key_exists('post_images', $component_statuses)) {
+                $normalized_statuses['post_images'] = !empty($component_statuses['post_images']);
+            }
+
+            update_post_meta($post_id, self::META_GENERATION_COMPONENT_STATUSES, wp_json_encode($normalized_statuses));
         }
 
         if ($generation_incomplete === null && is_array($normalized_statuses)) {
-            $generation_incomplete = in_array(false, $normalized_statuses, true);
+            // Slug is optional: a missing slug falls back to WordPress's title slug
+            // and must not mark an otherwise complete generation as incomplete.
+            $required_statuses = $normalized_statuses;
+            unset($required_statuses['post_slug']);
+            $generation_incomplete = in_array(false, $required_statuses, true);
         }
 
         if ($generation_incomplete !== null) {
-            update_post_meta($post_id, 'aips_post_generation_incomplete', $generation_incomplete ? 'true' : 'false');
+            update_post_meta($post_id, self::META_GENERATION_INCOMPLETE, $generation_incomplete ? 'true' : 'false');
         }
 
-        $had_partial = ('true' === (string) $this->get_post_meta_value($post_id, 'aips_post_generation_had_partial'));
+        $had_partial = ('true' === (string) $this->get_post_meta_value($post_id, self::META_GENERATION_HAD_PARTIAL));
         if (!$had_partial) {
-            $existing_incomplete = ('true' === (string) $this->get_post_meta_value($post_id, 'aips_post_generation_incomplete'));
+            $existing_incomplete = ('true' === (string) $this->get_post_meta_value($post_id, self::META_GENERATION_INCOMPLETE));
             $had_partial = $existing_incomplete || (true === $generation_incomplete);
         }
 
         if ($had_partial) {
-            update_post_meta($post_id, 'aips_post_generation_had_partial', 'true');
+            update_post_meta($post_id, self::META_GENERATION_HAD_PARTIAL, 'true');
         }
     }
 
@@ -376,7 +508,7 @@ class AIPS_Post_Manager {
      *
      * @param int   $post_id   Post ID.
      * @param array $overrides Optional component status overrides keyed by post_title, post_excerpt,
-     *                         post_content, featured_image.
+     *                         post_content, featured_image, post_images, post_slug.
      * @return array|null Normalized component statuses or null when post not found.
      */
     public function reconcile_generation_status_meta_from_post($post_id, $overrides = array()) {
@@ -390,21 +522,65 @@ class AIPS_Post_Manager {
             return null;
         }
 
-        $existing_statuses = json_decode((string) $this->get_post_meta_value($post_id, 'aips_post_generation_component_statuses'), true);
+        $existing_statuses = json_decode((string) $this->get_post_meta_value($post_id, self::META_GENERATION_COMPONENT_STATUSES), true);
         $has_thumbnail = !empty(get_post_thumbnail_id($post_id));
 
+        $validator = new AIPS_Generation_Component_Validator();
+        $placeholder_raw = $this->get_post_meta_value($post_id, self::META_PLACEHOLDER_COMPONENTS);
+        $placeholder_components = is_string($placeholder_raw) && '' !== $placeholder_raw
+            ? json_decode($placeholder_raw, true)
+            : (is_array($placeholder_raw) ? $placeholder_raw : array());
+        if (!is_array($placeholder_components)) {
+            $placeholder_components = array();
+        }
+
+        $title_check = $validator->validate_title((string) $post->post_title, array('min_length' => 1));
+        if ($title_check['valid']) {
+            $placeholder_components = array_values(array_diff($placeholder_components, array('post_title', 'title')));
+            if (empty($placeholder_components)) {
+                delete_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS);
+            } else {
+                update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+            }
+        } elseif (in_array($title_check['reason'], array('fallback_title', 'unresolved_placeholders'), true) && !in_array('post_title', $placeholder_components, true)) {
+            $placeholder_components[] = 'post_title';
+            update_post_meta($post_id, self::META_PLACEHOLDER_COMPONENTS, wp_json_encode($placeholder_components));
+        }
+
+        $excerpt_check = $validator->validate_excerpt((string) $post->post_excerpt, array(
+            'title'      => (string) $post->post_title,
+            'min_length' => 1,
+        ));
+        $content_check = $validator->validate_content((string) $post->post_content, array(
+            'min_words'     => 1,
+            'require_block' => false,
+        ));
+        $slug_check = $validator->validate_slug((string) $post->post_name);
+
         $component_statuses = array(
-            'post_title' => '' !== trim(wp_strip_all_tags((string) $post->post_title)),
-            'post_excerpt' => '' !== trim(wp_strip_all_tags((string) $post->post_excerpt)),
-            'post_content' => '' !== trim(wp_strip_all_tags((string) $post->post_content)),
+            'post_title' => $title_check['valid'],
+            'post_excerpt' => $excerpt_check['valid'],
+            'post_content' => $content_check['valid'],
             'featured_image' => $has_thumbnail,
+            'post_slug' => $slug_check['valid'],
         );
 
         if (!$has_thumbnail && is_array($existing_statuses) && array_key_exists('featured_image', $existing_statuses)) {
             $component_statuses['featured_image'] = !empty($existing_statuses['featured_image']);
         }
 
-        $allowed_keys = array('post_title', 'post_excerpt', 'post_content', 'featured_image');
+        if (is_array($existing_statuses) && array_key_exists('post_images', $existing_statuses)) {
+            $generated_images = (new AIPS_Post_Images_Generated_Repository())->get_by_post_id($post_id);
+            // If the post was supposed to have content images but has no generated records in the database,
+            // preserve the existing status to avoid falsely flagging legacy posts without content images as failed.
+            if (empty($generated_images)) {
+                $component_statuses['post_images'] = !empty($existing_statuses['post_images']);
+            } else {
+                $component_statuses['post_images'] = !in_array('failed', wp_list_pluck($generated_images, 'status'), true);
+            }
+        }
+
+        $allowed_keys = array('post_title', 'post_excerpt', 'post_content', 'featured_image', 'post_images', 'post_slug');
         foreach ($allowed_keys as $key) {
             if (array_key_exists($key, $overrides)) {
                 $component_statuses[$key] = (bool) $overrides[$key];
@@ -434,5 +610,47 @@ class AIPS_Post_Manager {
         }
 
         return '';
+    }
+
+    /**
+     * Check whether a post already exists for a given schedule slot key.
+     *
+     * @param string $slot_key Slot key formatted as "<schedule_id>:<slot_time>:<index>".
+     * @return bool
+     */
+    public function has_post_for_slot(string $slot_key): bool {
+        return $this->get_post_id_for_slot($slot_key) > 0;
+    }
+
+    /**
+     * Retrieve the post ID matching a given schedule slot key, or 0 if none exists.
+     *
+     * Queries `$wpdb->postmeta` joined with `$wpdb->posts` directly so custom
+     * post types marked `exclude_from_search => true` and custom post statuses
+     * are not skipped by `WP_Query('any')` or altered by `pre_get_posts` hooks.
+     *
+     * @param string $slot_key Slot key formatted as "<schedule_id>:<slot_time>:<index>".
+     * @return int Post ID or 0.
+     */
+    public function get_post_id_for_slot(string $slot_key): int {
+        if ('' === $slot_key) {
+            return 0;
+        }
+
+        global $wpdb;
+
+        $existing_id = $wpdb->get_var($wpdb->prepare(
+            "SELECT p.ID
+            FROM {$wpdb->postmeta} pm
+            INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+            WHERE pm.meta_key = %s
+            AND pm.meta_value = %s
+            AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
+            LIMIT 1",
+            self::META_SCHEDULE_SLOT,
+            $slot_key
+        ));
+
+        return !empty($existing_id) ? (int) $existing_id : 0;
     }
 }

@@ -1,3 +1,8 @@
+---
+name: pr-triage
+description: Evaluate overlap risk, readiness, risk classification, and review posture for incoming or open pull requests in wp-ai-scheduler.
+---
+
 # PR Triage Skill
 
 Use this skill to evaluate overlap risk, readiness, and review posture for incoming work.
@@ -28,4 +33,3 @@ Use this skill to evaluate overlap risk, readiness, and review posture for incom
 ## Useful references
 - `AGENTS.md`
 - `docs/DEVELOPMENT_GUIDELINES.md`
-- `.github/agents/PR Oracle v2.agent.md`

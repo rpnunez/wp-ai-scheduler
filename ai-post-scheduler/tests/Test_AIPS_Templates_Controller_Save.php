@@ -124,4 +124,124 @@ class Test_AIPS_Templates_Controller_Save extends WP_UnitTestCase {
 		$this->assertNotNull($this->templates_stub->saved_data);
 		$this->assertSame(0, $this->templates_stub->saved_data['generate_featured_image']);
 	}
+
+	// -------------------------------------------------------------------------
+	// post_type: write-once on create, ignored on update
+	// -------------------------------------------------------------------------
+
+	private function run_save() {
+		ob_start();
+		try {
+			$this->controller->ajax_save_template();
+		} catch (WPAjaxDieStopException $e) {
+			// Expected for wp_send_json_* in tests.
+		} catch (WPAjaxDieContinueException $e) {
+			// Some environments throw continue exceptions for AJAX responses.
+		}
+		return json_decode(ob_get_clean(), true);
+	}
+
+	public function test_ajax_save_template_honors_post_type_when_creating() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['name'] = 'CPT Template';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_POST['post_type'] = 'page';
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+
+		$this->assertTrue($response['success']);
+		$this->assertArrayHasKey('post_type', $this->templates_stub->saved_data);
+		$this->assertSame('page', $this->templates_stub->saved_data['post_type']);
+	}
+
+	public function test_ajax_save_template_ignores_post_type_when_updating() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['template_id'] = '5';
+		$_POST['name'] = 'Existing Template';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_POST['post_type'] = 'page';
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+
+		$this->assertTrue($response['success']);
+		$this->assertArrayNotHasKey('post_type', $this->templates_stub->saved_data);
+	}
+
+	public function test_ajax_save_template_omits_post_type_when_absent_on_create() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['name'] = 'No Post Type Specified';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+
+		$this->assertTrue($response['success']);
+		$this->assertArrayNotHasKey('post_type', $this->templates_stub->saved_data);
+	}
+
+	public function test_ajax_save_template_handles_generate_slug_and_slug_prompt() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['name'] = 'Slug Template';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_POST['generate_slug'] = '1';
+		$_POST['slug_prompt'] = 'Keep it under 4 words';
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+
+		$this->assertTrue($response['success']);
+		$this->assertSame(1, $this->templates_stub->saved_data['generate_slug']);
+		$this->assertSame('Keep it under 4 words', $this->templates_stub->saved_data['slug_prompt']);
+	}
+
+	public function test_ajax_save_template_defaults_generate_slug_to_zero_when_absent() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['name'] = 'Slug Template Disabled';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+
+		$this->assertTrue($response['success']);
+		$this->assertSame(0, $this->templates_stub->saved_data['generate_slug']);
+		$this->assertSame('', $this->templates_stub->saved_data['slug_prompt']);
+	}
+
+	public function test_ajax_save_template_syncs_post_images_when_submitted_as_array() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['name'] = 'Template with array images';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_POST['template_post_images'] = array(
+			array('source' => 'ai_prompt', 'placement' => 'auto', 'image_prompt' => 'Array Image'),
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+		$this->assertTrue($response['success']);
+
+		$repo = new AIPS_Post_Images_Repository();
+		$rows = $repo->get_content_images_for_entity('template', 123);
+		$this->assertCount(1, $rows);
+		$this->assertSame('Array Image', $rows[0]->image_prompt);
+	}
+
+	public function test_ajax_save_template_syncs_post_images_when_submitted_as_json_string() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['name'] = 'Template with JSON images';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_POST['template_post_images'] = wp_json_encode(array(
+			array('source' => 'ai_prompt', 'placement' => 'auto', 'image_prompt' => 'JSON Image'),
+		));
+		$_REQUEST = $_POST;
+
+		$response = $this->run_save();
+		$this->assertTrue($response['success']);
+
+		$repo = new AIPS_Post_Images_Repository();
+		$rows = $repo->get_content_images_for_entity('template', 123);
+		$this->assertCount(1, $rows);
+		$this->assertSame('JSON Image', $rows[0]->image_prompt);
+	}
 }

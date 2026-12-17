@@ -37,69 +37,29 @@ class AIPS_Planner {
             $count = 10;
         }
 
-        $generator = new AIPS_Generator();
-        if (!$generator->is_available()) {
-            AIPS_Ajax_Response::error(__('AI Engine is not available.', 'ai-post-scheduler'));
-        }
+        $generator = $this->make_generator();
+        $context   = new AIPS_Planner_Topic_Generation_Context($niche, $count);
+        $registry  = new AIPS_Generation_Component_Registry();
+        $registry->register_default_planner_components($generator);
 
-        $prompt = "Generate a list of {$count} unique, engaging blog post titles/topics about '{$niche}'. \n";
-        $prompt .= "Return ONLY a valid JSON array of strings. Do not include any other text, markdown formatting, or numbering. \n";
-        $prompt .= "Example: [\"Topic 1\", \"Topic 2\", \"Topic 3\"]";
+        $strategy = new AIPS_Planner_Topic_Strategy($registry, $generator);
+        $pipeline = new AIPS_Generation_Pipeline($strategy, $registry);
+        $result   = $pipeline->execute($context);
 
-        $result = $generator->generate_content($prompt, array('temperature' => 0.7), 'planner_topics');
+        if ($result->is_failure()) {
+            $last_error = $strategy->get_last_error();
+            $message    = ($last_error instanceof WP_Error)
+                ? $last_error->get_error_message()
+                : __('Failed to generate topics.', 'ai-post-scheduler');
 
-        if (is_wp_error($result)) {
-            AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
-        }
-
-        // Normalize the raw AI response and guard against empty output. Coerce to
-        // string to avoid deprecated warnings when AI responses are null.
-        $raw_result = (string) $result;
-
-        if ('' === trim($raw_result)) {
-            AIPS_Ajax_Response::error(array(
-                'message' => __('AI did not return any topics. Please try again.', 'ai-post-scheduler'),
-            ));
-        }
-
-        // Clean up the result to ensure it's valid JSON
-        $json_str = trim($raw_result);
-        // Remove potential markdown code blocks
-        $json_str = preg_replace('/^```json/', '', $json_str);
-        $json_str = preg_replace('/^```/', '', $json_str);
-        $json_str = preg_replace('/```$/', '', $json_str);
-        $json_str = trim($json_str);
-
-        // First, try to parse the whole string as JSON.
-        $topics = json_decode($json_str);
-
-        // If that fails, try to extract the first JSON array substring.
-        if (json_last_error() !== JSON_ERROR_NONE || !is_array($topics)) {
-            $first_bracket = strpos($json_str, '[');
-            $last_bracket  = strrpos($json_str, ']');
-
-            if ($first_bracket !== false && $last_bracket !== false && $last_bracket > $first_bracket) {
-                $json_candidate = substr($json_str, $first_bracket, $last_bracket - $first_bracket + 1);
-                $topics_candidate = json_decode($json_candidate);
-
-                if (json_last_error() === JSON_ERROR_NONE && is_array($topics_candidate)) {
-                    $topics = $topics_candidate;
-                }
+            if ($last_error instanceof WP_Error && 'ai_unavailable' === $last_error->get_error_code()) {
+                AIPS_Ajax_Response::error($message);
             }
+
+            AIPS_Ajax_Response::error(array('message' => $message));
         }
 
-        if (json_last_error() !== JSON_ERROR_NONE || !is_array($topics)) {
-            // Fallback: try to parse line by line if JSON fails
-            $topics = array_filter(array_map('trim', explode("\n", $json_str)));
-            // Remove empty lines and lines that look like list markers if strictly splitting by newline
-            // But if the AI followed instructions, it should be JSON.
-            // If it failed JSON, let's just log it and return error or try best effort.
-            if (empty($topics)) {
-                AIPS_Ajax_Response::error(array(
-                    'message' => __('Failed to parse AI response. Raw response: ', 'ai-post-scheduler') . substr($json_str, 0, 100) . '...'
-                ));
-            }
-        }
+        $topics = $result->get_data();
 
         do_action('aips_planner_topics_generated', $topics, $niche);
 
@@ -134,13 +94,20 @@ class AIPS_Planner {
         // Optimization: Use single bulk INSERT query instead of loop
         // This reduces N database calls to 1, significantly improving performance for large batches
         $schedules = array();
-        $next_run = date('Y-m-d H:i:s', $base_time);
 
-        foreach ($topics as $topic) {
+        foreach ($topics as $index => $topic) {
+            if ($frequency === 'once') {
+                // Stagger one-off topics by 10 minutes (600 seconds)
+                $topic_next_run = date('Y-m-d H:i:s', $base_time + ($index * 600));
+            } else {
+                // Recurring frequencies must share the exact same initial next_run
+                $topic_next_run = date('Y-m-d H:i:s', $base_time);
+            }
+
             $schedules[] = array(
                 'template_id' => $template_id,
-                'frequency' => 'once',
-                'next_run' => $next_run,
+                'frequency' => $frequency,
+                'next_run' => $topic_next_run,
                 'is_active' => 1,
                 'topic' => $topic
             );
@@ -195,7 +162,10 @@ class AIPS_Planner {
         $result = $this->bulk_generator_service->run(
             $topics,
             function ( $topic ) use ( $generator, $template ) {
-                return $generator->generate_post($template, null, $topic);
+                return $generator->generate_post($template, null, $topic, array(
+                    'creation_method' => 'bulk_generate',
+                    'trigger_context' => array('detail' => __('Planner bulk generation', 'ai-post-scheduler')),
+                ));
             },
             array(
                 'queue_job_type'  => 'planner_post',
@@ -228,6 +198,23 @@ class AIPS_Planner {
                 'job_id'   => $result->job_id,
                 'post_ids' => array(),
                 'errors'   => array(),
+            ));
+            return;
+        }
+
+        // Synchronous hard-limit rejection (e.g. when aips_large_batch_threshold > max_bulk).
+        // Guard on empty post_ids so this only fires for a true hard-mode rejection where no
+        // posts were generated. In soft limit_mode was_limited is also set AFTER posts are
+        // generated (and failed_count then means actual failures, not the selected count), so
+        // without this guard a soft-mode caller would wrongly report a rejection and drop results.
+        if ( $result->was_limited && empty( $result->post_ids ) ) {
+            AIPS_Ajax_Response::error(array(
+                'message' => sprintf(
+                    /* translators: 1: selected count, 2: max allowed */
+                    __('Too many topics selected (%1$d). Please select no more than %2$d at a time for immediate generation.', 'ai-post-scheduler'),
+                    $result->failed_count,
+                    $result->max_bulk
+                ),
             ));
             return;
         }

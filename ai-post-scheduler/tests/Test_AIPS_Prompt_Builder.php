@@ -16,6 +16,9 @@ class AIPS_Test_Stub_AI_Service_For_Prompt_Builder implements AIPS_AI_Service_In
 	}
 	public function generate_json($prompt, $options = array()) { return array(); }
 	public function generate_image($prompt, $options = array()) { return ""; }
+	public function generate_embedding($text, $options = array()) { return array(); }
+	public function supports_embeddings() { return false; }
+	public function supports_conversation() { return false; }
 	public function get_call_log() { return array(); }
 }
 
@@ -182,7 +185,7 @@ class Test_AIPS_Prompt_Builder extends WP_UnitTestCase {
 		$this->assertStringContainsString('between 40 and 60 words', $result);
 		$this->assertStringContainsString('ARTICLE TITLE:', $result);
 		$this->assertStringContainsString('Understanding AI Technology', $result);
-		$this->assertStringContainsString('ARTICLE BODY:', $result);
+		$this->assertStringContainsString('<article_data>', $result);
 		$this->assertStringContainsString('artificial intelligence', $result);
 	}
 
@@ -201,7 +204,7 @@ class Test_AIPS_Prompt_Builder extends WP_UnitTestCase {
 		$this->assertStringContainsString('Write an excerpt for an article', $result);
 		$this->assertStringContainsString('ARTICLE TITLE:', $result);
 		$this->assertStringContainsString('Understanding AI Technology', $result);
-		$this->assertStringContainsString('ARTICLE BODY:', $result);
+		$this->assertStringContainsString('<article_data>', $result);
 	}
 
 	/**
@@ -363,7 +366,7 @@ class Test_AIPS_Prompt_Builder extends WP_UnitTestCase {
 		$result = $builder->build_title_prompt($template, 'Topic', null, '');
 
 		$this->assertStringContainsString('Generate a title for a blog post', $result);
-		$this->assertStringContainsString('Here is the content:', $result);
+		$this->assertStringContainsString('<article_data>', $result);
 	}
 
 	/**
@@ -406,7 +409,7 @@ class Test_AIPS_Prompt_Builder extends WP_UnitTestCase {
 		$result = $builder->build_excerpt_prompt($title, '', null, null);
 
 		$this->assertStringContainsString('ARTICLE TITLE:', $result);
-		$this->assertStringContainsString('ARTICLE BODY:', $result);
+		$this->assertStringContainsString('<article_data>', $result);
 		$this->assertStringContainsString('Test Title', $result);
 	}
 
@@ -622,5 +625,27 @@ class Test_AIPS_Prompt_Builder extends WP_UnitTestCase {
 			$title_prompt,
 			'Raw AI variable placeholder must be substituted before the prompt is sent to the AI service.'
 		);
+	}
+
+	/**
+	 * Test that build_content_context does not duplicate voice instructions for AIPS_Generation_Context.
+	 */
+	public function test_build_content_context_omits_duplicate_voice_instructions_for_context() {
+		$template = (object) array(
+			'id'              => 10,
+			'name'            => 'Context Template',
+			'prompt_template' => 'Write an article on {{topic}}',
+		);
+		$voice = (object) array(
+			'id'                   => 20,
+			'content_instructions' => 'VOICE_INSTRUCTION_UNIQUE_TOKEN_12345',
+		);
+		$context = new AIPS_Template_Context( $template, $voice, 'WordPress Optimization' );
+		$builder = new AIPS_Prompt_Builder();
+
+		$context_str = $builder->build_content_context( $context );
+
+		$this->assertStringNotContainsString( 'VOICE_INSTRUCTION_UNIQUE_TOKEN_12345', $context_str );
+		$this->assertStringContainsString( 'CRITICAL INSTRUCTIONS:', $context_str );
 	}
 }

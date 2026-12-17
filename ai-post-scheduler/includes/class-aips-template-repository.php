@@ -13,6 +13,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (!trait_exists('AIPS_Cacheable_Repository')) {
+    require_once __DIR__ . '/trait-aips-cacheable-repository.php';
+}
+
 /**
  * Class AIPS_Template_Repository
  *
@@ -20,6 +24,7 @@ if (!defined('ABSPATH')) {
  * Encapsulates all database operations related to templates.
  */
 class AIPS_Template_Repository {
+    use AIPS_Cacheable_Repository;
 
     /**
      * @var self|null Singleton instance.
@@ -42,17 +47,12 @@ class AIPS_Template_Repository {
      * @var string The templates table name (with prefix)
      */
     private $table_name;
-    
+
     /**
      * @var wpdb WordPress database abstraction object
      */
     private $wpdb;
 
-    /**
-     * @var AIPS_Cache In-request identity-map cache.
-     */
-    private $cache = null;
-    
     /**
      * Initialize the repository.
      */
@@ -60,54 +60,52 @@ class AIPS_Template_Repository {
         global $wpdb;
         $this->wpdb = $wpdb;
         $this->table_name = $wpdb->prefix . 'aips_templates';
-        $this->cache = AIPS_Cache_Factory::named( 'aips_template_repository' );
     }
-    
+
     /**
      * Get all templates with optional filtering.
      *
-     * Results are cached for the duration of the request using the named
-     * named cache instance so repeat calls within the same request
-     * do not issue additional DB queries.
+     * Results are cached with a long-tier persistent cache and invalidated
+     * whenever a template is created, updated, or deleted.
      *
      * @param bool $active_only Optional. Return only active templates. Default false.
      * @return array Array of template objects.
      */
     public function get_all($active_only = false) {
-        $key = 'all:' . ( $active_only ? '1' : '0' );
-        if ( $this->cache->has( $key ) ) {
-            return $this->cache->get( $key );
-        }
-        $where  = $active_only ? "WHERE is_active = 1" : "";
-        $result = $this->wpdb->get_results( "SELECT * FROM {$this->table_name} $where ORDER BY name ASC" );
-        $this->cache->set( $key, $result );
-        return $result;
+        $active_only = (bool) $active_only;
+        return $this->cache_read(
+            'templates.get_all',
+            array( 'active_only' => $active_only ),
+            function() use ( $active_only ) {
+                $where  = $active_only ? "WHERE is_active = 1" : "";
+                return $this->wpdb->get_results( "SELECT * FROM {$this->table_name} $where ORDER BY name ASC" );
+            }
+        );
     }
-    
+
     /**
      * Get a single template by ID.
      *
-     * Non-null results are cached for the duration of the request. Null
-     * results (record not found) are always fetched fresh from the DB.
+     * Non-null results are cached with a long-tier persistent cache.
+     * Null results (record not found) are never cached.
      *
      * @param int $id Template ID.
      * @return object|null Template object or null if not found.
      */
     public function get_by_id($id) {
-        $key = 'id:' . (int) $id;
-        if ( $this->cache->has( $key ) ) {
-            return $this->cache->get( $key );
-        }
-        $result = $this->wpdb->get_row( $this->wpdb->prepare(
-            "SELECT * FROM {$this->table_name} WHERE id = %d",
-            $id
-        ) );
-        if ( $result !== null ) {
-            $this->cache->set( $key, $result );
-        }
-        return $result;
+        $id = absint( $id );
+        return $this->cache_read(
+            'templates.get_by_id',
+            array( 'template_id' => $id ),
+            function() use ( $id ) {
+                return $this->wpdb->get_row( $this->wpdb->prepare(
+                    "SELECT * FROM {$this->table_name} WHERE id = %d",
+                    $id
+                ) );
+            }
+        );
     }
-    
+
     /**
      * Search templates by name.
      *
@@ -120,7 +118,7 @@ class AIPS_Template_Repository {
             '%' . $this->wpdb->esc_like($search_term) . '%'
         ));
     }
-    
+
     /**
      * Normalise a raw post_category value to a JSON-encoded array string
      * suitable for DB storage.
@@ -147,6 +145,7 @@ class AIPS_Template_Repository {
      *     Template data.
      *
      *     @type string       $name                    Template name.
+     *     @type string       $description             Optional template description.
      *     @type string       $prompt_template         AI prompt template.
      *     @type string       $title_prompt            Title generation prompt.
      *     @type int          $voice_id                Voice ID.
@@ -160,6 +159,8 @@ class AIPS_Template_Repository {
      *     @type int|array    $post_category           Category ID or array of category IDs.
      *     @type string       $post_tags               Comma-separated tags.
      *     @type int          $post_author             Post author ID.
+     *     @type int          $affiliate_links_enabled Affiliate link injection flag.
+     *     @type int          $affiliate_link_override_id Optional pinned affiliate link override ID.
      *     @type int          $is_active               Active status flag.
      * }
      * @return int|false The inserted ID on success, false on failure.
@@ -172,39 +173,49 @@ class AIPS_Template_Repository {
 
         $insert_data = array(
             'name' => sanitize_text_field($data['name']),
+            'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
             'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
+            'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
             'image_prompt' => isset($data['image_prompt']) ? wp_kses_post($data['image_prompt']) : '',
             'generate_featured_image' => filter_var(isset($data['generate_featured_image']) ? $data['generate_featured_image'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'generate_slug' => filter_var(isset($data['generate_slug']) ? $data['generate_slug'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'featured_image_source' => in_array($source, $allowed_sources, true) ? $source : 'ai_prompt',
             'featured_image_unsplash_keywords' => isset($data['featured_image_unsplash_keywords']) ? sanitize_textarea_field($data['featured_image_unsplash_keywords']) : '',
             'featured_image_media_ids' => isset($data['featured_image_media_ids']) ? sanitize_text_field($data['featured_image_media_ids']) : '',
             'post_status' => sanitize_text_field($data['post_status']),
-            'post_type' => isset($data['post_type']) ? sanitize_key($data['post_type']) : 'post',
+            'post_type' => AIPS_Utilities::is_selectable_post_type(isset($data['post_type']) ? sanitize_key($data['post_type']) : '')
+                ? sanitize_key($data['post_type'])
+                : 'post',
             'post_category' => $this->sanitise_post_categories( isset( $data['post_category'] ) ? $data['post_category'] : null ),
             'post_tags' => isset($data['post_tags']) ? sanitize_text_field($data['post_tags']) : '',
             'post_author' => isset($data['post_author']) ? absint($data['post_author']) : get_current_user_id(),
             'include_sources' => isset($data['include_sources']) ? (int) $data['include_sources'] : 0,
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
+            'affiliate_links_enabled' => filter_var(isset($data['affiliate_links_enabled']) ? $data['affiliate_links_enabled'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'campaign_id' => !empty($data['campaign_id']) ? absint($data['campaign_id']) : null,
+            'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
             'is_active' => isset($data['is_active']) ? 1 : 0,
             'created_at' => $now,
             'updated_at' => $now,
         );
 
-        $format = array('%s', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d');
-        
+        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d');
+
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
-        
+        // Read insert_id before cache invalidation: invalidation can write
+        // to other tables (cache, cache index), which overwrites it.
+        $insert_id = $result ? (int) $this->wpdb->insert_id : 0;
+
         if ( $result ) {
-            $this->cache->flush();
+            $this->invalidate_cache_domain( 'template', array(), 'template_created' );
         }
 
-        return $result ? $this->wpdb->insert_id : false;
+        return $result ? $insert_id : false;
     }
-    
+
     /**
      * Update an existing template.
      *
@@ -216,39 +227,54 @@ class AIPS_Template_Repository {
         $update_data = array();
         $format = array();
         $allowed_sources = array('ai_prompt', 'unsplash', 'media_library');
-        
+
         if (isset($data['name'])) {
             $update_data['name'] = sanitize_text_field($data['name']);
             $format[] = '%s';
         }
-        
+
+        if (isset($data['description'])) {
+            $update_data['description'] = sanitize_textarea_field($data['description']);
+            $format[] = '%s';
+        }
+
         if (isset($data['prompt_template'])) {
             $update_data['prompt_template'] = wp_kses_post($data['prompt_template']);
             $format[] = '%s';
         }
-        
+
         if (isset($data['title_prompt'])) {
             $update_data['title_prompt'] = sanitize_text_field($data['title_prompt']);
             $format[] = '%s';
         }
-        
+
+        if (isset($data['slug_prompt'])) {
+            $update_data['slug_prompt'] = sanitize_textarea_field($data['slug_prompt']);
+            $format[] = '%s';
+        }
+
         if (isset($data['voice_id'])) {
             $update_data['voice_id'] = $data['voice_id'] ? absint($data['voice_id']) : null;
             $format[] = '%d';
         }
-        
+
         if (isset($data['post_quantity'])) {
             $update_data['post_quantity'] = absint($data['post_quantity']);
             $format[] = '%d';
         }
-        
+
         if (isset($data['image_prompt'])) {
             $update_data['image_prompt'] = wp_kses_post($data['image_prompt']);
             $format[] = '%s';
         }
-        
+
         if (isset($data['generate_featured_image'])) {
             $update_data['generate_featured_image'] = $data['generate_featured_image'] ? 1 : 0;
+            $format[] = '%d';
+        }
+
+        if (isset($data['generate_slug'])) {
+            $update_data['generate_slug'] = $data['generate_slug'] ? 1 : 0;
             $format[] = '%d';
         }
 
@@ -267,27 +293,27 @@ class AIPS_Template_Repository {
             $update_data['featured_image_media_ids'] = sanitize_text_field($data['featured_image_media_ids']);
             $format[] = '%s';
         }
-        
+
         if (isset($data['post_status'])) {
             $update_data['post_status'] = sanitize_text_field($data['post_status']);
             $format[] = '%s';
         }
 
-        if (isset($data['post_type'])) {
-            $update_data['post_type'] = sanitize_key($data['post_type']);
-            $format[] = '%s';
-        }
-        
+        // post_type is intentionally immutable after creation: changing it on
+        // an existing template would orphan already-generated posts of the
+        // old type and any integration field mappings scoped to it. Any
+        // 'post_type' key in $data is silently ignored here.
+
         if (isset($data['post_category'])) {
             $update_data['post_category'] = $this->sanitise_post_categories( $data['post_category'] );
             $format[] = '%s';
         }
-        
+
         if (isset($data['post_tags'])) {
             $update_data['post_tags'] = sanitize_text_field($data['post_tags']);
             $format[] = '%s';
         }
-        
+
         if (isset($data['post_author'])) {
             $update_data['post_author'] = absint($data['post_author']);
             $format[] = '%d';
@@ -303,23 +329,33 @@ class AIPS_Template_Repository {
             $format[] = '%s';
         }
 
+        if (isset($data['affiliate_links_enabled'])) {
+            $update_data['affiliate_links_enabled'] = filter_var($data['affiliate_links_enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+            $format[] = '%d';
+        }
+
         if (array_key_exists('campaign_id', $data)) {
             $update_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
             $format[] = '%d';
         }
-        
+
+        if (isset($data['affiliate_link_override_id'])) {
+            $update_data['affiliate_link_override_id'] = absint($data['affiliate_link_override_id']);
+            $format[] = '%d';
+        }
+
         if (isset($data['is_active'])) {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
             $format[] = '%d';
         }
-        
+
         if (empty($update_data)) {
             return false;
         }
 
         $update_data['updated_at'] = AIPS_DateTime::now()->timestamp();
         $format[] = '%d';
-        
+
         $result = $this->wpdb->update(
             $this->table_name,
             $update_data,
@@ -329,12 +365,12 @@ class AIPS_Template_Repository {
         ) !== false;
 
         if ( $result ) {
-            $this->cache->flush();
+            $this->invalidate_cache_domain( 'template', array( 'template_id' => absint( $id ) ), 'template_updated' );
         }
 
         return $result;
     }
-    
+
     /**
      * Delete a template by ID.
      *
@@ -344,7 +380,7 @@ class AIPS_Template_Repository {
     public function delete($id) {
         $result = $this->wpdb->delete($this->table_name, array('id' => $id), array('%d')) !== false;
         if ( $result ) {
-            $this->cache->flush();
+            $this->invalidate_cache_domain( 'template', array( 'template_id' => absint( $id ) ), 'template_deleted' );
         }
         return $result;
     }
@@ -361,7 +397,7 @@ class AIPS_Template_Repository {
             absint($campaign_id)
         ));
     }
-    
+
     /**
      * Toggle template active status.
      *
@@ -372,7 +408,7 @@ class AIPS_Template_Repository {
     public function set_active($id, $is_active) {
         return $this->update($id, array('is_active' => $is_active));
     }
-    
+
     /**
      * Count templates by status.
      *
@@ -388,13 +424,13 @@ class AIPS_Template_Repository {
                 SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active
             FROM {$this->table_name}
         ");
-        
+
         return array(
             'total' => isset($results->total) ? (int) $results->total : 0,
             'active' => isset($results->active) ? (int) $results->active : 0,
         );
     }
-    
+
     /**
      * Check if a template name already exists.
      *
@@ -415,7 +451,37 @@ class AIPS_Template_Repository {
                 $name
             ));
         }
-        
+
         return $result > 0;
+    }
+
+    /**
+     * Return the repository cache group for template reads.
+     *
+     * @return string
+     */
+    protected function repository_cache_group(): string {
+        return 'aips_templates';
+    }
+
+    /**
+     * Return the explicit repository cache policies for template reads.
+     *
+     * @return array
+     */
+    protected function repository_cache_policies(): array {
+        return array(
+            'templates.get_all'   => array(
+                'tier'        => 'long',
+                'tags'        => array( 'templates' ),
+                'description' => 'Cache template list reads including active-only filtering.',
+            ),
+            'templates.get_by_id' => array(
+                'tier'        => 'long',
+                'tags'        => array( 'templates', 'template:{template_id}' ),
+                'cache_null'  => false,
+                'description' => 'Cache single-template reads by ID.',
+            ),
+        );
     }
 }

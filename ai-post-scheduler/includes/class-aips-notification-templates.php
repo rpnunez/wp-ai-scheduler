@@ -114,9 +114,11 @@ class AIPS_Notification_Templates {
 		$this->register($this->build_standard_event_template('post_ready_for_review', __('Post Ready For Review', 'ai-post-scheduler'), '#2271b1'));
 		$this->register($this->build_standard_event_template('post_rejected', __('Post Rejected', 'ai-post-scheduler'), '#dba617'));
 		$this->register($this->build_standard_event_template('partial_generation_completed', __('Partial Generation Completed', 'ai-post-scheduler'), '#dba617'));
+		$this->register($this->build_post_generated_template());
 		$this->register($this->build_standard_event_template('daily_digest', __('Daily Digest', 'ai-post-scheduler'), '#2271b1'));
 		$this->register($this->build_standard_event_template('weekly_summary', __('Weekly Summary', 'ai-post-scheduler'), '#2271b1'));
 		$this->register($this->build_standard_event_template('monthly_report', __('Monthly Report', 'ai-post-scheduler'), '#2271b1'));
+		$this->register($this->build_summarized_digest_template());
 	}
 
 	/**
@@ -128,20 +130,9 @@ class AIPS_Notification_Templates {
 	 * @return AIPS_Notification_Template
 	 */
 	private function build_standard_alert_template($type, $header_title, $header_color) {
-		$subject = '[{{site_name}}] {{notification_title}}';
-
-		$body_content =
-			'<p>' . esc_html__('A high-priority notification was triggered by AI Post Scheduler.', 'ai-post-scheduler') . '</p>'
-			. '<div class="alert-box">'
-			. '<strong>' . esc_html__('Alert:', 'ai-post-scheduler') . '</strong> {{notification_title}}<br>'
-			. '<strong>' . esc_html__('Summary:', 'ai-post-scheduler') . '</strong> {{notification_message}}'
-			. '</div>'
-			. '{{details_html}}'
-			. '<p class="button-center">'
-			. '<a href="{{action_url}}" class="button">{{action_label}}</a>'
-			. '</p>';
-
-		$body = $this->render_layout($header_title, $header_color, $body_content);
+		$subject      = '[{{site_name}}] {{notification_title}}';
+		$body_content = $this->render_email_body_template('template-alert.php');
+		$body         = $this->render_layout($header_title, $header_color, $body_content);
 
 		return new AIPS_Notification_Template(
 			$type,
@@ -161,20 +152,9 @@ class AIPS_Notification_Templates {
 	 * @return AIPS_Notification_Template
 	 */
 	private function build_standard_event_template($type, $header_title, $header_color) {
-		$subject = '[{{site_name}}] {{notification_title}}';
-
-		$body_content =
-			'<p>' . esc_html__('AI Post Scheduler has a new notification for your review.', 'ai-post-scheduler') . '</p>'
-			. '<div class="alert-box">'
-			. '<strong>' . esc_html__('Update:', 'ai-post-scheduler') . '</strong> {{notification_title}}<br>'
-			. '<strong>' . esc_html__('Summary:', 'ai-post-scheduler') . '</strong> {{notification_message}}'
-			. '</div>'
-			. '{{details_html}}'
-			. '<p class="button-center">'
-			. '<a href="{{action_url}}" class="button">{{action_label}}</a>'
-			. '</p>';
-
-		$body = $this->render_layout($header_title, $header_color, $body_content);
+		$subject      = '[{{site_name}}] {{notification_title}}';
+		$body_content = $this->render_email_body_template('template-event.php');
+		$body         = $this->render_layout($header_title, $header_color, $body_content);
 
 		return new AIPS_Notification_Template(
 			$type,
@@ -185,9 +165,120 @@ class AIPS_Notification_Templates {
 		);
 	}
 
+	/**
+	 * Build the "Post Generated" email template.
+	 *
+	 * Uses a bespoke body (not build_standard_event_template()'s generic alert
+	 * box) so it can present the full generated post as an email-safe HTML
+	 * table: title, featured image (if any), excerpt, content, source/status,
+	 * and edit/view links.
+	 *
+	 * @return AIPS_Notification_Template
+	 */
+	private function build_post_generated_template() {
+		$header_title = __('Post Generated', 'ai-post-scheduler');
+		$header_color = '#2271b1';
+		$subject      = '[{{site_name}}] ' . __('Post Generated', 'ai-post-scheduler') . ' — {{source_label}} — {{post_status_label}}';
+		$body_content = $this->render_email_body_template('template-post-generated.php');
+		$body         = $this->render_layout($header_title, $header_color, $body_content);
+
+		return new AIPS_Notification_Template(
+			'post_generated',
+			$subject,
+			$body,
+			$header_title,
+			$header_color
+		);
+	}
+
+	/**
+	 * Build the "Summarized Digest" email template.
+	 *
+	 * Uses a structured layout that embeds the grouped digest items table
+	 * and a call-to-action button linking directly to the Generated Posts screen.
+	 *
+	 * @return AIPS_Notification_Template
+	 */
+	private function build_summarized_digest_template() {
+		$header_title = __('Activity Digest', 'ai-post-scheduler');
+		$header_color = '#2271b1';
+		$subject      = '[{{site_name}}] ' . __('Notification Digest', 'ai-post-scheduler') . ' ({{item_count}} ' . __('updates', 'ai-post-scheduler') . ')';
+		$body_content = $this->render_email_body_template('template-summarized-digest.php');
+		$body         = $this->render_layout($header_title, $header_color, $body_content);
+
+		return new AIPS_Notification_Template(
+			'summarized_digest',
+			$subject,
+			$body,
+			$header_title,
+			$header_color
+		);
+	}
+
 	// -----------------------------------------------------------------------
-	// Shared layout helper
+	// Shared layout and template helpers
 	// -----------------------------------------------------------------------
+
+	/**
+	 * Render the summarized digest items HTML table from a list of queued notification items.
+	 *
+	 * Groups items by type and renders templates/email/summarized-digest.php using output buffering.
+	 *
+	 * @param array $items List of queued notification item arrays.
+	 * @return string Rendered HTML fragment.
+	 */
+	public static function render_summarized_digest_items( array $items ) {
+		$grouped       = array();
+		$type_registry = AIPS_Notification_Registry::get_type_registry();
+
+		foreach ($items as $item) {
+			$type = isset($item['type']) ? $item['type'] : 'unknown';
+			if (!isset($grouped[$type])) {
+				$label = isset($type_registry[$type]['label']) ? $type_registry[$type]['label'] : ucwords(str_replace('_', ' ', $type));
+				$grouped[$type] = array(
+					'label' => $label,
+					'items' => array(),
+				);
+			}
+			$grouped[$type]['items'][] = $item;
+		}
+
+		return self::render_email_template('summarized-digest.php', array('grouped' => $grouped));
+	}
+
+	/**
+	 * Render an email content template using output buffering.
+	 *
+	 * @param string $template_filename Filename inside templates/email/ (e.g. 'template-alert.php').
+	 * @param array  $args              Optional variables to pass to the template scope.
+	 * @return string Rendered template content, or empty string if file does not exist.
+	 */
+	public static function render_email_template($template_filename, array $args = array()) {
+		$template_path = AIPS_PLUGIN_DIR . 'templates/email/' . $template_filename;
+
+		if (!file_exists($template_path)) {
+			return '';
+		}
+
+		if (!empty($args)) {
+			extract($args, EXTR_SKIP);
+		}
+
+		ob_start();
+		include $template_path;
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Render an email content template using output buffering (internal alias).
+	 *
+	 * @param string $template_filename Filename inside templates/email/ (e.g. 'template-alert.php').
+	 * @param array  $args              Optional variables to pass to the template scope.
+	 * @return string Rendered template content, or empty string if file does not exist.
+	 */
+	private function render_email_body_template($template_filename, array $args = array()) {
+		return self::render_email_template($template_filename, $args);
+	}
 
 	/**
 	 * Render the shared email layout template with the given content.

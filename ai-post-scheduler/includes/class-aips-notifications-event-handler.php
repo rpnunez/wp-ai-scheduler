@@ -105,10 +105,22 @@ class AIPS_Notifications_Event_Handler {
 				'accepted_args' => 4,
 			),
 			array(
+				'hook'          => 'aips_partial_generation_exhausted',
+				'method'        => 'handle_partial_generation_exhausted_notification',
+				'priority'      => 10,
+				'accepted_args' => 1,
+			),
+			array(
 				'hook'          => 'aips_notification_rollups',
 				'method'        => 'handle_summary_rollups_cron',
 				'priority'      => 10,
 				'accepted_args' => 1,
+			),
+			array(
+				'hook'          => 'aips_notif_digest_cron',
+				'method'        => 'handle_digest_cron',
+				'priority'      => 10,
+				'accepted_args' => 0,
 			),
 			array(
 				'hook'          => 'aips_export_cleanup_completed',
@@ -357,6 +369,16 @@ class AIPS_Notifications_Event_Handler {
 		$post = get_post($post_id);
 		$post_status = ($post && !empty($post->post_status)) ? $post->post_status : '';
 
+		$this->notifications->post_generated(array(
+			'post_id'           => $post_id,
+			'history_id'        => absint($history_id),
+			'source_label'      => $this->get_source_label($context),
+			'post_status'       => $post_status,
+			'post_status_label' => $this->format_post_status_label($post_status),
+			'dedupe_key'        => 'post_generated_' . $post_id,
+			'dedupe_window'     => 60,
+		));
+
 		if ('manual' === $creation_method) {
 			$this->notifications->manual_generation_completed(array(
 				'post_id'       => $post_id,
@@ -435,6 +457,36 @@ class AIPS_Notifications_Event_Handler {
 	}
 
 	/**
+	 * Hook handler for exhausted partial-generation repair notifications.
+	 *
+	 * @param array $payload Exhausted repair payload.
+	 * @return void
+	 */
+	public function handle_partial_generation_exhausted_notification($payload) {
+		if (!is_array($payload)) {
+			return;
+		}
+
+		$post_id = !empty($payload['post_id']) ? absint($payload['post_id']) : 0;
+		$title   = $post_id ? get_the_title($post_id) : '';
+		$label   = '' !== $title
+			? sprintf(__('Partial repair for "%s"', 'ai-post-scheduler'), $title)
+			: sprintf(__('Partial repair for Post #%d', 'ai-post-scheduler'), $post_id);
+
+		$url = $post_id ? admin_url('post.php?post=' . $post_id . '&action=edit') : '';
+
+		$this->notifications->generation_failed(array(
+			'resource_label' => !empty($payload['resource_label']) ? $payload['resource_label'] : $label,
+			'error_message'  => !empty($payload['last_error']) ? $payload['last_error'] : (!empty($payload['error_message']) ? $payload['error_message'] : __('Maximum partial repair attempts reached.', 'ai-post-scheduler')),
+			'post_id'        => $post_id,
+			'attempts'       => isset($payload['attempts']) ? absint($payload['attempts']) : 0,
+			'url'            => !empty($payload['url']) ? $payload['url'] : $url,
+			'dedupe_key'     => !empty($payload['dedupe_key']) ? $payload['dedupe_key'] : ('partial_exhausted_' . $post_id),
+			'dedupe_window'  => !empty($payload['dedupe_window']) ? absint($payload['dedupe_window']) : 3600,
+		));
+	}
+
+	/**
 	 * Hook handler for daily/weekly/monthly summary rollups.
 	 *
 	 * @return void
@@ -467,6 +519,18 @@ class AIPS_Notifications_Event_Handler {
 			$this->notifications->monthly_report($this->build_rollup_payload(30 * DAY_IN_SECONDS, 'monthly_report_' . $monthly_key));
 			$config->set_option('aips_notif_monthly_report_last_sent', $monthly_key, false);
 		}
+	}
+
+	/**
+	 * Hook handler for summarized notification digest cron.
+	 *
+	 * Evaluates whether the oldest pending queued digest notification
+	 * has exceeded the maximum delay window.
+	 *
+	 * @return void
+	 */
+	public function handle_digest_cron() {
+		$this->notifications->check_digest_timeout();
 	}
 
 	/**
@@ -584,8 +648,10 @@ class AIPS_Notifications_Event_Handler {
 	 */
 	private function extract_creation_method($context) {
 		if (is_object($context) && method_exists($context, 'get_creation_method')) {
-			$method = sanitize_key((string) $context->get_creation_method());
-			if (in_array($method, array('manual', 'scheduled'), true)) {
+			// Classify via the shared trigger vocabulary so retry/regenerate/bulk-job
+			// creation methods are still treated as manual runs.
+			$method = AIPS_Generation_Trigger::classify_creation_method($context->get_creation_method());
+			if ($method === AIPS_Generation_Trigger::METHOD_MANUAL || $method === AIPS_Generation_Trigger::METHOD_AUTOMATIC) {
 				return $method;
 			}
 		}
@@ -666,6 +732,17 @@ class AIPS_Notifications_Event_Handler {
 		}
 
 		return __('Unknown', 'ai-post-scheduler');
+	}
+
+	/**
+	 * Return a human-readable label for a WordPress post status slug.
+	 *
+	 * @param string $post_status Post status slug.
+	 * @return string
+	 */
+	private function format_post_status_label($post_status) {
+		$status_object = get_post_status_object($post_status);
+		return ($status_object && !empty($status_object->label)) ? $status_object->label : ucfirst(str_replace('_', ' ', (string) $post_status));
 	}
 
 	/**

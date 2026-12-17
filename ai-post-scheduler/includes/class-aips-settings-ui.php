@@ -12,51 +12,148 @@ if (!defined('ABSPATH')) {
  * @package AI_Post_Scheduler
  */
 class AIPS_Settings_UI {
+	/**
+	 * Magic fallback for retired field and section callbacks.
+	 *
+	 * Delegates to AIPS_Settings_Form_Renderer or AIPS_Settings_Manager
+	 * ensuring backward compatibility for third-party or test callers.
+	 *
+	 * @param string $name Method name.
+	 * @param array  $arguments Method arguments.
+	 * @return void
+	 */
+	public function __call( $name, $arguments ) {
+		if ( str_ends_with( $name, '_field_callback' ) ) {
+			$raw_key  = substr( $name, 0, -strlen( '_field_callback' ) );
+			$registry = AIPS_Settings_Registry::instance();
+			$key      = $raw_key;
+			if ( ! $registry->has_definition( $key ) && $registry->has_definition( 'aips_' . $key ) ) {
+				$key = 'aips_' . $key;
+			}
+			$def = $registry->get_definition( $key );
+			if ( $def ) {
+				$renderer = new AIPS_Settings_Form_Renderer();
+				$renderer->render_field( $def );
+				return;
+			}
+		}
+
+		if ( str_ends_with( $name, '_section_callback' ) ) {
+			return;
+		}
+
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			trigger_error( "Call to undefined method AIPS_Settings_UI::{$name}()", E_USER_WARNING );
+		}
+	}
+
+
+	/**
+	 * Magic fallback for retired field callbacks.
+	 *
+	 * Delegates to AIPS_Settings_Form_Renderer or AIPS_Settings_Manager
+	 * ensuring backward compatibility for third-party or test callers.
+	 *
+	 * @param string $name Method name.
+	 * @param array  $arguments Method arguments.
+	 * @return void
+	 */
+
+	/** Retention is disabled at zero; never convert a negative value into deletion. */
+
+	public function sanitize_source_archive_retention_days( $value ) {
+		return max( 0, min( 3650, (int) $value ) );
+	}
 
     /**
      * Render the description for the general settings section.
      *
      * @return void
      */
-    public function general_section_callback() {
-        echo '<p>' . esc_html__('Configure default settings for AI-generated posts.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render the description for the AI settings section.
      *
      * @return void
      */
-    public function ai_section_callback() {
-        echo '<p>' . esc_html__('Configure the AI Engine model and environment used for content generation.', 'ai-post-scheduler') . '</p>';
-    }
 
-    /**
-     * Render the description for the feedback settings section.
-     *
-     * @return void
-     */
-    public function feedback_section_callback() {
-        echo '<p>' . esc_html__('Configure how the plugin evaluates and deduplicates generated topic suggestions.', 'ai-post-scheduler') . '</p>';
-    }
+	/**
+	 * Render the description for Card 1: Content Generation AI Provider.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for Card 2: Token Budgets & Prompt Optimization.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for Card 3: Vector Embeddings Engine & Model.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for Card 4: Indexing Scope, Continuous Sync & Rate Limits.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for Card 7: Internal Link Automation.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for the Link Index card (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for the Keyword Link Rules card (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for Card 5: Frontend Related Posts Engine.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for Card 6: Semantic Duplicate Detection & Gatekeeper Guard.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for the Authors settings section.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the description for the feedback settings section.
+	 *
+	 * @return void
+	 */
 
     /**
      * Render the description for the API keys settings section.
      *
      * @return void
      */
-    public function api_keys_section_callback() {
-        echo '<p>' . esc_html__('Enter API keys for third-party services used by the plugin.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render the description for the developer settings section.
      *
      * @return void
      */
-    public function developers_section_callback() {
-        echo '<p>' . esc_html__('Options for debugging and plugin development. Not recommended for production use.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render the default post status setting field.
@@ -65,6 +162,7 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
+
     public function post_status_field_callback() {
         $value = AIPS_Config::get_instance()->get_option('aips_default_post_status');
         ?>
@@ -84,6 +182,7 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
+
     public function category_field_callback() {
         $value = AIPS_Config::get_instance()->get_option('aips_default_category');
         wp_dropdown_categories(array(
@@ -97,19 +196,116 @@ class AIPS_Settings_UI {
     }
 
     /**
-     * Render the AI model setting field.
+     * Render the bulk-publish background threshold field.
+     */
+
+    /**
+     * Sanitize the bulk-publish background threshold: a whole number, clamped to
+     * a sane range so the Pending Review publish path always behaves predictably.
      *
-     * Displays a text input for specifying a custom AI Engine model.
+     * @param mixed $value Raw submitted value.
+     * @return int
+     */
+
+    public function sanitize_bulk_publish_async_threshold($value) {
+        $value = absint($value);
+        if ($value < 2) {
+            $value = 2;
+        } elseif ($value > 500) {
+            $value = 500;
+        }
+        return $value;
+    }
+
+    /**
+     * Render the AI provider selection field.
+     *
+     * Lets the admin pick which AI backend serves requests. "Auto-detect" lets
+     * AIPS_AI_Provider_Factory choose the first available provider (Meow first).
      *
      * @return void
      */
-    public function ai_model_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_ai_model');
-        ?>
-        <input type="text" name="aips_ai_model" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="Leave empty for default">
-        <p class="description"><?php esc_html_e('AI Engine model to use (leave empty to use AI Engine default).', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
+
+	/**
+	 * Render WordPress AI Client connector routing controls.
+	 *
+	 * @return void
+	 */
+
+	public function wp_ai_connectors_field_callback() {
+		$config          = AIPS_Config::get_instance();
+		$mode            = (string) $config->get_option('aips_wp_ai_connector_mode');
+		$selected        = (array) $config->get_option('aips_wp_ai_connector_ids');
+		$failover        = (bool) $config->get_option('aips_wp_ai_connector_failover');
+		$provider        = new AIPS_WP_AI_Client_Provider();
+		$connectors      = $provider->get_active_ai_connectors();
+		$ordered_ids     = array_values(array_unique(array_merge($selected, array_keys($connectors))));
+		$settings_url    = admin_url('options-general.php?page=connectors');
+		?>
+		<fieldset class="aips-wp-ai-connectors">
+			<label>
+				<input type="radio" name="aips_wp_ai_connector_mode" value="all" <?php checked($mode, 'all'); ?>>
+				<?php esc_html_e('Use all available connectors (recommended)', 'ai-post-scheduler'); ?>
+			</label><br>
+			<label>
+				<input type="radio" name="aips_wp_ai_connector_mode" value="selected" <?php checked($mode, 'selected'); ?>>
+				<?php esc_html_e('Use only selected connectors', 'ai-post-scheduler'); ?>
+			</label>
+
+			<?php if (!empty($ordered_ids)) : ?>
+				<p><label for="aips_wp_ai_connector_ids"><strong><?php esc_html_e('Allowed connectors and priority', 'ai-post-scheduler'); ?></strong></label></p>
+				<input type="hidden" name="aips_wp_ai_connector_ids[]" value="">
+				<select name="aips_wp_ai_connector_ids[]" id="aips_wp_ai_connector_ids" multiple size="<?php echo esc_attr((string) min(8, max(3, count($ordered_ids)))); ?>" style="min-width: 24em;">
+					<?php foreach ($ordered_ids as $connector_id) : ?>
+						<?php
+						$connector = isset($connectors[$connector_id]) ? $connectors[$connector_id] : null;
+						$name      = is_array($connector) && !empty($connector['name']) ? (string) $connector['name'] : $connector_id;
+						$health    = $provider->get_connector_health($connector_id);
+						$cooling   = !empty($health['cooldown_until']) && (int) $health['cooldown_until'] > time();
+						$approved  = $provider->get_connector_approval_status($connector_id);
+						$configured = is_array($connector) && $provider->is_connector_configured($connector);
+						$status    = !$configured
+							? __('currently unavailable', 'ai-post-scheduler')
+							: ($approved === false
+							? __('not approved for AI Post Scheduler', 'ai-post-scheduler')
+							: ($cooling
+							? __('temporarily unavailable', 'ai-post-scheduler')
+							: __('connected', 'ai-post-scheduler')));
+						?>
+						<option value="<?php echo esc_attr($connector_id); ?>" <?php selected(in_array($connector_id, $selected, true)); ?>>
+							<?php echo esc_html(sprintf('%1$s (%2$s)', $name, $status)); ?>
+						</option>
+					<?php endforeach; ?>
+				</select>
+				<p>
+					<button type="button" class="button" data-aips-connector-move="up"><?php esc_html_e('Move up', 'ai-post-scheduler'); ?></button>
+					<button type="button" class="button" data-aips-connector-move="down"><?php esc_html_e('Move down', 'ai-post-scheduler'); ?></button>
+				</p>
+				<p class="description"><?php esc_html_e('When selected-connector mode is active, highlighted connectors are attempted from top to bottom. Use Ctrl/Cmd to select more than one.', 'ai-post-scheduler'); ?></p>
+			<?php else : ?>
+				<p class="description"><?php esc_html_e('No active WordPress AI connectors are registered.', 'ai-post-scheduler'); ?></p>
+			<?php endif; ?>
+
+			<input type="hidden" name="aips_wp_ai_connector_failover" value="0">
+			<label>
+				<input type="checkbox" name="aips_wp_ai_connector_failover" value="1" <?php checked($failover); ?>>
+				<?php esc_html_e('Try the next allowed connector when a connector-specific failure occurs', 'ai-post-scheduler'); ?>
+			</label>
+			<p class="description">
+				<?php esc_html_e('Credentials remain managed by WordPress. Request validation and content-policy failures do not trigger connector failover.', 'ai-post-scheduler'); ?>
+				<a href="<?php echo esc_url($settings_url); ?>"><?php esc_html_e('Manage Connectors', 'ai-post-scheduler'); ?></a>
+			</p>
+		</fieldset>
+		<?php
+	}
+
+    /**
+     * Render the AI model setting field.
+     *
+     * Displays a text input for specifying a custom AI model.
+     *
+     * @return void
+     */
 
     /**
      * Render the AI environment ID setting field.
@@ -118,13 +314,12 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function ai_env_id_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_ai_env_id');
-        ?>
-        <input type="text" name="aips_ai_env_id" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="Leave empty for default">
-        <p class="description"><?php esc_html_e('AI Engine environment ID to use (leave empty to use AI Engine default environment).', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
+
+	/**
+	 * Render the AI generation prevention setting field.
+	 *
+	 * @return void
+	 */
 
     /**
      * Render the max tokens limit setting field.
@@ -135,13 +330,6 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function max_tokens_limit_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_max_tokens_limit');
-        ?>
-        <input type="number" name="aips_max_tokens_limit" value="<?php echo esc_attr($value); ?>" min="100" class="small-text">
-        <p class="description"><?php esc_html_e('Hard maximum number of tokens that can be requested in a single AI call. The plugin calculates tokens dynamically per request type (title, excerpt, content) and will never exceed this limit. Default: 16000.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the max tokens for post titles setting field.
@@ -150,13 +338,6 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function max_tokens_title_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_max_tokens_title');
-        ?>
-        <input type="number" name="aips_max_tokens_title" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Expected output token budget for post title generation (~10–20 words). Default: 150.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the max tokens for post excerpts setting field.
@@ -165,13 +346,6 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function max_tokens_excerpt_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_max_tokens_excerpt');
-        ?>
-        <input type="number" name="aips_max_tokens_excerpt" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Expected output token budget for post excerpt generation (~2–3 sentence summary). Default: 300.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the max tokens for post content setting field.
@@ -180,13 +354,6 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function max_tokens_content_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_max_tokens_content');
-        ?>
-        <input type="number" name="aips_max_tokens_content" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Expected output token budget for full post content generation (approximately 2,000–3,000 words, depending on the model and content). Default: 4000. Actual output is also capped by the Max Tokens Limit setting.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render Unsplash access key field.
@@ -195,122 +362,157 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function unsplash_access_key_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_unsplash_access_key');
+
+    /**
+     * Render Post Images section description.
+     */
+
+    /**
+     * Render Max Post Images Limit field.
+     */
+
+    /**
+     * Render Allowed Image Sources field.
+     */
+
+    /**
+     * Render the Google Search Console connection (API Keys tab).
+     *
+     * Search Console data is private, so it needs a service account key
+     * rather than a plain API key. The saved key is never printed back.
+     *
+     * @return void
+     */
+
+    public function gsc_field_callback() {
+        $config     = AIPS_Config::get_instance();
+        $service    = AIPS_Container::get_instance()->make(AIPS_GSC_Keywords_Service::class);
+        $client     = $service->get_client();
+        $email      = $client->get_client_email();
+        $unreadable = $client->has_unreadable_credentials();
+        $property   = $client->get_property();
+        $anchor     = (bool) $config->get_option('aips_gsc_anchor_enabled', true);
+        $status     = $service->get_status();
         ?>
-        <input type="text" name="aips_unsplash_access_key" value="<?php echo esc_attr($value); ?>" class="regular-text" autocomplete="new-password">
-        <p class="description"><?php esc_html_e('Required for fetching images from Unsplash. Generate a Client ID at unsplash.com/developers.', 'ai-post-scheduler'); ?></p>
+        <div class="aips-gsc-field" id="aips-gsc-field">
+            <p class="aips-gsc-status">
+                <?php if ($email !== '') : ?>
+                    <span class="aips-badge aips-badge-success"><?php esc_html_e('Key saved', 'ai-post-scheduler'); ?></span>
+                    <?php
+                    /* translators: %s: service account email */
+                    printf(esc_html__('Service account: %s', 'ai-post-scheduler'), '<code>' . esc_html($email) . '</code>');
+                    ?>
+                <?php elseif ($unreadable) : ?>
+                    <span class="aips-badge aips-badge-danger"><?php esc_html_e('Key unreadable', 'ai-post-scheduler'); ?></span>
+                    <?php esc_html_e('The saved key can no longer be decrypted (the site\'s security salts changed). Paste the JSON key again.', 'ai-post-scheduler'); ?>
+                <?php else : ?>
+                    <span class="aips-badge aips-badge-neutral"><?php esc_html_e('Not connected', 'ai-post-scheduler'); ?></span>
+                <?php endif; ?>
+            </p>
+
+            <p>
+                <label for="aips_gsc_service_account"><strong><?php esc_html_e('Service account JSON key', 'ai-post-scheduler'); ?></strong></label><br>
+                <textarea name="aips_gsc_service_account" id="aips_gsc_service_account" rows="4" class="large-text code" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr($email !== '' ? __('Leave empty to keep the saved key, or paste a new JSON key to replace it.', 'ai-post-scheduler') : __('Paste the contents of the downloaded JSON key file ({ "type": "service_account", ... })', 'ai-post-scheduler')); ?>"></textarea>
+            </p>
+
+            <p>
+                <label for="aips_gsc_property"><strong><?php esc_html_e('Property', 'ai-post-scheduler'); ?></strong></label><br>
+                <input type="text" name="aips_gsc_property" id="aips_gsc_property" value="<?php echo esc_attr($property); ?>" class="regular-text" placeholder="<?php echo esc_attr('sc-domain:' . wp_parse_url(home_url(), PHP_URL_HOST)); ?>">
+                <span class="description"><?php esc_html_e('Exactly as shown in Search Console: sc-domain:example.com for a Domain property, or https://example.com/ for a URL-prefix property.', 'ai-post-scheduler'); ?></span>
+            </p>
+
+            <p>
+                <label for="aips_gsc_anchor_enabled">
+                    <input type="checkbox" name="aips_gsc_anchor_enabled" id="aips_gsc_anchor_enabled" value="1" <?php checked($anchor); ?>>
+                    <?php esc_html_e('Prefer the search queries each post ranks for as anchor text in internal link suggestions', 'ai-post-scheduler'); ?>
+                </label>
+            </p>
+
+            <p class="aips-gsc-actions">
+                <button type="button" class="aips-btn aips-btn-sm aips-btn-secondary" id="aips-gsc-test"><?php esc_html_e('Test Connection', 'ai-post-scheduler'); ?></button>
+                <button type="button" class="aips-btn aips-btn-sm aips-btn-secondary" id="aips-gsc-sync"><?php esc_html_e('Sync Keywords Now', 'ai-post-scheduler'); ?></button>
+                <?php if ($email !== '' || $unreadable) : ?>
+                <button type="button" class="aips-btn aips-btn-sm aips-btn-ghost" id="aips-gsc-disconnect"><?php esc_html_e('Disconnect', 'ai-post-scheduler'); ?></button>
+                <?php endif; ?>
+            </p>
+
+            <p class="description" id="aips-gsc-last-sync">
+                <?php
+                if ($status && $status['error'] !== '') {
+                    /* translators: 1: time ago, 2: error message */
+                    printf(esc_html__('Last sync failed %1$s ago: %2$s', 'ai-post-scheduler'), esc_html(human_time_diff((int) $status['time'])), esc_html($status['error']));
+                } elseif ($status) {
+                    /* translators: 1: time ago, 2: number of keywords, 3: number of posts */
+                    printf(esc_html__('Last synced %1$s ago: %2$d target keywords for %3$d posts. Syncs daily.', 'ai-post-scheduler'), esc_html(human_time_diff((int) $status['time'])), (int) $status['queries'], (int) $status['posts']);
+                } else {
+                    esc_html_e('Not synced yet. Save your settings first, then test and sync.', 'ai-post-scheduler');
+                }
+                ?>
+            </p>
+
+            <details class="aips-gsc-help">
+                <summary><?php esc_html_e('How to connect (why not an API key?)', 'ai-post-scheduler'); ?></summary>
+                <p><?php esc_html_e('Search Console data is private to verified site owners, so Google does not allow reading it with a plain API key. A service account is a robot Google user you create once and grant read-only access:', 'ai-post-scheduler'); ?></p>
+                <ol>
+                    <li><?php esc_html_e('In Google Cloud Console, create (or pick) a project and enable the "Google Search Console API".', 'ai-post-scheduler'); ?></li>
+                    <li><?php esc_html_e('Go to IAM & Admin → Service Accounts → Create service account (no roles needed).', 'ai-post-scheduler'); ?></li>
+                    <li><?php esc_html_e('Open it → Keys → Add key → Create new key → JSON. Paste the downloaded file above.', 'ai-post-scheduler'); ?></li>
+                    <li><?php esc_html_e('In Search Console → Settings → Users and permissions, add the service account email as a user with Restricted permission.', 'ai-post-scheduler'); ?></li>
+                    <li><?php esc_html_e('Enter the property, save settings, then click Test Connection and Sync Keywords Now.', 'ai-post-scheduler'); ?></li>
+                </ol>
+                <p><?php esc_html_e('The key is stored encrypted and only has read-only access. Only the top search queries per post are stored.', 'ai-post-scheduler'); ?></p>
+            </details>
+        </div>
         <?php
     }
 
     /**
      * Render the resilience section description.
      */
-    public function resilience_section_callback() {
-        echo '<p>' . esc_html__('Configure advanced resilience options to protect the application from failing and being blocked when external services return errors.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render the enable retry setting field.
      */
-    public function enable_retry_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_enable_retry');
-        ?>
-        <input type="hidden" name="aips_enable_retry" value="0">
-        <input type="checkbox" name="aips_enable_retry" value="1" <?php checked(1, $value); ?>>
-        <p class="description"><?php esc_html_e('Enable exponential backoff and retry logic for failed AI requests.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the max retries setting field.
      */
-    public function max_retries_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_retry_max_attempts');
-        ?>
-        <input type="number" name="aips_retry_max_attempts" value="<?php echo esc_attr($value); ?>" min="0" max="10" class="small-text">
-        <p class="description"><?php esc_html_e('Number of retry attempts if generation fails.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the retry initial delay setting field.
      */
-    public function retry_initial_delay_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_retry_initial_delay');
-        ?>
-        <input type="number" name="aips_retry_initial_delay" value="<?php echo esc_attr($value); ?>" min="1" max="60" class="small-text">
-        <p class="description"><?php esc_html_e('Initial delay (in seconds) before the first retry attempt.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the enable rate limiting setting field.
      */
-    public function enable_rate_limiting_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_enable_rate_limiting');
-        ?>
-        <input type="hidden" name="aips_enable_rate_limiting" value="0">
-        <input type="checkbox" name="aips_enable_rate_limiting" value="1" <?php checked(1, $value); ?>>
-        <p class="description"><?php esc_html_e('Limit the number of AI requests per time period.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the rate limit requests setting field.
      */
-    public function rate_limit_requests_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_rate_limit_requests');
-        ?>
-        <input type="number" name="aips_rate_limit_requests" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of allowed requests within the defined period.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the rate limit period setting field.
      */
-    public function rate_limit_period_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_rate_limit_period');
-        ?>
-        <input type="number" name="aips_rate_limit_period" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Period (in seconds) for rate limiting (e.g., 60 = 1 minute).', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
+
+    /**
+     * Render the generation pacing delay setting field.
+     */
+
+    /**
+     * Render the batch resume cooldown setting field.
+     */
 
     /**
      * Render the enable circuit breaker setting field.
      */
-    public function enable_circuit_breaker_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_enable_circuit_breaker');
-        ?>
-        <input type="hidden" name="aips_enable_circuit_breaker" value="0">
-        <input type="checkbox" name="aips_enable_circuit_breaker" value="1" <?php checked(1, $value); ?>>
-        <p class="description"><?php esc_html_e('Enable circuit breaker to temporarily halt requests after a number of consecutive failures.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the circuit breaker threshold setting field.
      */
-    public function circuit_breaker_threshold_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_circuit_breaker_threshold');
-        ?>
-        <input type="number" name="aips_circuit_breaker_threshold" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Number of consecutive failures required to open the circuit.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the circuit breaker timeout setting field.
      */
-    public function circuit_breaker_timeout_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_circuit_breaker_timeout');
-        ?>
-        <input type="number" name="aips_circuit_breaker_timeout" value="<?php echo esc_attr($value); ?>" min="1" class="small-text">
-        <p class="description"><?php esc_html_e('Time (in seconds) to keep the circuit open before attempting to recover.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the logging enable setting field.
@@ -319,16 +521,33 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function logging_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_enable_logging');
-        ?>
-        <input type="hidden" name="aips_enable_logging" value="0">
-        <label>
-            <input type="checkbox" name="aips_enable_logging" value="1" <?php checked($value, 1); ?>>
-            <?php esc_html_e('Enable detailed logging for debugging', 'ai-post-scheduler'); ?>
-        </label>
-        <?php
-    }
+
+	/**
+	 * Render the table filter persistence setting field.
+	 *
+	 * Displays a checkbox to enable or disable table filter persistence in localStorage.
+	 *
+	 * @return void
+	 */
+
+    /**
+     * Render the conversational generation setting field.
+     *
+     * When enabled, post generation uses a 2-turn conversational workflow:
+     * Turn 1 generates the article body, and Turn 2 requests the title, excerpt,
+     * slug, and image prompt in a single combined metadata turn. This preserves context,
+     * cuts API calls in half, and reduces input tokens. Automatically falls back
+     * to individual conversational turns if structured parsing fails.
+     *
+     * @return void
+     */
+
+    /**
+     * Render the combined metadata turn setting field.
+     *
+     * @deprecated 3.7.25 Kept for backward compatibility; conversational generation now implies the combined metadata turn.
+     * @return void
+     */
 
     /**
      * Render the developer mode setting field.
@@ -337,36 +556,6 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function developer_mode_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_developer_mode');
-        ?>
-        <input type="hidden" name="aips_developer_mode" value="0">
-        <label>
-            <input type="checkbox" name="aips_developer_mode" value="1" <?php checked($value, 1); ?>>
-            <?php esc_html_e('Enable developer tools and features', 'ai-post-scheduler'); ?>
-        </label>
-        <?php
-    }
-
-    /**
-     * Render the enable telemetry setting field.
-     *
-     * Displays a checkbox to enable or disable request-level telemetry
-     * recording (staging/dev use only).
-     *
-     * @return void
-     */
-    public function enable_telemetry_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_enable_telemetry');
-        ?>
-        <input type="hidden" name="aips_enable_telemetry" value="0">
-        <label>
-            <input type="checkbox" name="aips_enable_telemetry" value="1" <?php checked($value, 1); ?>>
-            <?php esc_html_e('Enable request-level telemetry (staging/dev only)', 'ai-post-scheduler'); ?>
-        </label>
-        <p class="description"><?php esc_html_e('Logs query counts, memory usage, elapsed time, and events for each request to the aips_telemetry table. Not recommended for production.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the review notifications email setting field.
@@ -375,22 +564,12 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function review_notifications_email_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_review_notifications_email') ?: get_option('admin_email');
-        ?>
-        <input type="text" name="aips_review_notifications_email" value="<?php echo esc_attr($value); ?>" class="regular-text">
-        <p class="description"><?php esc_html_e('Comma-separated email addresses used for system notification emails.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the notifications section description.
      *
      * @return void
      */
-    public function notifications_section_callback() {
-        echo '<p>' . esc_html__('Configure the notification email address and delivery channels for all plugin notifications. Email is sent to the notification email addresses configured below.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render a notification channel preference select field.
@@ -398,26 +577,85 @@ class AIPS_Settings_UI {
      * @param array $args Field configuration.
      * @return void
      */
-    public function notification_preference_field_callback($args) {
-        $type = isset($args['type']) ? sanitize_key($args['type']) : '';
-        $preferences_stored = AIPS_Config::get_instance()->get_option('aips_notification_preferences');
-        $preferences = is_array($preferences_stored) ? $preferences_stored : array();
-        $defaults = AIPS_Config::get_instance()->get_option('aips_notification_preferences');
-        $defaults = is_array($defaults) ? $defaults : array();
-        $registry = AIPS_Notifications::get_notification_type_registry();
-        $registry_default = isset($registry[$type]['default_mode']) ? $registry[$type]['default_mode'] : AIPS_Notifications::MODE_BOTH;
-        $value = isset($preferences[$type]) ? $preferences[$type] : (isset($defaults[$type]) ? $defaults[$type] : $registry_default);
-        ?>
-        <select name="aips_notification_preferences[<?php echo esc_attr($type); ?>]">
-            <?php foreach (AIPS_Notifications::get_channel_mode_options() as $mode => $label) : ?>
-                <option value="<?php echo esc_attr($mode); ?>" <?php selected($value, $mode); ?>><?php echo esc_html($label); ?></option>
-            <?php endforeach; ?>
-        </select>
-        <?php if (!empty($args['description'])) : ?>
-            <p class="description"><?php echo esc_html($args['description']); ?></p>
-        <?php endif; ?>
-        <?php
-    }
+
+	/**
+	 * Render the summarized digest enabled toggle field callback.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the summarized digest threshold number field callback.
+	 *
+	 * @return void
+	 */
+
+	public function notif_digest_threshold_field_callback() {
+		$threshold = absint(AIPS_Config::get_instance()->get_option('aips_notif_digest_threshold', 5));
+		if ($threshold < 2) {
+			$threshold = 5;
+		}
+		?>
+		<input type="number" id="aips_notif_digest_threshold" name="aips_notif_digest_threshold" value="<?php echo esc_attr($threshold); ?>" min="2" max="50" step="1" class="small-text">
+		<p class="description"><?php esc_html_e('Number of notifications that triggers an immediate digest email (2–50).', 'ai-post-scheduler'); ?></p>
+		<?php
+	}
+
+	/**
+	 * Render the summarized digest max delay select field callback.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the summarized digest eligible notification types multi-checkbox callback.
+	 *
+	 * @return void
+	 */
+
+	public function notif_digest_types_field_callback() {
+		$selected_types = (array) AIPS_Config::get_instance()->get_option('aips_notif_digest_types', array('post_generated', 'post_ready_for_review'));
+		$eligible_types = AIPS_Notification_Registry::get_digest_eligible_types();
+		?>
+		<fieldset>
+			<legend class="screen-reader-text"><span><?php esc_html_e('Eligible Notification Types', 'ai-post-scheduler'); ?></span></legend>
+			<?php foreach ($eligible_types as $type_key => $meta) : ?>
+				<label class="aips-checkbox-label-block">
+					<input type="checkbox" name="aips_notif_digest_types[]" value="<?php echo esc_attr($type_key); ?>" <?php checked(in_array($type_key, $selected_types, true)); ?>>
+					<strong><?php echo esc_html($meta['label']); ?></strong>
+					<span class="description aips-checkbox-label-desc">&mdash; <?php echo esc_html($meta['description']); ?></span>
+				</label>
+			<?php endforeach; ?>
+		</fieldset>
+		<p class="description"><?php esc_html_e('Select which notification types are intercepted into the digest. Critical errors and system resilience alerts are never batched.', 'ai-post-scheduler'); ?></p>
+		<?php
+	}
+
+	/**
+	 * Render the summarized digest manual queue flush action callback.
+	 *
+	 * @return void
+	 */
+
+	public function notif_digest_actions_field_callback() {
+		$queue_count = AIPS_Notifications::instance()->get_digest_queue_count();
+		?>
+		<div class="aips-settings-action-row">
+			<button type="button" id="aips-flush-digest-btn" class="button button-secondary">
+				<?php esc_html_e('Send Pending Digest Now', 'ai-post-scheduler'); ?>
+			</button>
+			<span class="description">
+				<?php
+				printf(
+					/* translators: %s: span element containing pending count */
+					esc_html__('Currently %s pending notifications in the digest queue.', 'ai-post-scheduler'),
+					'<strong id="aips-digest-queue-count">' . esc_html($queue_count) . '</strong>'
+				);
+				?>
+			</span>
+		</div>
+		<?php
+	}
 
     /**
      * Sanitize comma-separated notification email addresses.
@@ -425,6 +663,7 @@ class AIPS_Settings_UI {
      * @param mixed $value Raw option value.
      * @return string
      */
+
     public function sanitize_notification_emails($value) {
         $emails = preg_split('/\s*,\s*/', (string) $value);
         $emails = is_array($emails) ? $emails : array();
@@ -448,6 +687,7 @@ class AIPS_Settings_UI {
      * @param mixed $value Raw option value.
      * @return array
      */
+
     public function sanitize_notification_preferences($value) {
         $preferences = is_array($value) ? $value : array();
         $defaults = AIPS_Config::get_instance()->get_option('aips_notification_preferences');
@@ -468,6 +708,61 @@ class AIPS_Settings_UI {
         return $sanitized;
     }
 
+	/**
+	 * Sanitize the summarized digest count threshold (2–50).
+	 *
+	 * @param mixed $value Raw input.
+	 * @return int Clamped integer between 2 and 50.
+	 */
+
+	public function sanitize_digest_threshold($value) {
+		if (!is_numeric($value)) {
+			return 5;
+		}
+		$val = intval($value);
+		if ($val < 2) {
+			$val = 2;
+		} elseif ($val > 50) {
+			$val = 50;
+		}
+		return $val;
+	}
+
+	/**
+	 * Sanitize the summarized digest maximum delay window.
+	 *
+	 * @param mixed $value Raw input in seconds.
+	 * @return int Valid delay in seconds (default 3600).
+	 */
+
+	public function sanitize_digest_max_delay($value) {
+		$val = absint($value);
+		$allowed = array(900, 1800, 3600, 7200, 21600);
+		return in_array($val, $allowed, true) ? $val : 3600;
+	}
+
+	/**
+	 * Sanitize the summarized digest eligible notification types.
+	 *
+	 * @param mixed $value Raw input array of type keys.
+	 * @return array Sanitized list of eligible notification type keys.
+	 */
+
+	public function sanitize_digest_types($value) {
+		if (!is_array($value)) {
+			return array();
+		}
+		$eligible = array_keys(AIPS_Notification_Registry::get_digest_eligible_types());
+		$sanitized = array();
+		foreach ($value as $type) {
+			$type = sanitize_key($type);
+			if (in_array($type, $eligible, true)) {
+				$sanitized[] = $type;
+			}
+		}
+		return array_values(array_unique($sanitized));
+	}
+
     /**
      * Sanitize the topic similarity threshold value.
      *
@@ -476,6 +771,7 @@ class AIPS_Settings_UI {
      * @param mixed $value Raw input value.
      * @return float Sanitized threshold float.
      */
+
     public function sanitize_similarity_threshold($value) {
         if (!is_numeric($value)) {
             return 0.8;
@@ -485,15 +781,142 @@ class AIPS_Settings_UI {
     }
 
     /**
+     * Sanitize an auto-link confidence threshold (0.50 - 1.00).
+     *
+     * @param mixed $value Raw value.
+     * @return float
+     */
+
+    public function sanitize_autolink_threshold($value) {
+        if (!is_numeric($value)) {
+            return 0.85;
+        }
+        return round(min(1.0, max(0.5, (float) $value)), 2);
+    }
+
+    /**
+     * Sanitize an auto-link count limit (1 - 100).
+     *
+     * @param mixed $value Raw value.
+     * @return int
+     */
+
+    public function sanitize_autolink_limit($value) {
+        return min(100, max(1, absint($value)));
+    }
+
+    /**
+     * Sanitize the number of posts indexed per link index rebuild batch (10 - 500).
+     *
+     * @param mixed $value Raw value.
+     * @return int
+     */
+
+    public function sanitize_link_index_batch_size($value) {
+        return min(500, max(10, absint($value)));
+    }
+
+    /**
+     * Sanitize the pause between link index rebuild batches in seconds (0 - 600).
+     *
+     * @param mixed $value Raw value.
+     * @return int
+     */
+
+    public function sanitize_link_index_batch_delay($value) {
+        return min(600, absint($value));
+    }
+
+    /**
+     * Sanitize the maximum rule links added to one post (1 - 20).
+     *
+     * @param mixed $value Raw value.
+     * @return int
+     */
+
+    public function sanitize_link_rules_max_per_post($value) {
+        return min(20, max(1, absint($value)));
+    }
+
+    /**
+     * Sanitize the generation-time linking mode.
+     *
+     * @param mixed $value Raw value.
+     * @return string off|review|apply
+     */
+
+    public function sanitize_publish_linking_mode($value) {
+        $value = sanitize_key((string) $value);
+        return in_array($value, array('off', 'review', 'apply'), true) ? $value : 'review';
+    }
+
+    /**
+     * Sanitize the link click retention period (30–730 days).
+     *
+     * @param mixed $value Raw value.
+     * @return int
+     */
+
+    public function sanitize_link_click_retention_days($value) {
+        return min(730, max(30, absint($value)));
+    }
+
+    /**
+     * Sanitize where the silo "In this guide" list goes on a pillar.
+     *
+     * @param mixed $value Raw value.
+     * @return string 'end' or 'after_first_paragraph'.
+     */
+
+    public function sanitize_silo_guide_position($value) {
+        return $value === 'after_first_paragraph' ? 'after_first_paragraph' : 'end';
+    }
+
+    /**
+     * Sanitize the number of articles in the silo "In this guide" list.
+     *
+     * @param mixed $value Raw value.
+     * @return int 1-50.
+     */
+
+    public function sanitize_silo_guide_max($value) {
+        return min(50, max(1, absint($value)));
+    }
+
+    /**
+     * Sanitize the silo "In this guide" list style.
+     *
+     * @param mixed $value Raw value.
+     * @return string 'aips' or 'theme'.
+     */
+
+    public function sanitize_silo_guide_style($value) {
+        return $value === 'theme' ? 'theme' : 'aips';
+    }
+
+    /**
+     * Sanitize the rel attribute applied to auto-inserted links.
+     *
+     * @param mixed $value Raw value.
+     * @return string One of '', 'nofollow', 'sponsored', 'ugc'.
+     */
+
+    public function sanitize_autolink_rel($value) {
+        $value = sanitize_key((string) $value);
+        return in_array($value, array('nofollow', 'sponsored', 'ugc'), true) ? $value : '';
+    }
+
+    /**
      * Sanitize a per-type token budget value.
      *
      * Ensures the saved value is a positive integer (≥ 1). An empty submission or
      * a value of zero would silently remove the output token budget and cause the
-     * AI to receive an unexpectedly tiny maxTokens value, so we clamp to 1.
+     * AI to receive an unexpectedly tiny max_tokens value, so we clamp to 1.
      *
      * @param mixed $value Raw input value.
      * @return int Sanitized token budget (minimum 1).
      */
+
     public function sanitize_token_budget($value) {
         $int = absint($value);
         return max(1, $int);
@@ -506,208 +929,88 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function topic_similarity_threshold_field_callback() {
-        $raw = AIPS_Config::get_instance()->get_option('aips_topic_similarity_threshold');
-        // Normalize on read so the UI always reflects the effective runtime value.
-        $value = is_numeric($raw) ? min(1.0, max(0.1, (float) $raw)) : 0.8;
-        ?>
-        <input
-            type="number"
-            name="aips_topic_similarity_threshold"
-            value="<?php echo esc_attr($value); ?>"
-            min="0.1"
-            max="1.0"
-            step="0.01"
-            class="small-text"
-        >
-        <p class="description">
-            <?php esc_html_e('Minimum similarity score (0.1–1.0) used to flag new topics as potential duplicates during generation. A higher value requires topics to be more similar before being flagged. Default: 0.8.', 'ai-post-scheduler'); ?>
-        </p>
-        <?php
-    }
 
-    // -------------------------------------------------------------------------
-    // Site Content Strategy field callbacks
-    // -------------------------------------------------------------------------
+	public function ai_assistance_overwrite_mode_field_callback() {
+		$value = AIPS_Settings::sanitize_ai_assistance_overwrite_mode( AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_overwrite_mode' ) );
+		?>
+		<label>
+			<input type="radio" name="aips_ai_assistance_overwrite_mode" value="replace" <?php checked( $value, 'replace' ); ?>>
+			<?php esc_html_e( 'Replace automatically', 'ai-post-scheduler' ); ?>
+		</label>
+		<br>
+		<label>
+			<input type="radio" name="aips_ai_assistance_overwrite_mode" value="preview" <?php checked( $value, 'preview' ); ?>>
+			<?php esc_html_e( 'Show preview and apply choice', 'ai-post-scheduler' ); ?>
+		</label>
+		<?php
+	}
 
     /**
      * Render the description for the site content strategy settings section.
      *
      * @return void
      */
-    public function content_strategy_section_callback() {
-        echo '<p>' . esc_html__('Define the overall content identity of your website. These settings are shared across Author Suggestions, topic generation, and post generation to ensure consistent, on-brand output.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render the Site Niche / Primary Topic field.
      *
      * @return void
      */
-    public function site_niche_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_niche');
-        ?>
-        <input type="text" name="aips_site_niche" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="<?php esc_attr_e('e.g., Personal Finance, WordPress Development, Fitness', 'ai-post-scheduler'); ?>">
-        <p class="description"><?php esc_html_e('The main topic or industry your website covers. Used as context for Author Suggestions and AI generation.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Target Audience field.
      *
      * @return void
      */
-    public function site_target_audience_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_target_audience');
-        ?>
-        <input type="text" name="aips_site_target_audience" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="<?php esc_attr_e('e.g., Beginner developers, Small business owners, Parents', 'ai-post-scheduler'); ?>">
-        <p class="description"><?php esc_html_e('Who your content is written for. Helps the AI tailor the language and depth of generated topics and posts.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Content Goals field.
      *
      * @return void
      */
-    public function site_content_goals_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_content_goals');
-        ?>
-        <textarea name="aips_site_content_goals" class="large-text" rows="3" placeholder="<?php esc_attr_e('e.g., Educate readers, Drive product sign-ups, Build a community, Rank on search engines', 'ai-post-scheduler'); ?>"><?php echo esc_textarea($value); ?></textarea>
-        <p class="description"><?php esc_html_e('What you want your content to achieve. Informs the angle and call-to-action emphasis in generated content.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Default Article Structure field.
      *
      * @return void
      */
-    public function site_default_article_structure_field_callback() {
-        $value = absint(AIPS_Config::get_instance()->get_option('aips_default_article_structure_id'));
-        $repository = new AIPS_Article_Structure_Repository();
-        $structures = $repository->get_all(false);
-        ?>
-        <select name="aips_default_article_structure_id">
-            <option value="0"><?php esc_html_e('Select an article structure', 'ai-post-scheduler'); ?></option>
-            <?php foreach ($structures as $structure) : ?>
-                <?php
-                $structure_id = isset($structure->id) ? absint($structure->id) : 0;
-                $is_active    = true;
-
-                if (isset($structure->is_active)) {
-                    $is_active = (bool) $structure->is_active;
-                }
-
-                $label = $structure->name;
-                if (!$is_active) {
-                    $label .= ' ' . __('(Inactive)', 'ai-post-scheduler');
-                }
-
-                $disabled = (!$is_active && $value !== $structure_id) ? ' disabled="disabled"' : '';
-                ?>
-                <option value="<?php echo esc_attr($structure_id); ?>" <?php selected($value, $structure_id); ?><?php echo $disabled; ?>><?php echo esc_html($label); ?></option>
-            <?php endforeach; ?>
-        </select>
-        <p class="description"><?php esc_html_e('Used as the fallback structure whenever a schedule or generation flow does not specify one explicitly.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Brand Voice / Tone field.
      *
      * @return void
      */
-    public function site_brand_voice_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_brand_voice');
-        ?>
-        <input type="text" name="aips_site_brand_voice" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="<?php esc_attr_e('e.g., Friendly and approachable, Authoritative, Conversational', 'ai-post-scheduler'); ?>">
-        <p class="description"><?php esc_html_e('The overall voice and tone of your brand. Applied as a default across all authors unless overridden per-author.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Content Language field.
      *
      * @return void
      */
-    public function site_content_language_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_content_language');
-        $languages = array(
-            'en'    => __('English', 'ai-post-scheduler'),
-            'es'    => __('Spanish', 'ai-post-scheduler'),
-            'fr'    => __('French', 'ai-post-scheduler'),
-            'de'    => __('German', 'ai-post-scheduler'),
-            'it'    => __('Italian', 'ai-post-scheduler'),
-            'pt'    => __('Portuguese', 'ai-post-scheduler'),
-            'nl'    => __('Dutch', 'ai-post-scheduler'),
-            'pl'    => __('Polish', 'ai-post-scheduler'),
-            'ru'    => __('Russian', 'ai-post-scheduler'),
-            'ja'    => __('Japanese', 'ai-post-scheduler'),
-            'ko'    => __('Korean', 'ai-post-scheduler'),
-            'zh'    => __('Chinese (Simplified)', 'ai-post-scheduler'),
-            'ar'    => __('Arabic', 'ai-post-scheduler'),
-            'hi'    => __('Hindi', 'ai-post-scheduler'),
-            'tr'    => __('Turkish', 'ai-post-scheduler'),
-            'sv'    => __('Swedish', 'ai-post-scheduler'),
-            'da'    => __('Danish', 'ai-post-scheduler'),
-            'fi'    => __('Finnish', 'ai-post-scheduler'),
-            'nb'    => __('Norwegian', 'ai-post-scheduler'),
-        );
-        ?>
-        <select name="aips_site_content_language">
-            <?php foreach ($languages as $code => $label) : ?>
-                <option value="<?php echo esc_attr($code); ?>" <?php selected($value, $code); ?>><?php echo esc_html($label); ?></option>
-            <?php endforeach; ?>
-        </select>
-        <p class="description"><?php esc_html_e('The primary language for all AI-generated content. Individual authors can override this.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Content Guidelines field.
      *
      * @return void
      */
-    public function site_content_guidelines_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_content_guidelines');
-        ?>
-        <textarea name="aips_site_content_guidelines" class="large-text" rows="4" placeholder="<?php esc_attr_e('e.g., Always include at least one actionable tip per post. Avoid profanity. Cite sources where possible.', 'ai-post-scheduler'); ?>"><?php echo esc_textarea($value); ?></textarea>
-        <p class="description"><?php esc_html_e('General rules and guidelines for all generated content. Included in every generation prompt as hard constraints.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
 
     /**
      * Render the Excluded Topics (site-wide) field.
      *
      * @return void
      */
-    public function site_excluded_topics_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_site_excluded_topics');
-        ?>
-        <textarea name="aips_site_excluded_topics" class="large-text" rows="3" placeholder="<?php esc_attr_e('e.g., competitor brand names, controversial political topics, adult content', 'ai-post-scheduler'); ?>"><?php echo esc_textarea($value); ?></textarea>
-        <p class="description"><?php esc_html_e('Topics or subjects that should never appear in any generated post or topic suggestion. Applied globally.', 'ai-post-scheduler'); ?></p>
-        <?php
-    }
-
-    // -----------------------------------------------------------------------
-    // Cache Settings fields
-    // -----------------------------------------------------------------------
 
     /**
      * Render the description for the Cache settings section.
      *
      * @return void
      */
-    public function cache_section_callback() {
-        echo '<p>' . esc_html__('Configure the caching layer used by the plugin. Choose between Array, WP Object Cache, or Database.', 'ai-post-scheduler') . '</p>';
-    }
 
     /**
      * Render the Enable Cache System radio field.
      *
      * @return void
      */
+
     public function enable_cache_system_field_callback() {
         $value = AIPS_Config::get_instance()->get_option('aips_enable_cache_system');
         // Normalise: treat anything except a stored '0' or 0 as enabled.
@@ -738,6 +1041,7 @@ class AIPS_Settings_UI {
      * @param mixed $value Raw input value.
      * @return string '1' when enabled, '0' when disabled.
      */
+
     public function sanitize_enable_cache_system( $value ) {
         return ($value === '1' || $value === 1 || $value === true) ? '1' : '0';
     }
@@ -747,54 +1051,18 @@ class AIPS_Settings_UI {
      *
      * @return void
      */
-    public function cache_driver_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_cache_driver');
-        $drivers = array(
-            'array'           => __('Array (in-memory, request-scoped) (default)', 'ai-post-scheduler'),
-            'wp_object_cache' => __('WP Object Cache (uses wp_cache_* functions)', 'ai-post-scheduler'),
-            'db'              => __('Database (persistent, uses plugin DB table)', 'ai-post-scheduler'),
-        );
-        ?>
-        <div class="aips-cache-system-fields">
-            <select name="aips_cache_driver" id="aips_cache_driver">
-                <?php foreach ($drivers as $key => $label) : ?>
-                    <option value="<?php echo esc_attr($key); ?>" <?php selected($value, $key); ?>><?php echo esc_html($label); ?></option>
-                <?php endforeach; ?>
-            </select>
-            <p class="description"><?php esc_html_e('Select which cache backend to use. Array is the safe default and requires no configuration. WP Object Cache is recommended when your site has a persistent object cache backend. Database provides persistent plugin-managed storage.', 'ai-post-scheduler'); ?></p>
-        </div>
-        <?php
-    }
 
     /**
      * Render the Default TTL field.
      *
      * @return void
      */
-    public function cache_default_ttl_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_cache_default_ttl');
-        ?>
-        <div class="aips-cache-system-fields">
-            <input type="number" name="aips_cache_default_ttl" value="<?php echo esc_attr($value); ?>" min="0" class="small-text">
-            <p class="description"><?php esc_html_e('Default time-to-live in seconds for cached values. 0 = no expiration. Default: 3600 (1 hour).', 'ai-post-scheduler'); ?></p>
-        </div>
-        <?php
-    }
 
     /**
      * Render the DB Cache Key Prefix field.
      *
      * @return void
      */
-    public function cache_db_prefix_field_callback() {
-        $value = AIPS_Config::get_instance()->get_option('aips_cache_db_prefix');
-        ?>
-        <div class="aips-cache-db-fields">
-            <input type="text" name="aips_cache_db_prefix" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="<?php esc_attr_e('Optional — e.g. mysite', 'ai-post-scheduler'); ?>">
-            <p class="description"><?php esc_html_e('Optional prefix applied to every cache key in the database table. Useful when multiple environments share the same DB.', 'ai-post-scheduler'); ?></p>
-        </div>
-        <?php
-    }
 
     /**
      * Sanitize and validate the selected cache driver value.
@@ -802,6 +1070,7 @@ class AIPS_Settings_UI {
      * @param mixed $value Raw input value.
      * @return string Sanitized driver name, or 'array' as safe fallback.
      */
+
     public function sanitize_cache_driver( $value ) {
         $allowed = array('array', 'db', 'wp_object_cache');
         $legacy  = array('session', 'redis');
@@ -813,5 +1082,1009 @@ class AIPS_Settings_UI {
 
         return in_array($value, $allowed, true) ? $value : 'array';
     }
+
+    /**
+     * Sanitize the AI provider selection.
+     *
+     * Accepts an empty string (auto-detect) or a known provider id; anything
+     * else falls back to auto-detect.
+     *
+     * @param mixed $value Raw submitted value.
+     * @return string
+     */
+
+    public function sanitize_ai_provider( $value ) {
+        $value = sanitize_text_field( (string) $value );
+
+        if ($value === '') {
+            return '';
+        }
+
+        $known = array_keys(AIPS_AI_Provider_Factory::all_providers());
+
+        return in_array($value, $known, true) ? $value : '';
+    }
+
+	/**
+	 * Sanitize the WordPress AI connector selection mode.
+	 *
+	 * @param mixed $value Raw submitted value.
+	 * @return string
+	 */
+
+	public function sanitize_wp_ai_connector_mode($value) {
+		$value = sanitize_key((string) $value);
+
+		return in_array($value, array('all', 'selected'), true) ? $value : 'all';
+	}
+
+	/**
+	 * Sanitize an ordered list of WordPress AI connector IDs.
+	 *
+	 * Unknown IDs are preserved so a temporarily deactivated connector can resume
+	 * its prior position when it is registered again.
+	 *
+	 * @param mixed $value Raw submitted value.
+	 * @return array<int,string>
+	 */
+
+	public function sanitize_wp_ai_connector_ids($value) {
+		if (!is_array($value)) {
+			return array();
+		}
+
+		$connector_ids = array();
+
+		foreach ($value as $connector_id) {
+			if (!is_scalar($connector_id)) {
+				continue;
+			}
+
+			$connector_id = strtolower(trim((string) $connector_id));
+
+			if ($connector_id !== '' && preg_match('/^[a-z0-9_-]+$/', $connector_id)) {
+				$connector_ids[] = $connector_id;
+			}
+		}
+
+		return array_values(array_unique($connector_ids));
+	}
+
+	/**
+	 * Render header description for embeddings section in AI settings.
+	 *
+	 * @return void
+	 */
+
+	public function embeddings_header_callback() {
+		echo '<p class="description">' . esc_html__('Configure vector embeddings, semantic search models, indexing scope, and rate-limiting safeguards to prevent unexpected AI API costs.', 'ai-post-scheduler') . '</p>';
+	}
+
+	/**
+	 * Render the master toggle for Vector Embeddings (Card 3).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the embeddings provider selection field (Card 3).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the embeddings model field (Card 3).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the embeddings environment ID field with discovery button (Card 3).
+	 *
+	 * @return void
+	 */
+
+	public function embeddings_env_id_field_callback() {
+		$value = (string) AIPS_Config::get_instance()->get_option('aips_embeddings_env_id', '');
+		?>
+		<div class="aips-env-input-wrap">
+			<input type="text" name="aips_embeddings_env_id" id="aips_embeddings_env_id" value="<?php echo esc_attr($value); ?>" class="regular-text" placeholder="<?php esc_attr_e('e.g. default, percona_db, pinecone_env', 'ai-post-scheduler'); ?>">
+			<button type="button" id="aips-fetch-meow-envs-btn" class="aips-btn aips-btn-secondary aips-btn-sm">
+				<span class="dashicons dashicons-rest-api"></span>
+				<?php esc_html_e('Fetch Environments from Meow Apps', 'ai-post-scheduler'); ?>
+			</button>
+		</div>
+		<div id="aips-meow-envs-dropdown-container" class="aips-meow-envs-container aips-hidden">
+			<select id="aips-meow-envs-select" class="regular-text">
+				<option value=""><?php esc_html_e('— Select a discovered environment —', 'ai-post-scheduler'); ?></option>
+			</select>
+		</div>
+		<p class="description"><?php esc_html_e('Optional connection / environment ID from Meow AI Engine (e.g. Percona Server vector database, OpenAI, Pinecone, Qdrant, Ollama).', 'ai-post-scheduler'); ?></p>
+		<?php
+	}
+
+	/**
+	 * Render the embeddings dimensions field (Card 3).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render persistent vector caching toggle (Card 3).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render live quota meters and active scope badge (Card 4).
+	 *
+	 * @return void
+	 */
+
+	public function embeddings_quota_meters_field_callback() {
+		$config      = AIPS_Config::get_instance();
+		$scope_val   = (string) $config->get_option('aips_embeddings_scope', 'aips_only');
+		$daily_lim   = (int) $config->get_option('aips_embeddings_daily_limit', 50);
+		$weekly_lim  = (int) $config->get_option('aips_embeddings_weekly_limit', 200);
+		$monthly_lim = (int) $config->get_option('aips_embeddings_monthly_limit', 500);
+
+		$daily_cnt   = 0;
+		$weekly_cnt  = 0;
+		$monthly_cnt = 0;
+
+		if (class_exists('AIPS_Content_Indexer_Service')) {
+			$indexer = new AIPS_Content_Indexer_Service();
+			$status  = $indexer->get_indexing_status();
+			if (isset($status['rate_limits'])) {
+				$daily_cnt   = isset($status['rate_limits']['daily_count']) ? (int) $status['rate_limits']['daily_count'] : 0;
+				$weekly_cnt  = isset($status['rate_limits']['weekly_count']) ? (int) $status['rate_limits']['weekly_count'] : 0;
+				$monthly_cnt = isset($status['rate_limits']['monthly_count']) ? (int) $status['rate_limits']['monthly_count'] : 0;
+			}
+		}
+
+		$daily_pct   = $daily_lim > 0 ? min(100, (int) round(($daily_cnt / $daily_lim) * 100)) : 0;
+		$weekly_pct  = $weekly_lim > 0 ? min(100, (int) round(($weekly_cnt / $weekly_lim) * 100)) : 0;
+		$monthly_pct = $monthly_lim > 0 ? min(100, (int) round(($monthly_cnt / $monthly_lim) * 100)) : 0;
+		?>
+		<div class="aips-quota-meters-grid">
+			<div class="aips-quota-meter-item">
+				<div class="aips-quota-meter-header">
+					<span class="aips-quota-meter-label"><?php esc_html_e('Daily Quota (24h)', 'ai-post-scheduler'); ?></span>
+					<span class="aips-quota-meter-count" id="aips-meter-daily-count">
+						<strong><?php echo esc_html($daily_cnt); ?></strong> / <?php echo $daily_lim > 0 ? esc_html($daily_lim) : '∞'; ?>
+					</span>
+				</div>
+				<div class="aips-quota-bar-track">
+					<div class="aips-quota-bar-fill <?php echo $daily_pct >= 90 ? 'aips-quota-danger' : ($daily_pct >= 70 ? 'aips-quota-warning' : ''); ?>" style="width: <?php echo esc_attr($daily_pct); ?>%;"></div>
+				</div>
+			</div>
+
+			<div class="aips-quota-meter-item">
+				<div class="aips-quota-meter-header">
+					<span class="aips-quota-meter-label"><?php esc_html_e('Weekly Quota (7d)', 'ai-post-scheduler'); ?></span>
+					<span class="aips-quota-meter-count" id="aips-meter-weekly-count">
+						<strong><?php echo esc_html($weekly_cnt); ?></strong> / <?php echo $weekly_lim > 0 ? esc_html($weekly_lim) : '∞'; ?>
+					</span>
+				</div>
+				<div class="aips-quota-bar-track">
+					<div class="aips-quota-bar-fill <?php echo $weekly_pct >= 90 ? 'aips-quota-danger' : ($weekly_pct >= 70 ? 'aips-quota-warning' : ''); ?>" style="width: <?php echo esc_attr($weekly_pct); ?>%;"></div>
+				</div>
+			</div>
+
+			<div class="aips-quota-meter-item">
+				<div class="aips-quota-meter-header">
+					<span class="aips-quota-meter-label"><?php esc_html_e('Monthly Quota (30d)', 'ai-post-scheduler'); ?></span>
+					<span class="aips-quota-meter-count" id="aips-meter-monthly-count">
+						<strong><?php echo esc_html($monthly_cnt); ?></strong> / <?php echo $monthly_lim > 0 ? esc_html($monthly_lim) : '∞'; ?>
+					</span>
+				</div>
+				<div class="aips-quota-bar-track">
+					<div class="aips-quota-bar-fill <?php echo $monthly_pct >= 90 ? 'aips-quota-danger' : ($monthly_pct >= 70 ? 'aips-quota-warning' : ''); ?>" style="width: <?php echo esc_attr($monthly_pct); ?>%;"></div>
+				</div>
+			</div>
+		</div>
+
+		<div class="aips-scope-badge-wrap">
+			<span class="aips-scope-badge-label"><?php esc_html_e('Active Indexing Scope:', 'ai-post-scheduler'); ?></span>
+			<span class="aips-scope-badge">
+				<?php
+				if ('aips_only' === $scope_val) {
+					esc_html_e('AIPS-Generated Posts Only (Safe Mode)', 'ai-post-scheduler');
+				} elseif ('date_range' === $scope_val) {
+					esc_html_e('Posts Within Configured Date Range', 'ai-post-scheduler');
+				} else {
+					esc_html_e('All Posts (Entire Site Archive)', 'ai-post-scheduler');
+				}
+				?>
+			</span>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render the Indexing Scope Filter setting field (Card 4).
+	 *
+	 * @return void
+	 */
+
+	public function embeddings_scope_field_callback() {
+		$config     = AIPS_Config::get_instance();
+		$scope      = (string) $config->get_option('aips_embeddings_scope', 'aips_only');
+		$date_days  = (int) $config->get_option('aips_embeddings_date_days', 30);
+		$date_after = (string) $config->get_option('aips_embeddings_date_after', '');
+		?>
+		<div class="aips-scope-selector-wrap">
+			<label class="aips-scope-radio-label">
+				<input type="radio" name="aips_embeddings_scope" value="aips_only" <?php checked($scope, 'aips_only'); ?>>
+				<strong><?php esc_html_e('AIPS-Generated Posts Only', 'ai-post-scheduler'); ?></strong>
+				<span class="description"><?php esc_html_e('(Recommended for targeted semantic linking between scheduled articles)', 'ai-post-scheduler'); ?></span>
+			</label>
+			<label class="aips-scope-radio-label">
+				<input type="radio" name="aips_embeddings_scope" value="all" <?php checked($scope === 'all' || $scope === 'all_posts', true); ?>>
+				<strong><?php esc_html_e('All WordPress Posts (Entire Site Library)', 'ai-post-scheduler'); ?></strong>
+				<span class="description"><?php esc_html_e('(Indexes all historical and manual posts across selected post types)', 'ai-post-scheduler'); ?></span>
+			</label>
+			<label class="aips-scope-radio-label">
+				<input type="radio" name="aips_embeddings_scope" value="date_range" <?php checked($scope, 'date_range'); ?>>
+				<strong><?php esc_html_e('Specific Publication Date Range', 'ai-post-scheduler'); ?></strong>
+				<span class="description"><?php esc_html_e('(Index only posts published within a specific historical time window)', 'ai-post-scheduler'); ?></span>
+			</label>
+			<div id="aips-scope-date-range-fields" class="aips-scope-date-range-box" style="<?php echo $scope === 'date_range' ? '' : 'display: none;'; ?>">
+				<p>
+					<label for="aips_embeddings_date_days">
+						<strong><?php esc_html_e('Index posts published in the last:', 'ai-post-scheduler'); ?></strong>
+					</label>
+					<input type="number" min="1" max="3650" step="1" name="aips_embeddings_date_days" id="aips_embeddings_date_days" value="<?php echo esc_attr((string) $date_days); ?>" class="small-text">
+					<?php esc_html_e('days', 'ai-post-scheduler'); ?>
+				</p>
+				<p>
+					<label for="aips_embeddings_date_after">
+						<strong><?php esc_html_e('Or index posts published on/after (YYYY-MM-DD):', 'ai-post-scheduler'); ?></strong>
+					</label>
+					<input type="date" name="aips_embeddings_date_after" id="aips_embeddings_date_after" value="<?php echo esc_attr($date_after); ?>" class="regular-text aips-scope-date-input">
+				</p>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render the Indexed Post Types setting field (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render auto-index on publish toggle (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render verbose activity logging toggle (Card 4).
+	 *
+	 * @return void
+	 */
+
+	public function indexer_verbose_history_field_callback() {
+		$value = (bool) AIPS_Config::get_instance()->get_option('aips_indexer_verbose_history', false);
+		?>
+		<label for="aips_indexer_verbose_history">
+			<input type="checkbox" name="aips_indexer_verbose_history" id="aips_indexer_verbose_history" value="1" <?php checked($value); ?>>
+			<?php esc_html_e('Enable verbose indexer run logging in History tab', 'ai-post-scheduler'); ?>
+		</label>
+		<p class="description"><?php esc_html_e('Leave disabled for large reindex runs to limit History log volume.', 'ai-post-scheduler'); ?></p>
+		<?php
+	}
+
+	/**
+	 * Render Rate Limiting and Quota Protection fields (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the link index toggle and post types (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the keyword link rules toggle and per-post cap (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the generation-time linking mode (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the link click tracking toggle and retention (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the silo "In this guide" list settings (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the link index rebuild throttle (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the bulk auto-linking toggle (Internal Linking tab).
+	 *
+	 * @return void
+	 */
+
+	public function autolink_enabled_field_callback() {
+		$enabled = (bool) AIPS_Config::get_instance()->get_option('aips_autolink_enabled', false);
+		?>
+		<label for="aips_autolink_enabled">
+			<input type="checkbox" name="aips_autolink_enabled" id="aips_autolink_enabled" value="1" <?php checked($enabled); ?>>
+			<strong><?php esc_html_e('Allow bulk auto-link runs to insert internal links automatically', 'ai-post-scheduler'); ?></strong>
+		</label>
+		<p class="description">
+			<?php esc_html_e('Links at or above the auto-apply threshold are inserted; links between the review and auto-apply thresholds wait in a review queue. Every insertion can be undone individually or per run.', 'ai-post-scheduler'); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Render the auto-apply and review confidence thresholds (Card 7).
+	 *
+	 * @return void
+	 */
+
+	public function autolink_thresholds_field_callback() {
+		$config = AIPS_Config::get_instance();
+		$auto   = (float) $config->get_option('aips_autolink_auto_apply_threshold', 0.85);
+		$review = (float) $config->get_option('aips_autolink_review_threshold', 0.70);
+		?>
+		<fieldset class="aips-autolink-thresholds">
+			<div class="aips-rate-limits-grid">
+				<div class="aips-rate-limit-field">
+					<label for="aips_autolink_auto_apply_threshold"><?php esc_html_e('Auto-apply at:', 'ai-post-scheduler'); ?></label>
+					<input type="number" min="0.5" max="1" step="0.01" name="aips_autolink_auto_apply_threshold" id="aips_autolink_auto_apply_threshold" value="<?php echo esc_attr((string) $auto); ?>" class="small-text">
+				</div>
+				<div class="aips-rate-limit-field">
+					<label for="aips_autolink_review_threshold"><?php esc_html_e('Send to review at:', 'ai-post-scheduler'); ?></label>
+					<input type="number" min="0.5" max="1" step="0.01" name="aips_autolink_review_threshold" id="aips_autolink_review_threshold" value="<?php echo esc_attr((string) $review); ?>" class="small-text">
+				</div>
+			</div>
+			<p class="description"><?php esc_html_e('Confidence combines semantic similarity with anchor-text quality (0.50 - 1.00). Suggestions below the review threshold are skipped.', 'ai-post-scheduler'); ?></p>
+		</fieldset>
+		<?php
+	}
+
+	/**
+	 * Render the per-post and per-target link caps (Card 7).
+	 *
+	 * @return void
+	 */
+
+	public function autolink_limits_field_callback() {
+		$config = AIPS_Config::get_instance();
+		$fields = array(
+			'aips_autolink_max_links_per_post'          => array((int) $config->get_option('aips_autolink_max_links_per_post', 3), __('New links per post, per run:', 'ai-post-scheduler')),
+			'aips_autolink_max_total_internal_per_post' => array((int) $config->get_option('aips_autolink_max_total_internal_per_post', 15), __('Max internal links in a post:', 'ai-post-scheduler')),
+			'aips_autolink_max_inbound_per_target'      => array((int) $config->get_option('aips_autolink_max_inbound_per_target', 5), __('New inbound links per target, per run:', 'ai-post-scheduler')),
+		);
+		?>
+		<fieldset class="aips-autolink-limits">
+			<div class="aips-rate-limits-grid">
+				<?php foreach ($fields as $name => $field) : ?>
+					<div class="aips-rate-limit-field">
+						<label for="<?php echo esc_attr($name); ?>"><?php echo esc_html($field[1]); ?></label>
+						<input type="number" min="1" max="100" step="1" name="<?php echo esc_attr($name); ?>" id="<?php echo esc_attr($name); ?>" value="<?php echo esc_attr((string) $field[0]); ?>" class="small-text">
+					</div>
+				<?php endforeach; ?>
+			</div>
+			<p class="description"><?php esc_html_e('Posts already at the internal link cap never receive automatic links.', 'ai-post-scheduler'); ?></p>
+		</fieldset>
+		<?php
+	}
+
+	/**
+	 * Render placement and link attribute options (Card 7).
+	 *
+	 * @return void
+	 */
+
+	public function autolink_placement_field_callback() {
+		$config     = AIPS_Config::get_instance();
+		$skip_first = (bool) $config->get_option('aips_autolink_skip_first_paragraph', true);
+		$rel        = (string) $config->get_option('aips_autolink_rel', '');
+		$new_tab    = (bool) $config->get_option('aips_autolink_target_blank', false);
+		$rel_labels = array(
+			''          => __('None (recommended for internal links)', 'ai-post-scheduler'),
+			'nofollow'  => 'nofollow',
+			'sponsored' => 'sponsored',
+			'ugc'       => 'ugc',
+		);
+		?>
+		<fieldset class="aips-autolink-placement">
+			<label for="aips_autolink_skip_first_paragraph">
+				<input type="checkbox" name="aips_autolink_skip_first_paragraph" id="aips_autolink_skip_first_paragraph" value="1" <?php checked($skip_first); ?>>
+				<?php esc_html_e('Never link inside the first paragraph', 'ai-post-scheduler'); ?>
+			</label>
+			<br>
+			<label for="aips_autolink_target_blank">
+				<input type="checkbox" name="aips_autolink_target_blank" id="aips_autolink_target_blank" value="1" <?php checked($new_tab); ?>>
+				<?php esc_html_e('Open auto-inserted links in a new tab', 'ai-post-scheduler'); ?>
+			</label>
+			<p>
+				<label for="aips_autolink_rel"><?php esc_html_e('rel attribute:', 'ai-post-scheduler'); ?></label>
+				<select name="aips_autolink_rel" id="aips_autolink_rel">
+					<?php foreach ($rel_labels as $value => $label) : ?>
+						<option value="<?php echo esc_attr($value); ?>" <?php selected($rel, $value); ?>><?php echo esc_html($label); ?></option>
+					<?php endforeach; ?>
+				</select>
+			</p>
+			<p class="description"><?php esc_html_e('Links are never placed inside headings, existing links, code, buttons, shortcodes or HTML blocks.', 'ai-post-scheduler'); ?></p>
+		</fieldset>
+		<?php
+	}
+
+	/**
+	 * Render related posts similarity threshold setting (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render publish indexing execution timing mode (Card 4).
+	 *
+	 * @return void
+	 */
+
+	public function indexer_publish_execution_timing_field_callback() {
+		$value = (string) AIPS_Config::get_instance()->get_option('aips_indexer_publish_execution_timing', 'queued');
+		?>
+		<fieldset>
+			<label style="display:block;margin-bottom:6px;">
+				<input type="radio" name="aips_indexer_publish_execution_timing" value="queued" <?php checked($value, 'queued'); ?>>
+				<strong><?php esc_html_e('Debounced Background Batch Queue (Recommended)', 'ai-post-scheduler'); ?></strong>
+				<span class="description" style="display:block;margin-left:22px;"><?php esc_html_e('Buffers posts when published and processes them in rate-limited background batches via WP-Cron.', 'ai-post-scheduler'); ?></span>
+			</label>
+			<label style="display:block;margin-bottom:6px;">
+				<input type="radio" name="aips_indexer_publish_execution_timing" value="immediate" <?php checked($value, 'immediate'); ?>>
+				<strong><?php esc_html_e('Immediate (Synchronous on Publish)', 'ai-post-scheduler'); ?></strong>
+				<span class="description" style="display:block;margin-left:22px;"><?php esc_html_e('Generates vector embeddings and relationships immediately upon post publishing. May slightly slow down post saving.', 'ai-post-scheduler'); ?></span>
+			</label>
+			<label style="display:block;">
+				<input type="radio" name="aips_indexer_publish_execution_timing" value="disabled" <?php checked($value, 'disabled'); ?>>
+				<strong><?php esc_html_e('Disabled', 'ai-post-scheduler'); ?></strong>
+				<span class="description" style="display:block;margin-left:22px;"><?php esc_html_e('Do not vectorize posts on publish. Indexing must be initiated manually from Content Indexer.', 'ai-post-scheduler'); ?></span>
+			</label>
+		</fieldset>
+		<?php
+	}
+
+	/**
+	 * Render Batch Queue and Quota Pause configuration (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Rate Limit Error Pattern Auto-Cooldown fields (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Post Cluster similarity threshold setting (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the cluster detection safety limits (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Topic Cluster defaults (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Enable Post Insights UI setting (Card 4).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Run Embeddings when Topics are Generated setting.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Global Author Topic Auto-Approval Mode.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Global Author Topic Minimum Quality Score.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Global Author Topic Minimum Niche Relevance %.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Global Author Topic Maximum Duplicate Ceiling.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render Global Author Topic Sub-Threshold Fallback Handling.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render related posts enable toggle (Card 5).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render related posts auto-append toggle (Card 5).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render related posts heading title (Card 5).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render related posts count and layout options (Card 5).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render related posts shortcode and block integration helper with copy button (Card 5).
+	 *
+	 * @return void
+	 */
+
+	public function related_posts_shortcode_field_callback() {
+		?>
+		<div class="aips-shortcode-preview-card">
+			<div class="aips-shortcode-code-wrap">
+				<code class="aips-shortcode-display" id="aips-related-posts-shortcode">[aips_related_posts]</code>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-copy-btn" id="aips-copy-shortcode-btn" data-clipboard-text="[aips_related_posts]" title="<?php esc_attr_e('Copy shortcode to clipboard', 'ai-post-scheduler'); ?>">
+					<span class="dashicons dashicons-clipboard"></span>
+					<span class="aips-copy-text"><?php esc_html_e('Copy Shortcode', 'ai-post-scheduler'); ?></span>
+				</button>
+			</div>
+			<p class="description">
+				<?php esc_html_e('Place this shortcode anywhere in your content, page builders (Elementor, Divi, Beaver Builder), or widget templates to insert semantic related recommendations.', 'ai-post-scheduler'); ?>
+			</p>
+			<div class="aips-shortcode-attributes-hint">
+				<span class="aips-hint-tag"><strong><?php esc_html_e('Gutenberg Block:', 'ai-post-scheduler'); ?></strong> <code>/Related Posts (AIPS)</code></span>
+				<span class="aips-hint-tag"><strong><?php esc_html_e('Attributes:', 'ai-post-scheduler'); ?></strong> <code>count="4"</code>, <code>heading="Related Articles"</code>, <code>layout="grid|list"</code></span>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render deduplication gatekeeper action select (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render deduplication similarity threshold number input (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the duplicate review similarity threshold (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the duplicate group size and pair limits (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the keep-post recommendation strategy (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the inbound-link protection threshold (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the duplicate review exclusions (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the default merge handling select (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the scheduled duplicate scan select (Card 6).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_cluster_detection_max_posts($value) {
+		return $this->clamp_int($value, 50, 5000, 250);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_cluster_detection_time_budget($value) {
+		return $this->clamp_int($value, 2, 25, 8);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return float
+	 */
+
+	public function sanitize_duplicate_review_threshold($value) {
+		$value = ($value === '' || $value === null) ? 0.88 : (float) $value;
+		return max(0.70, min(0.99, $value));
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_duplicate_review_max_group_size($value) {
+		return $this->clamp_int($value, 2, 10, 5);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_duplicate_review_max_pairs($value) {
+		return $this->clamp_int($value, 100, 5000, 1000);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return string[]
+	 */
+
+	public function sanitize_duplicate_excluded_post_types($value) {
+		$valid = array_keys(get_post_types(array('public' => true)));
+		return array_values(array_intersect(array_map('sanitize_key', (array) $value), $valid));
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int[]
+	 */
+
+	public function sanitize_duplicate_excluded_categories($value) {
+		return array_values(array_unique(array_filter(array_map('absint', (array) $value))));
+	}
+
+	/**
+	 * Keep only digits and commas, normalised to "1, 2, 3".
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string
+	 */
+
+	public function sanitize_duplicate_excluded_post_ids($value) {
+		$ids = array_unique(array_filter(array_map('absint', preg_split('/[^0-9]+/', (string) $value))));
+		return implode(', ', $ids);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_duplicate_protect_inbound_links($value) {
+		return $this->clamp_int($value, 0, 1000, 10);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return string
+	 */
+
+	public function sanitize_duplicate_default_merge_mode($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('none', 'revision', 'rewrite'), true) ? $value : 'revision';
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return string
+	 */
+
+	public function sanitize_duplicate_scan_schedule($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('off', 'daily', 'weekly'), true) ? $value : 'off';
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_cluster_default_min_size($value) {
+		return $this->clamp_int($value, 2, 50, 3);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return string
+	 */
+
+	public function sanitize_cluster_tightness($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('loose', 'balanced', 'strict'), true) ? $value : 'balanced';
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return float
+	 */
+
+	public function sanitize_pillar_spoke_similarity($value) {
+		$value = ($value === '' || $value === null) ? 0.75 : (float) $value;
+		return max(0.30, min(1.0, $value));
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_audit_result_limit($value) {
+		return $this->clamp_int($value, 10, 500, 50);
+	}
+
+	/**
+	 * @param mixed $value Submitted value.
+	 * @return string
+	 */
+
+	public function sanitize_duplicate_keep_strategy($value) {
+		$value = sanitize_key((string) $value);
+		return array_key_exists($value, AIPS_Duplicate_Group_Service::get_keep_strategies()) ? $value : 'balanced';
+	}
+
+	/**
+	 * Sanitize indexing scope option.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string Sanitized scope ('aips_only', 'date_range', 'all').
+	 */
+
+	public function sanitize_embeddings_scope($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('aips_only', 'date_range', 'all'), true) ? $value : 'aips_only';
+	}
+
+	/**
+	 * Sanitize related posts layout option.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string ('grid', 'list').
+	 */
+
+	public function sanitize_related_posts_layout($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('grid', 'list'), true) ? $value : 'grid';
+	}
+
+	/**
+	 * Sanitize deduplication mode option.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string ('warn', 'block').
+	 */
+
+	public function sanitize_deduplication_mode($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('warn', 'block'), true) ? $value : 'warn';
+	}
+
+	/**
+	 * Sanitize post types array.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return array<string>
+	 */
+
+	public function sanitize_post_types($value) {
+		if (!is_array($value)) {
+			return array('post');
+		}
+		$sanitized = array();
+		foreach ($value as $pt) {
+			if (is_scalar($pt)) {
+				$pt = sanitize_key((string) $pt);
+				if (!empty($pt)) {
+					$sanitized[] = $pt;
+				}
+			}
+		}
+		return !empty($sanitized) ? array_values(array_unique($sanitized)) : array('post');
+	}
+
+	/**
+	 * Sanitize publish execution timing.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string ('queued', 'immediate', 'disabled').
+	 */
+
+	public function sanitize_publish_execution_timing($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('queued', 'immediate', 'disabled'), true) ? $value : 'queued';
+	}
+
+	/**
+	 * Sanitize error pause unit.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string ('minutes', 'hours', 'days').
+	 */
+
+	public function sanitize_error_pause_unit($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('minutes', 'hours', 'days'), true) ? $value : 'minutes';
+	}
+
+	/**
+	 * Sanitize author topic auto approval mode.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string ('manual', 'all', 'score', 'similarity').
+	 */
+
+	public function sanitize_author_topic_auto_approval_mode($value) {
+		return AIPS_Author_Topic_Approval_Policy::normalize_mode($value);
+	}
+
+	/**
+	 * Sanitize author topic auto approval fallback.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string ('pending', 'rejected', 'smart_split').
+	 */
+
+	public function sanitize_author_topic_auto_approval_fallback($value) {
+		return AIPS_Author_Topic_Approval_Policy::normalize_fallback($value);
+	}
+
+	/**
+	 * Sanitize an auto-approval threshold expressed as an integer 1-100.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return int
+	 */
+
+	public function sanitize_author_topic_auto_approval_percent($value) {
+		return max(1, min(100, absint($value)));
+	}
+
+	/**
+	 * Sanitize the maximum duplicate similarity (0.50-0.99).
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return float
+	 */
+
+	public function sanitize_author_topic_auto_approval_max_similarity($value) {
+		return max(0.50, min(0.99, (float) $value));
+	}
+
+	/**
+	 * Render description for the Database & Retention section.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the automated pruning master toggle.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the prune frequency selector.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render the history log retention field (number + unit).
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render inputs for AI Error Log retention threshold.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Render checkboxes for cleaning orphaned embeddings and expired topics.
+	 *
+	 * @return void
+	 */
+
+	/**
+	 * Sanitize retention unit selection.
+	 *
+	 * @param mixed $value Raw input value.
+	 * @return string
+	 */
+
+	public function sanitize_retention_unit($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('days', 'weeks', 'months'), true) ? $value : 'days';
+	}
+
+	/**
+	 * Sanitize prune interval schedule.
+	 *
+	 * @param mixed $value Raw input value.
+	 * @return string
+	 */
+
+	public function sanitize_prune_interval($value) {
+		$value = sanitize_key((string) $value);
+		return in_array($value, array('daily', 'twicedaily', 'weekly'), true) ? $value : 'daily';
+	}
 
 }

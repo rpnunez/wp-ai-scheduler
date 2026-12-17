@@ -14,6 +14,16 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_Generator {
 
+    /**
+     * Upper bound for a stored post excerpt, in characters.
+     *
+     * The excerpt prompt targets 40-60 words; this leaves headroom above that so
+     * a normal response is never trimmed, while still bounding a model that
+     * ignores the instruction. The SEO meta description is capped separately at
+     * 160 characters by AIPS_Post_Manager.
+     */
+    const EXCERPT_MAX_CHARS = 400;
+
     private $ai_service;
     private $logger;
 
@@ -23,19 +33,9 @@ class AIPS_Generator {
     private $history_service;
 
     /**
-     * @var AIPS_History_Repository_Interface History repository for logger
-     */
-    private $history_repository;
-
-    /**
      * @var AIPS_History_Container|null Current history container
      */
     private $current_history;
-
-    /**
-     * @var AIPS_Generation_Logger Handles logging logic.
-     */
-    private $generation_logger;
 
     private $template_processor;
     private $image_service;
@@ -44,8 +44,18 @@ class AIPS_Generator {
     private $prompt_builder;
     private $post_content_prompt_builder;
     private $post_title_prompt_builder;
+    private $post_slug_prompt_builder;
     private $post_excerpt_prompt_builder;
     private $post_featured_image_prompt_builder;
+    private $post_metadata_prompt_builder;
+
+    /**
+     * @var AIPS_AI_Conversation|null Transcript for the current generation run.
+     *
+     * Non-null only while a conversational run is in progress. When null, every
+     * prompt is built self-contained exactly as before.
+     */
+    private $conversation = null;
 
     /**
      * Source-data snapshots selected for the current content prompt.
@@ -53,6 +63,8 @@ class AIPS_Generator {
      * @var array<int,array<string,mixed>>
      */
     private $current_source_snapshots = array();
+
+    private $pending_sources_selection = array();
 
     /**
      * @var AIPS_Markdown_Parser Markdown parser
@@ -94,10 +106,10 @@ class AIPS_Generator {
         $this->structure_manager  = $structure_manager ?: new AIPS_Article_Structure_Manager();
         $this->post_manager       = $post_manager ?: new AIPS_Post_Manager();
         $this->history_service    = $history_service ?: ($container->has(AIPS_History_Service_Interface::class) ? $container->make(AIPS_History_Service_Interface::class) : new AIPS_History_Service());
-        $this->history_repository = $container->has(AIPS_History_Repository_Interface::class) ? $container->make(AIPS_History_Repository_Interface::class) : new AIPS_History_Repository();
         $this->prompt_builder     = $prompt_builder ?: new AIPS_Prompt_Builder( $this->template_processor, $this->structure_manager );
         $this->post_content_prompt_builder = $this->prompt_builder->get_post_content_builder();
         $this->post_title_prompt_builder = $this->prompt_builder->get_post_title_builder();
+        $this->post_slug_prompt_builder = $this->prompt_builder->get_post_slug_builder();
         $this->post_excerpt_prompt_builder = $this->prompt_builder->get_post_excerpt_builder();
         $this->post_featured_image_prompt_builder = $this->prompt_builder->get_post_featured_image_builder();
 
@@ -109,8 +121,6 @@ class AIPS_Generator {
             $this->markdown_parser = null;
         }
 
-        // Initialize logger wrapper
-        $this->generation_logger = new AIPS_Generation_Logger( $this->logger, $this->history_service, new AIPS_Generation_Session() );
     }
 
     /**
@@ -134,6 +144,22 @@ class AIPS_Generator {
      * @return string|WP_Error The generated content or WP_Error on failure.
      */
     public function generate_content($prompt, $options = array(), $log_type = 'content') {
+        $selection = $options['_aips_sources_selection'] ?? $this->pending_sources_selection;
+        unset($options['_aips_sources_selection']);
+        if (in_array($log_type, array('content', 'content_preview'), true)) {
+            $this->pending_sources_selection = array();
+        } else {
+            $selection = array();
+        }
+        // Identify the operation even when the caller supplies an explicit token cap.
+        $options['request_type'] = $options['request_type'] ?? $log_type;
+
+        // Snapshot the caller's options for history records. The request options are
+        // mutated below to carry the conversation transcript, which holds the whole
+        // article and must never be serialized into a history row.
+        $loggable_options = $options;
+        unset($loggable_options['_aips_on_submission'], $loggable_options['api_key'], $loggable_options['apiKey']);
+
         // Log AI request before making the call
         if ($this->current_history) {
             $this->current_history->record(
@@ -141,20 +167,42 @@ class AIPS_Generator {
                 "Requesting AI generation for {$log_type}",
                 array(
                     'prompt' => $prompt,
-                    'options' => $options,
+                    'options' => $loggable_options,
                 ),
                 null,
                 array('component' => $log_type)
             );
         }
 
-        // Forward the request type so AIPS_AI_Service can calculate maxTokens correctly.
-        // Only set it when the caller has not already provided an explicit token override.
-        if (!isset($options['maxTokens']) && !isset($options['max_tokens'])) {
-            $options['request_type'] = $log_type;
+        // Replay the run's transcript so the model can refer back to text it has
+        // already produced instead of receiving another copy of it in the prompt.
+        if ($this->conversation !== null && !$this->conversation->is_empty()) {
+            $options['conversation'] = $this->conversation;
         }
 
+        if ($selection) {
+            $submitted = false;
+            // Injected AI services must invoke this once transport is attempted,
+            // after their local availability, circuit-breaker and rate-limit guards.
+            $options['_aips_on_submission'] = function () use ($selection, &$submitted) {
+                if (!$submitted) {
+                    $submitted = true;
+                    $this->submit_sources_selection($selection);
+                }
+            };
+        }
         $result = $this->ai_service->generate_text($prompt, $options);
+
+        // Record the exchange only on success; a failed call contributed no model
+        // turn, and a half-exchange would break the transcript's alternation.
+        // Auxiliary calls (AI variable resolution) read the transcript but pass
+        // 'conversation_turn' => false so their bookkeeping output does not end up
+        // between the article and the follow-up that should refer to it.
+        $records_turn = !isset($options['conversation_turn']) || $options['conversation_turn'] !== false;
+
+        if ($this->conversation !== null && $records_turn && !is_wp_error($result)) {
+            $this->conversation->add_exchange($prompt, (string) $result);
+        }
 
         // Normalize values for logging to avoid deprecation warnings when null.
         $prompt_for_length  = (string) $prompt;
@@ -168,7 +216,7 @@ class AIPS_Generator {
                     "AI generation failed for {$log_type}: " . $result->get_error_message(),
                     array(
                         'prompt' => $prompt,
-                        'options' => $options,
+                        'options' => $loggable_options,
                     ),
                     null,
                     array('component' => $log_type, 'error' => $result->get_error_message())
@@ -202,6 +250,138 @@ class AIPS_Generator {
     }
 
     /**
+     * Whether this run should generate components as one conversation.
+     *
+     * Requires both the site setting and a provider that can replay history —
+     * without provider support the transcript would be silently dropped and the
+     * follow-up prompts, which omit the article, would have no context at all.
+     *
+     * @return bool
+     */
+    private function use_conversation() {
+        if (!AIPS_Config::get_instance()->get_option('aips_conversational_generation')) {
+            return false;
+        }
+
+        return (bool) $this->ai_service->supports_conversation();
+    }
+
+    /**
+     * Lazily build the combined metadata prompt builder.
+     *
+     * Only constructed when the metadata turn actually runs, matching the lazy
+     * getters on AIPS_Prompt_Builder — every generation instantiates the
+     * generator, but almost none of them need this builder.
+     *
+     * @return AIPS_Prompt_Builder_Post_Metadata
+     */
+    private function get_post_metadata_prompt_builder() {
+        if (null === $this->post_metadata_prompt_builder) {
+            $this->post_metadata_prompt_builder = new AIPS_Prompt_Builder_Post_Metadata($this->template_processor);
+        }
+
+        return $this->post_metadata_prompt_builder;
+    }
+
+    /**
+     * Whether the remaining components should be requested in one structured turn.
+     *
+     * Conversational generation implies the combined metadata turn by default,
+     * collapsing title, excerpt, slug, and image prompt into a single structured
+     * response. A filter is provided for programmatic control or testing.
+     *
+     * @return bool
+     */
+    private function use_metadata_turn() {
+        if ($this->conversation === null) {
+            return false;
+        }
+
+        $enabled = (bool) AIPS_Config::get_instance()->get_option('aips_conversational_metadata_turn', true);
+
+        return (bool) apply_filters('aips_conversational_metadata_turn', $enabled, $this);
+    }
+
+    /**
+     * Begin a fresh transcript for a generation run, when enabled.
+     *
+     * @return void
+     */
+    private function start_conversation() {
+        $this->conversation = $this->use_conversation() ? new AIPS_AI_Conversation() : null;
+    }
+
+    /**
+     * Discard the current transcript.
+     *
+     * Called once a run finishes so a reused generator instance (the component
+     * regeneration service keeps one) never leaks turns between posts.
+     *
+     * @return void
+     */
+    private function end_conversation() {
+        $this->conversation = null;
+    }
+
+    /**
+     * Whether conversational generation is available for this request.
+     *
+     * Exposed so callers that drive individual components — component
+     * regeneration in particular — can decide whether it is worth rebuilding a
+     * transcript before invoking the generator.
+     *
+     * @return bool
+     */
+    public function supports_conversation() {
+        return $this->use_conversation();
+    }
+
+    /**
+     * Seed the generator with an existing transcript.
+     *
+     * Used when regenerating a single component of an already-generated post: the
+     * original article is replayed as a model turn so the follow-up prompt can
+     * refer back to it instead of pasting the body in again.
+     *
+     * Pass null to clear.
+     *
+     * @param AIPS_AI_Conversation|null $conversation Transcript to resume, or null.
+     * @return void
+     */
+    public function set_conversation($conversation = null) {
+        if ($conversation !== null && !($conversation instanceof AIPS_AI_Conversation)) {
+            return;
+        }
+
+        // Honour the same setting/provider gate as a full run; without provider
+        // support the transcript would be dropped and the follow-up prompts, which
+        // omit the article, would have no context at all.
+        if ($conversation !== null && !$this->use_conversation()) {
+            return;
+        }
+
+        $this->conversation = $conversation;
+    }
+
+    /**
+     * Generate a post title for a context, optionally continuing a conversation.
+     *
+     * Public entry point for callers that already hold a generation context —
+     * notably component regeneration, which must not go through the legacy
+     * template/voice/topic argument list.
+     *
+     * @param AIPS_Generation_Context $context      Generation context.
+     * @param string                  $content      Article content used as context
+     *                                              when no conversation is active.
+     * @param array                   $ai_variables Optional resolved AI variables.
+     * @param array                   $options      AI options.
+     * @return string|WP_Error Generated title or WP_Error on failure.
+     */
+    public function generate_title_for_context($context, $content = '', $ai_variables = array(), $options = array()) {
+        return $this->generate_title_from_context($context, $content, $ai_variables, $options);
+    }
+
+    /**
      * Resolve AI Variables for a template.
      *
      * Extracts AI Variables from the title prompt and uses AI to generate
@@ -221,14 +401,16 @@ class AIPS_Generator {
     /**
      * Resolve AI Variables from a generation context.
      *
-     * Extracts AI Variables from the title prompt and uses AI to generate
-     * appropriate values based on the content context.
+     * Extracts AI Variables from the title prompt and optional component
+     * instructions, then uses AI to generate appropriate values based on the
+     * content context.
      *
      * @param AIPS_Generation_Context $context Generation context.
-     * @param string                  $content Generated article content for context.
+     * @param string                  $content                 Generated article content for context.
+     * @param string                  $additional_instructions Optional component instructions that can contain AI variables.
      * @return array Associative array of resolved AI variable values.
      */
-    private function resolve_ai_variables_from_context($context, $content) {
+    private function resolve_ai_variables_from_context($context, $content, $additional_instructions = '') {
         // Get the title prompt from context
         $title_prompt = $context->get_title_prompt();
 
@@ -242,11 +424,13 @@ class AIPS_Generator {
 
         // Avoid building the content context when the title prompt does not
         // contain any AI variables to resolve.
-        if (!method_exists($this->template_processor, 'extract_ai_variables')) {
-            return array();
-        }
-
         $ai_variables = $this->template_processor->extract_ai_variables($title_prompt);
+        if ($additional_instructions !== '') {
+            $ai_variables = array_values(array_unique(array_merge(
+                $ai_variables,
+                $this->template_processor->extract_ai_variables($additional_instructions)
+            )));
+        }
         if (empty($ai_variables)) {
             return array();
         }
@@ -254,10 +438,22 @@ class AIPS_Generator {
         // Build context from content prompt and generated content only when AI
         // variables are present. Use smart truncation to preserve context from
         // both beginning and end of content.
-        $context_str = "Content Prompt: " . $context->get_content_prompt() . "\n\n";
-        $context_str .= "Generated Article Content:\n" . $this->smart_truncate_content($content, 2000);
+        //
+        // In a conversation the article is already the preceding model turn, so
+        // re-sending a truncated copy would be pure waste — and a truncation the
+        // model can only reason about partially.
+        if ($this->conversation !== null) {
+            $context_str = 'Use the article you just wrote as the context.';
+        } else {
+            $context_str = "Content Prompt: " . $context->get_content_prompt() . "\n\n";
+            $context_str .= "Generated Article Content:\n" . $this->smart_truncate_content($content, 2000);
+        }
 
-        return $this->resolve_ai_variables_for_template_string($title_prompt, $context_str, 'ai_variables');
+        return $this->resolve_ai_variables_for_template_string(
+            $title_prompt . "\n" . $additional_instructions,
+            $context_str,
+            'ai_variables'
+        );
     }
 
     /**
@@ -269,10 +465,6 @@ class AIPS_Generator {
      * @return array Associative array of resolved AI variable values.
      */
     private function resolve_ai_variables_for_template_string($template_string, $context_str, $log_type = 'ai_variables') {
-        if (!method_exists($this->template_processor, 'extract_ai_variables')) {
-            return array();
-        }
-
         $ai_variables = $this->template_processor->extract_ai_variables($template_string);
 
         if (empty($ai_variables)) {
@@ -282,28 +474,35 @@ class AIPS_Generator {
         $resolve_prompt = $this->template_processor->build_ai_variables_prompt($ai_variables, $context_str);
 
         // Max tokens of 200 is sufficient for JSON responses with typical variable values.
-        $options = array('max_tokens' => 200);
+        // This is bookkeeping rather than post content, so it reads the transcript
+        // but does not append to it — the title turn should follow the article directly.
+        $options = array(
+            'request_type'      => 'post_ai_variables',
+            'max_tokens'        => 200,
+            'conversation_turn' => false,
+        );
         $result = $this->generate_content($resolve_prompt, $options, $log_type);
 
         if (is_wp_error($result)) {
-            $this->generation_logger->log('Failed to resolve AI variables: ' . $result->get_error_message(), 'warning');
+            $message = 'Failed to resolve AI variables: ' . $result->get_error_message();
+            $this->logger->log($message, 'warning');
+            if ($this->current_history) {
+                $this->current_history->record('warning', $message, null, null, array('component' => $log_type));
+            }
             return array();
         }
 
         $resolved_values = $this->template_processor->parse_ai_variables_response($result, $ai_variables);
 
         if (empty($resolved_values)) {
-            $this->generation_logger->log('AI variables response contained no parsable variables. This may indicate invalid JSON or an unexpected format.', 'warning', array(
-                'variables' => $ai_variables,
-                'raw_response' => $result,
-                'component' => $log_type,
-            ));
+            $message = 'AI variables response contained no parsable variables. This may indicate invalid JSON or an unexpected format.';
+            $context = array('variables' => $ai_variables, 'component' => $log_type);
+            $this->logger->log($message, 'warning', $context);
+            if ($this->current_history) {
+                $this->current_history->record('warning', $message, array('variables' => $ai_variables, 'raw_response' => $result, 'component' => $log_type));
+            }
         } else {
-            $this->generation_logger->log('Resolved AI variables', 'info', array(
-                'variables' => $ai_variables,
-                'resolved'   => $resolved_values,
-                'component' => $log_type,
-            ));
+            $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'resolved' => $resolved_values, 'component' => $log_type));
         }
 
         return $resolved_values;
@@ -340,6 +539,25 @@ class AIPS_Generator {
     }
 
     /**
+     * Build featured image variable context for a conversational run.
+     *
+     * The article and title are already turns in the transcript, so only the
+     * topic is worth restating.
+     *
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return string
+     */
+    private function build_featured_image_variable_context_conversational($context) {
+        $context_parts = array('Use the article and title from this conversation as the context.');
+
+        if (!empty($context->get_topic())) {
+            $context_parts[] = 'Topic: ' . $context->get_topic();
+        }
+
+        return implode("\n\n", $context_parts);
+    }
+
+    /**
      * Process featured image prompt with basic template variables and AI variables.
      *
      * Resolves any AI variables (custom {{VariableName}} placeholders not in the
@@ -361,16 +579,15 @@ class AIPS_Generator {
         $topic_str = $context->get_topic();
         $resolved_ai_variables = array();
 
-        if (method_exists($this->template_processor, 'has_ai_variables') && $this->template_processor->has_ai_variables($image_prompt)) {
-            $image_context = $this->build_featured_image_variable_context($context, $content, $title);
+        if ($this->template_processor->has_ai_variables($image_prompt)) {
+            $image_context = ($this->conversation !== null)
+                ? $this->build_featured_image_variable_context_conversational($context)
+                : $this->build_featured_image_variable_context($context, $content, $title);
+
             $resolved_ai_variables = $this->resolve_ai_variables_for_template_string($image_prompt, $image_context, 'ai_variables_featured_image');
         }
 
-        if (method_exists($this->template_processor, 'process_with_ai_variables')) {
-            $processed_prompt = $this->template_processor->process_with_ai_variables($image_prompt, $topic_str, $resolved_ai_variables);
-        } else {
-            $processed_prompt = $this->template_processor->process($image_prompt, $topic_str);
-        }
+        $processed_prompt = $this->template_processor->process_with_ai_variables($image_prompt, $topic_str, $resolved_ai_variables);
 
         return $this->remove_unresolved_template_placeholders($processed_prompt);
     }
@@ -445,6 +662,8 @@ class AIPS_Generator {
      * and to follow the Single Responsibility Principle.
      *
      * @param object      $template Template object containing prompts and settings.
+     * @deprecated 3.7.25 Use AIPS_Title_Post_Component via AIPS_Generation_Component_Registry or AIPS_Generation_Pipeline.
+     *
      * @param object|null $voice    Optional voice object with overrides.
      * @param string|null $topic    Optional topic to be injected into prompts.
      * @param string      $content  Generated article content used as context.
@@ -471,8 +690,13 @@ class AIPS_Generator {
      * @return string|WP_Error Generated title string or WP_Error on failure.
      */
     private function generate_title_from_context($context, $content = '', $ai_variables = array(), $options = array()) {
-        // Delegate prompt building to AIPS_Prompt_Builder_Post_Title
-        $prompt = $this->post_title_prompt_builder->build($context, null, null, $content);
+        // In a conversation the article is the preceding model turn, so the prompt
+        // refers back to it instead of carrying another full copy.
+        if ($this->conversation !== null) {
+            $prompt = $this->post_title_prompt_builder->build_followup($context);
+        } else {
+            $prompt = $this->post_title_prompt_builder->build($context, null, null, $content);
+        }
 
         // Apply resolved AI variables so that any {{VariableName}} placeholders in the
         // title instructions are substituted before the prompt is sent to the AI.
@@ -484,6 +708,10 @@ class AIPS_Generator {
                 $context->get_topic(),
                 $ai_variables
             );
+        }
+
+        if (!empty($options['custom_directive'])) {
+            $prompt .= "\n\n" . sprintf(__('Follow this directive for the title: %s', 'ai-post-scheduler'), $options['custom_directive']);
         }
 
         // Request title from AI service
@@ -508,20 +736,42 @@ class AIPS_Generator {
      * Ensures the excerpt length is within a reasonable limit and removes
      * surrounding quotes from the AI output.
      *
+     * @deprecated 3.7.25 Use AIPS_Excerpt_Post_Component via AIPS_Generation_Component_Registry or AIPS_Generation_Pipeline.
+     *
      * @param string                         $title   Title of the generated article.
      * @param string                         $content The article content to summarize.
      * @param object|null                    $voice   Optional voice object with excerpt instructions.
      * @param string|null                    $topic   Optional topic to be injected into prompts.
      * @param array                          $options AI options.
      * @param object|AIPS_Generation_Context $subject Optional template/author object or generation context for diversity injection.
-     * @return string Short excerpt string (max 160 chars). Empty string on failure.
+     * @return string Excerpt string (40-60 words as prompted). Empty string on failure.
      */
     public function generate_excerpt($title, $content, $voice = null, $topic = null, $options = array(), $subject = null) {
-        // Delegate prompt building to AIPS_Prompt_Builder_Post_Excerpt
-        $excerpt_prompt = $this->post_excerpt_prompt_builder->build($title, $content, $voice, $topic, $subject);
+        return $this->generate_excerpt_text($title, $content, $voice, $topic, $options, $subject);
+    }
 
-        // Set token limit for excerpt generation
-        //$options['maxTokens'] = 150;
+    /**
+     * Non-deprecated excerpt primitive shared by the deprecated generate_excerpt()
+     * wrapper and AIPS_Excerpt_Post_Component, so the component does not depend on a
+     * deprecated method. (The component is the public entry point; this is the shared
+     * internal implementation until the AI-Edit unification moves it.)
+     *
+     * @param string                         $title
+     * @param string                         $content
+     * @param object|null                    $voice
+     * @param string|null                    $topic
+     * @param array                          $options
+     * @param object|AIPS_Generation_Context $subject
+     * @return string Excerpt string, or empty string on failure.
+     */
+    public function generate_excerpt_text($title, $content, $voice = null, $topic = null, $options = array(), $subject = null) {
+        // In a conversation the article and title are already turns in the
+        // transcript, so neither is pasted back into the prompt.
+        if ($this->conversation !== null) {
+            $excerpt_prompt = $this->post_excerpt_prompt_builder->build_followup($voice, $topic);
+        } else {
+            $excerpt_prompt = $this->post_excerpt_prompt_builder->build($title, $content, $voice, $topic, $subject);
+        }
 
         // Request excerpt from AI service
         $result = $this->generate_content($excerpt_prompt, $options, 'excerpt');
@@ -534,8 +784,7 @@ class AIPS_Generator {
         $excerpt = trim($result);
         $excerpt = preg_replace('/^["\']|["\']$/', '', $excerpt);
 
-        return $excerpt;
-        //return substr($excerpt, 0, 160);
+        return self::truncate_excerpt($excerpt);
     }
 
     /**
@@ -546,7 +795,7 @@ class AIPS_Generator {
      * @param AIPS_Generation_Context $context Generation context.
      * @param array                   $options AI options.
      * @param bool|null               $generation_success Output parameter. Set to true on success, false on failure.
-     * @return string Short excerpt string (max 160 chars). Empty string on failure.
+     * @return string Excerpt string (40-60 words as prompted). Empty string on failure.
      */
     private function generate_excerpt_from_context($title, $content, $context, $options = array(), &$generation_success = null) {
         // For template contexts with voice, pass voice object to prompt builder
@@ -557,8 +806,17 @@ class AIPS_Generator {
 
         $topic_str = $context->get_topic();
 
-        // Delegate prompt building to Prompt Builder
-        $excerpt_prompt = $this->post_excerpt_prompt_builder->build($title, $content, $voice_obj, $topic_str, $context);
+        // In a conversation the article and title are the two preceding turns, so
+        // neither is pasted back into the prompt.
+        if ($this->conversation !== null) {
+            $excerpt_prompt = $this->post_excerpt_prompt_builder->build_followup($voice_obj, $topic_str);
+        } else {
+            $excerpt_prompt = $this->post_excerpt_prompt_builder->build($title, $content, $voice_obj, $topic_str, $context);
+        }
+
+        if (!empty($options['custom_directive'])) {
+            $excerpt_prompt .= "\n\n" . sprintf(__('Follow this directive for the excerpt: %s', 'ai-post-scheduler'), $options['custom_directive']);
+        }
 
         // Request excerpt from AI service
         $result = $this->generate_content($excerpt_prompt, $options, 'excerpt');
@@ -573,23 +831,305 @@ class AIPS_Generator {
         $excerpt = trim($result);
         $excerpt = preg_replace('/^["\']|["\']$/', '', $excerpt);
 
-        return substr($excerpt, 0, 160);
+        return self::truncate_excerpt($excerpt);
     }
 
     /**
-     * Generate a preview of a post from a context without creating it in WordPress.
+     * Safety net for excerpt length.
+     *
+     * The excerpt prompt asks for 40-60 words (roughly 250-350 characters) and
+     * that full text is what gets stored as post_excerpt. This is only a guard
+     * against a model that ignores the word limit entirely — it is NOT the SEO
+     * meta-description cap. AIPS_Post_Manager::sanitize_meta_description()
+     * independently trims the meta description to 160 characters, so capping
+     * here as well would truncate every excerpt to less than half the length the
+     * prompt asked for.
+     *
+     * Uses mb_substr because a byte-wise cut can land mid-character and produce
+     * invalid UTF-8, and backs off to the last word boundary so the excerpt does
+     * not end mid-word.
+     *
+     * @param string $excerpt Excerpt text.
+     * @return string
+     */
+    public static function truncate_excerpt($excerpt) {
+        $excerpt = (string) $excerpt;
+        $limit   = self::EXCERPT_MAX_CHARS;
+
+        if (mb_strlen($excerpt) <= $limit) {
+            return $excerpt;
+        }
+
+        $truncated = mb_substr($excerpt, 0, $limit);
+        $last_space = mb_strrpos($truncated, ' ');
+
+        // Only back off to a word boundary when doing so keeps most of the text;
+        // a very long single token should still be cut rather than emptied.
+        if ($last_space !== false && $last_space >= (int) ($limit * 0.6)) {
+            $truncated = mb_substr($truncated, 0, $last_space);
+        }
+
+        return rtrim($truncated);
+    }
+
+    /**
+     * Request every remaining component in one structured turn.
+     *
+     * Collapses AI variable resolution, title, excerpt, and featured image prompt
+     * into a single JSON request on the conversation that already holds the
+     * article. Returns null when the turn fails or comes back unusable, in which
+     * case the caller falls back to the separate per-component requests.
      *
      * @param AIPS_Generation_Context $context Generation context.
-     * @return array|WP_Error Array with title, content, excerpt, and image prompt, or WP_Error.
+     * @return array|null Array with 'title', 'excerpt', 'image_prompt', and
+     *                    'ai_variables' keys, or null to fall back.
      */
-    public function generate_preview($context) {
-        // Build the full content prompt from context and capture source snapshot usage.
-        $this->current_source_snapshots = array();
-        add_action('aips_source_snapshots_injected', array($this, 'record_source_snapshots_injected'), 10, 3);
-        $content_prompt = $this->post_content_prompt_builder->build($context);
-        remove_action('aips_source_snapshots_injected', array($this, 'record_source_snapshots_injected'), 10);
+    private function generate_metadata_turn($context) {
+        $image_prompt_template = '';
 
-        // Build contextual instructions
+        if ($context->should_generate_featured_image() && $context->get_featured_image_source() === 'ai_prompt') {
+            $image_prompt_template = (string) $this->post_featured_image_prompt_builder->build($context, $context->get_topic());
+        }
+
+        $content_image_templates = array();
+        if ($context->has_content_images()) {
+            // Only content images configured with the 'ai_prompt' source require AI-generated prompts.
+            // Other sources (Unsplash keyword search, Media Library selection) do not query the model during the metadata turn.
+            $configured_images = AIPS_Post_Images_Service::limited_content_images($context->get_content_images());
+            foreach ($configured_images as $img) {
+                $src = !empty($img->source) ? $img->source : 'ai_prompt';
+                if ($src === 'ai_prompt') {
+                    $order = (int) $img->placeholder_index;
+                    $tpl = !empty($img->image_prompt)
+                        ? $this->template_processor->process($img->image_prompt, $context->get_topic())
+                        : sprintf('An illustrative editorial photograph for the article section, on the topic "%s"', $context->get_topic());
+                    $content_image_templates[$order] = $tpl;
+                }
+            }
+        }
+
+        // Collect the placeholders appearing across templates so the model
+        // resolves them once, in the same turn that consumes them.
+        $include_slug = $context->should_generate_slug();
+
+        $title_instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $context->get_topic());
+        $slug_instructions  = $include_slug ? $this->post_slug_prompt_builder->resolve_slug_instructions($context, $context->get_topic()) : '';
+
+        $extracted_variables = array_merge(
+            (array) $this->template_processor->extract_ai_variables($title_instructions),
+            (array) $this->template_processor->extract_ai_variables($slug_instructions),
+            (array) $this->template_processor->extract_ai_variables($image_prompt_template)
+        );
+
+        foreach ($content_image_templates as $tpl) {
+            $extracted_variables = array_merge($extracted_variables, (array) $this->template_processor->extract_ai_variables($tpl));
+        }
+
+        $ai_variables = array_values(array_unique($extracted_variables));
+
+        $prompt = $this->get_post_metadata_prompt_builder()->build($context, $ai_variables, $image_prompt_template, $include_slug, $content_image_templates);
+        $schema = $this->get_post_metadata_prompt_builder()->get_schema($ai_variables, $image_prompt_template !== '', $include_slug, $content_image_templates);
+
+        if ($this->current_history) {
+            $this->current_history->record(
+                'ai_request',
+                'Requesting AI generation for post metadata',
+                array('prompt' => $prompt),
+                null,
+                array('component' => 'metadata')
+            );
+        }
+
+        $options = array(
+            'request_type' => 'post_metadata',
+            'json_schema'  => $schema,
+            'max_tokens'   => 1200,
+            'conversation' => $this->conversation,
+        );
+
+        $result = $this->ai_service->generate_json($prompt, $options);
+
+        if (is_wp_error($result) || !is_array($result)) {
+            $message = is_wp_error($result) ? $result->get_error_message() : 'Metadata turn returned no usable JSON.';
+
+            $this->logger->log('Combined metadata turn failed; falling back to separate requests: ' . $message, 'warning');
+
+            if ($this->current_history) {
+                $this->current_history->record(
+                    'warning',
+                    'Combined metadata turn failed; falling back to separate requests: ' . $message,
+                    null,
+                    null,
+                    array('component' => 'metadata')
+                );
+            }
+
+            return null;
+        }
+
+        $title   = isset($result['title']) ? trim((string) $result['title']) : '';
+        $excerpt = isset($result['excerpt']) ? trim((string) $result['excerpt']) : '';
+
+        // Without a title there is nothing to salvage; the fallback path produces a
+        // better result than half a metadata set.
+        if ($title === '') {
+            $this->logger->log('Combined metadata turn returned no title; falling back to separate requests.', 'warning');
+
+            return null;
+        }
+
+        // The conversation must reflect what the model actually produced so any
+        // later turn (for example the image prompt fallback) stays coherent.
+        if ($this->conversation !== null) {
+            $this->conversation->add_exchange($prompt, wp_json_encode($result));
+        }
+
+        if ($this->current_history) {
+            $this->current_history->record(
+                'ai_response',
+                'AI generation successful for post metadata',
+                null,
+                wp_json_encode($result),
+                array('component' => 'metadata')
+            );
+        }
+
+        $ai_variable_values = array();
+
+        if (isset($result['ai_variables']) && is_array($result['ai_variables'])) {
+            foreach ($result['ai_variables'] as $name => $value) {
+                if (is_scalar($value)) {
+                    $ai_variable_values[$name] = (string) $value;
+                }
+            }
+        }
+
+        $image_prompt = isset($result['image_prompt']) ? trim((string) $result['image_prompt']) : '';
+        $slug         = isset($result['slug']) ? trim((string) $result['slug']) : '';
+        $content_image_prompts = array();
+        if (isset($result['content_image_prompts']) && is_array($result['content_image_prompts'])) {
+            foreach ($result['content_image_prompts'] as $k => $v) {
+                if (is_scalar($v)) {
+                    $content_image_prompts[$k] = trim((string) $v);
+                }
+            }
+        }
+
+        return array(
+            'title'                 => preg_replace('/^["\']|["\']$/', '', $title),
+            'slug'                  => preg_replace('/^["\']|["\']$/', '', $slug),
+            'excerpt'               => $excerpt,
+            'image_prompt'          => $image_prompt !== '' ? $this->remove_unresolved_template_placeholders($image_prompt) : '',
+            'content_image_prompts' => $content_image_prompts,
+            'ai_variables'          => $ai_variable_values,
+        );
+    }
+
+    /**
+     * Build a post-generation pipeline bound to this generator instance.
+     *
+     * @return AIPS_Generation_Pipeline
+     */
+    private function create_post_pipeline(): AIPS_Generation_Pipeline {
+        $registry = new AIPS_Generation_Component_Registry();
+        $registry->register_default_post_components($this, $this->image_service, $this->post_manager);
+
+        $strategy = new AIPS_Post_Generation_Strategy(
+            $registry,
+            $this,
+            $this->post_manager,
+            $this->history_service,
+            $this->logger
+        );
+
+        return new AIPS_Generation_Pipeline($strategy, $registry);
+    }
+
+    /**
+     * Open a conversational session for the active run when enabled.
+     *
+     * @return void
+     */
+    public function open_conversation_session(): void {
+        $this->start_conversation();
+    }
+
+    /**
+     * Close and clear the active conversational session.
+     *
+     * @return void
+     */
+    public function close_conversation_session(): void {
+        $this->end_conversation();
+    }
+
+    /**
+     * Return the active conversation transcript, or null when inactive.
+     *
+     * @return AIPS_AI_Conversation|null
+     */
+    public function get_active_conversation(): ?AIPS_AI_Conversation {
+        return $this->conversation;
+    }
+
+    /**
+     * Whether combined metadata turn mode is active for this run.
+     *
+     * @return bool
+     */
+    public function is_metadata_turn_active(): bool {
+        return $this->use_metadata_turn();
+    }
+
+    /**
+     * Return source snapshots recorded during the current content prompt build.
+     *
+     * @return array
+     */
+    public function get_current_source_snapshots(): array {
+        return is_array($this->current_source_snapshots) ? $this->current_source_snapshots : array();
+    }
+
+    /**
+     * Execute the content generation, normalization, and leading-title strip stage.
+     *
+     * @param AIPS_Generation_Context $context            Generation context.
+     * @param array                   $component_statuses Initial component statuses.
+     * @param float                   $generation_start   Run start timestamp.
+     * @return string|WP_Error
+     */
+    public function run_content_stage(AIPS_Generation_Context $context, array $component_statuses, float $generation_start) {
+        $content = $this->generate_and_normalize_content($context, $component_statuses, $generation_start);
+        if (is_wp_error($content)) {
+            return $content;
+        }
+
+        return $this->strip_leading_title_block_from_content($content);
+    }
+
+    /**
+     * Execute the metadata resolution stage (combined turn + excerpt fallback + gated content image deficit recovery + slug telemetry).
+     *
+     * @param AIPS_Generation_Context $context Generation context.
+     * @param string                  $content Generated post content.
+     * @return array
+     */
+    public function run_metadata_stage(AIPS_Generation_Context $context, string $content): array {
+        return $this->generate_and_resolve_metadata($context, $content);
+    }
+
+    /**
+     * Execute the preview content generation stage without persisting history failures.
+     *
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return string|WP_Error
+     */
+    public function run_preview_content_stage(AIPS_Generation_Context $context) {
+        $this->current_source_snapshots = array();
+
+        $content_prompt                  = $this->post_content_prompt_builder->build($context);
+        $this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
+
         $content_context = $this->prompt_builder->build_content_context($context);
         $content_options = array();
 
@@ -597,53 +1137,119 @@ class AIPS_Generator {
             $content_options['context'] = $content_context;
         }
 
-        // Ask AI to generate the article body
         $content = $this->generate_content($content_prompt, $content_options, 'content_preview');
-
         if (is_wp_error($content)) {
             return $content;
         }
 
         $content = $this->normalize_generated_content_for_wordpress($content);
+        return $this->strip_leading_title_block_from_content($content);
+    }
 
-        // Resolve AI variables
+    /**
+     * Execute standalone (non-metadata-turn) preview metadata generation.
+     *
+     * @param AIPS_Generation_Context $context Generation context.
+     * @param string                  $content Generated preview content.
+     * @return array{title:string,excerpt:string,slug:string}
+     */
+    public function run_preview_standalone_metadata(AIPS_Generation_Context $context, string $content): array {
         $ai_variables = $this->resolve_ai_variables_from_context($context, $content);
 
-        // Generate the title
         $title = $this->generate_title_from_context($context, $content, $ai_variables);
-
         if (is_wp_error($title)) {
-            // Fallback title on error
             $title = __('Error generating title', 'ai-post-scheduler');
         }
 
-        $content = $this->strip_leading_title_block_from_content($content);
+        $excerpt = $this->generate_excerpt_from_context($title, $content, $context);
+        $slug    = '';
 
-        // Generate excerpt
-        $excerpt_content = mb_substr($content, 0, 6000);
-        $excerpt = $this->generate_excerpt_from_context($title, $excerpt_content, $context);
-
-        $result = array(
-            'title' => $title,
-            'content' => $content,
-            'excerpt' => $excerpt,
-            'image_prompt' => '',
-            'image_source' => $context->get_featured_image_source(),
-        );
-
-        // Handle image preview data (not generation)
-        if ($context->should_generate_featured_image()) {
-            if ($context->get_featured_image_source() === 'ai_prompt') {
-                $result['image_prompt'] = $this->process_featured_image_prompt($context, $content, $title);
-            } elseif ($context->get_featured_image_source() === 'unsplash') {
-                $keywords = $context->get_unsplash_keywords();
-                $topic_str = $context->get_topic();
-                $processed_keywords = $this->template_processor->process($keywords, $topic_str);
-                $result['image_prompt'] = $processed_keywords;
+        if ($context->should_generate_slug()) {
+            $slug_success   = false;
+            $generated_slug = $this->generate_slug_from_context($context, $content, $title, array(), $slug_success);
+            if (!is_wp_error($generated_slug) && $slug_success && '' !== trim((string) $generated_slug)) {
+                $slug = trim((string) $generated_slug);
+            } else {
+                $slug = sanitize_title($title);
             }
         }
 
-        return $result;
+        return array(
+            'title'   => (string) $title,
+            'excerpt' => (string) $excerpt,
+            'slug'    => (string) $slug,
+        );
+    }
+
+    /**
+     * Public bridge for featured image component resolution and attachment.
+     *
+     * @param AIPS_Generation_Context $context                  Generation context.
+     * @param int                     $post_id                  WordPress post ID.
+     * @param string                  $title                    Post title.
+     * @param bool|null               $component_success        Output flag.
+     * @param string                  $content                  Post content.
+     * @param string|null             $precomputed_image_prompt Optional precomputed prompt.
+     * @return int|false
+     */
+    public function resolve_and_attach_featured_image(
+        AIPS_Generation_Context $context,
+        int $post_id,
+        string $title,
+        &$component_success = null,
+        string $content = '',
+        ?string $precomputed_image_prompt = null
+    ) {
+        return $this->set_featured_image_from_context(
+            $context,
+            $post_id,
+            $title,
+            $component_success,
+            $content,
+            $precomputed_image_prompt
+        );
+    }
+
+    /**
+     * Public bridge for content images component generation and injection.
+     *
+     * @param AIPS_Generation_Context $context             Generation context.
+     * @param int                     $post_id             WordPress post ID.
+     * @param string                  $title               Post title.
+     * @param string                  $content             Post content.
+     * @param array                   $precomputed_prompts Optional precomputed prompts.
+     * @return array{content:string,success:bool}
+     */
+    public function generate_and_inject_content_images(
+        AIPS_Generation_Context $context,
+        int $post_id,
+        string $title,
+        string $content,
+        array $precomputed_prompts = array()
+    ): array {
+        return $this->generate_and_inject_post_images($context, $post_id, $title, $content, $precomputed_prompts);
+    }
+
+    /**
+     * Generate a preview of a post from a context without creating it in WordPress.
+     *
+     * Delegates through AIPS_Generation_Pipeline and AIPS_Post_Generation_Strategy.
+     *
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return array|WP_Error Array with title, slug, content, excerpt, image prompt, and post_images, or WP_Error.
+     */
+    public function generate_preview($context) {
+        return $this->create_post_pipeline()->execute_preview($context);
+    }
+
+    /**
+     * Execute full post generation and return the typed AIPS_Generation_Result DTO.
+     *
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return AIPS_Generation_Result
+     */
+    public function generate_post_result(AIPS_Generation_Context $context): AIPS_Generation_Result {
+        return $this->create_post_pipeline()->execute($context);
     }
 
     /**
@@ -658,17 +1264,22 @@ class AIPS_Generator {
      * 4. Create the WordPress post and optionally the featured image
      * 5. Complete session, update history, and dispatch hooks
      *
+     * @deprecated 3.7.25 Passing a raw template object is deprecated; prefer AIPS_Generation_Pipeline::execute() or generate_post_result() with an AIPS_Generation_Context.
+     *
      * @param object|AIPS_Generation_Context $template_or_context Template object (legacy) or Generation Context.
      * @param object|null $voice Optional voice object with overrides (legacy).
      * @param string|null $topic Optional topic to be injected into prompts (legacy).
+     * @param array|null $trigger Optional trigger info for legacy template calls:
+     *                            'creation_method' (e.g. 'bulk_generate', 'retry') and
+     *                            'trigger_context' (e.g. array('detail' => 'Planner bulk job')).
      * @return int|WP_Error ID of created post or WP_Error on failure.
      */
-    public function generate_post($template_or_context, $voice = null, $topic = null) {
+    public function generate_post($template_or_context, $voice = null, $topic = null, $trigger = null) {
         // Check if we're using the new context-based approach
         if ($template_or_context instanceof AIPS_Generation_Context) {
             $result = $this->generate_post_from_context($template_or_context);
 
-            if (is_wp_error($result) && $template_or_context->get_creation_method() !== 'scheduled') {
+            if (is_wp_error($result) && !in_array($template_or_context->get_creation_method(), array('scheduled', 'catchup'), true)) {
                 $this->emit_generation_failure_notification($template_or_context, $result);
             }
 
@@ -677,7 +1288,16 @@ class AIPS_Generator {
 
         // Legacy template-based approach - convert to context and delegate
         $template = $template_or_context;
-        $context = new AIPS_Template_Context($template, $voice, $topic);
+        $trigger = is_array($trigger) ? $trigger : array();
+        $context = new AIPS_Template_Context(
+            $template,
+            $voice,
+            $topic,
+            !empty($trigger['creation_method']) ? (string) $trigger['creation_method'] : null
+        );
+        if (!empty($trigger['trigger_context']) && is_array($trigger['trigger_context'])) {
+            $context->set_trigger_context($trigger['trigger_context']);
+        }
         $result = $this->generate_post_from_context($context);
 
         if (is_wp_error($result)) {
@@ -690,298 +1310,32 @@ class AIPS_Generator {
     /**
      * Generate a post from a Generation Context.
      *
-     * This is the core implementation that works with any context type.
+     * Delegates to AIPS_Generation_Pipeline + AIPS_Post_Generation_Strategy and
+     * returns the legacy int|WP_Error shape for backward compatibility.
      *
      * @param AIPS_Generation_Context $context Generation context.
      * @return int|WP_Error ID of created post or WP_Error on failure.
      */
     private function generate_post_from_context($context) {
-        $generation_start = microtime(true);
-        $component_statuses = array(
-            'post_title'     => false,
-            'post_excerpt'   => false,
-            'featured_image' => !$context->should_generate_featured_image(),
-            'post_content'   => false,
-        );
+        $pipeline = $this->create_post_pipeline();
+        $result   = $pipeline->execute($context);
 
-        // Dispatch post generation started event
-        do_action('aips_post_generation_started', $context->get_id(), $context->get_topic() ? $context->get_topic() : '');
+        if ($result->has_post()) {
+            return (int) $result->post_id;
+        }
 
-        // Create new history container using new API
-        // Extract source information from context
-        $history_metadata = array();
-
-        if ($context instanceof AIPS_Template_Context) {
-            $history_metadata['template_id'] = $context->get_id();
-            $template = $context->get_template();
-            if ($template && !empty($template->campaign_id)) {
-                $history_metadata['campaign_id'] = absint($template->campaign_id);
-            }
-        } elseif ($context instanceof AIPS_Topic_Context) {
-            // For topic context, store author_id and topic_id
-            $history_metadata['topic_id'] = $context->get_id();
-            $author = $context->get_author();
-            if ($author && isset($author->id)) {
-                $history_metadata['author_id'] = $author->id;
+        $strategy = $pipeline->get_strategy();
+        if ($strategy instanceof AIPS_Post_Generation_Strategy) {
+            $last_error = $strategy->get_last_error();
+            if ($last_error instanceof WP_Error) {
+                return $last_error;
             }
         }
 
-        // Get creation_method from context, default to 'manual' if not specified
-        $creation_method = $context->get_creation_method() ?: 'manual';
-        $history_metadata['creation_method'] = $creation_method;
+        $errors = $result->get_errors();
+        $message = !empty($errors) ? $errors[0] : __('Post generation failed.', 'ai-post-scheduler');
 
-        $this->current_history = $this->history_service->create('post_generation', $history_metadata)->with_session($context);
-
-        if (!$this->current_history->get_id()) {
-            // Fallback if history creation fails (though unlikely)
-            $this->logger->log('Failed to create history record', 'error');
-        }
-
-        // Build the full content prompt from context and capture source snapshot usage.
-        $this->current_source_snapshots = array();
-        add_action('aips_source_snapshots_injected', array($this, 'record_source_snapshots_injected'), 10, 3);
-        $content_prompt = $this->post_content_prompt_builder->build($context);
-        remove_action('aips_source_snapshots_injected', array($this, 'record_source_snapshots_injected'), 10);
-
-        if ($this->current_history) {
-            $this->current_history->record(
-                'log',
-                "Built content prompt",
-                array('prompt' => isset($content_prompt) ? $content_prompt : ''),
-                null,
-                array('component' => 'content')
-            );
-        }
-
-        // Build contextual instructions to pass through AI Engine context channel.
-        $content_context = $this->prompt_builder->build_content_context($context);
-        $content_options = array();
-
-        if (!empty($content_context)) {
-            $content_options['context'] = $content_context;
-        }
-
-        // Ask AI to generate the article body
-        $content = $this->generate_content($content_prompt, $content_options, 'content');
-
-        if (is_wp_error($content)) {
-            $this->current_history->record_error($content->get_error_message(), array(
-                'component' => 'content',
-                'prompt' => $content_prompt,
-            ));
-            $content = '';
-        }
-
-        $content = $this->normalize_generated_content_for_wordpress($content);
-        $component_statuses['post_content'] = ($content !== '');
-
-        // Resolve AI variables from the title prompt using the generated content
-        $ai_variables = $this->resolve_ai_variables_from_context($context, $content);
-
-        // Generate the title using the context and content.
-        $title = $this->generate_title_from_context($context, $content, $ai_variables);
-
-        // Log post title
-        if ($this->current_history) {
-            $this->current_history->record(
-                'info',
-                "Post title generated",
-                array(),
-                null,
-                array('component' => 'title')
-            );
-        }
-
-        // Detect unresolved template placeholders in the generated title.
-        $has_unresolved_placeholders = false;
-
-        if (!is_wp_error($title) && is_string($title)) {
-            if (strpos($title, '{{') !== false && strpos($title, '}}') !== false) {
-                $has_unresolved_placeholders = true;
-
-                // Log a warning for observability when AI variables were not resolved correctly.
-                $this->generation_logger->warning(
-                    'Generated title contains unresolved AI variables; falling back to safe default title.',
-                    array(
-                        'context_type' => $context->get_type(),
-                        'context_id' => $context->get_id(),
-                        'topic'       => $context->get_topic(),
-                    )
-                );
-            }
-        }
-
-        if (is_wp_error($title) || $has_unresolved_placeholders) {
-            // Fall back to a safe default title when AI fails or leaves unresolved variables.
-            $base_title = __('AI Generated Post', 'ai-post-scheduler');
-            $topic_str = $context->get_topic();
-
-            if (!empty($topic_str)) {
-                // Include topic in fallback title for context, truncated for safety
-                $base_title .= ': ' . mb_substr($topic_str, 0, 50) . (mb_strlen($topic_str) > 50 ? '...' : '');
-            }
-
-            $title = $base_title . ' - ' . AIPS_DateTime::now()->toDisplay();
-            $component_statuses['post_title'] = false;
-        } else {
-            $component_statuses['post_title'] = true;
-        }
-
-        $content = $this->strip_leading_title_block_from_content($content);
-
-        // Use actual generated content for excerpt, truncated to prevent token limits
-        $excerpt_content = mb_substr($content, 0, 6000);
-        $excerpt_success = false;
-        $excerpt = $this->generate_excerpt_from_context($title, $excerpt_content, $context, array(), $excerpt_success);
-        $component_statuses['post_excerpt'] = (bool) $excerpt_success;
-
-        $generation_incomplete = in_array(false, $component_statuses, true);
-
-        // Use Post Manager Service to save the generated post in WP
-        $post_creation_data = array(
-            'title' => $title,
-            'content' => $content,
-            'excerpt' => $excerpt,
-            'context' => $context,
-            // Provide SEO context for downstream plugins.
-            'focus_keyword' => $context->get_topic() ? $context->get_topic() : $title,
-            'meta_description' => $excerpt,
-            'seo_title' => $title,
-            'generation_incomplete' => $generation_incomplete,
-            'component_statuses' => $component_statuses,
-        );
-
-        // Allow integrations to hook before the post is created.
-        do_action('aips_post_generation_before_post_create', $post_creation_data);
-
-        $post_id = $this->post_manager->create_post($post_creation_data);
-
-        if (is_wp_error($post_id)) {
-            // Use new history API to complete with failure
-            $this->current_history->complete_failure($post_id->get_error_message(), array(
-                'component' => 'post_creation',
-                'title' => $title,
-                'content_length' => strlen($content),
-            ));
-
-            // Write a metric snapshot so the metrics repository can count this failure
-            // without querying scattered tables.
-            $this->current_history->record(
-                'metric_generation_result',
-                'Generation failed — post could not be created',
-                array(
-                    'outcome'          => 'failed',
-                    'duration_seconds' => (int) round( microtime(true) - $generation_start ),
-                    'image_attempted'  => false,
-                    'image_success'    => null,
-                )
-            );
-
-            return $post_id;
-        }
-
-        if (!empty($this->current_source_snapshots)) {
-            update_post_meta($post_id, 'aips_source_snapshots_used', $this->current_source_snapshots);
-        }
-
-        // Handle featured image generation/selection.
-        $featured_image_success = !$context->should_generate_featured_image();
-        $featured_image_id = $this->set_featured_image_from_context($context, $post_id, $title, $featured_image_success, $content);
-        $component_statuses['featured_image'] = (bool) $featured_image_success;
-
-        $generation_incomplete = in_array(false, $component_statuses, true);
-        $this->post_manager->update_generation_status_meta($post_id, $component_statuses, $generation_incomplete);
-
-        if ($generation_incomplete) {
-            do_action('aips_post_generation_incomplete', $post_id, $component_statuses, $context, $this->current_history ? $this->current_history->get_id() : 0);
-        }
-
-        // Use new history API to complete with success
-        $this->current_history->complete_success(array(
-            'post_id' => $post_id,
-            'generated_title' => $title,
-            'generated_content' => $content,
-            'generation_incomplete' => $generation_incomplete,
-            'component_statuses' => $component_statuses,
-        ));
-
-        if ($context instanceof AIPS_Template_Context) {
-            $template = $context->get_template();
-            if ($template && !empty($template->campaign_id)) {
-                AIPS_Campaigns_Repository::instance()->flush_campaign_cache((int) $template->campaign_id);
-            }
-        }
-
-        // Write a structured metric snapshot to history_log.  The metrics
-        // repository reads these entries to compute image failure rates and
-        // other per-generation signals without touching post_meta.
-        $image_was_attempted = $context->should_generate_featured_image();
-        $this->current_history->record(
-            'metric_generation_result',
-            'Generation metric snapshot',
-            array(
-                'outcome'          => $generation_incomplete ? 'partial' : 'completed',
-                'duration_seconds' => (int) round( microtime(true) - $generation_start ),
-                'image_attempted'  => $image_was_attempted,
-                'image_success'    => $image_was_attempted ? (bool) $featured_image_success : null,
-            )
-        );
-
-        // Log activity
-        if ($generation_incomplete) {
-            $this->current_history->record(
-                'warning',
-                sprintf('Post "%s" generated with missing components', $title),
-                null,
-                null,
-                array(
-                    'post_id' => $post_id,
-                    'context_type' => $context->get_type(),
-                    'context_id' => $context->get_id(),
-                    'component_statuses' => $component_statuses,
-                )
-            );
-
-            $this->generation_logger->log('Post generated with missing components', 'warning', array(
-                'post_id' => $post_id,
-                'context_type' => $context->get_type(),
-                'context_id' => $context->get_id(),
-                'title' => $title,
-                'component_statuses' => $component_statuses,
-            ));
-        } else {
-            $this->current_history->record(
-                'activity',
-                sprintf('Post "%s" generated successfully', $title),
-                null,
-                null,
-                array(
-                    'post_id' => $post_id,
-                    'context_type' => $context->get_type(),
-                    'context_id' => $context->get_id(),
-                )
-            );
-
-            $this->generation_logger->log('Post generated successfully', 'info', array(
-                'post_id' => $post_id,
-                'context_type' => $context->get_type(),
-                'context_id' => $context->get_id(),
-                'title' => $title
-            ));
-        }
-
-        // Trigger hook for other systems to respond to the new post
-        // For backward compatibility, extract template if it's a template context
-        if ($context instanceof AIPS_Template_Context) {
-            $template_obj = $context->get_template();
-            do_action('aips_post_generated', $post_id, $template_obj, $this->current_history->get_id(), $context);
-        } else {
-            do_action('aips_post_generated', $post_id, $context, $this->current_history->get_id(), $context);
-        }
-
-        $this->generation_logger->set_history_id(null);
-
-        return $post_id;
+        return new WP_Error('generation_failed', $message);
     }
 
     /**
@@ -992,6 +1346,21 @@ class AIPS_Generator {
      * @param array $sources   Source rows.
      * @return void
      */
+    private function submit_sources_selection(array $selection) {
+        foreach ($selection['diagnostics'] ?? array() as $diagnostic) {
+            $this->logger->log('Source selection warning: ' . $diagnostic['reason'], 'warning', $diagnostic);
+            if ($this->current_history) {
+                $this->current_history->record('warning', __('Source selection needs attention.', 'ai-post-scheduler'), $diagnostic, null, array('component' => 'content', 'source_selection_diagnostic' => $diagnostic));
+            }
+        }
+        $snapshots = $selection['snapshots'] ?? array();
+        $this->prompt_builder->record_sources_usage($snapshots);
+        if ($snapshots) {
+            $this->record_source_snapshots_injected($snapshots, $selection['group_ids'] ?? array(), $selection['sources'] ?? array());
+            do_action('aips_source_snapshots_injected', $snapshots, $selection['group_ids'] ?? array(), $selection['sources'] ?? array());
+        }
+    }
+
     public function record_source_snapshots_injected($snapshots, $term_ids = array(), $sources = array()) {
         if (empty($snapshots) || !is_array($snapshots)) {
             return;
@@ -1090,7 +1459,7 @@ class AIPS_Generator {
      * @param string                  $title   Title of the generated post, used as image alt text/context.
      * @return int|null ID of the featured image attachment or null on failure/disabled.
      */
-    private function set_featured_image_from_context($context, $post_id, $title, &$component_success = null, $content = '') {
+    private function set_featured_image_from_context($context, $post_id, $title, &$component_success = null, $content = '', $precomputed_image_prompt = null) {
         $featured_image_id = null;
         $featured_image_source = '';
 
@@ -1110,6 +1479,48 @@ class AIPS_Generator {
         $featured_image_result = null;
 
         if ($featured_image_source === 'unsplash') {
+            if (!$this->image_service->has_unsplash_access_key()) {
+                $component_success = false;
+                $skip_message = __('Unsplash API key is missing, skipped featured image generation', 'ai-post-scheduler');
+                $this->logger->log($skip_message, 'warning');
+
+                if ($this->current_history) {
+                    $this->current_history->record(
+                        'warning',
+                        $skip_message,
+                        array('source' => 'unsplash'),
+                        null,
+                        array('component' => 'featured_image', 'reason' => 'unsplash_key_missing')
+                    );
+                    $this->current_history->record(
+                        'metric_generation_result',
+                        'Featured image generation metric snapshot',
+                        array(
+                            'outcome'          => 'failed',
+                            'duration_seconds' => 0,
+                            'image_attempted'  => true,
+                            'image_success'    => false,
+                            'image_source'     => 'unsplash',
+                        ),
+                        null,
+                        array('component' => 'featured_image')
+                    );
+                }
+
+                do_action('aips_integration_error', array(
+                    'title'          => __('Unsplash Integration Error', 'ai-post-scheduler'),
+                    'error_message'  => __('Featured image generation attempt requested with Unsplash, but there is no API key set.', 'ai-post-scheduler'),
+                    'message'        => __('Featured image generation attempt requested with Unsplash, but there is no API key set.', 'ai-post-scheduler'),
+                    'error_code'     => 'unsplash_key_missing',
+                    'request_type'   => 'featured_image_unsplash',
+                    'dedupe_key'     => 'integration_error_unsplash_key_missing',
+                    'dedupe_window'  => 1800,
+                    'url'            => admin_url('admin.php?page=aips-settings#aips_api_keys_section'),
+                ));
+
+                return null;
+            }
+
             $keywords = $context->get_unsplash_keywords();
             $topic_str = $context->get_topic();
 
@@ -1133,7 +1544,11 @@ class AIPS_Generator {
                 $component_success = true;
             }
         } elseif ($context->get_image_prompt()) {
-            $processed_image_prompt = $this->process_featured_image_prompt($context, $content, $title);
+            // The combined metadata turn already produced a fully resolved prompt;
+            // reuse it rather than spending another call to rebuild the same thing.
+            $processed_image_prompt = ($precomputed_image_prompt !== null && $precomputed_image_prompt !== '')
+                ? $precomputed_image_prompt
+                : $this->process_featured_image_prompt($context, $content, $title);
 
             // Log AI request for featured image
             if ($this->current_history) {
@@ -1174,7 +1589,7 @@ class AIPS_Generator {
 
         if (is_wp_error($featured_image_result)) {
             $component_success = false;
-            $this->generation_logger->log('Featured image handling failed: ' . $featured_image_result->get_error_message(), 'error');
+            $this->logger->log('Featured image handling failed: ' . $featured_image_result->get_error_message(), 'error');
 
             // Log featured image generation error
             if ($this->current_history) {
@@ -1208,12 +1623,221 @@ class AIPS_Generator {
     }
 
     /**
+     * Generate and inject post content images into post content.
+     *
+     * @param AIPS_Generation_Context $context Current generation context.
+     * @param int                     $post_id Post ID.
+     * @param string                  $title   Post title.
+     * @param string                  $content Current post content HTML.
+     * @return array Array with 'content' and 'success' (true when every image resolved) keys.
+     */
+    private function generate_and_inject_post_images($context, $post_id, $title, $content, $precomputed_prompts = array()) {
+        $images = AIPS_Post_Images_Service::with_placeholder_indexes($context->get_content_images());
+        if (empty($images)) {
+            return array('content' => $content, 'success' => true);
+        }
+
+        $generated_repo = new AIPS_Post_Images_Generated_Repository();
+        $history_id = $this->current_history ? $this->current_history->get_id() : 0;
+        $total_images = count($images);
+        $all_succeeded = true;
+
+        foreach ($images as $img) {
+            $order     = (int) $img->placeholder_index;
+            $source    = !empty($img->source) ? $img->source : 'ai_prompt';
+            $placement = !empty($img->placement) ? $img->placement : 'auto';
+            $caption   = !empty($img->caption) ? $img->caption : '';
+
+            $precomputed = isset($precomputed_prompts[$order])
+                ? $precomputed_prompts[$order]
+                : (isset($precomputed_prompts[(string) $order]) ? $precomputed_prompts[(string) $order] : null);
+
+            $resolved = $this->resolve_post_image($img, $title, $context->get_topic(), $precomputed);
+            $is_success = $resolved['attachment_id'] > 0;
+            $all_succeeded = $all_succeeded && $is_success;
+
+            $gen_id = (int) $generated_repo->create(array(
+                'post_id'         => $post_id,
+                'history_id'      => $history_id,
+                'config_image_id' => !empty($img->id) ? (int) $img->id : 0,
+                'image_index'     => $order,
+                'attachment_id'   => $resolved['attachment_id'],
+                'image_source'    => $source,
+                'image_prompt'    => $resolved['prompt'],
+                'image_url'       => $resolved['image_url'],
+                'placement'       => $placement,
+                'status'          => $is_success ? 'completed' : 'failed',
+                'error_message'   => $resolved['error'],
+            ));
+
+            $markup = $is_success
+                ? $this->build_post_image_markup($gen_id, $resolved['attachment_id'], $resolved['image_url'], $title, $caption)
+                : sprintf('<!-- aips-image-placeholder id="%d" -->', $gen_id);
+
+            $content = $this->inject_single_post_image($content, $order, $placement, $markup, $total_images);
+        }
+
+        $content = AIPS_Post_Images_Service::strip_unresolved_placeholders($content);
+
+        return array('content' => $content, 'success' => $all_succeeded);
+    }
+
+    /**
+     * Produce the attachment for one post image configuration.
+     *
+     * Shared by first-time generation and AI Edit regeneration so both honour
+     * the same sources, keywords and prompt processing.
+     *
+     * @param object      $image Image configuration (source, image_prompt, unsplash_keywords, media_ids).
+     * @param string      $title Post title.
+     * @param string|null $topic Generation topic.
+     * @return array Array with 'attachment_id', 'image_url', 'prompt' and 'error' keys.
+     */
+    public function resolve_post_image($image, $title, $topic, $precomputed_prompt = null) {
+        $source = !empty($image->source) ? $image->source : 'ai_prompt';
+        $resolved = array(
+            'attachment_id' => 0,
+            'image_url'     => '',
+            'prompt'        => '',
+            'error'         => '',
+        );
+
+        if (!in_array($source, AIPS_Config::get_instance()->get_allowed_image_sources(), true)) {
+            $resolved['error'] = __('This image source is disabled in Settings.', 'ai-post-scheduler');
+            return $resolved;
+        }
+
+        if ($source === 'unsplash') {
+            if (!$this->image_service->has_unsplash_access_key()) {
+                $resolved['error'] = __('Unsplash API key is missing.', 'ai-post-scheduler');
+                return $resolved;
+            }
+
+            $keywords = !empty($image->unsplash_keywords) ? $image->unsplash_keywords : '';
+            $resolved['prompt'] = $this->template_processor->process($keywords, $topic);
+            $result = $this->image_service->fetch_and_upload_unsplash_image($resolved['prompt'], $title);
+        } elseif ($source === 'media_library') {
+            $result = $this->image_service->select_media_library_image(!empty($image->media_ids) ? $image->media_ids : '');
+        } else {
+            if (!empty($precomputed_prompt)) {
+                $resolved['prompt'] = (string) $precomputed_prompt;
+            } elseif (!empty($image->image_prompt)) {
+                $raw_prompt = $image->image_prompt;
+                if ($this->template_processor->has_ai_variables($raw_prompt)) {
+                    $ai_vars = $this->resolve_ai_variables_for_template_string($raw_prompt, $topic, 'ai_variables_content_image');
+                    $resolved['prompt'] = $this->template_processor->process_with_ai_variables($raw_prompt, $topic, $ai_vars);
+                } else {
+                    $resolved['prompt'] = $this->template_processor->process($raw_prompt, $topic);
+                }
+            } else {
+                $resolved['prompt'] = sprintf('An illustrative editorial photograph for the article section titled "%s", on the topic "%s"', $title, $topic);
+            }
+            $resolved['prompt'] = $this->remove_unresolved_template_placeholders($resolved['prompt']);
+            $result = $this->image_service->generate_and_upload_featured_image($resolved['prompt'], $title);
+        }
+
+        if (is_wp_error($result)) {
+            $resolved['error'] = $result->get_error_message();
+            return $resolved;
+        }
+
+        $resolved['attachment_id'] = (int) $result;
+        $resolved['image_url'] = (string) wp_get_attachment_url($resolved['attachment_id']);
+
+        return $resolved;
+    }
+
+    /**
+     * Build the figure markup for a generated post image.
+     *
+     * @param int    $generated_id  Generated image row ID.
+     * @param int    $attachment_id Attachment ID.
+     * @param string $image_url     Attachment URL.
+     * @param string $title         Post title, used when the attachment has no alt text.
+     * @param string $caption       Optional caption.
+     * @return string Figure HTML.
+     */
+    public function build_post_image_markup($generated_id, $attachment_id, $image_url, $title, $caption = '') {
+        $alt = get_post_meta($attachment_id, '_wp_attachment_image_alt', true);
+        if (empty($alt)) {
+            $alt = $title;
+        }
+
+        return sprintf(
+            '<figure class="wp-block-image size-large" data-aips-image-id="%d"><img src="%s" alt="%s" class="wp-image-%d"/>%s</figure>',
+            $generated_id,
+            esc_url($image_url),
+            esc_attr($alt),
+            $attachment_id,
+            !empty($caption) ? sprintf('<figcaption class="wp-element-caption">%s</figcaption>', esc_html($caption)) : ''
+        );
+    }
+
+    /**
+     * Inject a single post image markup into content by replacing placeholder or fallback DOM injection.
+     *
+     * @param string $content      Post content HTML.
+     * @param int    $order        Image index / order number.
+     * @param string $placement    Placement rule ('auto', 'after_section_1', etc.).
+     * @param string $markup       HTML markup to inject.
+     * @param int    $total_images Number of images being distributed through the post.
+     * @return string Updated post content.
+     */
+    public function inject_single_post_image($content, $order, $placement, $markup, $total_images = 1) {
+        // Pattern for placeholder: [post_image index="N"] or [post_image index=N] or [post_image index='N']
+        $pattern = '/<p>\s*\[post_image\s+index=["\']?' . preg_quote((string) $order, '/') . '["\']?\s*\]\s*<\/p>|\[post_image\s+index=["\']?' . preg_quote((string) $order, '/') . '["\']?\s*\]/i';
+
+        if (preg_match($pattern, $content)) {
+            // A callback keeps "$" and "\" in the markup (e.g. a title used as alt text) literal.
+            return preg_replace_callback($pattern, static function () use ($markup) {
+                return "\n" . $markup . "\n";
+            }, $content, 1);
+        }
+
+        // Fallback: If placeholder was omitted by LLM, inject based on placement rule
+        if ($placement !== 'auto' && preg_match('/^after_section_(\d+)$/', $placement, $matches)) {
+            $section_num = (int) $matches[1];
+            if (preg_match_all('/<h[2-4][^>]*>.*?<\/h[2-4]>/is', $content, $headings, PREG_OFFSET_CAPTURE)) {
+                if (isset($headings[0][$section_num - 1])) {
+                    $heading_match = $headings[0][$section_num - 1];
+                    $heading_end = $heading_match[1] + strlen($heading_match[0]);
+                    $after_heading = substr($content, $heading_end);
+                    if (preg_match('/<\/p>/i', $after_heading, $p_match, PREG_OFFSET_CAPTURE)) {
+                        $insert_pos = $heading_end + $p_match[0][1] + strlen($p_match[0][0]);
+                        return substr($content, 0, $insert_pos) . "\n" . $markup . "\n" . substr($content, $insert_pos);
+                    }
+                    return substr($content, 0, $heading_end) . "\n" . $markup . "\n" . substr($content, $heading_end);
+                }
+            }
+        }
+
+        // Fallback for 'auto' or when targeted section is not found: spread the
+        // images evenly across the post's paragraphs.
+        if (preg_match_all('/<\/p>/i', $content, $paragraphs, PREG_OFFSET_CAPTURE)) {
+            $total_p = count($paragraphs[0]);
+            $count = max(1, (int) $total_images);
+            $position = max(1, min($count, (int) $order));
+            // 1-based position: image 2 of 3 lands between image 1 and image 3.
+            $target_p_index = (int) floor((($position - 0.5) / $count) * $total_p);
+            $target_p_index = min($total_p - 1, max(0, $target_p_index));
+            $p_match = $paragraphs[0][$target_p_index];
+            $insert_pos = $p_match[1] + strlen($p_match[0]);
+            return substr($content, 0, $insert_pos) . "\n" . $markup . "\n" . substr($content, $insert_pos);
+        }
+
+        return $content . "\n" . $markup;
+    }
+
+    /**
      * Normalize generated content so post bodies are consistently stored as HTML.
+     *
+     * Public so diagnostic surfaces can show the exact before/after of this step
+     * without re-implementing it; it is a pure transform with no side effects.
      *
      * @param string $content Raw generated content.
      * @return string Sanitized HTML content.
      */
-    private function normalize_generated_content_for_wordpress($content) {
+    public function normalize_generated_content_for_wordpress($content) {
         if (!is_string($content)) {
             return '';
         }
@@ -1242,7 +1866,7 @@ class AIPS_Generator {
      * @param string $content Generated content.
      * @return string Content without a leading title block.
      */
-    private function strip_leading_title_block_from_content($content) {
+    public function strip_leading_title_block_from_content($content) {
         if (!is_string($content)) {
             return '';
         }
@@ -1254,7 +1878,7 @@ class AIPS_Generator {
 
         // Remove a leading Markdown "# Title" block when Markdown slipped through.
         $cleaned = preg_replace('/^#\\s+[^\\n]+\\s*/u', '', $cleaned, 1);
-        
+
 
         return ltrim((string) $cleaned);
     }
@@ -1270,4 +1894,578 @@ class AIPS_Generator {
     public function set_history_container($history_container) {
         $this->current_history = $history_container;
     }
+
+	/**
+	 * Generates and normalizes the post content.
+	 *
+	 * @param AIPS_Generation_Context $context            Generation context.
+	 * @param array                   $component_statuses Current component statuses for failure diagnostics.
+	 * @param float                   $generation_start   Generation start timestamp.
+	 * @return string|WP_Error
+	 */
+	private function generate_and_normalize_content($context, $component_statuses, $generation_start) {
+		// Build the full content prompt from context and capture source snapshot usage.
+		$this->current_source_snapshots = array();
+		$content_prompt = $this->post_content_prompt_builder->build($context);
+		$this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
+
+		if ($this->current_history) {
+			$this->current_history->record(
+				'log',
+				'Built content prompt',
+				array('prompt' => isset($content_prompt) ? $content_prompt : ''),
+				null,
+				array('component' => 'content')
+			);
+		}
+
+		// Build contextual instructions to pass through AI Engine context channel.
+		$content_context = $this->prompt_builder->build_content_context($context);
+		$content_options = array();
+
+		if (!empty($content_context)) {
+			$content_options['context'] = $content_context;
+		}
+
+		$content = $this->generate_content($content_prompt, $content_options, 'content');
+		$content_error = null;
+
+		if (is_wp_error($content)) {
+			$content_error = $content;
+			$this->current_history->record_error($content->get_error_message(), array(
+				'component' => 'content',
+				'prompt'    => $content_prompt,
+			));
+			$content = '';
+		}
+
+		$content = $this->normalize_generated_content_for_wordpress($content);
+		$content = $this->strip_leading_title_block_from_content($content);
+
+		if ($content !== '' && null === $content_error) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$content_validation = $validator->validate_content($content, array(
+				'min_words'     => (int) apply_filters('aips_generator_content_min_words', 1),
+				'require_block' => (bool) apply_filters('aips_generator_content_require_block', false),
+			));
+			if (!$content_validation['valid']) {
+				$content_error = new WP_Error(
+					'invalid_content',
+					sprintf(
+						/* translators: %s: validation failure reason */
+						__('Generated post content failed quality validation (%s).', 'ai-post-scheduler'),
+						$content_validation['reason']
+					)
+				);
+				if ($this->current_history) {
+					$this->current_history->record_error($content_error->get_error_message(), array(
+						'component' => 'content',
+						'reason'    => $content_validation['reason'],
+					));
+				}
+				$content = '';
+			}
+		}
+
+		if ($content === '') {
+			// Keep the provider's reason (rate limit, timeout, quota...) on the run, so
+			// History and the returned error say why instead of only that it failed.
+			$cause_code    = $content_error ? (string) $content_error->get_error_code() : 'empty_content';
+			$cause_message = $content_error
+				? (string) $content_error->get_error_message()
+				: __('The AI returned no usable content.', 'ai-post-scheduler');
+
+			$error_message = sprintf(
+				/* translators: %s: underlying reason the content request failed */
+				__('Post generation failed before a usable Post Content could be created. Cause: %s', 'ai-post-scheduler'),
+				$cause_message
+			);
+
+			$error = new WP_Error(
+				'aips_generation_missing_required_content',
+				$error_message,
+				array(
+					'component_statuses' => $component_statuses,
+					'cause_code'         => $cause_code,
+					'cause_message'      => $cause_message,
+				)
+			);
+
+			$this->current_history->complete_failure($error_message, array(
+				'component'          => 'post_content',
+				'component_statuses' => $component_statuses,
+				'content_length'     => mb_strlen($content),
+				'cause_code'         => $cause_code,
+				'cause_message'      => $cause_message,
+			));
+
+			$this->current_history->record(
+				'metric_generation_result',
+				'Generation failed - required Post Content was not generated',
+				array(
+					'outcome'          => 'failed',
+					'duration_seconds' => (int) round(microtime(true) - $generation_start),
+					'image_attempted'  => false,
+					'image_success'    => null,
+				)
+			);
+
+			$this->logger->log('Post generation failed before post creation', 'error', array(
+				'context_type'       => $context->get_type(),
+				'context_id'         => $context->get_id(),
+				'component_statuses' => $component_statuses,
+			));
+
+			$this->end_conversation();
+
+			return $error;
+		}
+
+		return $content;
+	}
+
+	/**
+	 * Generates and resolves metadata components.
+	 *
+	 * @param AIPS_Generation_Context $context Generation context.
+	 * @param string                  $content Generated post content.
+	 * @return array
+	 */
+	private function generate_and_resolve_metadata($context, $content) {
+		// A failed combined turn falls back to the established per-component requests.
+		$metadata = $this->use_metadata_turn() ? $this->generate_metadata_turn($context) : null;
+
+		$title_result   = $this->resolve_generated_title($context, $content, $metadata);
+		$excerpt_result = $this->resolve_generated_excerpt($title_result['title'], $content, $context, $metadata);
+		$slug_result    = $this->resolve_generated_slug($title_result['title'], $content, $context, $metadata);
+
+		$resolved_image_prompt          = $metadata !== null ? $metadata['image_prompt'] : null;
+		$resolved_content_image_prompts = ($metadata !== null && !empty($metadata['content_image_prompts'])) ? (array) $metadata['content_image_prompts'] : array();
+
+		// Check for content image prompts deficit when context has content images configured
+		// and a metadata turn was executed (non-null $metadata). When no metadata turn ran (e.g. non-conversational),
+		// individual images resolve their prompts directly in resolve_post_image() without triggering deficit recovery.
+		if ($context->has_content_images() && $metadata !== null) {
+			$configured_images    = AIPS_Post_Images_Service::limited_content_images($context->get_content_images());
+			$missing_indexes      = array();
+			$configured_templates = array();
+
+			foreach ($configured_images as $img) {
+				$src = !empty($img->source) ? $img->source : 'ai_prompt';
+				if ($src === 'ai_prompt') {
+					$order = (int) $img->placeholder_index;
+					if (!empty($img->image_prompt)) {
+						$configured_templates[$order] = $img->image_prompt;
+					}
+					$existing_prompt = isset($resolved_content_image_prompts[$order])
+						? trim((string) $resolved_content_image_prompts[$order])
+						: (isset($resolved_content_image_prompts[(string) $order]) ? trim((string) $resolved_content_image_prompts[(string) $order]) : '');
+					if ($existing_prompt === '') {
+						$missing_indexes[] = $order;
+					}
+				}
+			}
+
+			if (!empty($missing_indexes)) {
+				$recovered = array();
+				$builder   = $this->get_post_metadata_prompt_builder();
+
+				// When conversational generation is active, request missing prompts via a follow-up mini-turn.
+				if ($this->conversation !== null) {
+					$conv_prompt = $builder->build_conversational_recovery_prompt($missing_indexes, $configured_templates);
+					$recovered   = $this->execute_content_image_recovery($context, $missing_indexes, $conv_prompt, $this->conversation, 'conversational');
+				}
+
+				// Check which indexes remain unresolved.
+				$still_missing = array();
+				foreach ($missing_indexes as $idx) {
+					if (!isset($recovered[$idx])) {
+						$still_missing[] = $idx;
+					}
+				}
+
+				// Fall back to standalone prompt generation for unresolved indexes.
+				if (!empty($still_missing)) {
+					$standalone_prompt    = $builder->build_standalone_recovery_prompt($still_missing, $content, $title_result['title'], $configured_templates);
+					$standalone_recovered = $this->execute_content_image_recovery($context, $still_missing, $standalone_prompt, null, 'standalone');
+					foreach ($standalone_recovered as $k => $v) {
+						$recovered[$k] = $v;
+					}
+				}
+
+				foreach ($recovered as $idx => $prompt_str) {
+					$resolved_content_image_prompts[$idx] = $prompt_str;
+				}
+			}
+		}
+
+		return array(
+			'title'                          => $title_result['title'],
+			'title_success'                  => $title_result['success'],
+			'slug'                           => $slug_result['slug'],
+			'slug_success'                   => $slug_result['success'],
+			'excerpt'                        => $excerpt_result['excerpt'],
+			'excerpt_success'                => $excerpt_result['success'],
+			'resolved_image_prompt'          => $resolved_image_prompt,
+			'resolved_content_image_prompts' => $resolved_content_image_prompts,
+		);
+	}
+
+	/**
+	 * Resolves the generated slug and its component status.
+	 *
+	 * @param string                  $title    Resolved post title.
+	 * @param string                  $content  Generated post content.
+	 * @param AIPS_Generation_Context $context  Generation context.
+	 * @param array|null              $metadata Combined metadata response, when available.
+	 * @return array
+	 */
+	private function resolve_generated_slug($title, $content, $context, $metadata) {
+		if (!$context->should_generate_slug()) {
+			return array(
+				'slug'    => '',
+				'success' => true,
+			);
+		}
+
+		$slug_success = false;
+		$slug         = '';
+
+		if ($metadata !== null) {
+			// The metadata turn already answered; do not spend another AI call if it left the slug blank.
+			$raw_slug     = isset($metadata['slug']) ? (string) $metadata['slug'] : '';
+			$validator    = new AIPS_Generation_Component_Validator();
+			$slug         = ($raw_slug !== '' && !$validator->has_unresolved_placeholders($raw_slug)) ? sanitize_title($raw_slug) : '';
+			$slug_success = ($slug !== '');
+		} else {
+			$slug = $this->generate_slug_from_context($context, $content, $title, array(), $slug_success);
+			if (is_wp_error($slug)) {
+				$slug         = '';
+				$slug_success = false;
+			} else {
+				$slug_success = $slug_success && ($slug !== '');
+			}
+		}
+
+		if ($slug === '') {
+			$slug = sanitize_title($title);
+			// Determine if the fallback impacts component success tracking:
+			// If no custom slug prompt was defined, deriving the slug from $title is a standard, acceptable default (success = true).
+			// If the user explicitly provided a custom slug prompt that the model failed to follow, record component failure (success = false)
+			// in component status history while gracefully utilizing the title-based permalink without forcing a draft downgrade.
+			$has_custom_prompt = '' !== trim((string) $context->get_slug_prompt());
+			$slug_success      = !$has_custom_prompt;
+
+			if ($slug_success) {
+				if ($this->current_history) {
+					$this->current_history->record(
+						'info',
+						'Post slug derived from title (no custom prompt)',
+						array('slug' => $slug, 'fallback' => true),
+						null,
+						array('component' => 'post_slug')
+					);
+				}
+			} else {
+				if ($this->current_history) {
+					$this->current_history->record(
+						'error',
+						'Post slug generation failed to satisfy custom prompt',
+						array('slug' => $slug, 'fallback' => true),
+						null,
+						array('component' => 'post_slug')
+					);
+				}
+			}
+		} else {
+			if ($this->current_history) {
+				$this->current_history->record(
+					'info',
+					'Post slug generated',
+					array('slug' => $slug),
+					null,
+					array('component' => 'post_slug')
+				);
+			}
+		}
+
+		return array(
+			'slug'    => $slug,
+			'success' => (bool) $slug_success,
+		);
+	}
+
+	/**
+	 * Execute a content image prompt recovery request against the AI service.
+	 *
+	 * @param AIPS_Generation_Context   $context         Generation context.
+	 * @param int[]                     $missing_indexes Missing placeholder indexes.
+	 * @param string                    $prompt          Recovery prompt.
+	 * @param AIPS_AI_Conversation|null $conversation    Optional active conversation for mini-turns.
+	 * @param string                    $stage           Recovery stage ('conversational' or 'standalone').
+	 * @return array<int,string> Recovered prompts indexed by integer placeholder index.
+	 */
+	private function execute_content_image_recovery($context, array $missing_indexes, string $prompt, ?AIPS_AI_Conversation $conversation = null, string $stage = 'conversational'): array {
+		if (empty($missing_indexes)) {
+			return array();
+		}
+
+		$builder = $this->get_post_metadata_prompt_builder();
+		$schema  = $builder->build_recovery_schema($missing_indexes);
+
+		if ($this->current_history) {
+			$this->current_history->record(
+				'ai_request',
+				sprintf('Requesting %s recovery for missing content image prompts', $stage),
+				array('missing_indexes' => $missing_indexes, 'prompt' => $prompt),
+				null,
+				array('component' => 'post_images')
+			);
+		}
+
+		$options = array(
+			'request_type' => 'post_image_prompt_recovery',
+			'json_schema'  => $schema,
+			'max_tokens'   => 400,
+		);
+		if ($conversation !== null) {
+			$options['conversation'] = $conversation;
+		}
+
+		$result = $this->ai_service->generate_json($prompt, $options);
+		if (is_wp_error($result) || !is_array($result)) {
+			$error_msg = is_wp_error($result) ? $result->get_error_message() : 'Response was not valid JSON.';
+			$this->logger->log(sprintf('Content image prompt recovery (%s) failed: %s', $stage, $error_msg), 'warning');
+
+			if ($this->current_history) {
+				$this->current_history->record(
+					'warning',
+					sprintf('Content image prompt recovery (%s) failed: %s', $stage, $error_msg),
+					null,
+					null,
+					array('component' => 'post_images')
+				);
+			}
+
+			return array();
+		}
+
+		if ($conversation !== null) {
+			$conversation->add_exchange($prompt, wp_json_encode($result));
+		}
+
+		if ($this->current_history) {
+			$this->current_history->record(
+				'ai_response',
+				sprintf('Content image prompt recovery (%s) successful', $stage),
+				null,
+				wp_json_encode($result),
+				array('component' => 'post_images')
+			);
+		}
+
+		$payload = (isset($result['content_image_prompts']) && is_array($result['content_image_prompts']))
+			? $result['content_image_prompts']
+			: $result;
+
+		$clean = array();
+		foreach ($payload as $k => $v) {
+			$k_int = (int) $k;
+			if (in_array($k_int, $missing_indexes, true) && is_scalar($v) && '' !== trim((string) $v)) {
+				$clean[$k_int] = trim((string) $v);
+			}
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Generate a post slug from a generation context.
+	 *
+	 * @param AIPS_Generation_Context $context            Generation context.
+	 * @param string                  $content            Generated article content.
+	 * @param string                  $title              Generated article title.
+	 * @param array                   $options            AI options.
+	 * @param bool|null               $generation_success Output parameter. Set to true on success, false on failure.
+	 * @return string|WP_Error Generated slug string or WP_Error on failure.
+	 */
+	public function generate_slug_from_context($context, $content = '', $title = '', $options = array(), &$generation_success = null) {
+		if ($this->conversation !== null) {
+			$slug_prompt = $this->post_slug_prompt_builder->build_followup($context, $title);
+		} else {
+			$slug_prompt = $this->post_slug_prompt_builder->build($context, null, null, $content, $title);
+		}
+
+		$slug_instructions = $this->post_slug_prompt_builder->resolve_slug_instructions($context, $context->get_topic(), $title);
+		$ai_variables      = $this->resolve_ai_variables_from_context($context, $content, $slug_instructions);
+		if (!empty($ai_variables)) {
+			$slug_prompt = $this->template_processor->process_with_ai_variables(
+				$slug_prompt,
+				$context->get_topic(),
+				$ai_variables
+			);
+		}
+
+		if (!empty($options['custom_directive'])) {
+			$slug_prompt .= "\n\n" . sprintf(__('Follow this directive for the slug: %s', 'ai-post-scheduler'), $options['custom_directive']);
+		}
+
+		$result = $this->generate_content($slug_prompt, $options, 'slug');
+
+		if (is_wp_error($result)) {
+			$generation_success = false;
+			return $result;
+		}
+
+		$generation_success = true;
+		$slug = trim($result);
+		if ((new AIPS_Generation_Component_Validator())->has_unresolved_placeholders($slug)) {
+			$generation_success = false;
+			return '';
+		}
+
+		$slug = preg_replace('/^["\']|["\']$/', '', $slug);
+
+		return sanitize_title($slug);
+	}
+
+	/**
+	 * Resolves the generated title and its component status.
+	 *
+	 * @param AIPS_Generation_Context $context  Generation context.
+	 * @param string                  $content  Generated post content.
+	 * @param array|null              $metadata Combined metadata response, when available.
+	 * @return array
+	 */
+	private function resolve_generated_title($context, $content, $metadata) {
+		if ($metadata !== null) {
+			$title = $metadata['title'];
+		} else {
+			$ai_variables = $this->resolve_ai_variables_from_context($context, $content);
+			$title        = $this->generate_title_from_context($context, $content, $ai_variables);
+		}
+
+		if ($this->current_history) {
+			$this->current_history->record(
+				'info',
+				'Post title generated',
+				array(),
+				null,
+				array('component' => 'title')
+			);
+		}
+
+		$validator        = new AIPS_Generation_Component_Validator();
+		$title_validation = is_wp_error($title)
+			? array('valid' => false, 'reason' => 'wp_error')
+			: $validator->validate_title((string) $title, array('min_length' => 1));
+
+		$has_unresolved_placeholders = !is_wp_error($title)
+			&& is_string($title)
+			&& $validator->has_unresolved_placeholders($title);
+
+		if ($has_unresolved_placeholders) {
+			$warning_context = array(
+				'context_type' => $context->get_type(),
+				'context_id'   => $context->get_id(),
+				'topic'        => $context->get_topic(),
+			);
+			$warning_message = 'Generated title contains unresolved AI variables; falling back to safe default title.';
+
+			$this->logger->log($warning_message, 'warning', $warning_context);
+			if ($this->current_history) {
+				$this->current_history->record('warning', $warning_message, null, null, $warning_context);
+			}
+		}
+
+		$title_success = $title_validation['valid'];
+
+		if (!$title_success) {
+			$base_title = __('AIPS Generated Post', 'ai-post-scheduler');
+			$topic      = $context->get_topic();
+
+			if (!empty($topic)) {
+				$base_title .= ': ' . mb_substr($topic, 0, 50) . (mb_strlen($topic) > 50 ? '...' : '');
+			}
+
+			$title = $base_title . ' - ' . AIPS_DateTime::now()->toDisplay();
+		} elseif ($this->current_history) {
+			$this->current_history->record(
+				'ai_response',
+				'Post title generated successfully',
+				null,
+				$title,
+				array('component' => 'title')
+			);
+		}
+
+		return array(
+			'title'          => $title,
+			'success'        => $title_success,
+			'is_placeholder' => !$title_success,
+		);
+	}
+
+	/**
+	 * Resolves the generated excerpt and its component status.
+	 *
+	 * @param string                  $title    Resolved post title.
+	 * @param string                  $content  Generated post content.
+	 * @param AIPS_Generation_Context $context  Generation context.
+	 * @param array|null              $metadata Combined metadata response, when available.
+	 * @return array
+	 */
+	private function resolve_generated_excerpt($title, $content, $context, $metadata) {
+		if ($metadata !== null) {
+			$excerpt         = self::truncate_excerpt(isset($metadata['excerpt']) ? $metadata['excerpt'] : '');
+			$excerpt_success = ($excerpt !== '');
+			if (!$excerpt_success) {
+				$this->logger->log('Metadata turn returned empty excerpt; falling back to separate excerpt generation.', 'warning');
+				if ($this->current_history) {
+					$this->current_history->record(
+						'warning',
+						'Metadata turn returned empty excerpt; falling back to separate excerpt generation.',
+						null,
+						null,
+						array('component' => 'excerpt')
+					);
+				}
+				$excerpt = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+			}
+		} else {
+			$excerpt_success = false;
+			$excerpt         = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+		}
+
+		if ($excerpt_success) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$excerpt_validation = $validator->validate_excerpt((string) $excerpt, array(
+				'title'      => (string) $title,
+				'min_length' => 1,
+			));
+			$excerpt_success = $excerpt_validation['valid'];
+
+			if ($excerpt_success && $metadata !== null && $this->current_history) {
+				$this->current_history->record(
+					'ai_response',
+					'Post excerpt generated successfully',
+					null,
+					$excerpt,
+					array('component' => 'excerpt')
+				);
+			} elseif (!$excerpt_success) {
+				$warning_message = sprintf('Generated excerpt failed validation (%s); clearing invalid excerpt.', $excerpt_validation['reason']);
+				$this->logger->log($warning_message, 'warning', array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				if ($this->current_history) {
+					$this->current_history->record('warning', $warning_message, null, null, array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				}
+				$excerpt = '';
+			}
+		}
+
+		return array(
+			'excerpt' => $excerpt,
+			'success' => (bool) $excerpt_success,
+		);
+	}
 }

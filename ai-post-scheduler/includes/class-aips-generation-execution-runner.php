@@ -4,7 +4,7 @@
  *
  * Shared execution harness for cron-driven post-generation flows.
  *
- * Both the template-schedule pipeline (AIPS_Schedule_Processor) and the
+ * Both the template-schedule pipeline (AIPS_Schedule_Generation_Service) and the
  * author-topic pipeline (AIPS_Author_Post_Generator) share an identical
  * structural pattern for each unit of work:
  *
@@ -122,7 +122,14 @@ class AIPS_Generation_Execution_Runner {
 						'event_status' => 'failed',
 					),
 					null,
-					array_merge($history_meta, array('error' => $e->getMessage()))
+					array_merge($history_meta, array(
+						'error'           => $e->getMessage(),
+						'exception_class' => get_class($e),
+						'exception_trace' => $e->getTraceAsString(),
+						'exception_code'  => $e->getCode(),
+						'exception_file'  => $e->getFile(),
+						'exception_line'  => $e->getLine(),
+					))
 				);
 
 				$this->history_service->update_history_record(

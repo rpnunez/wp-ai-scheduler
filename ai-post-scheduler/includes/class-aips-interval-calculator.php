@@ -49,9 +49,21 @@ class AIPS_Interval_Calculator {
     public function get_intervals() {
         $intervals = array();
 
+        $intervals['fifteen_minutes'] = array(
+            'interval' => 900,
+            'display'  => __('Every 15 Minutes', 'ai-post-scheduler'),
+            'type'     => 'fixed',
+        );
+
         $intervals['hourly'] = array(
             'interval' => 3600,
             'display' => __('Hourly', 'ai-post-scheduler'),
+            'type' => 'fixed'
+        );
+
+        $intervals['every_2_hours'] = array(
+            'interval' => 7200,
+            'display' => __('Every 2 Hours', 'ai-post-scheduler'),
             'type' => 'fixed'
         );
 
@@ -64,6 +76,12 @@ class AIPS_Interval_Calculator {
         $intervals['every_6_hours'] = array(
             'interval' => 21600,
             'display' => __('Every 6 Hours', 'ai-post-scheduler'),
+            'type' => 'fixed'
+        );
+
+        $intervals['every_8_hours'] = array(
+            'interval' => 28800,
+            'display' => __('Every 8 Hours', 'ai-post-scheduler'),
             'type' => 'fixed'
         );
         
@@ -134,36 +152,33 @@ class AIPS_Interval_Calculator {
             : AIPS_DateTime::now()->timestamp();
         $now = AIPS_DateTime::now()->timestamp();
         
-        // If start time is in the past, add intervals until future (Catch-up logic)
-        // This prevents schedule drift by preserving the phase of the schedule
-        if ($base_time < $now) {
+        // If start time is in the past or now, advance forward until future (Catch-up logic)
+        // This prevents schedule drift by preserving the phase and time-of-day of the schedule
+        if ($base_time <= $now) {
             $interval_duration = $this->get_interval_duration($frequency);
             $intervals = $this->get_intervals();
             $interval_type = isset($intervals[$frequency]['type']) ? $intervals[$frequency]['type'] : 'fixed';
             
             // For fixed intervals (with known duration), use mathematical calculation.
-            // But skip for calendar types (like monthly) which vary in length.
+            // But skip for calendar types (like monthly or day-specific) which vary in length.
             if ($interval_duration > 0 && $interval_type !== 'calendar') {
                 $time_diff = $now - $base_time;
-                $intervals_needed = ceil($time_diff / $interval_duration);
+                $intervals_needed = (int) floor($time_diff / $interval_duration) + 1;
                 
                 // Safety check: if more than 1000 intervals are needed, something is likely wrong
                 if ($intervals_needed > 1000) {
-                    // Log warning or handle error - for now, just jump to now + interval
                     $base_time = $this->calculate_next_timestamp($frequency, $now);
                 } else {
-                    // Add the calculated number of intervals
                     $base_time += ($intervals_needed * $interval_duration);
                 }
             } else {
                 // For day-specific intervals or calendar intervals (e.g., every_monday, monthly), iterate with safety limit
-                $limit = 1000; // Reduced from 50000 - if we need more than 1000 iterations, something is wrong
+                $limit = 1000;
                 while ($base_time <= $now && $limit > 0) {
                     $base_time = $this->calculate_next_timestamp($frequency, $base_time);
                     $limit--;
                 }
                 
-                // If we hit the limit, log error and fall back to now + interval
                 if ($limit === 0) {
                     $base_time = $this->calculate_next_timestamp($frequency, $now);
                 }
@@ -171,7 +186,43 @@ class AIPS_Interval_Calculator {
             return $base_time;
         }
         
-        return $this->calculate_next_timestamp($frequency, $base_time);
+        return $base_time;
+    }
+
+    /**
+     * Enumerate missed occurrence timestamps in the half-open interval [$from, $to).
+     *
+     * Handles fixed, weekly/day-specific, monthly, and DST-aware calendar intervals,
+     * capped at $cap entries to bound memory and runtime.
+     *
+     * @param string $frequency Frequency identifier.
+     * @param int    $from      Inclusive start UTC Unix timestamp.
+     * @param int    $to        Exclusive end UTC Unix timestamp.
+     * @param int    $cap       Maximum occurrences to return. Default 100.
+     * @return int[] Sorted ascending list of UTC Unix timestamps.
+     */
+    public function get_missed_occurrences( $frequency, $from, $to, $cap = 100 ) {
+        $from = (int) $from;
+        $to   = (int) $to;
+        $cap  = max( 0, (int) $cap );
+
+        if ( $cap === 0 || $from <= 0 || $from >= $to || 'once' === $frequency ) {
+            return array();
+        }
+
+        $occurrences = array();
+        $cursor      = $from;
+
+        while ( $cursor < $to && count( $occurrences ) < $cap ) {
+            $occurrences[] = $cursor;
+            $next          = (int) $this->calculate_next_timestamp( $frequency, $cursor );
+            if ( $next <= $cursor ) {
+                break;
+            }
+            $cursor = $next;
+        }
+
+        return $occurrences;
     }
 
     /**
@@ -208,38 +259,56 @@ class AIPS_Interval_Calculator {
     /**
      * Calculate the next run timestamp for a given frequency.
      *
-     * Internal method that performs the actual timestamp calculations.
+     * Performs single-step timestamp calculation from a base timestamp.
      *
      * @param string $frequency The frequency identifier.
      * @param int    $base_time The base timestamp to calculate from.
      * @return int The next run timestamp.
      */
-    private function calculate_next_timestamp($frequency, $base_time) {
+    public function calculate_next_timestamp($frequency, $base_time) {
+        $dt = AIPS_DateTime::fromTimestamp($base_time);
         switch ($frequency) {
+            case 'fifteen_minutes':
+                return (int) $dt->modify('+15 minutes')->timestamp();
+
             case 'hourly':
-                return strtotime('+1 hour', $base_time);
+                return (int) $dt->modify('+1 hour')->timestamp();
+
+            case 'every_2_hours':
+                return (int) $dt->modify('+2 hours')->timestamp();
                 
             case 'every_4_hours':
-                return strtotime('+4 hours', $base_time);
+                return (int) $dt->modify('+4 hours')->timestamp();
                 
             case 'every_6_hours':
-                return strtotime('+6 hours', $base_time);
+                return (int) $dt->modify('+6 hours')->timestamp();
+
+            case 'every_8_hours':
+                return (int) $dt->modify('+8 hours')->timestamp();
                 
             case 'every_12_hours':
-                return strtotime('+12 hours', $base_time);
+                return (int) $dt->modify('+12 hours')->timestamp();
                 
             case 'daily':
-                return strtotime('+1 day', $base_time);
+                return (int) $dt->modify('+1 day')->timestamp();
                 
             case 'weekly':
-                return strtotime('+1 week', $base_time);
+                return (int) $dt->modify('+1 week')->timestamp();
                 
             case 'bi_weekly':
-                return strtotime('+2 weeks', $base_time);
+                return (int) $dt->modify('+2 weeks')->timestamp();
                 
             case 'monthly':
-                return strtotime('+1 month', $base_time);
-                
+                // Clamp to the last day of the next month instead of overflowing
+                // (e.g. Jan 31 -> Feb 28/29, not Mar 3).
+                $day        = (int) $dt->format('j');
+                $time_str   = $dt->format('H:i:s');
+                $next_month = $dt->modify('first day of next month');
+                $last_day   = (int) $next_month->format('t');
+                $target_day = min($day, $last_day);
+                $target_dt  = $next_month->setDate((int) $next_month->format('Y'), (int) $next_month->format('m'), $target_day);
+                return (int) $target_dt->modify($time_str)->getTimestamp();
+
             default:
                 return $this->calculate_day_specific_interval($frequency, $base_time);
         }
@@ -257,23 +326,23 @@ class AIPS_Interval_Calculator {
      */
     private function calculate_day_specific_interval($frequency, $base_time) {
         if (strpos($frequency, 'every_') !== 0) {
-            return strtotime('+1 day', $base_time);
+            return (int) AIPS_DateTime::fromTimestamp($base_time)->modify('+1 day')->timestamp();
         }
         
         $day = ucfirst(str_replace('every_', '', $frequency));
         $valid_days = array('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday');
 
-        if (!in_array($day, $valid_days)) {
-            return strtotime('+1 day', $base_time);
+        if (!in_array($day, $valid_days, true)) {
+            return (int) AIPS_DateTime::fromTimestamp($base_time)->modify('+1 day')->timestamp();
         }
         
-        // Calculate next occurrence of the day while preserving time
-        $next = strtotime("next $day", $base_time);
+        // Calculate next occurrence of the day while preserving time. A bare
+        // "next Monday" resets the time to midnight, so a weekday schedule
+        // would lose its time of day after its first run.
+        $dt = AIPS_DateTime::fromTimestamp($base_time);
+        $next_dt = $dt->modify("next $day " . $dt->format('H:i:s'));
         
-        // Reset the time to the base_time's time
-        $next = strtotime(date('H:i:s', $base_time), $next);
-        
-        return $next;
+        return (int) $next_dt->timestamp();
     }
     
     /**
