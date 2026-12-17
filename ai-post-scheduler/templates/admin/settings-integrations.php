@@ -12,71 +12,26 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
-
-$endpoints_repo  = AIPS_Webhooks_Repository::instance();
-$deliveries_repo = AIPS_Webhook_Deliveries_Repository::instance();
-$endpoints       = $endpoints_repo->get_all();
-$deliveries      = $deliveries_repo->get_recent( 25 );
-$summary_time    = AIPS_Config::get_instance()->get_option( 'aips_daily_summary_time' );
 ?>
+<?php // Inputs carry no "name" so the surrounding settings form never submits them. ?>
 <div class="aips-settings-section-card" id="aips-integrations-webhooks-card">
 	<h3 class="aips-settings-card-title"><?php esc_html_e( 'Webhook &amp; Push Integrations', 'ai-post-scheduler' ); ?></h3>
 	<p class="description">
 		<?php esc_html_e( 'Send real-time alerts to generic HMAC-SHA256 signed webhooks or ntfy.sh topics. Failed deliveries are retried automatically via WP-Cron (1m, 5m, 30m).', 'ai-post-scheduler' ); ?>
 	</p>
 
-	<table class="form-table" role="presentation">
-		<tr>
-			<th scope="row">
-				<label for="aips_daily_summary_time"><?php esc_html_e( 'Daily Summary Time', 'ai-post-scheduler' ); ?></label>
-			</th>
-			<td>
-				<input type="time" id="aips_daily_summary_time" name="aips_daily_summary_time" value="<?php echo esc_attr( $summary_time ?: '08:00' ); ?>" class="regular-text" />
-				<p class="description"><?php esc_html_e( 'Site time (HH:MM) to dispatch the daily operational summary.', 'ai-post-scheduler' ); ?></p>
-			</td>
-		</tr>
-	</table>
-
-	<div id="aips-webhook-endpoints-list" class="aips-webhook-endpoints-list">
-		<?php if ( empty( $endpoints ) ) : ?>
-			<p class="description"><?php esc_html_e( 'No webhook endpoints configured yet. Add one below.', 'ai-post-scheduler' ); ?></p>
-		<?php else : ?>
-			<?php foreach ( $endpoints as $ep ) : ?>
-				<div class="aips-webhook-endpoint-row" data-endpoint-id="<?php echo esc_attr( $ep->id ); ?>" style="border:1px solid #dcdcde;padding:12px;margin-bottom:10px;background:#fff;">
-					<p>
-						<strong><?php echo esc_html( $ep->name ?: __( 'Unnamed Endpoint', 'ai-post-scheduler' ) ); ?></strong>
-						(<code><?php echo esc_html( $ep->type ); ?></code>)
-						— <code><?php echo esc_html( $ep->url ); ?></code>
-						<?php if ( $ep->is_active ) : ?>
-							<span class="aips-badge aips-badge-success"><?php esc_html_e( 'Active', 'ai-post-scheduler' ); ?></span>
-						<?php else : ?>
-							<span class="aips-badge"><?php esc_html_e( 'Inactive', 'ai-post-scheduler' ); ?></span>
-						<?php endif; ?>
-					</p>
-					<p>
-						<button type="button" class="button button-secondary aips-test-webhook-btn" data-endpoint-id="<?php echo esc_attr( $ep->id ); ?>">
-							<?php esc_html_e( 'Send Test', 'ai-post-scheduler' ); ?>
-						</button>
-						<span class="aips-test-webhook-status" style="margin-left:8px;"></span>
-					</p>
-				</div>
-			<?php endforeach; ?>
-		<?php endif; ?>
-	</div>
+	<div id="aips-webhook-endpoints-list" class="aips-webhook-endpoints-list"></div>
+	<p class="description" id="aips-webhook-empty" hidden><?php esc_html_e( 'No webhook endpoints configured yet.', 'ai-post-scheduler' ); ?></p>
 
 	<p>
-		<button type="button" class="button button-primary" id="aips-add-webhook-btn">
-			<?php esc_html_e( 'Add Webhook Endpoint', 'ai-post-scheduler' ); ?>
-		</button>
-		<button type="button" class="button button-secondary" id="aips-save-webhooks-btn">
-			<?php esc_html_e( 'Save Webhooks', 'ai-post-scheduler' ); ?>
-		</button>
+		<button type="button" class="aips-btn aips-btn-secondary" id="aips-add-webhook-btn"><?php esc_html_e( 'Add Webhook Endpoint', 'ai-post-scheduler' ); ?></button>
+		<button type="button" class="aips-btn aips-btn-primary" id="aips-save-webhooks-btn"><?php esc_html_e( 'Save Webhooks', 'ai-post-scheduler' ); ?></button>
 	</p>
 </div>
 
-<div class="aips-settings-section-card" id="aips-integrations-deliveries-card" style="margin-top:20px;">
+<div class="aips-settings-section-card" id="aips-integrations-deliveries-card">
 	<h3 class="aips-settings-card-title"><?php esc_html_e( 'Recent Webhook Deliveries', 'ai-post-scheduler' ); ?></h3>
-	<table class="widefat striped" id="aips-webhook-deliveries-table">
+	<table class="aips-table" id="aips-webhook-deliveries-table">
 		<thead>
 			<tr>
 				<th><?php esc_html_e( 'ID', 'ai-post-scheduler' ); ?></th>
@@ -88,24 +43,45 @@ $summary_time    = AIPS_Config::get_instance()->get_option( 'aips_daily_summary_
 				<th><?php esc_html_e( 'Error', 'ai-post-scheduler' ); ?></th>
 			</tr>
 		</thead>
-		<tbody>
-			<?php if ( empty( $deliveries ) ) : ?>
-				<tr>
-					<td colspan="7"><?php esc_html_e( 'No webhook deliveries recorded yet.', 'ai-post-scheduler' ); ?></td>
-				</tr>
-			<?php else : ?>
-				<?php foreach ( $deliveries as $delivery ) : ?>
-					<tr>
-						<td><?php echo esc_html( $delivery->id ); ?></td>
-						<td><?php echo esc_html( $delivery->endpoint_name ?: '#' . $delivery->endpoint_id ); ?></td>
-						<td><code><?php echo esc_html( $delivery->event ); ?></code></td>
-						<td><?php echo esc_html( $delivery->status ); ?></td>
-						<td><?php echo esc_html( $delivery->attempts ); ?></td>
-						<td><?php echo esc_html( $delivery->response_code ); ?></td>
-						<td><?php echo esc_html( $delivery->last_error ); ?></td>
-					</tr>
-				<?php endforeach; ?>
-			<?php endif; ?>
-		</tbody>
+		<tbody></tbody>
 	</table>
 </div>
+
+<script type="text/html" id="aips-tmpl-webhook-endpoint">
+	<fieldset class="aips-webhook-endpoint-row">
+		<p>
+			<label><?php esc_html_e( 'Name', 'ai-post-scheduler' ); ?> <input type="text" data-field="name" class="regular-text" /></label>
+			<label><?php esc_html_e( 'Type', 'ai-post-scheduler' ); ?>
+				<select data-field="type">
+					<option value="generic"><?php esc_html_e( 'Signed webhook', 'ai-post-scheduler' ); ?></option>
+					<option value="ntfy">ntfy</option>
+				</select>
+			</label>
+			<label><input type="checkbox" data-field="is_active" checked /> <?php esc_html_e( 'Active', 'ai-post-scheduler' ); ?></label>
+		</p>
+		<p><label><?php esc_html_e( 'URL (leave blank for a random ntfy topic)', 'ai-post-scheduler' ); ?> <input type="url" data-field="url" class="large-text" /></label></p>
+		<p><label><?php esc_html_e( 'Signing secret (blank keeps or generates one)', 'ai-post-scheduler' ); ?> <input type="text" data-field="secret" class="regular-text" autocomplete="off" /></label></p>
+		<p><label><?php esc_html_e( 'ntfy access token', 'ai-post-scheduler' ); ?> <input type="password" data-field="access_token" class="regular-text" autocomplete="new-password" /></label></p>
+		<p><label><?php esc_html_e( 'Events (comma-separated, blank for all)', 'ai-post-scheduler' ); ?> <input type="text" data-field="events" class="large-text" placeholder="generation_failed, daily_summary" /></label></p>
+		<p>
+			<button type="button" class="aips-btn aips-btn-secondary aips-test-webhook-btn"><?php esc_html_e( 'Send Test', 'ai-post-scheduler' ); ?></button>
+			<button type="button" class="aips-btn aips-btn-danger aips-remove-webhook-btn"><?php esc_html_e( 'Remove', 'ai-post-scheduler' ); ?></button>
+		</p>
+	</fieldset>
+</script>
+
+<script type="text/html" id="aips-tmpl-webhook-delivery">
+	<tr>
+		<td>{{id}}</td>
+		<td>{{endpoint}}</td>
+		<td><code>{{event}}</code></td>
+		<td>{{status}}</td>
+		<td>{{attempts}}</td>
+		<td>{{response_code}}</td>
+		<td>{{last_error}}</td>
+	</tr>
+</script>
+
+<script type="text/html" id="aips-tmpl-webhook-no-deliveries">
+	<tr><td colspan="7"><?php esc_html_e( 'No webhook deliveries recorded yet.', 'ai-post-scheduler' ); ?></td></tr>
+</script>

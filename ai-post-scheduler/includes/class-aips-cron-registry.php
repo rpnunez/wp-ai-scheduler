@@ -295,6 +295,8 @@ class AIPS_Cron_Registry {
 		return array(
 			AIPS_Batch_Queue_Service::HOOK                    => __( 'Schedule Batch Slice', 'ai-post-scheduler' ),
 			'aips_resume_terminated_batches'                  => __( 'Resume Terminated Batches', 'ai-post-scheduler' ),
+			'aips_process_webhook_queue'                      => __( 'Webhook Delivery Queue', 'ai-post-scheduler' ),
+			'aips_daily_summary'                              => __( 'Daily Summary', 'ai-post-scheduler' ),
 			'aips_process_author_topics_slice'                => __( 'Author Topic Slice', 'ai-post-scheduler' ),
 			'aips_retry_failed_author_slices_topics'          => __( 'Author Topic Slice Retry', 'ai-post-scheduler' ),
 			'aips_process_author_post_slice'                  => __( 'Author Post Slice', 'ai-post-scheduler' ),

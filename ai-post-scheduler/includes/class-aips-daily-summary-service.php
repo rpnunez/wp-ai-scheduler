@@ -48,6 +48,38 @@ class AIPS_Daily_Summary_Service {
 	}
 
 	/**
+	 * Keep one single event scheduled for the next configured summary time.
+	 *
+	 * A single event (re-scheduled after each run) rather than a daily recurrence,
+	 * so the site-local time holds across DST and setting changes.
+	 *
+	 * @return void
+	 */
+	public static function ensure_schedule() {
+		$time = (string) AIPS_Config::get_instance()->get_option( 'aips_daily_summary_time' );
+		if ( ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $time ) ) {
+			$time = '08:00';
+		}
+
+		$now  = AIPS_DateTime::now();
+		$day  = $now->toSiteTimezone();
+		$next = AIPS_DateTime::fromSiteLocal( $day->format( 'Y-m-d' ) . ' ' . $time );
+		if ( $next->timestamp() <= $now->timestamp() ) {
+			$next = AIPS_DateTime::fromSiteLocal( $day->advance( '+1 day' )->format( 'Y-m-d' ) . ' ' . $time );
+		}
+
+		$scheduled = wp_next_scheduled( self::CRON_HOOK );
+		// An overdue event is left alone so WP-Cron can still run it.
+		if ( $scheduled && ( $scheduled <= $now->timestamp() || $scheduled === $next->timestamp() ) ) {
+			return;
+		}
+		if ( $scheduled ) {
+			wp_unschedule_event( $scheduled, self::CRON_HOOK );
+		}
+		wp_schedule_single_event( $next->timestamp(), self::CRON_HOOK );
+	}
+
+	/**
 	 * Build a summary for the given date (YYYY-MM-DD in site timezone).
 	 *
 	 * @param string $date Optional date string (Y-m-d). Defaults to today.
@@ -66,33 +98,40 @@ class AIPS_Daily_Summary_Service {
 		);
 
 		$recent_failures = array();
-		$history_result  = $this->history_repo->get_history(
-			array(
-				'per_page' => 200,
-				'page'     => 1,
-			)
-		);
+		$day_start       = AIPS_DateTime::fromSiteLocal( $date . ' 00:00:00' )->timestamp();
+		$day_end         = AIPS_DateTime::fromSiteLocal( $date . ' 23:59:59' )->timestamp();
+		$page            = 1;
 
-		$items = isset( $history_result['items'] ) && is_array( $history_result['items'] ) ? $history_result['items'] : array();
-		foreach ( $items as $item ) {
-			$created_at = isset( $item->created_at ) ? (string) $item->created_at : '';
-			if ( 0 !== strpos( $created_at, $date ) ) {
-				continue;
+		do {
+			$history_result = $this->history_repo->get_history(
+				array(
+					'per_page'     => 200,
+					'page'         => $page,
+					'fields'       => 'summary',
+					'created_from' => $day_start,
+					'created_to'   => $day_end,
+				)
+			);
+
+			$items = isset( $history_result['items'] ) && is_array( $history_result['items'] ) ? $history_result['items'] : array();
+			foreach ( $items as $item ) {
+				$status = isset( $item->status ) ? (string) $item->status : '';
+				if ( isset( $counts[ $status ] ) ) {
+					$counts[ $status ]++;
+				}
+				if ( in_array( $status, array( 'failed', 'partial' ), true ) && count( $recent_failures ) < 10 ) {
+					$recent_failures[] = array(
+						'id'            => (int) $item->id,
+						'template_id'   => isset( $item->template_id ) ? (int) $item->template_id : 0,
+						'status'        => $status,
+						'error_message' => isset( $item->error_message ) ? (string) $item->error_message : '',
+						'created_at'    => AIPS_DateTime::fromTimestamp( (int) $item->created_at )->toIso8601(),
+					);
+				}
 			}
-			$status = isset( $item->status ) ? (string) $item->status : '';
-			if ( isset( $counts[ $status ] ) ) {
-				$counts[ $status ]++;
-			}
-			if ( in_array( $status, array( 'failed', 'partial' ), true ) && count( $recent_failures ) < 10 ) {
-				$recent_failures[] = array(
-					'id'            => (int) $item->id,
-					'template_id'   => isset( $item->template_id ) ? (int) $item->template_id : 0,
-					'status'        => $status,
-					'error_message' => isset( $item->error_message ) ? (string) $item->error_message : '',
-					'created_at'    => $created_at,
-				);
-			}
-		}
+
+			$page++;
+		} while ( $page <= (int) ( $history_result['pages'] ?? 0 ) );
 
 		$all_schedules    = $this->schedule_repo->get_all( false );
 		$active_schedules = 0;
@@ -141,6 +180,20 @@ class AIPS_Daily_Summary_Service {
 			$totals['failed'],
 			$totals['partial'],
 			$summary['schedules']['active']
+		);
+
+		// Records the admin notification and enqueues subscribed webhooks.
+		AIPS_Notifications::instance()->dispatch_notification(
+			'daily_summary',
+			array(
+				'title'         => $title,
+				'message'       => $message,
+				'url'           => admin_url( 'admin.php?page=aips-history' ),
+				'level'         => 'info',
+				'meta'          => $summary,
+				'dedupe_key'    => 'daily_summary_' . $summary['date'],
+				'dedupe_window' => DAY_IN_SECONDS,
+			)
 		);
 
 		do_action( 'aips_daily_summary_ready', $summary, $title, $message );

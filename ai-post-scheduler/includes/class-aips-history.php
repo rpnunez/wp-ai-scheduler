@@ -2043,75 +2043,28 @@ class AIPS_History {
             AIPS_Ajax_Response::error(__('History item not found.', 'ai-post-scheduler'));
         }
 
-        // If the history row points to an existing incomplete/partial post, repair it in place
-        // instead of creating a duplicate post.
-        if (!empty($history_item->post_id)) {
-            $partial_post_id = absint($history_item->post_id);
-            $is_incomplete   = ('true' === (string) get_post_meta($partial_post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true));
-            if ($partial_post_id > 0 && get_post($partial_post_id) && ($is_incomplete || 'partial' === (string) $history_item->status)) {
-                $repair_service = $this->make_repair_service();
-                $repair_result  = $repair_service->repair($partial_post_id, true);
-                if (is_wp_error($repair_result)) {
-                    AIPS_Ajax_Response::error(array('message' => $repair_result->get_error_message()));
-                    return;
-                }
+        $result = $this->make_retry_service()->retry($history_item);
 
-                if (!is_array($repair_result) || AIPS_Partial_Generation_Repair_Service::STATE_COMPLETE !== ($repair_result['status'] ?? '')) {
-                    $error_list = isset($repair_result['errors']) && is_array($repair_result['errors']) ? array_values($repair_result['errors']) : array();
-                    $message    = !empty($error_list) ? implode('; ', $error_list) : __('Partial post repair did not complete; some components remain invalid.', 'ai-post-scheduler');
-                    AIPS_Ajax_Response::error(array(
-                        'message'  => $message,
-                        'status'   => isset($repair_result['status']) ? $repair_result['status'] : '',
-                        'repaired' => isset($repair_result['repaired']) ? $repair_result['repaired'] : array(),
-                        'errors'   => isset($repair_result['errors']) ? $repair_result['errors'] : array(),
-                    ));
-                    return;
-                }
-
-                AIPS_Ajax_Response::success(array(
-                    'message'  => __('Partial post repaired successfully!', 'ai-post-scheduler'),
-                    'post_id'  => $partial_post_id,
-                    'repaired' => isset($repair_result['repaired']) ? $repair_result['repaired'] : array(),
-                ));
-                return;
-            }
-        }
-
-        // Rebuild the real generation context (supports both template/schedule and author-topic rows).
-        $regen_service = $this->make_regen_service();
-        $rebuilt       = $regen_service->get_generation_context($history_id);
-        $generator     = $this->make_generator();
-
-        if (!is_wp_error($rebuilt) && !empty($rebuilt['generation_context']) && $rebuilt['generation_context'] instanceof AIPS_Generation_Context) {
-            if (method_exists($rebuilt['generation_context'], 'set_trigger_context')) {
-                $rebuilt['generation_context']->set_trigger_context(array(
-                    'detail' => sprintf(__('Retry of History #%d', 'ai-post-scheduler'), (int) $history_item->id),
-                ));
-            }
-            $result = $generator->generate_post($rebuilt['generation_context']);
-        } elseif (!empty($history_item->template_id)) {
-            $templates = new AIPS_Templates();
-            $template  = $templates->get($history_item->template_id);
-            if (!$template) {
-                AIPS_Ajax_Response::error(__('Template no longer exists.', 'ai-post-scheduler'));
-            }
-            $result = $generator->generate_post($template, null, null, array(
-                'creation_method' => 'retry',
-                'trigger_context' => array('detail' => sprintf(__('Retry of History #%d', 'ai-post-scheduler'), (int) $history_item->id)),
-            ));
-        } else {
-            AIPS_Ajax_Response::error(__('History item has no recoverable template or author topic context.', 'ai-post-scheduler'));
+        if (is_wp_error($result)) {
+            $data = $result->get_error_data();
+            AIPS_Ajax_Response::error(array_merge(array('message' => $result->get_error_message()), is_array($data) ? $data : array()));
             return;
         }
 
-        if (is_wp_error($result) && !is_int($result)) {
-            AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
-        }
-        
-        AIPS_Ajax_Response::success(array(
-            'message' => __('Post regenerated successfully!', 'ai-post-scheduler'),
-            'post_id' => $result
-        ));
+        AIPS_Ajax_Response::success($result);
+    }
+
+    /**
+     * Create the retry service, wired to this class's overridable factories.
+     *
+     * @return AIPS_History_Retry_Service
+     */
+    protected function make_retry_service() {
+        return new AIPS_History_Retry_Service(
+            function() { return $this->make_repair_service(); },
+            function() { return $this->make_regen_service(); },
+            function() { return $this->make_generator(); }
+        );
     }
 
     /**

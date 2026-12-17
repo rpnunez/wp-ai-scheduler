@@ -1156,10 +1156,13 @@ add_action('plugins_loaded', 'aips_init', 5);
 // Live Connection: REST API, Abilities API, Webhook Queue, and Daily Summary hooks.
 add_action('init', function () {
     if (class_exists('AIPS_Rest_Controller')) {
-        new AIPS_Rest_Controller();
+        (new AIPS_Rest_Controller())->register();
     }
     if (class_exists('AIPS_Abilities')) {
         new AIPS_Abilities();
+    }
+    if (class_exists('AIPS_Daily_Summary_Service')) {
+        AIPS_Daily_Summary_Service::ensure_schedule();
     }
 });
 
@@ -1174,6 +1177,7 @@ add_action('aips_daily_summary', function () {
     if (class_exists('AIPS_Daily_Summary_Service')) {
         $service = new AIPS_Daily_Summary_Service();
         $service->send_daily_summary();
+        AIPS_Daily_Summary_Service::ensure_schedule();
     }
 });
 

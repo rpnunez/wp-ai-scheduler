@@ -40,7 +40,17 @@ class AIPS_Rest_Controller {
 	private $deliveries_repo;
 
 	/**
-	 * Constructor.
+	 * @var AIPS_History_Retry_Service|null
+	 */
+	private $retry_service;
+
+	/**
+	 * @var AIPS_Scheduler|null
+	 */
+	private $scheduler;
+
+	/**
+	 * Constructor. Registers no hooks, so abilities can reuse the handlers.
 	 *
 	 * @param AIPS_History_Repository|null            $history_repo    History repository.
 	 * @param AIPS_Schedule_Repository|null           $schedule_repo   Schedule repository.
@@ -49,12 +59,23 @@ class AIPS_Rest_Controller {
 	public function __construct(
 		?AIPS_History_Repository $history_repo = null,
 		?AIPS_Schedule_Repository $schedule_repo = null,
-		?AIPS_Webhook_Deliveries_Repository $deliveries_repo = null
+		?AIPS_Webhook_Deliveries_Repository $deliveries_repo = null,
+		?AIPS_History_Retry_Service $retry_service = null,
+		?AIPS_Scheduler $scheduler = null
 	) {
 		$this->history_repo    = $history_repo ?: AIPS_History_Repository::instance();
 		$this->schedule_repo   = $schedule_repo ?: AIPS_Schedule_Repository::instance();
 		$this->deliveries_repo = $deliveries_repo ?: AIPS_Webhook_Deliveries_Repository::instance();
+		$this->retry_service   = $retry_service;
+		$this->scheduler       = $scheduler;
+	}
 
+	/**
+	 * Hook route registration.
+	 *
+	 * @return void
+	 */
+	public function register() {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 	}
 
@@ -194,11 +215,11 @@ class AIPS_Rest_Controller {
 	/**
 	 * GET /aips/v1/events
 	 *
-	 * @param WP_REST_Request $request Request.
-	 * @return WP_REST_Response
+	 * @param WP_REST_Request $request Request. `since` is a Unix timestamp or a date string.
+	 * @return WP_REST_Response|WP_Error
 	 */
 	public function get_events( WP_REST_Request $request ) {
-		$since = sanitize_text_field( (string) $request->get_param( 'since' ) );
+		$since = trim( sanitize_text_field( (string) $request->get_param( 'since' ) ) );
 		$type  = sanitize_key( (string) $request->get_param( 'type' ) );
 
 		$args = array(
@@ -208,6 +229,13 @@ class AIPS_Rest_Controller {
 		if ( '' !== $type ) {
 			$args['status'] = $type;
 		}
+		if ( '' !== $since ) {
+			$timestamp = ctype_digit( $since ) ? (int) $since : strtotime( $since );
+			if ( false === $timestamp ) {
+				return new WP_Error( 'aips_invalid_since', __( 'Invalid "since" value.', 'ai-post-scheduler' ), array( 'status' => 400 ) );
+			}
+			$args['created_from'] = $timestamp;
+		}
 
 		$result = $this->history_repo->get_history( $args );
 		$items  = isset( $result['items'] ) && is_array( $result['items'] ) ? $result['items'] : array();
@@ -215,9 +243,6 @@ class AIPS_Rest_Controller {
 
 		foreach ( $items as $item ) {
 			$created_at = isset( $item->created_at ) ? (string) $item->created_at : '';
-			if ( '' !== $since && $created_at < $since ) {
-				continue;
-			}
 			$events[] = array(
 				'id'            => (int) $item->id,
 				'template_id'   => isset( $item->template_id ) ? (int) $item->template_id : 0,
@@ -286,12 +311,24 @@ class AIPS_Rest_Controller {
 			return new WP_Error( 'aips_not_found', __( 'History record not found.', 'ai-post-scheduler' ), array( 'status' => 404 ) );
 		}
 
-		do_action( 'aips_retry_history_generation', $id, $row );
+		if ( ! in_array( (string) $row->status, array( 'failed', 'partial' ), true ) ) {
+			return new WP_Error( 'aips_not_retryable', __( 'Only failed or partial records can be retried.', 'ai-post-scheduler' ), array( 'status' => 409 ) );
+		}
+
+		$service = $this->retry_service ?: new AIPS_History_Retry_Service();
+		$result  = $service->retry( $row );
+
+		if ( is_wp_error( $result ) ) {
+			$result->add_data( array( 'status' => 422 ) );
+			return $result;
+		}
 
 		return rest_ensure_response(
 			array(
 				'retried'    => true,
 				'history_id' => $id,
+				'post_id'    => (int) $result['post_id'],
+				'message'    => $result['message'],
 			)
 		);
 	}
@@ -331,53 +368,93 @@ class AIPS_Rest_Controller {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function run_schedule( WP_REST_Request $request ) {
-		$id = absint( $request['id'] );
-		if ( $id <= 0 ) {
-			return new WP_Error( 'aips_invalid_id', __( 'Invalid schedule ID.', 'ai-post-scheduler' ), array( 'status' => 400 ) );
+		$schedule = $this->find_schedule( $request );
+		if ( is_wp_error( $schedule ) ) {
+			return $schedule;
 		}
 
-		do_action( 'aips_run_schedule_now', $id );
+		$id        = absint( $schedule->id );
+		$scheduler = $this->scheduler ?: new AIPS_Scheduler();
+		$result    = $scheduler->run_schedule_now( $id );
 
-		return rest_ensure_response(
-			array(
-				'triggered'   => true,
-				'schedule_id' => $id,
-			)
+		if ( is_wp_error( $result ) ) {
+			$result->add_data( array( 'status' => 422 ) );
+			return $result;
+		}
+
+		$response = array(
+			'triggered'   => true,
+			'schedule_id' => $id,
 		);
+		if ( is_array( $result ) && isset( $result['num_batches'] ) ) {
+			$response['batch_queued']  = true;
+			$response['batch_summary'] = $result;
+		} else {
+			$response['post_ids'] = array_values( array_map( 'intval', (array) $result ) );
+		}
+
+		return rest_ensure_response( $response );
 	}
 
 	/**
 	 * POST /aips/v1/schedules/{id}/pause
 	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return WP_REST_Response
+	 * @return WP_REST_Response|WP_Error
 	 */
 	public function pause_schedule( WP_REST_Request $request ) {
-		$id = absint( $request['id'] );
-		$this->schedule_repo->set_active( $id, 0 );
-
-		return rest_ensure_response(
-			array(
-				'paused'      => true,
-				'schedule_id' => $id,
-			)
-		);
+		return $this->set_schedule_active( $request, 0, 'paused' );
 	}
 
 	/**
 	 * POST /aips/v1/schedules/{id}/resume
 	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return WP_REST_Response
+	 * @return WP_REST_Response|WP_Error
 	 */
 	public function resume_schedule( WP_REST_Request $request ) {
-		$id = absint( $request['id'] );
-		$this->schedule_repo->set_active( $id, 1 );
+		return $this->set_schedule_active( $request, 1, 'resumed' );
+	}
+
+	/**
+	 * Resolve the schedule named by the request.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return object|WP_Error
+	 */
+	private function find_schedule( WP_REST_Request $request ) {
+		$id       = absint( $request['id'] );
+		$schedule = $id > 0 ? $this->schedule_repo->get_by_id( $id ) : null;
+
+		if ( ! $schedule ) {
+			return new WP_Error( 'aips_not_found', __( 'Schedule not found.', 'ai-post-scheduler' ), array( 'status' => 404 ) );
+		}
+
+		return $schedule;
+	}
+
+	/**
+	 * Toggle a schedule's active flag.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @param int             $active  1 to resume, 0 to pause.
+	 * @param string          $flag    Response key.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private function set_schedule_active( WP_REST_Request $request, $active, $flag ) {
+		$schedule = $this->find_schedule( $request );
+		if ( is_wp_error( $schedule ) ) {
+			return $schedule;
+		}
+
+		if ( false === $this->schedule_repo->set_active( $schedule->id, $active ) ) {
+			return new WP_Error( 'aips_update_failed', __( 'The schedule could not be updated.', 'ai-post-scheduler' ), array( 'status' => 500 ) );
+		}
 
 		return rest_ensure_response(
 			array(
-				'resumed'     => true,
-				'schedule_id' => $id,
+				$flag         => true,
+				'schedule_id' => (int) $schedule->id,
 			)
 		);
 	}

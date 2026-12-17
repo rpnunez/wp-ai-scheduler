@@ -18,6 +18,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 class AIPS_Webhook_Deliveries_Repository {
 
 	/**
+	 * Seconds after which a claimed delivery is presumed abandoned (the worker died).
+	 */
+	const STALE_CLAIM_SECONDS = 900;
+
+	/**
 	 * Singleton instance.
 	 *
 	 * @var AIPS_Webhook_Deliveries_Repository|null
@@ -53,9 +58,10 @@ class AIPS_Webhook_Deliveries_Repository {
 	 * @param int    $endpoint_id Endpoint ID.
 	 * @param string $event       Event slug.
 	 * @param string $payload     JSON-encoded payload.
+	 * @param bool   $claimed     Insert already claimed, for a caller that sends it itself.
 	 * @return int Inserted delivery ID, or 0 on failure.
 	 */
-	public function enqueue( $endpoint_id, $event, $payload ) {
+	public function enqueue( $endpoint_id, $event, $payload, $claimed = false ) {
 		global $wpdb;
 		$now = AIPS_DateTime::now()->timestamp();
 
@@ -65,7 +71,7 @@ class AIPS_Webhook_Deliveries_Repository {
 				'endpoint_id'     => absint( $endpoint_id ),
 				'event'           => sanitize_key( $event ),
 				'payload'         => (string) $payload,
-				'status'          => 'pending',
+				'status'          => $claimed ? 'processing' : 'pending',
 				'attempts'        => 0,
 				'response_code'   => 0,
 				'last_error'      => null,
@@ -98,6 +104,63 @@ class AIPS_Webhook_Deliveries_Repository {
 		);
 
 		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Atomically claim a due delivery and count the attempt, so that overlapping
+	 * queue runs never send the same row twice.
+	 *
+	 * @param int $id Delivery ID.
+	 * @return bool True when this caller now owns the delivery.
+	 */
+	public function claim( $id ) {
+		global $wpdb;
+		$table = $this->get_table();
+
+		return 1 === (int) $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table} SET status = 'processing', attempts = attempts + 1, updated_at = %d WHERE id = %d AND status IN ('pending', 'retrying')",
+				AIPS_DateTime::now()->timestamp(),
+				absint( $id )
+			)
+		);
+	}
+
+	/**
+	 * Return deliveries whose claim was abandoned to the retry queue.
+	 *
+	 * @return void
+	 */
+	public function release_stale_claims() {
+		global $wpdb;
+		$table = $this->get_table();
+		$now   = AIPS_DateTime::now()->timestamp();
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table} SET status = 'retrying', next_attempt_at = %d, updated_at = %d WHERE status = 'processing' AND updated_at <= %d",
+				$now,
+				$now,
+				$now - self::STALE_CLAIM_SECONDS
+			)
+		);
+	}
+
+	/**
+	 * Earliest time the queue has work again, including stale-claim recovery.
+	 *
+	 * @return int Unix timestamp, or 0 when the queue is idle.
+	 */
+	public function get_next_due_at() {
+		global $wpdb;
+		$table = $this->get_table();
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT MIN(CASE WHEN status = 'processing' THEN updated_at + %d ELSE next_attempt_at END) FROM {$table} WHERE status IN ('pending', 'retrying', 'processing')",
+				self::STALE_CLAIM_SECONDS
+			)
+		);
 	}
 
 	/**

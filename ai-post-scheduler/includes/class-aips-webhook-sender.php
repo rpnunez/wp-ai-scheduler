@@ -103,61 +103,84 @@ class AIPS_Webhook_Sender {
 			}
 		}
 
-		if ( $enqueued > 0 && ! wp_next_scheduled( self::CRON_HOOK ) ) {
-			wp_schedule_single_event( AIPS_DateTime::now()->timestamp(), self::CRON_HOOK );
+		if ( $enqueued > 0 ) {
+			$this->schedule_queue_run( AIPS_DateTime::now()->timestamp() );
 		}
 
 		return $enqueued;
 	}
 
 	/**
-	 * Process due deliveries in the queue.
+	 * Process due deliveries in the queue, then schedule the next run.
 	 *
 	 * @param int $limit Max deliveries to process per run.
 	 * @return int Number of deliveries processed.
 	 */
 	public function process_queue( $limit = 20 ) {
+		$this->deliveries_repo->release_stale_claims();
+
 		$due       = $this->deliveries_repo->get_due_deliveries( $limit );
 		$processed = 0;
 
 		foreach ( $due as $delivery ) {
-			$endpoint = $this->endpoints_repo->get_by_id( $delivery->endpoint_id );
-			if ( ! $endpoint ) {
-				$this->deliveries_repo->mark_failed( $delivery->id, (int) $delivery->attempts + 1, 0, 'Endpoint not found.' );
-				$processed++;
+			if ( ! $this->deliveries_repo->claim( $delivery->id ) ) {
 				continue;
 			}
 
 			$attempts = (int) $delivery->attempts + 1;
-			$result   = $this->dispatch_http( $endpoint, $delivery->event, $delivery->payload );
+			$endpoint = $this->endpoints_repo->get_by_id( $delivery->endpoint_id );
+			$processed++;
+
+			if ( ! $endpoint || ! $endpoint->is_active ) {
+				$this->deliveries_repo->mark_failed(
+					$delivery->id,
+					$attempts,
+					0,
+					$endpoint ? __( 'Endpoint is inactive.', 'ai-post-scheduler' ) : __( 'Endpoint not found.', 'ai-post-scheduler' )
+				);
+				continue;
+			}
+
+			$result = $this->dispatch_http( $endpoint, $delivery->event, $delivery->payload );
 
 			if ( $result['success'] ) {
 				$this->deliveries_repo->mark_delivered( $delivery->id, $result['response_code'], $attempts );
+			} elseif ( isset( self::$retry_delays[ $attempts - 1 ] ) ) {
+				$this->deliveries_repo->mark_retry(
+					$delivery->id,
+					$attempts,
+					$result['response_code'],
+					$result['error'],
+					AIPS_DateTime::now()->timestamp() + self::$retry_delays[ $attempts - 1 ]
+				);
 			} else {
-				$retry_index = $attempts - 1;
-				if ( isset( self::$retry_delays[ $retry_index ] ) ) {
-					$next_attempt = AIPS_DateTime::now()->timestamp() + self::$retry_delays[ $retry_index ];
-					$this->deliveries_repo->mark_retry(
-						$delivery->id,
-						$attempts,
-						$result['response_code'],
-						$result['error'],
-						$next_attempt
-					);
-				} else {
-					$this->deliveries_repo->mark_failed(
-						$delivery->id,
-						$attempts,
-						$result['response_code'],
-						$result['error']
-					);
-				}
+				$this->deliveries_repo->mark_failed( $delivery->id, $attempts, $result['response_code'], $result['error'] );
 			}
+		}
 
-			$processed++;
+		$next_due = $this->deliveries_repo->get_next_due_at();
+		if ( $next_due > 0 ) {
+			$this->schedule_queue_run( max( $next_due, AIPS_DateTime::now()->timestamp() ) );
 		}
 
 		return $processed;
+	}
+
+	/**
+	 * Ensure a queue run is scheduled no later than the given time.
+	 *
+	 * @param int $timestamp Unix timestamp.
+	 * @return void
+	 */
+	private function schedule_queue_run( $timestamp ) {
+		$next = wp_next_scheduled( self::CRON_HOOK );
+		if ( $next && $next <= $timestamp ) {
+			return;
+		}
+		if ( $next ) {
+			wp_unschedule_event( $next, self::CRON_HOOK );
+		}
+		wp_schedule_single_event( $timestamp, self::CRON_HOOK );
 	}
 
 	/**
@@ -191,7 +214,8 @@ class AIPS_Webhook_Sender {
 			)
 		);
 
-		$delivery_id = $this->deliveries_repo->enqueue( $endpoint->id, 'webhook_test', $payload_json );
+		// Inserted already claimed so a concurrent cron run cannot send it too.
+		$delivery_id = $this->deliveries_repo->enqueue( $endpoint->id, 'webhook_test', $payload_json, true );
 		$result      = $this->dispatch_http( $endpoint, 'webhook_test', $payload_json );
 
 		if ( $delivery_id > 0 ) {

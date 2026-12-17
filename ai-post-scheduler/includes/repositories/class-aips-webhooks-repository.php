@@ -121,8 +121,21 @@ class AIPS_Webhooks_Repository {
 		$now          = AIPS_DateTime::now()->timestamp();
 
 		foreach ( $endpoints as $item ) {
+			$id      = isset( $item['id'] ) ? absint( $item['id'] ) : 0;
+			$current = ( $id > 0 && in_array( $id, $existing_ids, true ) ) ? $this->get_by_id( $id ) : null;
+
+			// Fields omitted for an existing endpoint keep their stored value.
+			if ( $current ) {
+				$item = array_merge( (array) $current, $item );
+			}
+
 			$type = isset( $item['type'] ) && 'ntfy' === $item['type'] ? 'ntfy' : 'generic';
 			$url  = isset( $item['url'] ) ? esc_url_raw( trim( (string) $item['url'] ) ) : '';
+
+			// An unusable URL must never delete an existing endpoint.
+			if ( '' === $url && $current ) {
+				$url = $current->url;
+			}
 
 			if ( 'ntfy' === $type && '' === $url ) {
 				$url = 'https://ntfy.sh/aips-' . wp_generate_password( 20, false, false );
@@ -138,6 +151,9 @@ class AIPS_Webhooks_Repository {
 			}
 
 			$secret = isset( $item['secret'] ) ? sanitize_text_field( (string) $item['secret'] ) : '';
+			if ( '' === $secret && $current ) {
+				$secret = $current->secret;
+			}
 			if ( 'generic' === $type && '' === $secret ) {
 				$secret = wp_generate_password( 32, false, false );
 			}
@@ -153,14 +169,12 @@ class AIPS_Webhooks_Repository {
 				'updated_at'   => $now,
 			);
 
-			$id = isset( $item['id'] ) ? absint( $item['id'] ) : 0;
-			if ( $id > 0 && in_array( $id, $existing_ids, true ) ) {
+			if ( $current ) {
 				$wpdb->update( $table, $data, array( 'id' => $id ) );
 				$kept_ids[] = $id;
 			} else {
 				$data['created_at'] = $now;
-				$wpdb->insert( $table, $data );
-				if ( $wpdb->insert_id ) {
+				if ( $wpdb->insert( $table, $data ) ) {
 					$kept_ids[] = (int) $wpdb->insert_id;
 				}
 			}

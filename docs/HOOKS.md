@@ -622,5 +622,3 @@ Injected `AIPS_AI_Service_Interface` implementations must support the internal `
 - `aips_process_webhook_queue` (cron): Processes due webhook deliveries with 1m, 5m, 30m retry backoff.
 - `aips_daily_summary` (cron): Dispatches the daily operational summary.
 - `aips_daily_summary_ready`: Fired with `($summary, $title, $message)` when the daily summary is built.
-- `aips_retry_history_generation`: Fired by REST/Ability `retry` with `($history_id, $row)`.
-- `aips_run_schedule_now`: Fired by REST/Ability `run` with `($schedule_id)`.

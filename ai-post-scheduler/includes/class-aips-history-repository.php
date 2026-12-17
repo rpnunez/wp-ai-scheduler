@@ -855,6 +855,17 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             }
         }
 
+        // Exact Unix timestamp bounds, for callers that resolve their own timezone.
+        if (!empty($args['created_from'])) {
+            $where_clauses[] = "h.created_at >= %d";
+            $where_args[] = (int) $args['created_from'];
+        }
+
+        if (!empty($args['created_to'])) {
+            $where_clauses[] = "h.created_at <= %d";
+            $where_args[] = (int) $args['created_to'];
+        }
+
         if (!empty($args['search'])) {
             $where_clauses[] = "h.generated_title LIKE %s";
             $where_args[] = '%' . $this->wpdb->esc_like($args['search']) . '%';

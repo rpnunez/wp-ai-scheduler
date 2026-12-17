@@ -33,37 +33,56 @@ class AIPS_Webhooks_Controller {
 	 * @return void
 	 */
 	public function save_webhooks() {
-		check_ajax_referer( 'aips_nonce', 'nonce' );
+		check_ajax_referer( 'aips_ajax_nonce', 'nonce' );
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			AIPS_Ajax_Response::error( __( 'Unauthorized permission.', 'ai-post-scheduler' ) );
+			AIPS_Ajax_Response::permission_denied();
 		}
 
-		$raw_endpoints = isset( $_POST['endpoints'] ) ? wp_unslash( $_POST['endpoints'] ) : array();
+		// Saving replaces the whole set, so anything unreadable must be rejected rather than treated as empty.
+		$raw_endpoints = isset( $_POST['endpoints'] ) ? wp_unslash( $_POST['endpoints'] ) : null;
 		if ( is_string( $raw_endpoints ) ) {
-			$decoded       = json_decode( $raw_endpoints, true );
-			$raw_endpoints = is_array( $decoded ) ? $decoded : array();
+			$raw_endpoints = json_decode( $raw_endpoints, true );
 		}
 
 		if ( ! is_array( $raw_endpoints ) ) {
-			$raw_endpoints = array();
+			AIPS_Ajax_Response::error( __( 'Invalid webhook endpoint data. Nothing was changed.', 'ai-post-scheduler' ) );
 		}
 
 		$sanitized = array();
 		foreach ( $raw_endpoints as $item ) {
 			if ( ! is_array( $item ) ) {
-				continue;
+				AIPS_Ajax_Response::error( __( 'Invalid webhook endpoint data. Nothing was changed.', 'ai-post-scheduler' ) );
 			}
-			$sanitized[] = array(
-				'id'           => isset( $item['id'] ) ? absint( $item['id'] ) : 0,
-				'name'         => isset( $item['name'] ) ? sanitize_text_field( (string) $item['name'] ) : '',
-				'type'         => isset( $item['type'] ) ? sanitize_key( (string) $item['type'] ) : 'generic',
-				'url'          => isset( $item['url'] ) ? esc_url_raw( (string) $item['url'] ) : '',
-				'secret'       => isset( $item['secret'] ) ? sanitize_text_field( (string) $item['secret'] ) : '',
-				'access_token' => isset( $item['access_token'] ) ? sanitize_text_field( (string) $item['access_token'] ) : '',
-				'events'       => isset( $item['events'] ) && is_array( $item['events'] ) ? array_map( 'sanitize_key', $item['events'] ) : array(),
-				'is_active'    => filter_var( $item['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN ),
-			);
+
+			$endpoint = array( 'id' => isset( $item['id'] ) ? absint( $item['id'] ) : 0 );
+			$is_new   = 0 === $endpoint['id'];
+
+			foreach ( array( 'name', 'secret', 'access_token' ) as $field ) {
+				if ( isset( $item[ $field ] ) ) {
+					$endpoint[ $field ] = sanitize_text_field( (string) $item[ $field ] );
+				}
+			}
+			if ( isset( $item['type'] ) ) {
+				$endpoint['type'] = sanitize_key( (string) $item['type'] );
+			}
+			if ( isset( $item['events'] ) ) {
+				$endpoint['events'] = is_array( $item['events'] ) ? array_map( 'sanitize_key', $item['events'] ) : array();
+			}
+			if ( isset( $item['is_active'] ) || $is_new ) {
+				$endpoint['is_active'] = filter_var( $item['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN );
+			}
+			if ( isset( $item['url'] ) || $is_new ) {
+				$raw_url         = trim( (string) ( $item['url'] ?? '' ) );
+				$endpoint['url'] = esc_url_raw( $raw_url, array( 'http', 'https' ) );
+				$may_be_blank    = '' === $raw_url && 'ntfy' === ( $endpoint['type'] ?? '' );
+
+				if ( ! $may_be_blank && ! preg_match( '#^https?://#i', $endpoint['url'] ) ) {
+					AIPS_Ajax_Response::error( __( 'Each webhook endpoint needs a valid http(s) URL. Nothing was changed.', 'ai-post-scheduler' ) );
+				}
+			}
+
+			$sanitized[] = $endpoint;
 		}
 
 		$repo     = AIPS_Webhooks_Repository::instance();
@@ -83,10 +102,10 @@ class AIPS_Webhooks_Controller {
 	 * @return void
 	 */
 	public function test_webhook() {
-		check_ajax_referer( 'aips_nonce', 'nonce' );
+		check_ajax_referer( 'aips_ajax_nonce', 'nonce' );
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			AIPS_Ajax_Response::error( __( 'Unauthorized permission.', 'ai-post-scheduler' ) );
+			AIPS_Ajax_Response::permission_denied();
 		}
 
 		$endpoint_id = isset( $_POST['endpoint_id'] ) ? absint( $_POST['endpoint_id'] ) : 0;
@@ -113,10 +132,10 @@ class AIPS_Webhooks_Controller {
 	 * @return void
 	 */
 	public function get_webhook_deliveries() {
-		check_ajax_referer( 'aips_nonce', 'nonce' );
+		check_ajax_referer( 'aips_ajax_nonce', 'nonce' );
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			AIPS_Ajax_Response::error( __( 'Unauthorized permission.', 'ai-post-scheduler' ) );
+			AIPS_Ajax_Response::permission_denied();
 		}
 
 		$limit       = isset( $_POST['limit'] ) ? absint( $_POST['limit'] ) : 50;
