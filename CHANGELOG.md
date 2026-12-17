@@ -9,6 +9,7 @@
 
 ### Fixed - Retroactive Suggestions Queue never opened (issue #2499)
 - The Monetization tab's view switcher called `.show()` on panels hidden with `.aips-is-hidden`, which is `display: none !important`, so the Suggestions Queue and its Scan button stayed hidden. The switcher now toggles the class.
+- Offers saved without the optional label showed as "(unnamed #ID)" in the Monetization analytics overview. `AIPS_Attribution_Repository::get_stats_by_offer()` now falls back to the offer's tag when its label is empty.
 
 ### Added - Monetization lifecycle wiring (issue #2480)
 - **Product JSON-LD on the frontend:** `AIPS_Schema_Jsonld_Service` now prints its `<script type="application/ld+json">` in `wp_head` on singular views of published, non-password-protected posts that have product custom fields. The new `aips_output_product_jsonld` filter (default `true`) turns it off per post. It defaults to `false` on `product` posts when WooCommerce or Yoast WooCommerce SEO is active, and on posts with a Rank Math Product schema, because those plugins print their own. New `aips_product_jsonld_schema` filter adjusts the schema.
