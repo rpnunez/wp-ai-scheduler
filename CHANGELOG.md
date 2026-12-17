@@ -21,6 +21,7 @@
 
 ### Fixed - Retroactive Suggestions Queue never opened (issue #2499)
 - The Monetization tab's view switcher called `.show()` on panels hidden with `.aips-is-hidden`, which is `display: none !important`, so the Suggestions Queue and its Scan button stayed hidden. The switcher now toggles the class.
+- Offers saved without the optional label showed as "(unnamed #ID)" in the Monetization analytics overview. `AIPS_Attribution_Repository::get_stats_by_offer()` now falls back to the offer's tag when its label is empty.
 
 ### Added - Embeddings model picker and re-index warnings (issue #2493)
 - **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
