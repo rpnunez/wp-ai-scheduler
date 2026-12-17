@@ -600,6 +600,8 @@ class AIPS_Affiliate_Links_Repository {
 				'post_title'  => $row->post_title,
 				'post_status' => $row->post_status,
 				'post_date'   => $row->post_date,
+				'edit_link'   => (string) get_edit_post_link( (int) $row->ID, 'raw' ),
+				'view_link'   => (string) get_permalink( (int) $row->ID ),
 			);
 		}
 
