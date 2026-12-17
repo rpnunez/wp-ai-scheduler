@@ -1007,6 +1007,7 @@
             $('#aips-template-form')[0].reset();
             $('#template_id').val('');
             $('#template_affiliate_link_override_id').val('');
+            $('#template_ad_slot_profile_id').val('0');
             AIPS.setTemplateVoice(0);
             $('#aips-modal-title').text('Add New Template');
             $('#featured_image_source').val('ai_prompt');
@@ -1029,6 +1030,28 @@
             // Initialize wizard to step 1
             AIPS.wizardGoToStep(1, $('#aips-template-modal'));
             $('#aips-template-modal').show();
+        },
+
+        /**
+         * Select an ad-slot profile in a template or schedule form.
+         *
+         * Falls back to "0" (none / inherit) when the saved profile is not in
+         * the list any more (for example, it was deleted), so the select never
+         * ends up with no option chosen.
+         *
+         * @param {string}             selector  Select element selector.
+         * @param {number|string|null} profileId Saved ad_slot_profile_id.
+         */
+        setAdSlotProfileSelect: function(selector, profileId) {
+            var $select = $(selector);
+            if (!$select.length) {
+                return;
+            }
+            var value = String(parseInt(profileId, 10) || 0);
+            if (!$select.find('option[value="' + value + '"]').length) {
+                value = '0';
+            }
+            $select.val(value);
         },
 
         /**
@@ -1149,6 +1172,7 @@
                         // Restore affiliate links setting.
                         $('#affiliate_links_enabled').prop('checked', t.affiliate_links_enabled == 1);
                         $('#template_affiliate_link_override_id').val(t.affiliate_link_override_id || '');
+                        AIPS.setAdSlotProfileSelect('#template_ad_slot_profile_id', t.ad_slot_profile_id);
 
                         // Restore source group settings.
                         var includeSources = t.include_sources == 1;
@@ -1335,6 +1359,7 @@
                     include_sources: $('#include_sources').is(':checked') ? 1 : 0,
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
+                    ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
                     source_group_ids: (function() {
                         var ids = [];
                         $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
@@ -1411,6 +1436,7 @@
                     include_sources: $('#include_sources').is(':checked') ? 1 : 0,
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
+                    ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
                     source_group_ids: (function() {
                         var ids = [];
                         $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
@@ -2232,6 +2258,7 @@
             if (!$wizardModal.length) {
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val('');
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', 0);
                 AIPS.initScheduleBuilder('weekly', null);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.addNewSchedule || 'Add New Schedule');
                 $('#aips-schedule-modal').show();
@@ -2260,6 +2287,7 @@
             var topic = $row.data('topic');
             var articleStructureId = $row.data('article-structure-id');
             var rotationPattern = $row.data('rotation-pattern');
+            var adSlotProfileId = $row.data('ad-slot-profile-id');
             var nextRun = $row.data('next-run');
             var isActive = $row.data('is-active');
 
@@ -2273,6 +2301,7 @@
                 $('#schedule_topic').val(topic || '');
                 $('#article_structure_id').val(articleStructureId || '');
                 $('#rotation_pattern').val(rotationPattern || '');
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#schedule_is_active').prop('checked', isActive == 1);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.editSchedule || 'Edit Schedule');
                 $('#aips-schedule-modal').show();
@@ -2319,6 +2348,7 @@
             var topic = $row.data('topic');
             var articleStructureId = $row.data('article-structure-id');
             var rotationPattern = $row.data('rotation-pattern');
+            var adSlotProfileId = $row.data('ad-slot-profile-id');
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
@@ -2330,6 +2360,7 @@
                 $('#schedule_topic').val(topic);
                 $('#article_structure_id').val(articleStructureId);
                 $('#rotation_pattern').val(rotationPattern);
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.cloneSchedule || 'Clone Schedule');
                 $('#aips-schedule-modal').show();
                 return;
@@ -2383,6 +2414,7 @@
                     topic: $('#schedule_topic').val(),
                     article_structure_id: $('#article_structure_id').val(),
                     rotation_pattern: $('#rotation_pattern').val(),
+                    ad_slot_profile_id: $('#schedule_ad_slot_profile_id').val() || 0,
                     is_active: $('#schedule_is_active').is(':checked') ? 1 : 0
                 },
                 success: function(response) {

@@ -25,6 +25,9 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="suggestions">
 			<span class="dashicons dashicons-lightbulb aips-afl-icon-mr"></span><?php esc_html_e( 'Retroactive Suggestions Queue', 'ai-post-scheduler' ); ?>
 		</button>
+		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="ad-config">
+			<span class="dashicons dashicons-megaphone aips-afl-icon-mr"></span><?php esc_html_e( 'Ads', 'ai-post-scheduler' ); ?>
+		</button>
 		<button type="button" class="aips-btn aips-btn-sm aips-afl-view-tab aips-btn-secondary" data-view="blocks">
 			<span class="dashicons dashicons-layout aips-afl-icon-mr"></span><?php esc_html_e( 'Blocks', 'ai-post-scheduler' ); ?>
 		</button>
@@ -179,6 +182,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	</div>
 </div>
 
+<?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/monetization-ad-config.php'; ?>
 <?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/monetization-blocks.php'; ?>
 
 <!-- Create / Edit Modal -->

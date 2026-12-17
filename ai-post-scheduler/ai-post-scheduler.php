@@ -1140,6 +1140,11 @@ final class AI_Post_Scheduler {
         // cloaked affiliate offers and image-ad links served via /go/.
         (new AIPS_Monetization_Tracking_Service())->register_frontend();
 
+        // ads.txt (opt-in): answers an exact GET/HEAD /ads.txt on parse_request,
+        // before WordPress queries posts, sends 404 headers or runs canonical
+        // redirects. Does nothing until the admin turns serving on.
+        (new AIPS_Ads_Txt_Service())->register_frontend();
+
         // Product/Offer JSON-LD for deal and review posts with product custom
         // fields (issue #2480). Suppressible via `aips_output_product_jsonld`.
         (new AIPS_Schema_Jsonld_Service())->register_frontend();
