@@ -182,6 +182,7 @@ class Test_AIPS_Ad_Config_Admin extends WP_UnitTestCase {
 		$response   = $this->call_ajax( array( $controller, 'ajax_profile_save' ), $this->profile_payload( array( 'nonce' => 'not-a-nonce' ) ) );
 
 		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'invalid_nonce', $response['data']['code'] );
 		$this->assertSame( $before, $this->count_profiles() );
 	}
 
