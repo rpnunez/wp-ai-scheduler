@@ -451,6 +451,11 @@ class AIPS_Selective_Importer {
 			}
 		}
 
+		// 10b. HISTORY (not imported across sites; report explicitly if selected)
+		if (isset($types['history']) && !empty($entities['history'])) {
+			$report['skipped'][] = __('Generated Posts & History (export-only)', 'ai-post-scheduler');
+		}
+
 		// 11. SETTINGS
 		if (isset($types['settings']) && !empty($entities['settings'])) {
 			$allowed = array(
