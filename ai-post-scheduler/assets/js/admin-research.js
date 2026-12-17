@@ -162,6 +162,32 @@
         },
 
         /**
+         * Classify an opportunity_score (1-100, higher = easier to rank for)
+         * into a badge color bucket.
+         *
+         * @param {number} score Opportunity score.
+         * @return {string} One of 'high', 'medium', 'low'.
+         */
+        opportunityScoreClass: function(score) {
+            var value = AIPS.normalizeOpportunityScore(score);
+            return value >= 70 ? 'high' : (value >= 40 ? 'medium' : 'low');
+        },
+
+        /**
+         * Normalize an opportunity_score to an integer in 1-100, defaulting to 50.
+         *
+         * @param {*} score Raw opportunity score.
+         * @return {number}
+         */
+        normalizeOpportunityScore: function(score) {
+            var value = parseInt(score, 10);
+            if (isNaN(value)) {
+                return 50;
+            }
+            return Math.min(100, Math.max(1, value));
+        },
+
+        /**
          * Render the research results summary panel.
          *
          * @param {Object} data Response payload from research AJAX action.
@@ -174,6 +200,8 @@
             if (AIPS.Templates && data.top_topics && data.top_topics.length > 0) {
                 var itemsHtml = data.top_topics.map(function(topic) {
                     var scoreClass = topic.score >= 90 ? 'high' : (topic.score >= 70 ? 'medium' : 'low');
+                    var opportunityScore = AIPS.normalizeOpportunityScore(topic.opportunity_score);
+                    var opportunityClass = AIPS.opportunityScoreClass(opportunityScore);
                     var reasonHtml = topic.reason
                         ? AIPS.Templates.render('aips-tmpl-research-top-topic-reason', { reason: topic.reason })
                         : '';
@@ -182,6 +210,8 @@
                         topic: esc(topic.topic),
                         score_class: esc(scoreClass),
                         score: esc(topic.score),
+                        opportunity_class: esc(opportunityClass),
+                        opportunity_score: esc(opportunityScore),
                         reason_html: reasonHtml
                     });
                 }).join('');
@@ -286,6 +316,8 @@
             if (AIPS.Templates) {
                 var rowsHtml = topics.map(function(topic) {
                     var scoreClass = topic.score >= 90 ? 'high' : (topic.score >= 70 ? 'medium' : 'low');
+                    var opportunityScore = AIPS.normalizeOpportunityScore(topic.opportunity_score);
+                    var opportunityClass = AIPS.opportunityScoreClass(opportunityScore);
                     var keywords = Array.isArray(topic.keywords) ? topic.keywords : [];
                     var keywordsHtml = keywords.map(function(kw) {
                         return AIPS.Templates.render('aips-tmpl-research-keyword-tag', { keyword: kw });
@@ -322,6 +354,8 @@
                         reason_html: reasonHtml,
                         score_class: esc(scoreClass),
                         score: esc(topic.score),
+                        opportunity_class: esc(opportunityClass),
+                        opportunity_score: esc(opportunityScore),
                         niche: esc(topic.niche),
                         keywords_html: keywordsHtml,
                         researched_at: esc(AIPS.DateTime.formatRelative(topic.researched_at)),

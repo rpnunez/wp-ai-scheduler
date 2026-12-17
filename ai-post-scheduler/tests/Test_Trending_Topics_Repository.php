@@ -22,39 +22,8 @@ class Test_Trending_Topics_Repository extends WP_UnitTestCase {
 
         $this->repository = new AIPS_Trending_Topics_Repository();
         
-        // Ensure table exists
-        global $wpdb;
-        $table_name = $wpdb->prefix . 'aips_trending_topics';
-        
-        // Create table if it doesn't exist (for testing)
-        $charset_collate = $wpdb->get_charset_collate();
-        $sql = "CREATE TABLE IF NOT EXISTS {$table_name} (
-            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-            niche varchar(255) NOT NULL,
-            topic varchar(500) NOT NULL,
-            score int(11) NOT NULL DEFAULT 50,
-            reason text DEFAULT NULL,
-            keywords text DEFAULT NULL,
-            status varchar(20) NOT NULL DEFAULT 'new',
-            researched_at datetime NOT NULL,
-            PRIMARY KEY  (id),
-            KEY niche_idx (niche),
-            KEY score_idx (score),
-            KEY status_idx (status),
-            KEY researched_at_idx (researched_at)
-        ) {$charset_collate};";
-        
-        if (!function_exists('dbDelta')) {
-            if (file_exists(ABSPATH . 'wp-admin/includes/upgrade.php')) {
-                require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-            } else {
-                // Mock dbDelta if file doesn't exist (test environment)
-                function dbDelta($queries, $execute = true) {
-                    return array();
-                }
-            }
-        }
-        dbDelta($sql);
+        // Ensure table exists using canonical schema
+        AIPS_DB_Manager::install_tables();
     }
     
     public function tearDown(): void {
@@ -92,6 +61,37 @@ class Test_Trending_Topics_Repository extends WP_UnitTestCase {
         $this->assertGreaterThan(0, $topic_id);
     }
     
+    /**
+     * Test opportunity_score is persisted and defaulted/clamped on create().
+     */
+    public function test_create_topic_opportunity_score() {
+        $topic_id = $this->repository->create(array(
+            'niche' => 'Digital Marketing',
+            'topic' => 'Explicit Opportunity Score',
+            'score' => 80,
+            'opportunity_score' => 85,
+            'researched_at' => current_time('mysql'),
+        ));
+        $this->assertIsInt($topic_id);
+
+        $default_id = $this->repository->create(array(
+            'niche' => 'Digital Marketing',
+            'topic' => 'Default Opportunity Score',
+            'score' => 80,
+            'researched_at' => current_time('mysql'),
+        ));
+        $this->assertIsInt($default_id);
+
+        $topics = $this->repository->get_all(array('niche' => 'Digital Marketing', 'limit' => 10));
+        $by_topic = array();
+        foreach ($topics as $row) {
+            $by_topic[$row['topic']] = $row;
+        }
+
+        $this->assertSame(85, (int) $by_topic['Explicit Opportunity Score']['opportunity_score']);
+        $this->assertSame(50, (int) $by_topic['Default Opportunity Score']['opportunity_score']);
+    }
+
     /**
      * Test creating topic with missing required fields.
      */
@@ -529,18 +529,28 @@ class Test_Trending_Topics_Repository extends WP_UnitTestCase {
                 'niche' => 'BulkTest',
                 'topic' => 'Bulk Topic 2',
                 'score' => 85,
+                'opportunity_score' => 77,
                 'reason' => 'Test reason 2',
                 'keywords' => array('bulk', 'test2'),
                 'researched_at' => current_time('mysql'),
             ),
         );
-        
+
         $result = $this->repository->create_bulk($topics);
-        
+
         $this->assertTrue($result);
-        
+
         $saved_topics = $this->repository->get_by_niche('BulkTest');
         $this->assertCount(2, $saved_topics);
+
+        $by_topic = array();
+        foreach ($saved_topics as $row) {
+            $row              = (array) $row;
+            $by_topic[$row['topic']] = $row;
+        }
+        // No opportunity_score given for Bulk Topic 1 -> defaults to 50.
+        $this->assertSame(50, (int) $by_topic['Bulk Topic 1']['opportunity_score']);
+        $this->assertSame(77, (int) $by_topic['Bulk Topic 2']['opportunity_score']);
     }
     
     /**
