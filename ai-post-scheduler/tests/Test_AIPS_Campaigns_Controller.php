@@ -300,12 +300,16 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 
 		$controller = new AIPS_Campaigns_Controller($repository);
 
+		$author_id = $this->factory->user->create(array('role' => 'author'));
+		$news_id   = $this->factory->category->create(array('name' => 'News'));
+		$tech_id   = $this->factory->category->create(array('name' => 'Tech'));
+
 		$_POST = array(
 			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
 			'campaign_id' => 14,
 			'template_id' => 5,
 			'overrides'   => array(
-				'author_id'            => '7',
+				'author_id'            => (string) $author_id,
 				'categories'           => 'News, Tech',
 				'tags'                 => 'ai, auto',
 				'article_structure_id' => '12',
@@ -318,8 +322,8 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$response = $this->capture_ajax(array($controller, 'ajax_update_campaign_template_overrides'));
 
 		$this->assertTrue($response['success']);
-		$this->assertSame(7, $captured_overrides['post_author']);
-		$this->assertSame('News, Tech', $captured_overrides['post_category']);
+		$this->assertSame($author_id, $captured_overrides['post_author']);
+		$this->assertSame(array($news_id, $tech_id), $captured_overrides['post_category']);
 		$this->assertSame('ai, auto', $captured_overrides['post_tags']);
 		$this->assertSame(12, $captured_overrides['article_structure_id']);
 		$this->assertSame(3, $captured_overrides['voice_id']);
@@ -642,6 +646,8 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 			'next_run' => 0,
 			'last_run' => 0,
 			'linked_schedule_count' => 0,
+			'active_schedule_count' => 0,
+			'generated_posts_count' => 0,
 			'primary_schedule_id' => 0,
 		);
 	}

@@ -239,8 +239,8 @@ class AIPS_Campaigns_Controller {
 		$recent_generated_posts = $this->campaigns_repository->get_recent_generated_posts($campaign_id, 10);
 		$campaign_warnings      = $this->build_campaign_warnings($campaign, $campaign_health);
 		$stats                  = array(
-			'active_schedules' => (int) $campaign->active_schedule_count,
-			'generated_posts'  => (int) $campaign->generated_posts_count,
+			'active_schedules' => isset($campaign->active_schedule_count) ? (int) $campaign->active_schedule_count : 0,
+			'generated_posts'  => isset($campaign->generated_posts_count) ? (int) $campaign->generated_posts_count : 0,
 			'last_run'         => !empty($campaign->last_run) ? (int) $campaign->last_run : null,
 			'next_run'         => !empty($campaign->next_run) ? (int) $campaign->next_run : null,
 		);

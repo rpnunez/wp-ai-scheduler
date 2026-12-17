@@ -240,7 +240,7 @@ class Test_AIPS_Campaigns_Repository extends WP_UnitTestCase {
 		$this->assertTrue($health['failed_last_run']);
 		$this->assertStringContainsString('FROM wp_aips_history h LEFT JOIN wp_posts p ON h.post_id = p.ID', $this->wpdb_stub->get_row_queries[0]);
 		$this->assertStringContainsString('FROM wp_aips_schedule', $this->wpdb_stub->get_row_queries[1]);
-		$this->assertStringContainsString("TRIM(COALESCE(prompt_template, '')) = ''", $this->wpdb_stub->get_var_queries[0]);
+		$this->assertStringContainsString("TRIM(COALESCE(t.prompt_template, '')) = ''", $this->wpdb_stub->get_var_queries[0]);
 		$this->assertStringContainsString('ORDER BY id DESC LIMIT 1', $this->wpdb_stub->get_var_queries[1]);
 	}
 
@@ -432,13 +432,11 @@ class Test_AIPS_Campaigns_Repository extends WP_UnitTestCase {
 	}
 
 	public function test_get_campaign_ids_by_template_returns_array_of_ids() {
-		$this->wpdb_stub->results_to_return = array(
-			(object) array('campaign_id' => '10'),
-			(object) array('campaign_id' => '12'),
-		);
+		$this->wpdb_stub->cols_to_return = array('10', '12');
 		$repository = $this->new_repository();
 		$campaign_ids = $repository->get_campaign_ids_by_template(25);
 		$this->assertSame(array(10, 12), $campaign_ids);
+		$this->assertStringContainsString('WHERE template_id = 25', $this->wpdb_stub->get_col_queries[0]);
 	}
 
 	public function test_get_template_counts_by_campaign_ids_returns_map_of_counts() {
@@ -656,6 +654,16 @@ class AIPS_Test_Campaigns_Repository_WPDB_Stub {
 	public $update_return_value = 1;
 
 	/**
+	 * @var array
+	 */
+	public $cols_to_return = array();
+
+	/**
+	 * @var string[]
+	 */
+	public $get_col_queries = array();
+
+	/**
 	 * @var string[]
 	 */
 	public $deleted_tables = array();
@@ -710,7 +718,8 @@ class AIPS_Test_Campaigns_Repository_WPDB_Stub {
 	}
 
 	public function get_col($query, $x = 0) {
-		return array();
+		$this->get_col_queries[] = preg_replace('/\s+/', ' ', trim($query));
+		return $this->cols_to_return;
 	}
 
 	public function replace($table, $data, $format = null) {
