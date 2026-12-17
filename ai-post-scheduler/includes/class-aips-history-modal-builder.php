@@ -843,35 +843,6 @@ class AIPS_History_Modal_Builder {
     }
 
     /**
-     * Build history diagnostic text.
-     *
-     * @param mixed $container Parameter.
-     * @param mixed $analysis Parameter.
-     * @return mixed
-     */
-    private function build_history_diagnostic_text($container, $analysis) {
-        $lines = array(
-            sprintf(__('History #%d', 'ai-post-scheduler'), (int) $container['id']),
-            sprintf(__('Status: %s', 'ai-post-scheduler'), (string) $container['status']),
-            sprintf(__('What happened: %s', 'ai-post-scheduler'), (string) $analysis['what_happened']),
-            sprintf(__('What changed: %s', 'ai-post-scheduler'), (string) $analysis['what_changed']),
-        );
-        if (!empty($container['trigger_info']['source_message'])) {
-            $lines[] = sprintf(__('Triggered by: %s', 'ai-post-scheduler'), (string) $container['trigger_info']['source_message']);
-        }
-        if (!empty($container['trigger_info']['method_label'])) {
-            $lines[] = sprintf(__('Trigger type: %s', 'ai-post-scheduler'), (string) $container['trigger_info']['method_label']);
-        }
-        if (!empty($container['error_message'])) {
-            $lines[] = sprintf(__('Error: %s', 'ai-post-scheduler'), (string) $container['error_message']);
-        }
-        if (!empty($container['correlation_id'])) {
-            $lines[] = sprintf(__('Correlation ID: %s', 'ai-post-scheduler'), (string) $container['correlation_id']);
-        }
-        return implode("\n", $lines);
-    }
-
-    /**
      * Determine whether the log set contains AI activity.
      *
      * @param array<int,array<string,mixed>> $logs Normalized logs.
