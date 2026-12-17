@@ -100,11 +100,19 @@ class AIPS_System_Status_Controller {
 	public function ajax_reset_circuit_breaker() {
 		$this->verify_request('aips_reset_circuit_breaker');
 
-		if ($this->resilience_service && method_exists($this->resilience_service, 'reset_circuit_breaker')) {
-			$this->resilience_service->reset_circuit_breaker();
+		// Optional: reset only one capability's breaker ('text' or 'embedding'). Empty resets all.
+		$capability = isset($_POST['capability']) ? sanitize_key(wp_unslash($_POST['capability'])) : '';
+		if (!in_array($capability, AIPS_Resilience_Service::get_capabilities(), true)) {
+			$capability = null;
 		}
 
-		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')
+		if ($this->resilience_service && method_exists($this->resilience_service, 'reset_circuit_breaker')) {
+			$this->resilience_service->reset_circuit_breaker($capability);
+		}
+
+		// Catch-up only follows the text breaker: embeddings never gate scheduled posts.
+		$resets_text     = null === $capability || AIPS_Resilience_Service::CAPABILITY_TEXT === $capability;
+		$catchup_preview = $resets_text && class_exists('AIPS_Schedule_Catchup_Service')
 			? (new AIPS_Schedule_Catchup_Service())->preview()
 			: array('slots' => 0, 'posts' => 0);
 
