@@ -223,15 +223,6 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	}
 
 	/**
-	 * Process topic generation for a single author slice.
-	 *
-	 * This is the callback for the `aips_process_author_topics_slice` cron hook.
-	 * It loads the author by ID and calls generate_topics_for_author().
-	 *
-	 * @param int    $author_id      ID of the author to process.
-	 * @param string $correlation_id Correlation ID for tracing.
-	 */
-	/**
 	 * Job-manager slice for one author. Payload key is author_id.
 	 *
 	 * @param AIPS_Job_Context $context
@@ -253,6 +244,13 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 		return AIPS_Job_Slice_Result::success( 1 );
 	}
 
+	/**
+	 * Execute topic generation for a single author slice.
+	 *
+	 * @param int    $author_id      ID of the author to process.
+	 * @param string $correlation_id Correlation ID for tracing.
+	 * @return bool True on success, false when author is missing, paused, deferred, or generation fails.
+	 */
 	private function run_author_slice( int $author_id, string $correlation_id = '' ): bool {
 		if ( ! empty( $correlation_id ) ) {
 			AIPS_Correlation_ID::set( $correlation_id );
@@ -261,6 +259,20 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 		}
 
 		try {
+			$config = AIPS_Config::get_instance();
+			if ( $config->is_scheduled_ai_generation_prevented() ) {
+				$this->logger->log( "Author topics slice {$author_id} paused: AI generation is globally prevented.", 'info' );
+				return false;
+			}
+
+			$resilience = AIPS_Container::get_instance()->has( AIPS_Resilience_Service::class )
+				? AIPS_Container::get_instance()->make( AIPS_Resilience_Service::class )
+				: new AIPS_Resilience_Service( $this->logger, $config );
+			if ( $resilience->is_blocking() ) {
+				$this->logger->log( "Circuit breaker is open; deferring author topics slice {$author_id}.", 'warning' );
+				return false;
+			}
+
 			$author = $this->authors_repository->get_by_id( $author_id );
 			if ( ! $author ) {
 				$this->logger->log(
@@ -276,6 +288,15 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 		}
 	}
 
+	/**
+	 * Process topic generation for a single author slice.
+	 *
+	 * This is the callback for the `aips_process_author_topics_slice` cron hook.
+	 * It loads the author by ID and calls generate_topics_for_author().
+	 *
+	 * @param int    $author_id      ID of the author to process.
+	 * @param string $correlation_id Correlation ID for tracing.
+	 */
 	public function process_author_slice( int $author_id, string $correlation_id = '' ): void {
 		$this->run_author_slice( $author_id, $correlation_id );
 	}

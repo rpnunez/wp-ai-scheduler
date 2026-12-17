@@ -114,16 +114,25 @@ class Test_AIPS_Author_Topics_Scheduler_Systemic_Errors extends WP_UnitTestCase 
 	 */
 	public function systemic_error_codes() {
 		return array(
-			'quota exhausted'        => array( 'insufficient_quota' ),
-			'circuit breaker open'   => array( 'circuit_breaker_open' ),
-			'local rate limit'       => array( 'rate_limit_exceeded' ),
-			'ai unavailable'         => array( 'ai_unavailable' ),
-			'missing connector'      => array( 'no_connector' ),
-			'invalid api key'        => array( 'invalid_api_key' ),
-			'billing inactive'       => array( 'billing_not_active' ),
-			'connector unapproved'   => array( 'wpai_connector_not_approved' ),
-			'ai calls disabled'      => array( 'ai_calls_disabled' ),
-			'generation rate limit'  => array( 'aips_generation_rate_limit_exceeded' ),
+			'quota exhausted'         => array( 'insufficient_quota' ),
+			'circuit breaker open'    => array( 'circuit_breaker_open' ),
+			'local rate limit'        => array( 'rate_limit_exceeded' ),
+			'ai unavailable'          => array( 'ai_unavailable' ),
+			'missing connector'       => array( 'no_connector' ),
+			'invalid api key'         => array( 'invalid_api_key' ),
+			'billing inactive'        => array( 'billing_not_active' ),
+			'connector unapproved'    => array( 'wpai_connector_not_approved' ),
+			'ai calls disabled'       => array( 'ai_calls_disabled' ),
+			'generation rate limit'   => array( 'aips_generation_rate_limit_exceeded' ),
+			'http request failed'     => array( 'http_request_failed' ),
+			'too many requests'       => array( 'too_many_requests' ),
+			'rate limit error'        => array( 'rate_limit_error' ),
+			'overloaded error'        => array( 'overloaded_error' ),
+			'server error'            => array( 'server_error' ),
+			'service unavailable'     => array( 'service_unavailable' ),
+			'internal server error'   => array( 'internal_server_error' ),
+			'authentication error'    => array( 'authentication_error' ),
+			'permission denied'       => array( 'permission_denied' ),
 		);
 	}
 
@@ -164,5 +173,63 @@ class Test_AIPS_Author_Topics_Scheduler_Systemic_Errors extends WP_UnitTestCase 
 		$this->assertCount( 1, $repository->schedule_updates );
 		$this->assertSame( 42, $repository->schedule_updates[0]['author_id'] );
 		$this->assertGreaterThan( AIPS_DateTime::now()->timestamp(), $repository->schedule_updates[0]['next_run'] );
+	}
+
+	/**
+	 * Plain-text provider outages collapsed to generation_failed still keep the slot.
+	 *
+	 * @return void
+	 */
+	public function test_plain_text_generation_failed_rate_limit_keeps_due_slot() {
+		list( $scheduler, $repository ) = $this->make_scheduler( new WP_Error( 'generation_failed', '429 Too Many Requests from upstream provider.' ) );
+
+		$this->assertFalse( $scheduler->generate_topics_for_author( $this->make_due_author() ) );
+		$this->assertSame( array(), $repository->schedule_updates );
+	}
+
+	/**
+	 * Manual generate_now() preserves the slot on systemic errors.
+	 *
+	 * @return void
+	 */
+	public function test_generate_now_keeps_slot_on_systemic_error() {
+		$author = $this->make_due_author();
+		list( $scheduler ) = $this->make_scheduler( new WP_Error( 'service_unavailable', '503 Service Unavailable' ) );
+		$repository = new class( $author ) {
+			private $author;
+			public $schedule_updates = array();
+			public function __construct( $author ) { $this->author = $author; }
+			public function get_by_id( $id ) { return $this->author; }
+			public function update_topic_generation_schedule( $author_id, $next_run ) {
+				$this->schedule_updates[] = array( 'author_id' => (int) $author_id, 'next_run' => (int) $next_run );
+				return 1;
+			}
+		};
+		$this->inject_property( $scheduler, 'authors_repository', $repository );
+
+		$result = $scheduler->generate_now( 42, true );
+		$this->assertWPError( $result );
+		$this->assertSame( array(), $repository->schedule_updates );
+	}
+
+	/**
+	 * handle_job_slice() returns a failed AIPS_Job_Slice_Result when generation fails.
+	 *
+	 * @return void
+	 */
+	public function test_handle_job_slice_returns_failure_on_error() {
+		list( $scheduler ) = $this->make_scheduler( new WP_Error( 'insufficient_quota', 'No quota' ) );
+		$author = $this->make_due_author();
+		$repository = new class( $author ) {
+			private $author;
+			public function __construct( $author ) { $this->author = $author; }
+			public function get_by_id( $id ) { return $this->author; }
+		};
+		$this->inject_property( $scheduler, 'authors_repository', $repository );
+
+		$record = new AIPS_Job_Record( array( 'id' => 'job-1', 'job_type' => AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_SLICE, 'payload' => wp_json_encode( array( 'author_id' => 42 ) ) ) );
+		$slice_result = $scheduler->handle_job_slice( new AIPS_Job_Context( $record ) );
+
+		$this->assertTrue( $slice_result->is_failed() );
 	}
 }
