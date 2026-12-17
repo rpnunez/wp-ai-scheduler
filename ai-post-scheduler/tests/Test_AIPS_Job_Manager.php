@@ -87,6 +87,26 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$this->assertSame( 25, $payload['batch_size'] );
 	}
 
+	public function test_dispatch_batch_can_defer_schedule_until_schedule_tick() {
+		$job_id = $this->manager->dispatch_batch(
+			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+			array( 1, 2, 3 ),
+			array(
+				'batch_size'     => 10,
+				'defer_schedule' => true,
+			)
+		);
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertInstanceOf( AIPS_Job_Record::class, $record );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $record->get_status() );
+		$this->assertArrayNotHasKey( 'defer_schedule', $record->get_payload() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+
+		$this->assertTrue( $this->manager->schedule_tick( $job_id ) );
+		$this->assertIsInt( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
 	public function test_dispatch_staggered_creates_multiple_spaced_jobs() {
 		$items = array(
 			array( 'id' => 1 ),

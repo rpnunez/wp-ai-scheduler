@@ -220,4 +220,48 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 
 		$this->assertTrue($result['success']);
 	}
+
+	public function test_cleanup_stale_jobs_cache_delegates_to_job_manager() {
+		global $wpdb;
+		if ($wpdb->get_var("SHOW TABLES LIKE '{$wpdb->prefix}aips_jobs'") !== $wpdb->prefix . 'aips_jobs') {
+			AIPS_DB_Manager::install_tables();
+		}
+		$wpdb->query("DELETE FROM {$wpdb->prefix}aips_jobs");
+
+		$job_repo     = AIPS_Container::get_instance()->get_job_repository();
+		$old_finished = wp_generate_uuid4();
+		$recent_done  = wp_generate_uuid4();
+		$old_running  = wp_generate_uuid4();
+		$eight_days   = time() - (8 * DAY_IN_SECONDS);
+
+		$job_repo->insert(array(
+			'job_id'     => $old_finished,
+			'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+			'status'     => AIPS_Job_Record::STATUS_COMPLETED,
+			'updated_at' => $eight_days,
+		));
+		$job_repo->insert(array(
+			'job_id'     => $recent_done,
+			'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+			'status'     => AIPS_Job_Record::STATUS_COMPLETED,
+			'updated_at' => time() - DAY_IN_SECONDS,
+		));
+		$job_repo->insert(array(
+			'job_id'     => $old_running,
+			'job_type'   => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+			'status'     => AIPS_Job_Record::STATUS_RUNNING,
+			'updated_at' => $eight_days,
+		));
+
+		$service = $this->make_service();
+		$result  = $service->cleanup_stale_jobs_cache();
+
+		$this->assertTrue($result['success']);
+		$this->assertStringContainsString('Cleaned 1 stale jobs.', $result['message']);
+		$this->assertNull($job_repo->find($old_finished));
+		$this->assertNotNull($job_repo->find($recent_done));
+		$this->assertNotNull($job_repo->find($old_running));
+
+		$wpdb->query("DELETE FROM {$wpdb->prefix}aips_jobs");
+	}
 }

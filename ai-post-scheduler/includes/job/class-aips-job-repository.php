@@ -131,6 +131,79 @@ class AIPS_Job_Repository {
 	}
 
 	/**
+	 * Atomically replace payload and total only when status, cursor_id, and payload_json still match.
+	 *
+	 * Used by concurrent queue producers and selective index clears so read-modify-write
+	 * updates cannot overwrite concurrent appends or shift indices during state transitions.
+	 *
+	 * @param string $job_id                Job ID.
+	 * @param string $expected_status       Expected current status.
+	 * @param int    $expected_cursor_id    Expected current cursor_id.
+	 * @param string $expected_payload_json Exact payload_json read from the row.
+	 * @param array  $new_payload           Updated payload array.
+	 * @param int    $new_total             Updated total item count.
+	 * @return int|false Rows updated (1 on match, 0 on CAS conflict, false on DB error).
+	 */
+	public function compare_and_swap_payload(
+		string $job_id,
+		string $expected_status,
+		int $expected_cursor_id,
+		string $expected_payload_json,
+		array $new_payload,
+		int $new_total
+	): int|false {
+		return $this->write_fields(
+			$job_id,
+			array(
+				'payload' => $new_payload,
+				'total'   => max( 0, $new_total ),
+			),
+			array(
+				'job_id'       => $job_id,
+				'status'       => $expected_status,
+				'cursor_id'    => $expected_cursor_id,
+				'payload_json' => $expected_payload_json,
+			)
+		);
+	}
+
+	/**
+	 * Atomically cancel a job only when status, cursor_id, and payload_json still match.
+	 *
+	 * Prevents a selective clear from cancelling a job that received a concurrent
+	 * enqueue of another item type after the snapshot was read.
+	 *
+	 * @param string $job_id                Job ID.
+	 * @param string $expected_status       Expected current status.
+	 * @param int    $expected_cursor_id    Expected current cursor_id.
+	 * @param string $expected_payload_json Exact payload_json read from the row.
+	 * @return int|false Rows updated (1 on match, 0 on CAS conflict, false on DB error).
+	 */
+	public function compare_and_cancel(
+		string $job_id,
+		string $expected_status,
+		int $expected_cursor_id,
+		string $expected_payload_json
+	): int|false {
+		$now = AIPS_DateTime::now()->timestamp();
+
+		return $this->write_fields(
+			$job_id,
+			array(
+				'status'      => AIPS_Job_Record::STATUS_CANCELLED,
+				'finished_at' => $now,
+				'updated_at'  => $now,
+			),
+			array(
+				'job_id'       => $job_id,
+				'status'       => $expected_status,
+				'cursor_id'    => $expected_cursor_id,
+				'payload_json' => $expected_payload_json,
+			)
+		);
+	}
+
+	/**
 	 * Normalize the fields and run the UPDATE with the given WHERE columns.
 	 *
 	 * @param string $job_id Job ID.

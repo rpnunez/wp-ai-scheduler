@@ -111,20 +111,19 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 			'aips_retry_failed_author_slices_posts',
 			'aips_process_author_embeddings',
 			AIPS_Publish_Linking_Service::CRON_HOOK,
-			AIPS_Autolink_Run_Service::TICK_HOOK,
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK,
 			'aips_index_posts_batch',
-			'aips_process_pending_indexer_queue',
 		) as $expected ) {
 			$this->assertContains( $expected, $hooks, "Single-event registry must declare {$expected}" );
 		}
 
-		// The link index scan tick is retired onto AIPS_Job_Manager (issue #2396):
-		// legacy (clear-only), never an actively dispatched single-event hook.
-		$this->assertNotContains( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $hooks );
-		$this->assertContains( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $this->registry->get_legacy_hooks() );
-
+		$this->assertNotContains( 'aips_link_index_scan_tick', $hooks );
+		$this->assertNotContains( 'aips_autolink_run_tick', $hooks );
+		$this->assertNotContains( 'aips_process_pending_indexer_queue', $hooks );
 		$this->assertContains( 'aips_bg_process_tick', $this->registry->get_legacy_hooks() );
+		$this->assertContains( 'aips_link_index_scan_tick', $this->registry->get_legacy_hooks() );
+		$this->assertContains( 'aips_autolink_run_tick', $this->registry->get_legacy_hooks() );
+		$this->assertContains( 'aips_process_pending_indexer_queue', $this->registry->get_legacy_hooks() );
 	}
 
 	public function test_all_hooks_is_union_of_every_category() {
@@ -148,6 +147,9 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 		$this->assertContains( 'aips_daily_rollup_insights', $all );
 		$this->assertContains( 'aips_process_bulk_batch', $all );
 		$this->assertContains( 'aips_process_single_due_schedule', $all );
+		$this->assertContains( 'aips_link_index_scan_tick', $all );
+		$this->assertContains( 'aips_autolink_run_tick', $all );
+		$this->assertContains( 'aips_process_pending_indexer_queue', $all );
 	}
 
 	public function test_all_hooks_has_no_duplicates() {
@@ -172,12 +174,14 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 		$this->assertSame( 5, $handlers[ AIPS_Batch_Queue_Service::HOOK ]['accepted_args'] );
 		$this->assertSame( 2, $handlers['aips_process_author_topics_slice']['accepted_args'] );
 		$this->assertSame( 2, $handlers['aips_retry_failed_author_slices_posts']['accepted_args'] );
+		$this->assertArrayNotHasKey( 'aips_link_index_scan_tick', $handlers );
+		$this->assertArrayNotHasKey( 'aips_autolink_run_tick', $handlers );
 	}
 
 	public function test_common_dispatch_handlers_cover_cross_context_hooks() {
 		$handlers = $this->registry->get_dispatch_handlers( 'common' );
 
-		$this->assertArrayHasKey( 'aips_process_pending_indexer_queue', $handlers );
+		$this->assertArrayNotHasKey( 'aips_process_pending_indexer_queue', $handlers );
 		$this->assertArrayHasKey( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $handlers );
 	}
 

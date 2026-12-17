@@ -21,9 +21,15 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 	 */
 	public $recorded_calls = array();
 
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		AIPS_DB_Manager::install_tables();
+	}
+
 	public function setUp(): void {
 		parent::setUp();
 		$this->recorded_calls = array();
+		$this->clear_jobs_and_hooks();
 
 		$spy = new class($this) implements AIPS_Cron_Backend_Interface {
 			private $test_case;
@@ -99,6 +105,17 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 		$this->backend_spy = $spy;
 	}
 
+	public function tearDown(): void {
+		$this->clear_jobs_and_hooks();
+		parent::tearDown();
+	}
+
+	private function clear_jobs_and_hooks(): void {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+	}
+
 	// -------------------------------------------------------------------------
 	// AS-A4 Fix: Author Embeddings Dispatch Argument Shape
 	// -------------------------------------------------------------------------
@@ -148,50 +165,30 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 	// Content Indexer Queue Worker Migration
 	// -------------------------------------------------------------------------
 
-	public function test_indexer_service_schedules_via_cron_backend() {
-		$indexer = new AIPS_Content_Indexer_Service(
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			$this->backend_spy
-		);
-
-		// When queue is not paused and not scheduled:
-		// Mock has_scheduled to return false for this check
+	public function test_indexer_service_dispatches_via_job_manager_and_cron_backend() {
 		$backend_mock = $this->createMock( AIPS_Cron_Backend_Interface::class );
-		$backend_mock->method( 'has_scheduled' )->willReturn( false );
 		$backend_mock->expects( $this->once() )
 			->method( 'schedule_single' )
 			->with(
 				$this->greaterThan( 0 ),
-				'aips_process_pending_indexer_queue',
-				array(),
-				AIPS_Cron_Registry::GROUP_INDEXER
+				AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+				$this->callback( function ( $args ) {
+					return is_array( $args ) && count( $args ) === 1 && is_string( $args[0] ) && '' !== $args[0];
+				} ),
+				AIPS_Job_Registry::GROUP_INDEXER
 			)
 			->willReturn( true );
 
-		$indexer_with_mock = new AIPS_Content_Indexer_Service(
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = new AIPS_Job_Manager(
+			$container->get_job_registry(),
+			$job_repo,
 			null,
 			null,
 			$backend_mock
 		);
 
-		delete_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION );
-		$indexer_with_mock->schedule_queue_worker( time() + 10 );
-	}
-
-	public function test_indexer_service_unschedules_via_cron_backend() {
 		$indexer = new AIPS_Content_Indexer_Service(
 			null,
 			null,
@@ -201,37 +198,93 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 			null,
 			null,
 			null,
+			$backend_mock,
+			$job_repo,
+			$job_manager
+		);
+
+		$indexer->enqueue_post_for_indexing( 123 );
+	}
+
+	public function test_indexer_service_pause_unschedules_via_job_manager_and_cron_backend() {
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = new AIPS_Job_Manager(
+			$container->get_job_registry(),
+			$job_repo,
+			null,
+			null,
 			$this->backend_spy
 		);
 
-		$indexer->unschedule_queue_worker();
+		$indexer = new AIPS_Content_Indexer_Service(
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			$this->backend_spy,
+			$job_repo,
+			$job_manager
+		);
+
+		$indexer->enqueue_post_for_indexing( 456 );
+		$open_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$this->assertCount( 1, $open_jobs );
+		$job_id = $open_jobs[0]->get_job_id();
+
+		$this->recorded_calls = array();
+		$indexer->set_queue_paused( true );
 
 		$this->assertCount( 1, $this->recorded_calls );
+		$this->assertSame( 'unschedule', $this->recorded_calls[0]['method'] );
+		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $this->recorded_calls[0]['hook'] );
+		$this->assertSame( array( $job_id ), $this->recorded_calls[0]['args'] );
+	}
+
+	public function test_indexer_service_clear_queue_unschedules_via_job_manager_and_cron_backend() {
+		$container   = AIPS_Container::get_instance();
+		$job_repo    = $container->get_job_repository();
+		$job_manager = new AIPS_Job_Manager(
+			$container->get_job_registry(),
+			$job_repo,
+			null,
+			null,
+			$this->backend_spy
+		);
+
+		$indexer = new AIPS_Content_Indexer_Service(
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			$this->backend_spy,
+			$job_repo,
+			$job_manager
+		);
+
+		$indexer->enqueue_post_for_indexing( 789 );
+		$open_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$this->assertCount( 1, $open_jobs );
+		$job_id = $open_jobs[0]->get_job_id();
+
+		$this->recorded_calls = array();
+		$indexer->clear_queue();
+
+		$this->assertCount( 2, $this->recorded_calls );
 		$this->assertSame( 'unschedule_all', $this->recorded_calls[0]['method'] );
 		$this->assertSame( 'aips_process_pending_indexer_queue', $this->recorded_calls[0]['hook'] );
 		$this->assertSame( AIPS_Cron_Registry::GROUP_INDEXER, $this->recorded_calls[0]['group'] );
-	}
-
-	public function test_indexer_service_checks_scheduled_via_cron_backend() {
-		$indexer = new AIPS_Content_Indexer_Service(
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			$this->backend_spy
-		);
-
-		$is_scheduled = $indexer->is_queue_worker_scheduled();
-
-		$this->assertTrue( $is_scheduled );
-		$this->assertCount( 1, $this->recorded_calls );
-		$this->assertSame( 'has_scheduled', $this->recorded_calls[0]['method'] );
-		$this->assertSame( 'aips_process_pending_indexer_queue', $this->recorded_calls[0]['hook'] );
-		$this->assertSame( AIPS_Cron_Registry::GROUP_INDEXER, $this->recorded_calls[0]['group'] );
+		$this->assertSame( 'unschedule', $this->recorded_calls[1]['method'] );
+		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $this->recorded_calls[1]['hook'] );
+		$this->assertSame( array( $job_id ), $this->recorded_calls[1]['args'] );
 	}
 
 	// -------------------------------------------------------------------------

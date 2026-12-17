@@ -19,21 +19,39 @@ class Test_AIPS_Job_Registry extends WP_UnitTestCase {
 		$definitions = $this->registry->get_definitions();
 
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_SLICE, $definitions );
+		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_AUTOLINK_RUN, $definitions );
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $definitions );
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH, $definitions );
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_BULK_BATCH_SLICE, $definitions );
+		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE, $definitions );
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN, $definitions );
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, $definitions );
 		$this->assertArrayHasKey( AIPS_Job_Registry::TYPE_SCHEDULE_BATCH_SLICE, $definitions );
 
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_SLICE ) );
+		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_AUTOLINK_RUN ) );
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION ) );
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH ) );
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_BULK_BATCH_SLICE ) );
+		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE ) );
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN ) );
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION ) );
 		$this->assertTrue( $this->registry->has( AIPS_Job_Registry::TYPE_SCHEDULE_BATCH_SLICE ) );
 		$this->assertFalse( $this->registry->has( 'non_existent_job_type' ) );
+
+		$autolink_type = $this->registry->get( AIPS_Job_Registry::TYPE_AUTOLINK_RUN );
+		$this->assertInstanceOf( AIPS_Job_Type::class, $autolink_type );
+		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $autolink_type->get_hook() );
+		$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $autolink_type->get_group() );
+		$this->assertSame( 5, $autolink_type->get_batch_size() );
+		$this->assertSame( 'AIPS_Autolink_Run_Service', $autolink_type->get_handler() );
+
+		$indexer_queue_type = $this->registry->get( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE );
+		$this->assertInstanceOf( AIPS_Job_Type::class, $indexer_queue_type );
+		$this->assertSame( AIPS_Job_Registry::DEFAULT_TICK_HOOK, $indexer_queue_type->get_hook() );
+		$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $indexer_queue_type->get_group() );
+		$this->assertSame( 10, $indexer_queue_type->get_batch_size() );
+		$this->assertSame( 'AIPS_Content_Indexer_Service', $indexer_queue_type->get_handler() );
 	}
 
 	public function test_get_returns_typed_job_specification() {

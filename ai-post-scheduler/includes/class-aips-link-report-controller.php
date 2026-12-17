@@ -533,7 +533,7 @@ class AIPS_Link_Report_Controller {
 
 		$scope   = isset($_POST['scope']) ? sanitize_key(wp_unslash($_POST['scope'])) : AIPS_Autolink_Run_Service::SCOPE_ORPHANS;
 		$dry_run = isset($_POST['dry_run']) && filter_var(wp_unslash($_POST['dry_run']), FILTER_VALIDATE_BOOLEAN);
-		$result  = $this->get_runs()->start($scope, $dry_run);
+		$result  = $this->get_runs()->start_run($scope, $dry_run);
 
 		if (is_wp_error($result)) {
 			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code());
@@ -556,7 +556,6 @@ class AIPS_Link_Report_Controller {
 	 */
 	public function ajax_autolink_status() {
 		$this->verify_request();
-		$this->get_runs()->ensure_scheduled();
 
 		AIPS_Ajax_Response::success(array(
 			'autolink' => $this->get_autolink_payload(),

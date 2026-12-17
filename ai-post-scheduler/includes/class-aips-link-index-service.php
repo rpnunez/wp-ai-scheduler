@@ -21,24 +21,9 @@ if (!defined('ABSPATH')) {
 class AIPS_Link_Index_Service {
 
 	/**
-	 * Bulk batch job type for the backfill.
-	 */
-	const BACKFILL_JOB_TYPE = 'link_index_backfill';
-
-	/**
 	 * Post meta holding the content hash the index was built from.
 	 */
 	const HASH_META_KEY = '_aips_link_index_hash';
-
-	/**
-	 * Option holding the most recent backfill job ID.
-	 */
-	const BACKFILL_JOB_OPTION = 'aips_link_index_backfill_job';
-
-	/**
-	 * Single cron event that processes one scan batch and schedules the next.
-	 */
-	const SCAN_TICK_HOOK = 'aips_link_index_scan_tick';
 
 	/**
 	 * Scan only published posts that have never been indexed.
@@ -96,24 +81,32 @@ class AIPS_Link_Index_Service {
 	private $job_repo;
 
 	/**
-	 * @param AIPS_Link_Index_Repository|null $repository          Link index repository.
-	 * @param AIPS_Link_Extractor|null        $extractor           HTML link extractor.
-	 * @param AIPS_Link_Url_Resolver|null     $resolver            URL resolver.
-	 * @param AIPS_Config|null                $config              Config.
-	 * @param AIPS_Job_Repository|null        $job_repo            Job repository.
+	 * @var AIPS_Job_Manager|null
+	 */
+	private $job_manager;
+
+	/**
+	 * @param AIPS_Link_Index_Repository|null $repository  Link index repository.
+	 * @param AIPS_Link_Extractor|null        $extractor   HTML link extractor.
+	 * @param AIPS_Link_Url_Resolver|null     $resolver    URL resolver.
+	 * @param AIPS_Config|null                $config      Config.
+	 * @param AIPS_Job_Repository|null        $job_repo    Job repository.
+	 * @param AIPS_Job_Manager|null           $job_manager Job manager.
 	 */
 	public function __construct(
 		?AIPS_Link_Index_Repository $repository = null,
 		?AIPS_Link_Extractor $extractor = null,
 		?AIPS_Link_Url_Resolver $resolver = null,
 		?AIPS_Config $config = null,
-		?AIPS_Job_Repository $job_repo = null
+		?AIPS_Job_Repository $job_repo = null,
+		?AIPS_Job_Manager $job_manager = null
 	) {
-		$this->repository          = $repository ?: new AIPS_Link_Index_Repository();
-		$this->extractor           = $extractor ?: new AIPS_Link_Extractor();
-		$this->resolver            = $resolver ?: new AIPS_Link_Url_Resolver();
-		$this->config              = $config ?: AIPS_Config::get_instance();
-		$this->job_repo            = $job_repo;
+		$this->repository  = $repository ?: new AIPS_Link_Index_Repository();
+		$this->extractor   = $extractor ?: new AIPS_Link_Extractor();
+		$this->resolver    = $resolver ?: new AIPS_Link_Url_Resolver();
+		$this->config      = $config ?: AIPS_Config::get_instance();
+		$this->job_repo    = $job_repo;
+		$this->job_manager = $job_manager;
 	}
 
 	/**
@@ -130,7 +123,10 @@ class AIPS_Link_Index_Service {
 	 * @return AIPS_Job_Manager
 	 */
 	private function get_job_manager(): AIPS_Job_Manager {
-		return AIPS_Container::get_instance()->get_job_manager();
+		if ($this->job_manager === null) {
+			$this->job_manager = AIPS_Container::get_instance()->get_job_manager();
+		}
+		return $this->job_manager;
 	}
 
 	/**
@@ -374,11 +370,10 @@ class AIPS_Link_Index_Service {
 	/**
 	 * Start a background link scan.
 	 *
-	 * The scan runs as a unified AIPS_Job_Manager job (type
-	 * {@see AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN}): the manager claims each
-	 * slice, calls {@see self::handle_job_slice()} to index one batch, and
-	 * schedules the next tick, so a scan can be paused, resumed or cancelled at
-	 * any batch boundary through the manager. Only MODE_ALL forces a re-parse of
+	 * Scans are dispatched through AIPS_Job_Manager as TYPE_LINK_INDEX_SCAN jobs:
+	 * each slice indexes one batch, persists its cursor, and schedules the next
+	 * slice after the configured pause, so a scan can be paused, resumed or
+	 * cancelled at any batch boundary. Only MODE_ALL forces a re-parse of
 	 * unchanged posts; other modes skip content that has not changed since it
 	 * was last indexed.
 	 *
@@ -392,8 +387,8 @@ class AIPS_Link_Index_Service {
 		}
 		$days = min(3650, max(1, $days));
 
-		$current = $this->get_backfill_status();
-		if ($current && in_array($current['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, self::STATUS_PAUSED), true)) {
+		$open = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN);
+		if (!empty($open)) {
 			return new WP_Error('aips_link_scan_in_progress', __('A link scan is already running or paused. Resume or cancel it first.', 'ai-post-scheduler'));
 		}
 
@@ -405,22 +400,17 @@ class AIPS_Link_Index_Service {
 			return new WP_Error('aips_link_index_nothing_to_index', $message);
 		}
 
-		$job_id = $this->get_job_manager()->dispatch(
+		$job_id = $this->get_job_manager()->dispatch_batch(
 			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+			$post_ids,
 			array(
-				'items'   => array_values( $post_ids ),
-				'options' => array(
+				'batch_size' => $this->get_batch_size(),
+				'options'    => array(
 					'mode' => $mode,
 					'days' => $days,
 				),
-			),
-			array(
-				'total' => count( $post_ids ),
-				'group' => AIPS_Job_Registry::GROUP_INDEXER,
 			)
 		);
-
-		$this->config->set_option(self::BACKFILL_JOB_OPTION, $job_id);
 
 		return array(
 			'job_id' => $job_id,
@@ -430,11 +420,7 @@ class AIPS_Link_Index_Service {
 	}
 
 	/**
-	 * Index one batch of a link_index_scan job.
-	 *
-	 * AIPS_Job_Manager claims the job, calls this handler for each slice, and
-	 * schedules the next tick. The payload holds the post IDs to scan under
-	 * 'items' and the scan options (mode/days) under 'options'.
+	 * One Job Manager slice for a link_index_scan job whose payload holds post IDs.
 	 *
 	 * @param AIPS_Job_Context $context
 	 * @return AIPS_Job_Slice_Result
@@ -475,7 +461,7 @@ class AIPS_Link_Index_Service {
 			return AIPS_Job_Slice_Result::complete( $done, 0 );
 		}
 
-		return AIPS_Job_Slice_Result::continue( $done, $next, 0 );
+		return AIPS_Job_Slice_Result::continue( $done, $next, 0 )->with_retry_delay( $this->get_batch_delay() );
 	}
 
 	/**
@@ -484,8 +470,12 @@ class AIPS_Link_Index_Service {
 	 * @return bool True when a running scan was paused.
 	 */
 	public function pause_backfill(): bool {
-		$job_id = $this->get_current_job_id();
-		return '' !== $job_id && $this->get_job_manager()->pause($job_id);
+		$active = $this->get_job_repo()->get_active_jobs(AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN);
+		if (empty($active)) {
+			return false;
+		}
+
+		return $this->get_job_manager()->pause($active[0]->get_job_id());
 	}
 
 	/**
@@ -494,8 +484,18 @@ class AIPS_Link_Index_Service {
 	 * @return bool True when a paused scan was resumed.
 	 */
 	public function resume_backfill(): bool {
-		$job_id = $this->get_current_job_id();
-		return '' !== $job_id && $this->get_job_manager()->resume($job_id);
+		$paused = $this->get_job_repo()->query(
+			array(
+				'job_type' => AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			),
+			1
+		);
+		if (empty($paused)) {
+			return false;
+		}
+
+		return $this->get_job_manager()->resume($paused[0]->get_job_id());
 	}
 
 	/**
@@ -504,17 +504,12 @@ class AIPS_Link_Index_Service {
 	 * @return bool True when a scan was cancelled.
 	 */
 	public function cancel_backfill(): bool {
-		$job_id = $this->get_current_job_id();
-		return '' !== $job_id && $this->get_job_manager()->cancel($job_id);
-	}
+		$open = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN);
+		if (empty($open)) {
+			return false;
+		}
 
-	/**
-	 * The job ID of the most recent scan, or '' when none has run.
-	 *
-	 * @return string
-	 */
-	private function get_current_job_id(): string {
-		return (string) $this->config->get_option(self::BACKFILL_JOB_OPTION, '');
+		return $this->get_job_manager()->cancel($open[0]->get_job_id());
 	}
 
 	/**
@@ -523,23 +518,32 @@ class AIPS_Link_Index_Service {
 	 * @return array{job_id:string, status:string, processed:int, total:int, mode:string, days:int}|null Null when no scan has run.
 	 */
 	public function get_backfill_status(): ?array {
-		$job_id = (string) $this->config->get_option(self::BACKFILL_JOB_OPTION, '');
-		if ($job_id === '') {
-			return null;
+		$open = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN);
+		$job  = !empty($open) ? $open[0] : null;
+		if (!$job) {
+			$recent = $this->get_job_repo()->query(
+				array(
+					'job_type' => AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+				),
+				1
+			);
+			$job = !empty($recent) ? $recent[0] : null;
 		}
 
-		$job = $this->get_job_repo()->find($job_id);
 		if (!$job) {
 			return null;
 		}
 
+		$payload = $job->get_payload();
+		$options = isset($payload['options']) && is_array($payload['options']) ? $payload['options'] : array();
+
 		return array(
-			'job_id'    => $job_id,
-			'status'    => (string) $job->status,
-			'processed' => (int) $job->processed,
-			'total'     => (int) $job->total,
-			'mode'      => isset($job->options['mode']) ? (string) $job->options['mode'] : self::MODE_ALL,
-			'days'      => isset($job->options['days']) ? (int) $job->options['days'] : 0,
+			'job_id'    => $job->get_job_id(),
+			'status'    => (string) $job->get_status(),
+			'processed' => (int) $job->get_processed(),
+			'total'     => (int) $job->get_total(),
+			'mode'      => isset($options['mode']) ? (string) $options['mode'] : self::MODE_ALL,
+			'days'      => isset($options['days']) ? (int) $options['days'] : 0,
 		);
 	}
 
@@ -550,6 +554,15 @@ class AIPS_Link_Index_Service {
 	 */
 	private function get_batch_size(): int {
 		return min(500, max(10, (int) $this->config->get_option('aips_link_index_batch_size', 50)));
+	}
+
+	/**
+	 * Seconds to wait between scan batches (setting, 0 - 600).
+	 *
+	 * @return int
+	 */
+	private function get_batch_delay(): int {
+		return min(600, max(0, (int) $this->config->get_option('aips_link_index_batch_delay', 20)));
 	}
 }
 

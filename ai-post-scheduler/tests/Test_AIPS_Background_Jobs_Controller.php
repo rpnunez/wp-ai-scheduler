@@ -173,13 +173,13 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$parsed = $this->controller->parse_filters(
 			array(
 				'status'     => 'open',
-				'job_type'   => AIPS_Link_Index_Service::BACKFILL_JOB_TYPE,
+				'job_type'   => 'link_index_backfill',
 				'group_name' => AIPS_Job_Registry::GROUP_INDEXER,
 			)
 		);
 
 		$this->assertSame( 'open', $parsed['status'] );
-		$this->assertSame( array( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE ), $parsed['job_type'] );
+		$this->assertSame( array( 'link_index_backfill' ), $parsed['job_type'] );
 		$this->assertSame( AIPS_Job_Registry::GROUP_INDEXER, $parsed['group_name'] );
 	}
 
@@ -282,7 +282,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	}
 
 	public function test_format_job_unregistered_type_is_read_only() {
-		$job_id = $this->insert_job( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Record::STATUS_FAILED );
+		$job_id = $this->insert_job( 'link_index_backfill', AIPS_Job_Record::STATUS_FAILED );
 
 		$row = $this->controller->format_job( $this->repository->find( $job_id ) );
 
@@ -451,8 +451,8 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	}
 
 	public function test_actions_on_link_index_backfill_are_refused() {
-		$failed  = $this->insert_job( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Record::STATUS_FAILED );
-		$running = $this->insert_job( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Record::STATUS_RUNNING );
+		$failed  = $this->insert_job( 'link_index_backfill', AIPS_Job_Record::STATUS_FAILED );
+		$running = $this->insert_job( 'link_index_backfill', AIPS_Job_Record::STATUS_RUNNING );
 
 		$retry = $this->call( 'aips_jobs_retry', array( 'job_id' => $failed ) );
 		$this->assertFalse( $retry['success'] );

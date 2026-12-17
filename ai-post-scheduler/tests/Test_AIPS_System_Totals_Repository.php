@@ -141,4 +141,30 @@ class Test_AIPS_System_Totals_Repository extends WP_UnitTestCase {
 		$this->assertSame($before['bulk_jobs']['total'] + 1, $after['bulk_jobs']['total']);
 		$this->assertSame($before['bulk_jobs']['processed'] + 6, $after['bulk_jobs']['processed']);
 	}
+
+	public function test_delegates_bulk_job_totals_to_injected_job_repository() {
+		$expected = array(
+			'total'     => 14,
+			'processed' => 92,
+		);
+
+		$job_repository = $this->getMockBuilder(AIPS_Job_Repository::class)
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_totals'))
+			->getMock();
+
+		$job_repository->expects($this->once())
+			->method('get_totals')
+			->with(array(
+				AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+				AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH,
+				AIPS_Job_Registry::TYPE_BULK_BATCH_SLICE,
+			))
+			->willReturn($expected);
+
+		$repository = new AIPS_System_Totals_Repository($job_repository);
+		$totals     = $repository->get_totals(true);
+
+		$this->assertSame($expected, $totals['bulk_jobs']);
+	}
 }

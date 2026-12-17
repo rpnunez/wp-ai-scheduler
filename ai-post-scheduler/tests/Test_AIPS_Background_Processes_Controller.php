@@ -16,9 +16,13 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 	/** @var AIPS_Job_Repository */
 	private $job_repo;
 
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		AIPS_DB_Manager::install_tables();
+	}
+
 	public function setUp(): void {
 		parent::setUp();
-		AIPS_DB_Manager::install_tables();
 
 		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_jobs' );
@@ -30,6 +34,9 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'aips_jobs' );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 		$this->controller->flush_summary();
 		parent::tearDown();
 	}
@@ -123,8 +130,9 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		// Same processes, same labels as the snapshot table.
 		$this->assertSame( wp_list_pluck( $snapshots, 'label', 'key' ), wp_list_pluck( $directory, 'label' ) );
 
-		$this->assertSame( array(), $directory['content_indexer_queue']['job_types'] );
-		$this->assertContains( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, $directory['link_index_scan']['job_types'] );
+		$this->assertSame( array( AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE ), $directory['content_indexer_queue']['job_types'] );
+		$this->assertContains( 'link_index_backfill', $directory['link_index_scan']['job_types'] );
+		$this->assertContains( AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN, $directory['link_index_scan']['job_types'] );
 		$this->assertSame( array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ), $directory['author_topic_embeddings']['job_types'] );
 		$this->assertSame(
 			AIPS_Background_Processes_Controller::get_bulk_generation_job_types(),
@@ -394,5 +402,89 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertSame( 'idle', $snap['status'] );
 		$this->assertFalse( $snap['can_start'], 'Fill missing should be disabled when 0 posts are missing relationships' );
 		$this->assertTrue( $snap['can_rebuild_all'], 'Rebuild all must remain enabled when indexed posts exist' );
+	}
+
+	public function test_link_index_scan_and_content_indexer_queue_snapshots_controls_and_heartbeat() {
+		$this->job_manager->dispatch_batch(
+			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+			array( 1, 2, 3 ),
+			array( 'batch_size' => 1 )
+		);
+
+		$this->job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+			array(
+				'items' => array(
+					array( 'type' => 'post', 'id' => 10 ),
+					array( 'type' => 'topic', 'id' => 20 ),
+				),
+			),
+			array( 'total' => 2, 'delay' => 15 )
+		);
+
+		$scan_snap  = $this->controller->get_snapshot( 'link_index_scan' );
+		$queue_snap = $this->controller->get_snapshot( 'content_indexer_queue' );
+
+		$this->assertSame( 'running', $scan_snap['status'] );
+		$this->assertSame( 3, $scan_snap['total'] );
+		$this->assertSame( 'running', $queue_snap['status'] );
+		$this->assertSame( 2, $queue_snap['total'] );
+		$this->assertFalse( $queue_snap['can_start'] );
+
+		$heartbeat = $this->controller->get_heartbeat_payload();
+		$this->assertSame( 2, $heartbeat['active_count'], 'Active jobs must not be double-counted for content_indexer_queue or link_index_scan' );
+
+		$paused_queue = $this->controller->control( 'content_indexer_queue', AIPS_Background_Processes_Controller::ACTION_PAUSE );
+		$this->assertSame( 'paused', $paused_queue['status'] );
+
+		$resumed_queue = $this->controller->control( 'content_indexer_queue', AIPS_Background_Processes_Controller::ACTION_RESUME );
+		$this->assertSame( 'running', $resumed_queue['status'] );
+
+		$cancelled_queue = $this->controller->control( 'content_indexer_queue', AIPS_Background_Processes_Controller::ACTION_CANCEL );
+		$this->assertSame( 'idle', $cancelled_queue['status'] );
+
+		$paused_scan = $this->controller->control( 'link_index_scan', AIPS_Background_Processes_Controller::ACTION_PAUSE );
+		$this->assertSame( 'paused', $paused_scan['status'] );
+
+		$cancelled_scan = $this->controller->control( 'link_index_scan', AIPS_Background_Processes_Controller::ACTION_CANCEL );
+		$this->assertSame( 'idle', $cancelled_scan['status'] );
+	}
+
+	public function test_content_indexer_queue_snapshot_excludes_cleared_tombstones_from_pending_count() {
+		$job_id = $this->job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+			array(
+				'items' => array(
+					array( 'type' => 'post', 'id' => 10 ),
+					array( 'type' => 'cleared', 'id' => 0 ),
+					array( 'type' => 'cleared', 'id' => 0 ),
+					array( 'type' => 'topic', 'id' => 25 ),
+				),
+			),
+			array( 'total' => 4, 'delay' => 15 )
+		);
+		$this->job_repo->update( $job_id, array( 'cursor_id' => 1 ) );
+
+		$snapshot = $this->controller->get_snapshot( 'content_indexer_queue' );
+		$this->assertSame( 'running', $snapshot['status'] );
+		$this->assertSame( '1 item queued.', $snapshot['message'] );
+
+		$this->job_repo->update(
+			$job_id,
+			array(
+				'payload' => array(
+					'items' => array(
+						array( 'type' => 'post', 'id' => 10 ),
+						array( 'type' => 'cleared', 'id' => 0 ),
+						array( 'type' => 'cleared', 'id' => 0 ),
+					),
+				),
+				'total'   => 3,
+			)
+		);
+
+		$all_cleared = $this->controller->get_snapshot( 'content_indexer_queue' );
+		$this->assertSame( 'running', $all_cleared['status'] );
+		$this->assertSame( '', $all_cleared['message'] );
 	}
 }

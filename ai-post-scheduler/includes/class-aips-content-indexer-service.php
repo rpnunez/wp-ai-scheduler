@@ -22,9 +22,21 @@ if (!defined('ABSPATH')) {
 class AIPS_Content_Indexer_Service {
 
 	/**
-	 * Option flag set while an administrator has paused the background queue.
+	 * Legacy option flag set while an administrator paused the background queue.
 	 */
 	const QUEUE_PAUSED_OPTION = 'aips_indexer_queue_paused';
+
+	/**
+	 * Legacy option keys storing pending post and topic IDs prior to wp_aips_jobs migration.
+	 */
+	const LEGACY_POST_QUEUE_OPTION  = 'aips_pending_index_queue';
+	const LEGACY_TOPIC_QUEUE_OPTION = 'aips_pending_topic_index_queue';
+
+	/**
+	 * Monotonic epoch options incremented by clear_index() to guard in-flight indexing writes.
+	 */
+	const CLEAR_EPOCH_POST_OPTION  = 'aips_indexer_clear_epoch_post';
+	const CLEAR_EPOCH_TOPIC_OPTION = 'aips_indexer_clear_epoch_topic';
 
 	/**
 	 * @var AIPS_Embeddings_Repository
@@ -77,6 +89,23 @@ class AIPS_Content_Indexer_Service {
 	private $relationship_builder = null;
 
 	/**
+	 * @var AIPS_Job_Repository|null
+	 */
+	private $job_repo = null;
+
+	/**
+	 * @var AIPS_Job_Manager|null
+	 */
+	private $job_manager = null;
+
+	/**
+	 * Re-entrancy guard while importing legacy option-backed queues into wp_aips_jobs.
+	 *
+	 * @var bool
+	 */
+	private $migrating_legacy_queue = false;
+
+	/**
 	 * Initialize the content indexer service.
 	 */
 	public function __construct(
@@ -88,7 +117,9 @@ class AIPS_Content_Indexer_Service {
 		?AIPS_Config $config = null,
 		?AIPS_Author_Topics_Repository $topics_repo = null,
 		?AIPS_Similarity_Evaluator $similarity_evaluator = null,
-		?AIPS_Cron_Backend_Interface $cron_backend = null
+		?AIPS_Cron_Backend_Interface $cron_backend = null,
+		?AIPS_Job_Repository $job_repo = null,
+		?AIPS_Job_Manager $job_manager = null
 	) {
 		$container = AIPS_Container::get_instance();
 
@@ -101,6 +132,60 @@ class AIPS_Content_Indexer_Service {
 		$this->topics_repo          = $topics_repo ?: ($container->has(AIPS_Author_Topics_Repository::class) ? $container->make(AIPS_Author_Topics_Repository::class) : new AIPS_Author_Topics_Repository());
 		$this->similarity_evaluator = $similarity_evaluator ?: ($container->has(AIPS_Similarity_Evaluator::class) ? $container->make(AIPS_Similarity_Evaluator::class) : new AIPS_Similarity_Evaluator($this->config, $this->embeddings_repo, $this->embeddings_service));
 		$this->cron_backend         = $cron_backend ?: ($container->has(AIPS_Cron_Backend_Interface::class) ? $container->make(AIPS_Cron_Backend_Interface::class) : AIPS_Cron_Backend_Resolver::resolve());
+		$this->job_repo             = $job_repo;
+		$this->job_manager          = $job_manager;
+	}
+
+	/**
+	 * Lazily resolve AIPS_Job_Repository from the container when not injected.
+	 *
+	 * @return AIPS_Job_Repository
+	 */
+	private function get_job_repo(): AIPS_Job_Repository {
+		if (null === $this->job_repo) {
+			$this->job_repo = AIPS_Container::get_instance()->get_job_repository();
+		}
+
+		return $this->job_repo;
+	}
+
+	/**
+	 * Lazily resolve AIPS_Job_Manager from the container when not injected.
+	 *
+	 * @return AIPS_Job_Manager
+	 */
+	private function get_job_manager(): AIPS_Job_Manager {
+		if (null === $this->job_manager) {
+			$this->job_manager = AIPS_Container::get_instance()->get_job_manager();
+		}
+
+		return $this->job_manager;
+	}
+
+	/**
+	 * Read the current clear-epoch counter for an entity type ('post' or 'topic').
+	 *
+	 * @param string $object_type Entity type ('post' or 'topic').
+	 * @return int
+	 */
+	private function get_clear_epoch(string $object_type): int {
+		$option = ('topic' === $object_type) ? self::CLEAR_EPOCH_TOPIC_OPTION : self::CLEAR_EPOCH_POST_OPTION;
+		return (int) get_option($option, 0);
+	}
+
+	/**
+	 * Increment the clear-epoch counter(s) so in-flight indexing slices do not resurrect cleared vectors.
+	 *
+	 * @param string $object_type Optional entity filter ('post', 'topic', or '' for all).
+	 * @return void
+	 */
+	private function bump_clear_epoch(string $object_type = ''): void {
+		if ('' === $object_type || 'post' === $object_type) {
+			update_option(self::CLEAR_EPOCH_POST_OPTION, $this->get_clear_epoch('post') + 1, false);
+		}
+		if ('' === $object_type || 'topic' === $object_type) {
+			update_option(self::CLEAR_EPOCH_TOPIC_OPTION, $this->get_clear_epoch('topic') + 1, false);
+		}
 	}
 
 	/**
@@ -211,7 +296,8 @@ class AIPS_Content_Indexer_Service {
 			);
 		}
 
-		$embedding = $this->embeddings_service->generate_embedding($text);
+		$post_epoch = $this->get_clear_epoch('post');
+		$embedding  = $this->embeddings_service->generate_embedding($text);
 
 		if (is_wp_error($embedding)) {
 			$duration      = round(microtime(true) - $start_time, 3);
@@ -267,6 +353,23 @@ class AIPS_Content_Indexer_Service {
 			);
 		}
 
+		if ($this->get_clear_epoch('post') !== $post_epoch) {
+			$container->record(
+				'activity',
+				sprintf(
+					/* translators: %d: WordPress post ID. */
+					__('Skipped persisting embedding for post #%d because the post index was cleared while indexing was in flight.', 'ai-post-scheduler'),
+					$post_id
+				),
+				array('post_id' => $post_id)
+			);
+			$container->complete_success(array(
+				'status'          => 'completed',
+				'generated_title' => $post->post_title,
+			));
+			return true;
+		}
+
 		$persisted = $this->embeddings_repo->upsert(
 			'post',
 			$post_id,
@@ -320,7 +423,7 @@ class AIPS_Content_Indexer_Service {
 		}
 
 		$rel_count = 0;
-		if ($compute_relationships) {
+		if ($compute_relationships && $this->get_clear_epoch('post') === $post_epoch) {
 			$rel_count = (int) $this->recompute_relationships_for_post($post_id);
 			if ($verbose) {
 				$container->record(
@@ -397,13 +500,18 @@ class AIPS_Content_Indexer_Service {
 			return new WP_Error('invalid_topic_id', __('Invalid topic ID.', 'ai-post-scheduler'));
 		}
 
-		$embedding = $this->embeddings_service->compute_topic_embedding($topic_id);
+		$topic_epoch = $this->get_clear_epoch('topic');
+		$embedding   = $this->embeddings_service->compute_topic_embedding($topic_id);
 		if (is_wp_error($embedding)) {
 			return $embedding;
 		}
 
 		if (!is_array($embedding) || empty($embedding)) {
 			return new WP_Error('empty_embedding', __('Failed to compute topic embedding.', 'ai-post-scheduler'));
+		}
+
+		if ($this->get_clear_epoch('topic') !== $topic_epoch) {
+			return true;
 		}
 
 		$dimensions = count($embedding);
@@ -809,19 +917,151 @@ class AIPS_Content_Indexer_Service {
 	 * @return void
 	 */
 	public function clear_index($object_type = '') {
+		$object_type = (string) $object_type;
+		$this->bump_clear_epoch($object_type);
+
 		$this->embeddings_repo->clear_all($object_type);
 		$this->relationships_repo->clear_all();
 		$this->embeddings_service->clear_cache();
 
-		if (empty($object_type) || 'post' === $object_type) {
-			delete_option('aips_pending_index_queue');
-		}
-		if (empty($object_type) || 'topic' === $object_type) {
-			delete_option('aips_pending_topic_index_queue');
+		if (empty($object_type)) {
+			$this->clear_queue();
+			return;
 		}
 
-		if (empty($object_type)) {
-			$this->unschedule_queue_worker();
+		if ('post' === $object_type) {
+			delete_option(self::LEGACY_POST_QUEUE_OPTION);
+		} elseif ('topic' === $object_type) {
+			delete_option(self::LEGACY_TOPIC_QUEUE_OPTION);
+		}
+
+		if ('post' === $object_type || 'topic' === $object_type) {
+			$this->maybe_migrate_legacy_queue();
+
+			$open_jobs     = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+			$open_statuses = array(
+				AIPS_Job_Record::STATUS_PENDING,
+				AIPS_Job_Record::STATUS_RUNNING,
+				AIPS_Job_Record::STATUS_PAUSED,
+			);
+
+			foreach ($open_jobs as $job) {
+				$job_id = $job->get_job_id();
+
+				for ($attempt = 0; $attempt < 5; $attempt++) {
+					$current = $this->get_job_repo()->find($job_id);
+					if (!$current || !in_array($current->get_status(), $open_statuses, true)) {
+						break;
+					}
+
+					$status        = $current->get_status();
+					$cursor        = max(0, $current->get_cursor_id());
+					$expected_json = $current->get_payload_json();
+					$payload       = $current->get_payload();
+					$items         = isset($payload['items']) && is_array($payload['items']) ? array_values($payload['items']) : array();
+
+					if (AIPS_Job_Record::STATUS_RUNNING === $status) {
+						$has_remaining = false;
+						$changed       = false;
+						$new_items     = $items;
+
+						foreach ($items as $idx => $item) {
+							if ($idx < $cursor) {
+								continue;
+							}
+							$item_type = isset($item['type']) ? (string) $item['type'] : 'post';
+							if ('cleared' === $item_type) {
+								continue;
+							}
+							if ($item_type === $object_type) {
+								$new_items[$idx] = array(
+									'type' => 'cleared',
+									'id'   => 0,
+								);
+								$changed = true;
+							} else {
+								$has_remaining = true;
+							}
+						}
+
+						if (!$has_remaining) {
+							$rows = $this->get_job_repo()->compare_and_cancel($job_id, $status, $cursor, $expected_json);
+							if (1 === $rows) {
+								$this->cron_backend->unschedule(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
+								wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
+								break;
+							}
+							if (false === $rows) {
+								break;
+							}
+							continue;
+						}
+
+						if (!$changed) {
+							break;
+						}
+
+						$payload['items'] = $new_items;
+						$rows             = $this->get_job_repo()->compare_and_swap_payload(
+							$job_id,
+							$status,
+							$cursor,
+							$expected_json,
+							$payload,
+							count($new_items)
+						);
+						if (1 === $rows || false === $rows) {
+							break;
+						}
+						continue;
+					}
+
+					$prefix    = array_slice($items, 0, $cursor);
+					$tail      = array_slice($items, $cursor);
+					$remaining = array();
+					$changed   = false;
+
+					foreach ($tail as $item) {
+						$item_type = isset($item['type']) ? (string) $item['type'] : 'post';
+						if ('cleared' === $item_type || $item_type === $object_type) {
+							$changed = true;
+							continue;
+						}
+						$remaining[] = $item;
+					}
+
+					if (empty($remaining)) {
+						$rows = $this->get_job_repo()->compare_and_cancel($job_id, $status, $cursor, $expected_json);
+						if (1 === $rows) {
+							$this->cron_backend->unschedule(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
+							wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
+							break;
+						}
+						if (false === $rows) {
+							break;
+						}
+						continue;
+					}
+
+					if (!$changed) {
+						break;
+					}
+
+					$new_items        = array_merge($prefix, $remaining);
+					$payload['items'] = $new_items;
+					$rows             = $this->get_job_repo()->compare_and_swap_payload(
+						$job_id,
+						$status,
+						$cursor,
+						$expected_json,
+						$payload,
+						count($new_items)
+					);
+					if (1 === $rows || false === $rows) {
+						break;
+					}
+				}
+			}
 		}
 	}
 
@@ -890,28 +1130,7 @@ class AIPS_Content_Indexer_Service {
 	 * @return void
 	 */
 	public function enqueue_posts_for_indexing(array $post_ids): void {
-		$clean_ids = array();
-		foreach ($post_ids as $id) {
-			$id = absint($id);
-			if ($id > 0) {
-				$clean_ids[] = $id;
-			}
-		}
-
-		if (empty($clean_ids)) {
-			return;
-		}
-
-		$queue  = (array) get_option('aips_pending_index_queue', array());
-		$merged = array_values(array_unique(array_merge($queue, $clean_ids)));
-
-		if ($merged !== $queue) {
-			update_option('aips_pending_index_queue', $merged, false);
-		}
-
-		// Schedule debounced worker if not already queued
-		$debounce = max(5, (int) $this->config->get_option('aips_indexer_queue_debounce_seconds', 15));
-		$this->schedule_queue_worker(time() + $debounce);
+		$this->enqueue_typed_items('post', $post_ids);
 	}
 
 	/**
@@ -931,28 +1150,7 @@ class AIPS_Content_Indexer_Service {
 	 * @return void
 	 */
 	public function enqueue_topics_for_indexing(array $topic_ids): void {
-		$clean_ids = array();
-		foreach ($topic_ids as $id) {
-			$id = absint($id);
-			if ($id > 0) {
-				$clean_ids[] = $id;
-			}
-		}
-
-		if (empty($clean_ids)) {
-			return;
-		}
-
-		$queue  = (array) get_option('aips_pending_topic_index_queue', array());
-		$merged = array_values(array_unique(array_merge($queue, $clean_ids)));
-
-		if ($merged !== $queue) {
-			update_option('aips_pending_topic_index_queue', $merged, false);
-		}
-
-		// Schedule debounced worker if not already queued
-		$debounce = max(5, (int) $this->config->get_option('aips_indexer_queue_debounce_seconds', 15));
-		$this->schedule_queue_worker(time() + $debounce);
+		$this->enqueue_typed_items('topic', $topic_ids);
 	}
 
 	/**
@@ -966,14 +1164,181 @@ class AIPS_Content_Indexer_Service {
 	}
 
 	/**
-	 * Check if the background indexer queue worker is already scheduled.
+	 * Lazily import any pre-3.8.x option-backed indexing queues and paused flag
+	 * into wp_aips_jobs (`content_indexer_queue`), then remove the legacy options.
 	 *
-	 * Checks via the central cron backend adapter (Action Scheduler when available, else WP-Cron).
-	 *
-	 * @return bool
+	 * @return void
 	 */
-	public function is_queue_worker_scheduled(): bool {
-		return $this->cron_backend->has_scheduled('aips_process_pending_indexer_queue', array(), AIPS_Cron_Registry::GROUP_INDEXER);
+	public function maybe_migrate_legacy_queue(): void {
+		if ($this->migrating_legacy_queue) {
+			return;
+		}
+
+		$raw_posts  = get_option(self::LEGACY_POST_QUEUE_OPTION, null);
+		$raw_topics = get_option(self::LEGACY_TOPIC_QUEUE_OPTION, null);
+		$raw_paused = get_option(self::QUEUE_PAUSED_OPTION, null);
+
+		if (null === $raw_posts && null === $raw_topics && null === $raw_paused) {
+			return;
+		}
+
+		$this->migrating_legacy_queue = true;
+		try {
+			$post_ids  = is_array($raw_posts) ? $raw_posts : array();
+			$topic_ids = is_array($raw_topics) ? $raw_topics : array();
+			$is_paused = !empty($raw_paused);
+
+			delete_option(self::LEGACY_POST_QUEUE_OPTION);
+			delete_option(self::LEGACY_TOPIC_QUEUE_OPTION);
+			wp_clear_scheduled_hook('aips_process_pending_indexer_queue');
+			$this->cron_backend->unschedule_all('aips_process_pending_indexer_queue', AIPS_Cron_Registry::GROUP_INDEXER);
+
+			if (!empty($post_ids)) {
+				$this->enqueue_typed_items('post', $post_ids);
+			}
+			if (!empty($topic_ids)) {
+				$this->enqueue_typed_items('topic', $topic_ids);
+			}
+
+			if ($is_paused) {
+				$open_jobs = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+				if (!empty($open_jobs)) {
+					delete_option(self::QUEUE_PAUSED_OPTION);
+					$this->get_job_manager()->pause_all(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+				}
+			} else {
+				delete_option(self::QUEUE_PAUSED_OPTION);
+			}
+		} finally {
+			$this->migrating_legacy_queue = false;
+		}
+	}
+
+	/**
+	 * Append typed items (`{type, id}`) to the open content_indexer_queue job,
+	 * or dispatch a new debounced job if none is open.
+	 *
+	 * @param string $type Item type ('post' or 'topic').
+	 * @param array  $ids  Entity IDs.
+	 * @return void
+	 */
+	private function enqueue_typed_items(string $type, array $ids): void {
+		$this->maybe_migrate_legacy_queue();
+
+		$clean_ids = array();
+		foreach ($ids as $id) {
+			$id = absint($id);
+			if ($id > 0) {
+				$clean_ids[$id] = $id;
+			}
+		}
+		$clean_ids = array_values($clean_ids);
+
+		if (empty($clean_ids)) {
+			return;
+		}
+
+		$open_statuses = array(
+			AIPS_Job_Record::STATUS_PENDING,
+			AIPS_Job_Record::STATUS_RUNNING,
+			AIPS_Job_Record::STATUS_PAUSED,
+		);
+
+		for ($attempt = 0; $attempt < 5; $attempt++) {
+			$open_jobs = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+
+			if (empty($open_jobs)) {
+				$items = array();
+				foreach ($clean_ids as $id) {
+					$items[] = array(
+						'type' => $type,
+						'id'   => $id,
+					);
+				}
+
+				$was_paused_flag = (bool) get_option(self::QUEUE_PAUSED_OPTION, false);
+				$debounce        = max(5, (int) $this->config->get_option('aips_indexer_queue_debounce_seconds', 15));
+				$job_id          = $this->get_job_manager()->dispatch(
+					AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+					array('items' => $items),
+					array(
+						'delay'          => $debounce,
+						'total'          => count($items),
+						'defer_schedule' => true,
+					)
+				);
+
+				if ($was_paused_flag) {
+					delete_option(self::QUEUE_PAUSED_OPTION);
+					$this->get_job_manager()->pause($job_id);
+				} elseif (!$this->get_job_manager()->schedule_tick($job_id)) {
+					$this->logger->log(
+						sprintf('Failed to schedule initial tick for content_indexer_queue job %s; will retry on next enqueue.', $job_id),
+						'warning'
+					);
+				}
+				return;
+			}
+
+			$job = $this->get_job_repo()->find($open_jobs[0]->get_job_id());
+			if (!$job || !in_array($job->get_status(), $open_statuses, true)) {
+				continue;
+			}
+
+			$status        = $job->get_status();
+			$cursor        = max(0, $job->get_cursor_id());
+			$expected_json = $job->get_payload_json();
+			$payload       = $job->get_payload();
+			$items         = isset($payload['items']) && is_array($payload['items']) ? array_values($payload['items']) : array();
+
+			$pending_keys = array();
+			foreach (array_slice($items, $cursor) as $existing_item) {
+				if (isset($existing_item['type'], $existing_item['id']) && 'cleared' !== $existing_item['type']) {
+					$pending_keys[$existing_item['type'] . ':' . (int) $existing_item['id']] = true;
+				}
+			}
+
+			$added = false;
+			foreach ($clean_ids as $id) {
+				$key = $type . ':' . $id;
+				if (!isset($pending_keys[$key])) {
+					$pending_keys[$key] = true;
+					$items[]            = array(
+						'type' => $type,
+						'id'   => $id,
+					);
+					$added = true;
+				}
+			}
+
+			if (!$added) {
+				if (AIPS_Job_Record::STATUS_PENDING === $status) {
+					$this->get_job_manager()->ensure_scheduled($job->get_job_id());
+				}
+				return;
+			}
+
+			$payload['items'] = $items;
+			$rows             = $this->get_job_repo()->compare_and_swap_payload(
+				$job->get_job_id(),
+				$status,
+				$cursor,
+				$expected_json,
+				$payload,
+				count($items)
+			);
+
+			if (1 === $rows) {
+				if (AIPS_Job_Record::STATUS_PENDING === $status) {
+					$this->get_job_manager()->ensure_scheduled($job->get_job_id());
+				}
+				return;
+			}
+
+			if (false === $rows) {
+				return;
+			}
+		}
 	}
 
 	/**
@@ -982,34 +1347,55 @@ class AIPS_Content_Indexer_Service {
 	 * @return bool
 	 */
 	public function is_queue_paused(): bool {
-		return (bool) get_option(self::QUEUE_PAUSED_OPTION, false);
+		$this->maybe_migrate_legacy_queue();
+
+		if ((bool) get_option(self::QUEUE_PAUSED_OPTION, false)) {
+			return true;
+		}
+
+		$paused = $this->get_job_repo()->query(
+			array(
+				'job_type' => AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			),
+			1
+		);
+
+		return !empty($paused);
 	}
 
 	/**
 	 * Pause or unpause the background queue.
 	 *
-	 * Pausing unschedules the worker; queued items are kept. Unpausing does not
-	 * reschedule it: call schedule_queue_worker() afterwards.
-	 *
 	 * @param bool $paused True to pause.
 	 * @return void
 	 */
 	public function set_queue_paused(bool $paused): void {
-		if ($paused) {
-			update_option(self::QUEUE_PAUSED_OPTION, 1, false);
-			$this->unschedule_queue_worker();
-		} else {
-			delete_option(self::QUEUE_PAUSED_OPTION);
-		}
-	}
+		$this->maybe_migrate_legacy_queue();
 
-	/**
-	 * Remove the scheduled queue worker via the central cron backend adapter.
-	 *
-	 * @return void
-	 */
-	public function unschedule_queue_worker(): void {
-		$this->cron_backend->unschedule_all('aips_process_pending_indexer_queue', AIPS_Cron_Registry::GROUP_INDEXER);
+		if ($paused) {
+			$open = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+			if (empty($open)) {
+				update_option(self::QUEUE_PAUSED_OPTION, 1, false);
+				return;
+			}
+			delete_option(self::QUEUE_PAUSED_OPTION);
+			$this->get_job_manager()->pause_all(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+			return;
+		}
+
+		delete_option(self::QUEUE_PAUSED_OPTION);
+
+		$paused_jobs = $this->get_job_repo()->query(
+			array(
+				'job_type' => AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			),
+			50
+		);
+		foreach ($paused_jobs as $job) {
+			$this->get_job_manager()->resume($job->get_job_id());
+		}
 	}
 
 	/**
@@ -1018,10 +1404,16 @@ class AIPS_Content_Indexer_Service {
 	 * @return void
 	 */
 	public function clear_queue(): void {
-		delete_option('aips_pending_index_queue');
-		delete_option('aips_pending_topic_index_queue');
-		$this->unschedule_queue_worker();
+		delete_option(self::LEGACY_POST_QUEUE_OPTION);
+		delete_option(self::LEGACY_TOPIC_QUEUE_OPTION);
 		delete_option(self::QUEUE_PAUSED_OPTION);
+		wp_clear_scheduled_hook('aips_process_pending_indexer_queue');
+		$this->cron_backend->unschedule_all('aips_process_pending_indexer_queue', AIPS_Cron_Registry::GROUP_INDEXER);
+
+		$open_jobs = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+		foreach ($open_jobs as $job) {
+			$this->get_job_manager()->cancel($job->get_job_id());
+		}
 	}
 
 	/**
@@ -1030,11 +1422,37 @@ class AIPS_Content_Indexer_Service {
 	 * @return array{is_running: bool, pending_count: int, pending_posts: int, pending_topics: int}
 	 */
 	public function get_queue_status(): array {
-		$pending_posts  = count((array) get_option('aips_pending_index_queue', array()));
-		$pending_topics = count((array) get_option('aips_pending_topic_index_queue', array()));
+		$this->maybe_migrate_legacy_queue();
+
+		$open_jobs      = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);
+		$is_running     = false;
+		$pending_posts  = 0;
+		$pending_topics = 0;
+
+		foreach ($open_jobs as $job) {
+			if ($job->is_active()) {
+				$is_running = true;
+			}
+
+			$payload = $job->get_payload();
+			$items   = isset($payload['items']) && is_array($payload['items']) ? array_values($payload['items']) : array();
+			$cursor  = max(0, $job->get_cursor_id());
+
+			foreach (array_slice($items, $cursor) as $item) {
+				$type = isset($item['type']) ? (string) $item['type'] : 'post';
+				if ('cleared' === $type) {
+					continue;
+				}
+				if ('topic' === $type) {
+					$pending_topics++;
+				} elseif ('post' === $type) {
+					$pending_posts++;
+				}
+			}
+		}
 
 		return array(
-			'is_running'     => $this->is_queue_worker_scheduled(),
+			'is_running'     => $is_running,
 			'pending_count'  => $pending_posts + $pending_topics,
 			'pending_posts'  => $pending_posts,
 			'pending_topics' => $pending_topics,
@@ -1042,151 +1460,179 @@ class AIPS_Content_Indexer_Service {
 	}
 
 	/**
-	 * Schedule background indexer queue worker via the central cron backend adapter.
+	 * Job Manager slice handler for the content_indexer_queue job.
 	 *
-	 * @param int $timestamp Unix timestamp to run.
-	 * @return void
+	 * Respects quota auto-pause, cooldown status, post types, scope, rate limits,
+	 * and concurrent enqueues arriving mid-slice.
+	 *
+	 * @param AIPS_Job_Context $context Slice execution context.
+	 * @return AIPS_Job_Slice_Result
 	 */
-	public function schedule_queue_worker(int $timestamp): void {
-		if ($this->is_queue_paused() || $this->is_queue_worker_scheduled()) {
-			return;
-		}
+	public function handle_job_slice(AIPS_Job_Context $context): AIPS_Job_Slice_Result {
+		$record = $context->get_job();
+		$cursor = max(0, $record->get_cursor_id());
 
-		$this->cron_backend->schedule_single($timestamp, 'aips_process_pending_indexer_queue', array(), AIPS_Cron_Registry::GROUP_INDEXER);
-	}
-
-	/**
-	 * Process pending post and topic IDs in the background indexing queue in slices.
-	 *
-	 * Respects quota auto-pause, cooldown status, post types, scope, and rate limits.
-	 *
-	 * @return array Processed summary results.
-	 */
-	public function process_pending_indexer_queue(): array {
 		if (!$this->embeddings_service->is_enabled()) {
-			return array('status' => 'disabled', 'processed' => 0);
-		}
-
-		if ($this->is_queue_paused()) {
-			return array('status' => 'paused', 'processed' => 0);
+			$this->logger->log('Embeddings queue waiting: vector embeddings are disabled in settings.', 'info');
+			return AIPS_Job_Slice_Result::continue(0, $cursor, 0)->with_retry_delay(60);
 		}
 
 		$rate_limiter = $this->embeddings_service->get_rate_limiter();
 		$cooldown     = $rate_limiter->get_cooldown_status();
 
-		// If currently in cooldown, reschedule worker for cooldown expiry and yield
-		if ($cooldown['is_paused']) {
-			$this->schedule_queue_worker($cooldown['paused_until'] + 5);
-			return array('status' => 'cooldown_active', 'paused_until' => $cooldown['paused_until']);
+		// If currently in cooldown, yield and reschedule after cooldown expiry.
+		if (!empty($cooldown['is_paused'])) {
+			$paused_until = isset($cooldown['paused_until']) ? (int) $cooldown['paused_until'] : 0;
+			$now          = AIPS_DateTime::now()->timestamp();
+			$delay        = $paused_until > $now ? ($paused_until - $now + 5) : 60;
+			return AIPS_Job_Slice_Result::continue(0, $cursor, 0)->with_retry_delay($delay);
 		}
 
-		// If approaching hard quota (>=90%), pause queue until daily reset
+		// If approaching hard quota (>=90%), yield until daily reset.
 		$quota_pause = (bool) $this->config->get_option('aips_indexer_quota_pause_enabled', true);
 		if ($quota_pause && $rate_limiter->is_approaching_quota(0.90)) {
 			$stats = $rate_limiter->get_usage_stats();
-			$delay = max(3600, (int) $stats['daily_reset_in'] + 60);
-			$this->schedule_queue_worker(time() + $delay);
-			$this->logger->info('Embeddings queue auto-paused: approaching API quota limit.');
-			return array('status' => 'quota_paused', 'reschedule_in' => $delay);
+			$delay = max(3600, (int) ($stats['daily_reset_in'] ?? 3600) + 60);
+			$this->logger->log('Embeddings queue auto-paused: approaching API quota limit.', 'info');
+			return AIPS_Job_Slice_Result::continue(0, $cursor, 0)->with_retry_delay($delay);
 		}
 
-		$post_queue  = (array) get_option('aips_pending_index_queue', array());
-		$topic_queue = (array) get_option('aips_pending_topic_index_queue', array());
+		$payload = $record->get_payload();
+		$items   = isset($payload['items']) && is_array($payload['items']) ? array_values($payload['items']) : array();
 
-		if (empty($post_queue) && empty($topic_queue)) {
-			return array('status' => 'empty', 'processed' => 0);
+		if ($cursor >= count($items)) {
+			$latest = $this->get_job_repo()->find($context->get_job_id());
+			if (!$latest) {
+				return AIPS_Job_Slice_Result::complete();
+			}
+
+			$latest_payload = $latest->get_payload();
+			$items          = isset($latest_payload['items']) && is_array($latest_payload['items']) ? array_values($latest_payload['items']) : array();
+			if ($cursor >= count($items)) {
+				return AIPS_Job_Slice_Result::complete();
+			}
 		}
 
-		$batch_size = max(1, min(50, (int) $this->config->get_option('aips_indexer_batch_size', 10)));
-		$post_slice = array_slice($post_queue, 0, $batch_size);
-		$post_rem   = array_slice($post_queue, count($post_slice));
+		$batch_size          = max(1, min(50, (int) $this->config->get_option('aips_indexer_batch_size', 10)));
+		$total_count         = count($items);
+		$work_done           = 0;
+		$success             = 0;
+		$failed              = 0;
+		$advanced            = 0;
+		$broke_early         = false;
+		$indexed_post_epochs = array();
 
-		$success     = 0;
-		$failed      = 0;
-		$broke_early = false;
-		$indexed_ids = array();
+		while ($work_done < $batch_size && ($cursor + $advanced) < $total_count) {
+			if ($advanced > 0) {
+				if ($context->should_yield()) {
+					break;
+				}
 
-		foreach ($post_slice as $idx => $post_id) {
-			$post = get_post($post_id);
-			if (!$post || 'publish' !== $post->post_status || !$this->is_post_in_scope($post)) {
+				$live_job = $this->get_job_repo()->find($context->get_job_id());
+				if (!$live_job || AIPS_Job_Record::STATUS_RUNNING !== $live_job->get_status()) {
+					$broke_early = true;
+					break;
+				}
+
+				$live_payload = $live_job->get_payload();
+				$items        = isset($live_payload['items']) && is_array($live_payload['items']) ? array_values($live_payload['items']) : array();
+				$total_count  = count($items);
+				if (($cursor + $advanced) >= $total_count) {
+					break;
+				}
+			}
+
+			$item = $items[$cursor + $advanced];
+			$type = isset($item['type']) ? (string) $item['type'] : 'post';
+
+			if ('cleared' === $type) {
+				$advanced++;
 				continue;
 			}
 
-			// Relationships are computed once for the whole slice below, not per post.
-			$result = $this->index_post($post_id, false);
+			$id              = isset($item['id']) ? (int) $item['id'] : 0;
+			$item_post_epoch = $this->get_clear_epoch('post');
+
+			if ('post' === $type) {
+				$post = get_post($id);
+				if (!$post || 'publish' !== $post->post_status || !$this->is_post_in_scope($post)) {
+					$advanced++;
+					continue;
+				}
+				// Relationships are computed once for the whole slice below, not per post.
+				$result = $this->index_post($id, false);
+			} else {
+				$result = $this->index_topic($id);
+			}
 
 			if (is_wp_error($result)) {
-				$failed++;
 				$rate_limiter->record_failure($result);
 
 				if ($rate_limiter->is_rate_limit_or_exhaustion_error($result) || $result->get_error_code() === 'rate_limit_exceeded' || $result->get_error_code() === 'embeddings_cooldown_active') {
 					$broke_early = true;
-					$unprocessed_post_slice = array_slice($post_slice, $idx);
-					$post_rem = array_merge($unprocessed_post_slice, $post_rem);
 					break;
 				}
+
+				$failed++;
+				$work_done++;
+				$advanced++;
 			} else {
 				$rate_limiter->record_success();
 				$success++;
+				$work_done++;
+				$advanced++;
+				if ('post' === $type && $this->get_clear_epoch('post') === $item_post_epoch) {
+					$indexed_post_epochs[$id] = $item_post_epoch;
+				}
+			}
+		}
+
+		$current_post_epoch = $this->get_clear_epoch('post');
+		$indexed_ids        = array();
+		foreach ($indexed_post_epochs as $post_id => $epoch) {
+			if ($epoch === $current_post_epoch) {
 				$indexed_ids[] = $post_id;
 			}
 		}
-
-		$this->recompute_relationships_for_posts($indexed_ids);
-
-		update_option('aips_pending_index_queue', array_values($post_rem), false);
-
-		$topic_rem = $topic_queue;
-		if (!$broke_early && !empty($topic_queue)) {
-			$remaining_capacity = max(0, $batch_size - count($post_slice));
-			if ($remaining_capacity > 0) {
-				$topic_slice = array_slice($topic_queue, 0, $remaining_capacity);
-				$topic_rem   = array_slice($topic_queue, count($topic_slice));
-
-				foreach ($topic_slice as $idx => $topic_id) {
-					$result = $this->index_topic((int) $topic_id);
-
-					if (is_wp_error($result)) {
-						$failed++;
-						$rate_limiter->record_failure($result);
-
-						if ($rate_limiter->is_rate_limit_or_exhaustion_error($result) || $result->get_error_code() === 'rate_limit_exceeded' || $result->get_error_code() === 'embeddings_cooldown_active') {
-							$unprocessed_topic_slice = array_slice($topic_slice, $idx);
-							$topic_rem = array_merge($unprocessed_topic_slice, $topic_rem);
-							break;
-						}
-					} else {
-						$rate_limiter->record_success();
-						$success++;
-					}
-				}
-
-				update_option('aips_pending_topic_index_queue', array_values($topic_rem), false);
-			}
+		if (!empty($indexed_ids)) {
+			$this->recompute_relationships_for_posts($indexed_ids);
 		}
 
-		$total_remaining = count($post_rem) + count($topic_rem);
-
-		// If more items remain and not in cooldown, schedule next batch
-		$cooldown = $rate_limiter->get_cooldown_status();
-		if ($total_remaining > 0) {
-			$next_time = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + 5);
-			$this->schedule_queue_worker($next_time);
+		$next_cursor  = $cursor + $advanced;
+		$latest       = $this->get_job_repo()->find($context->get_job_id());
+		$latest_items = ($latest && isset($latest->get_payload()['items']) && is_array($latest->get_payload()['items'])) ? array_values($latest->get_payload()['items']) : $items;
+		$latest_count = count($latest_items);
+		$remaining    = 0;
+		for ($i = $next_cursor; $i < $latest_count; $i++) {
+			$item_type = isset($latest_items[$i]['type']) ? (string) $latest_items[$i]['type'] : 'post';
+			if ('cleared' !== $item_type) {
+				$remaining++;
+			}
 		}
 
 		if ((bool) $this->config->get_option('aips_indexer_queue_notifications_enabled', true)) {
 			$this->logger->log(
-				sprintf('Processed background indexing queue slice: %d succeeded, %d failed, %d remaining.', $success, $failed, $total_remaining),
+				sprintf('Processed background indexing queue slice: %d succeeded, %d failed, %d remaining.', $success, $failed, $remaining),
 				'info'
 			);
 		}
 
-		return array(
-			'status'    => 'processed',
-			'success'   => $success,
-			'failed'    => $failed,
-			'remaining' => $total_remaining,
-		);
+		if ($broke_early || $remaining > 0) {
+			$cooldown_after = $rate_limiter->get_cooldown_status();
+			if (!empty($cooldown_after['is_paused'])) {
+				$paused_until = isset($cooldown_after['paused_until']) ? (int) $cooldown_after['paused_until'] : 0;
+				$now          = AIPS_DateTime::now()->timestamp();
+				$delay        = $paused_until > $now ? ($paused_until - $now + 5) : 60;
+			} elseif ($broke_early) {
+				$delay = 60;
+			} else {
+				$delay = 5;
+			}
+
+			return AIPS_Job_Slice_Result::continue($success, $next_cursor, $failed)->with_retry_delay($delay);
+		}
+
+		return AIPS_Job_Slice_Result::complete($success, $failed);
 	}
 
 	/**
