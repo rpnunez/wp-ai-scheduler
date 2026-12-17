@@ -162,16 +162,26 @@ class AIPS_Affiliate_Links_Service {
 		);
 
 		foreach ( $offers as $offer ) {
+			if ( isset( $offer->injection_mode ) && 'fallback_only' === $offer->injection_mode ) {
+				continue;
+			}
 			$label    = ! empty( $offer->label ) ? $offer->label : $offer->tag;
 			$url      = $offer->affiliate_url;
 			$guidance = ! empty( $offer->prompt_guidance ) ? $offer->prompt_guidance : "Provide a natural endorsement for {$label}.";
 
+			$target_url = ! empty( $offer->cloak_slug ) ? home_url( '/go/' . sanitize_title( $offer->cloak_slug ) ) : esc_url_raw( $url );
 			$lines[] = sprintf( '- Recommended Resource: %s', esc_html( $label ) );
-			$lines[] = sprintf( '- Target URL: %s', esc_url_raw( $url ) );
+			$lines[] = sprintf( '- Target URL: %s', $target_url );
 			$lines[] = sprintf( '- Guidance: %s', esc_html( $guidance ) );
+			if ( ! empty( $offer->preferred_anchors ) ) {
+				$lines[] = sprintf( '- Preferred Anchor Phrases: %s (weave the link into one of these relevant words or phrases)', esc_html( $offer->preferred_anchors ) );
+			}
+			if ( ! empty( $offer->promo_code ) ) {
+				$lines[] = sprintf( '- Promo Code: %s (mention this code naturally when referencing the offer)', esc_html( $offer->promo_code ) );
+			}
 			$lines[] = sprintf(
 				'- Format Requirement: Embed using natural contextual anchor text (e.g. brand name or descriptive action phrase, NEVER generic "click here"). Output as HTML: <a href="%s" rel="nofollow sponsored noopener" target="_blank">{Contextual Anchor}</a> (keep all query parameters exact).',
-				esc_url_raw( $url )
+				$target_url
 			);
 		}
 
