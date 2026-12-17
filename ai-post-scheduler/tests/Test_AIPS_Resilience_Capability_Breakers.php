@@ -323,4 +323,14 @@ class Test_AIPS_Resilience_Capability_Breakers extends WP_UnitTestCase {
 		$service->reset_rate_limiter();
 		$this->assertFalse( get_transient( 'aips_rate_limiter_requests' ) );
 	}
+	public function test_diagnostics_show_both_rate_limit_windows() {
+		$this->make_rate_limited_service( 5 );
+		$provider = new AIPS_System_Diagnostics_Queue_Provider();
+		$method   = new ReflectionMethod( $provider, 'check_resilience' );
+		$method->setAccessible( true );
+		$checks = $method->invoke( $provider );
+
+		$this->assertArrayHasKey( 'rate_limiter', $checks );
+		$this->assertArrayHasKey( 'rate_limiter_embedding', $checks );
+	}
 }

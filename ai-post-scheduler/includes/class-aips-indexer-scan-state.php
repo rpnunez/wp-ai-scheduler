@@ -76,9 +76,12 @@ class AIPS_Indexer_Scan_State {
 			return array('allowed' => false, 'reason' => $state['status'], 'last_post_id' => $state['last_post_id']);
 		}
 
-		if ($is_start && in_array($state['status'], array(self::STATUS_PAUSED, self::STATUS_COOLDOWN), true) && $state['entity_scope'] === $entity_scope) {
-			// Resume where the scan stopped.
-			$last_post_id = max($last_post_id, $state['last_post_id']);
+		if ($is_start) {
+			// Only a paused or cooled-down scan of the same scope resumes; anything
+			// else starts from the beginning, whatever position the tab remembers
+			// (for example after the index was cleared in another tab).
+			$resumable    = in_array($state['status'], array(self::STATUS_PAUSED, self::STATUS_COOLDOWN), true) && $state['entity_scope'] === $entity_scope;
+			$last_post_id = $resumable ? $state['last_post_id'] : 0;
 		}
 
 		$this->save(self::STATUS_RUNNING, $owner, $entity_scope, $last_post_id);
@@ -94,20 +97,24 @@ class AIPS_Indexer_Scan_State {
 	 * @return void
 	 */
 	public function record_batch(string $owner, array $result): void {
-		$state = $this->get();
-		if ($state['owner'] !== $owner || self::STATUS_RUNNING !== $state['status']) {
-			// Paused or taken over while this batch ran: keep that state, update the position only.
-			$this->save($state['status'], $state['owner'], $state['entity_scope'], max($state['last_post_id'], (int) ($result['last_post_id'] ?? 0)));
-			return;
-		}
-
+		$state        = $this->get();
 		$last_post_id = (int) ($result['last_post_id'] ?? $state['last_post_id']);
 		$interrupted  = !empty($result['rate_limit_exceeded']) || !empty($result['cooldown']['active']);
 
+		if (!empty($result['done']) && !$interrupted) {
+			// Finished, even if another tab paused it while this last batch ran.
+			$this->save(self::STATUS_IDLE, '', $state['entity_scope'], 0);
+			return;
+		}
+
+		if ($state['owner'] !== $owner || self::STATUS_RUNNING !== $state['status']) {
+			// Paused or taken over while this batch ran: keep that state, update the position only.
+			$this->save($state['status'], $state['owner'], $state['entity_scope'], max($state['last_post_id'], $last_post_id));
+			return;
+		}
+
 		if ($interrupted) {
 			$this->save(self::STATUS_COOLDOWN, $owner, $state['entity_scope'], $last_post_id);
-		} elseif (!empty($result['done'])) {
-			$this->save(self::STATUS_IDLE, '', $state['entity_scope'], 0);
 		} else {
 			$this->save(self::STATUS_RUNNING, $owner, $state['entity_scope'], $last_post_id);
 		}

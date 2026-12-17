@@ -1095,6 +1095,7 @@
 		 * The server keeps the scan's position, so Start Scan resumes from there.
 		 */
 		handlePauseIndexing: function () {
+			var self = this;
 			this.stopLocalScan('paused');
 
 			$.ajax({
@@ -1104,6 +1105,12 @@
 				data: {
 					action: 'aips_indexer_pause_scan',
 					nonce: aipsContentIndexerL10n.nonce
+				},
+				success: function (res) {
+					// The server may have had nothing to pause (idle): show its real state.
+					if (res && res.success) {
+						self.applyLiveState(res.data);
+					}
 				}
 			});
 		},
@@ -1267,6 +1274,13 @@
 			}
 
 			if (!this.isIndexing) {
+				// Follow the server's position and scope, so Resume here continues
+				// the same scan instead of restarting or skipping posts.
+				this.lastPostId = scan.last_post_id || 0;
+				if (scan.entity_scope && (scan.running || scan.status === 'paused' || scan.status === 'cooldown')) {
+					$('#aips-scan-entity-scope').val(scan.entity_scope);
+				}
+
 				if (scan.running) {
 					this.setScanControls('running');
 				} else if (scan.status === 'paused' || scan.status === 'cooldown') {
@@ -1282,12 +1296,18 @@
 			if (live.cooldown) {
 				if (live.cooldown.active) {
 					this.showCooldownBanner(live.cooldown);
-				} else if (!$('#aips-cooldown-banner').hasClass('aips-hidden')) {
-					this.hideCooldownBanner();
+				} else {
+					if (!$('#aips-cooldown-banner').hasClass('aips-hidden')) {
+						this.hideCooldownBanner();
+					}
+					var limited = live.status && live.status.rate_limits && live.status.rate_limits.is_rate_limited;
+					if (!limited) {
+						$('#aips-rate-limit-warning-banner').addClass('aips-hidden');
+					}
 				}
 			}
 
-			if (typeof live.model_mismatch !== 'undefined' && !live.model_mismatch && !live.dimension_mismatch) {
+			if (typeof live.model_mismatch !== 'undefined' && typeof live.dimension_mismatch !== 'undefined' && !live.model_mismatch && !live.dimension_mismatch) {
 				$('.aips-dimension-mismatch-banner').addClass('aips-hidden');
 			}
 			if (live.active_model) {
@@ -1402,6 +1422,10 @@
 						self.lastPostId = 0;
 						self.stopLocalScan('idle');
 						AIPS.Utilities && AIPS.Utilities.showNotice(aipsContentIndexerL10n.indexingComplete || 'Content indexing complete!', 'success');
+					} else if (data.scan && !data.scan.running) {
+						// Paused from another tab while this batch ran: stop without another request.
+						self.isIndexing = false;
+						self.applyLiveState({ scan: data.scan });
 					} else if (self.isIndexing && !self.isPaused) {
 						// Continue next slice immediately
 						setTimeout(function () {
@@ -1445,7 +1469,9 @@
 							$('#aips-stat-indexed').text('0');
 							$('#aips-stat-percent').text('0%');
 							$('#aips-index-progress-bar').css('width', '0%');
-							$('#aips-stat-topics').text('0');
+							$('#aips-stat-topics-indexed').text('0');
+							$('#aips-stat-topics-percent').text('0%');
+							$('#aips-topics-progress-bar').css('width', '0%');
 							AIPS.Utilities && AIPS.Utilities.showNotice(res.data.message || 'Index cleared.', 'success');
 							self.reloadGraph();
 						}

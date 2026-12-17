@@ -313,10 +313,7 @@ class AIPS_Content_Indexer_Controller {
 			$stored_models = array();
 		}
 
-		$active_model = trim((string) $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small'));
-		if ($active_model === '') {
-			$active_model = 'text-embedding-3-small';
-		}
+		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
 
 		return array(
 			'stored_models' => $stored_models,

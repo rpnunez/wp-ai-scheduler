@@ -130,4 +130,27 @@ class Test_AIPS_Indexer_Scan_State extends WP_UnitTestCase {
 		delete_option('aips_embeddings_dimensions');
 		AIPS_Config::get_instance()->flush_option_cache();
 	}
+	public function test_new_start_ignores_a_stale_client_position() {
+		// Tab A remembers position 300, but the index was cleared in another tab.
+		$claim = $this->state->claim('taba', 'all', 300, true);
+
+		$this->assertSame(0, $claim['last_post_id'], 'Starting from idle must not skip posts.');
+	}
+
+	public function test_last_batch_finishing_after_a_cross_tab_pause_ends_idle() {
+		$this->state->claim('taba', 'all', 0, true);
+		$this->state->pause();
+
+		$this->state->record_batch('taba', array('last_post_id' => 900, 'done' => true));
+
+		$this->assertSame('idle', $this->state->get()['status']);
+		$this->assertSame(0, $this->state->get()['last_post_id']);
+	}
+
+	public function test_live_state_reports_dimension_mismatch() {
+		$live = AIPS_Container::get_instance()->make(AIPS_Content_Indexer_Service::class)->get_live_state(array('post'));
+
+		$this->assertArrayHasKey('dimension_mismatch', $live);
+		$this->assertIsBool($live['dimension_mismatch']);
+	}
 }
