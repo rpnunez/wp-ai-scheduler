@@ -89,12 +89,13 @@ start_dockerd
 if [ -f docker-compose.yml ]; then
 	docker compose build
 	docker compose pull --ignore-buildable
-	if docker image inspect wp-ai-scheduler-web:latest >/dev/null 2>&1; then
+	WEB_IMAGE="$(docker compose images -q web 2>/dev/null | head -n 1 || true)"
+	if [ -n "${WEB_IMAGE}" ]; then
 		docker run --rm --entrypoint composer \
 			-e COMPOSER_HOME=/tmp/composer \
 			-v "$PWD/ai-post-scheduler:/app" \
 			-w /app \
-			wp-ai-scheduler-web:latest \
+			"${WEB_IMAGE}" \
 			install --no-interaction --prefer-dist --no-progress
 	fi
 fi
