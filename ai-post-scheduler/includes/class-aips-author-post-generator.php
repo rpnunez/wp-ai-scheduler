@@ -57,6 +57,54 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	const MAX_POSTS_PER_RUN = 10;
 
 	/**
+	 * Error codes that mean every further request would fail too, so an author
+	 * batch should stop instead of burning its remaining topics.
+	 *
+	 * @var string[]
+	 */
+	const SYSTEMIC_ERROR_CODES = AIPS_AI_Error_Classifier::SYSTEMIC_ERROR_CODES;
+
+	/**
+	 * Resolve the underlying cause code of a generation error.
+	 *
+	 * The generator wraps a failed content request in
+	 * `aips_generation_missing_required_content` and keeps the provider's code
+	 * in the error data as `cause_code`.
+	 *
+	 * @param WP_Error $error Generation error.
+	 * @return string Cause code.
+	 */
+	public static function get_generation_error_cause($error) {
+		return AIPS_AI_Error_Classifier::get_generation_error_cause($error);
+	}
+
+	/**
+	 * Whether a generation error means the rest of the batch would fail too.
+	 *
+	 * @param WP_Error $error Generation error.
+	 * @return bool
+	 */
+	public static function is_systemic_generation_error($error) {
+		$cause = self::get_generation_error_cause($error);
+		if ('' === $cause) {
+			return false;
+		}
+
+		$base_codes = (array) apply_filters('aips_systemic_generation_error_codes', self::SYSTEMIC_ERROR_CODES);
+
+		/**
+		 * Filters the error codes that stop an author post batch early.
+		 *
+		 * @since 3.7.25
+		 *
+		 * @param string[] $codes Error codes.
+		 */
+		$codes = (array) apply_filters('aips_author_batch_stop_error_codes', $base_codes);
+
+		return in_array($cause, $codes, true);
+	}
+
+	/**
 	 * @var self|null Singleton instance.
 	 */
 	private static $instance = null;
@@ -353,11 +401,28 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 				);
 			}
 
-			foreach ($topics as $topic) {
+			foreach (array_values($topics) as $topic_index => $topic) {
 				$result = $this->generate_post_from_topic($topic, $author, $creation_method, $trigger_context);
 
 				if (is_wp_error($result)) {
 					$last_error = $result;
+
+					// A rate limit or open circuit breaker fails every later post in
+					// this batch too. Stop here: the failed topic's claim is already
+					// released and the remaining topics stay approved for the next run.
+					if (self::is_systemic_generation_error($result)) {
+						$this->logger->log(
+							sprintf(
+								'Stopping author %d batch after a system-wide error (%s); %d topic(s) left for the next run.',
+								(int) $author->id,
+								self::get_generation_error_cause($result),
+								max(0, count($topics) - $topic_index - 1)
+							),
+							'warning'
+						);
+						break;
+					}
+
 					continue;
 				}
 
@@ -512,9 +577,14 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			
 			if (is_wp_error($post_id)) {
 				$this->logger->log("Failed to generate post for topic {$topic->id}: " . $post_id->get_error_message(), 'error');
-				
-				// Release topic claim so it can be retried on subsequent runs.
-				$this->topics_repository->release_topic_claim( (int) $topic->id );
+
+				if ($allow_regenerate || self::is_systemic_generation_error($post_id)) {
+					// Systemic errors and post regenerations do not consume topic retry attempts.
+					$this->topics_repository->release_topic_claim((int) $topic->id);
+				} else {
+					$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
+					$this->topics_repository->record_generation_failure((int) $topic->id, $post_id->get_error_message(), $max_attempts);
+				}
 
 				// The Generator now handles all logging internally via History Container
 				// We can optionally log additional high-level activity here
@@ -609,8 +679,12 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		} catch (Exception $e) {
 			$this->logger->log("Exception generating post for topic {$topic->id}: " . $e->getMessage(), 'error');
 
-			// Release topic claim so it can be retried on subsequent runs.
-			$this->topics_repository->release_topic_claim( (int) $topic->id );
+			if ($allow_regenerate) {
+				$this->topics_repository->release_topic_claim((int) $topic->id);
+			} else {
+				$max_attempts = max(1, (int) apply_filters('aips_author_topic_max_attempts', 3));
+				$this->topics_repository->record_generation_failure((int) $topic->id, $e->getMessage(), $max_attempts);
+			}
 
 			$payload = array(
 				'resource_label'  => sprintf(__('author topic "%s"', 'ai-post-scheduler'), $topic->topic_title),

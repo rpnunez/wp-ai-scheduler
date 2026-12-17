@@ -143,6 +143,14 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
                 </button>
                 <?php endif; ?>
                 <?php if ($item->post_id): ?>
+                <button type="button"
+                        class="aips-row-action-item aips-ai-edit-btn"
+                        data-post-id="<?php echo esc_attr((string) $item->post_id); ?>"
+                        data-history-id="<?php echo esc_attr((string) $item->id); ?>"
+                        title="<?php esc_attr_e('AI Edit — Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'); ?>">
+                    <span class="dashicons dashicons-update" aria-hidden="true"></span>
+                    <span><?php esc_html_e('AI Edit', 'ai-post-scheduler'); ?></span>
+                </button>
                 <a href="<?php echo esc_url(get_edit_post_link($item->post_id)); ?>"
                    class="aips-row-action-item"
                    target="_blank"
@@ -150,7 +158,14 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
                     <?php esc_html_e('View Post', 'ai-post-scheduler'); ?>
                 </a>
                 <?php endif; ?>
-                <?php if ($item->status === 'failed' && $item->template_id): ?>
+                <?php
+                $has_retry_context = !empty($item->template_id) || (!empty($item->author_id) && !empty($item->topic_id));
+                $can_retry         = (
+                    ($item->status === 'failed' && $has_retry_context)
+                    || ($item->status === 'partial' && (!empty($item->post_id) || $has_retry_context))
+                );
+                if ($can_retry):
+                ?>
                 <button type="button"
                         class="aips-row-action-item aips-retry-generation"
                         data-id="<?php echo esc_attr($item->id); ?>">

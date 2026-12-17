@@ -108,12 +108,12 @@ class AIPS_Author_Topics_Repository {
 	 * generated post belong to 'posts_generated', not 'approved'.
 	 *
 	 * @param int    $author_id Author ID.
-	 * @param string $bucket    One of pending, approved, rejected, posts_generated.
+	 * @param string $bucket    One of pending, approved, rejected, posts_generated, needs_attention.
 	 * @return array Array of topic objects, newest first.
 	 */
 	public function get_by_author_bucket($author_id, $bucket) {
 		$bucket = (string) $bucket;
-		if (!in_array($bucket, array('pending', 'approved', 'rejected', 'posts_generated'), true)) {
+		if (!in_array($bucket, array('pending', 'approved', 'rejected', 'posts_generated', 'needs_attention'), true)) {
 			return array();
 		}
 
@@ -311,6 +311,62 @@ class AIPS_Author_Topics_Repository {
 	}
 	
 	/**
+	 * Get an author's oldest pending topics, for re-running auto-approval.
+	 *
+	 * Uncached on purpose: the caller changes these rows straight away.
+	 *
+	 * @param int $author_id Author ID.
+	 * @param int $limit Maximum rows to return.
+	 * @return array Array of topic objects (oldest first).
+	 */
+	public function get_pending_for_approval_recheck($author_id, $limit) {
+		return (array) $this->wpdb->get_results($this->wpdb->prepare(
+			"SELECT id, author_id, topic_title, topic_prompt, status, score, metadata
+			 FROM {$this->table_name}
+			 WHERE author_id = %d
+			   AND status = 'pending'
+			   AND (
+				metadata IS NULL
+				OR metadata = ''
+				OR JSON_VALID(metadata) = 0
+				OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(metadata) THEN metadata ELSE '{}' END, '$.auto_approval_rule')), '')) IN ('', 'null', 'false', '0')
+				OR JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(metadata) THEN metadata ELSE '{}' END, '$.auto_approval_reason')) = 'relevance_unavailable'
+			   )
+			 ORDER BY id ASC
+			 LIMIT %d",
+			absint($author_id),
+			max(1, (int) $limit)
+		));
+	}
+
+	/**
+	 * Update a topic only while it is still pending.
+	 *
+	 * Used by automated decisions so a human review made in the meantime is
+	 * never overwritten.
+	 *
+	 * @param int      $id        Topic ID.
+	 * @param array    $data      Columns to update.
+	 * @param int|null $author_id Optional known author ID; skips a lookup during cache invalidation.
+	 * @return int|false Rows updated (0 when the topic is no longer pending), or false on error.
+	 */
+	public function update_if_pending($id, $data, $author_id = null) {
+		$result = $this->wpdb->update(
+			$this->table_name,
+			$data,
+			array('id' => absint($id), 'status' => 'pending'),
+			null,
+			array('%d', '%s')
+		);
+
+		if ($result) {
+			$this->invalidate_author_topic_cache_by_id($id, 'author_topic_updated', $author_id);
+		}
+
+		return $result;
+	}
+
+	/**
 	 * Update a topic.
 	 *
 	 * @param int $id Topic ID.
@@ -361,11 +417,12 @@ class AIPS_Author_Topics_Repository {
 		$now = AIPS_DateTime::now()->timestamp();
 		$bind_values = array($status, $now);
 
+		$reset_clause = ('approved' === $status) ? ', attempts = 0, last_error = NULL, claimed_at = 0' : '';
 		if ($user_id) {
-			$update_sql = "UPDATE {$this->table_name} SET status = %s, reviewed_at = %d, reviewed_by = %d WHERE id IN ($placeholders)";
+			$update_sql = "UPDATE {$this->table_name} SET status = %s, reviewed_at = %d, reviewed_by = %d{$reset_clause} WHERE id IN ($placeholders)";
 			$bind_values[] = (int) $user_id;
 		} else {
-			$update_sql = "UPDATE {$this->table_name} SET status = %s, reviewed_at = %d WHERE id IN ($placeholders)";
+			$update_sql = "UPDATE {$this->table_name} SET status = %s, reviewed_at = %d{$reset_clause} WHERE id IN ($placeholders)";
 		}
 
 		$bind_values = array_merge($bind_values, $sanitized_ids);
@@ -423,6 +480,12 @@ class AIPS_Author_Topics_Repository {
 		
 		if ($user_id) {
 			$data['reviewed_by'] = $user_id;
+		}
+
+		if ('approved' === $status) {
+			$data['attempts']   = 0;
+			$data['last_error'] = null;
+			$data['claimed_at'] = 0;
 		}
 		
 		return $this->update($id, $data);
@@ -572,27 +635,89 @@ class AIPS_Author_Topics_Repository {
 	}
 
 	/**
+	 * Record a non-systemic generation failure on an author topic.
+	 *
+	 * Increments `attempts`, records `last_error`, releases `claimed_at`, and
+	 * transitions `status` to $terminal_status once `attempts >= $max_attempts`.
+	 *
+	 * @param int    $topic_id        Topic ID.
+	 * @param string $error_message   Failure message.
+	 * @param int    $max_attempts    Maximum attempts before marking terminal. Default 3.
+	 * @param string $terminal_status Terminal status ('needs_attention' or 'failed').
+	 * @return int New attempt count.
+	 */
+	public function record_generation_failure( int $topic_id, string $error_message, int $max_attempts = 3, string $terminal_status = 'needs_attention' ): int {
+		$topic_id = absint( $topic_id );
+		if ( $topic_id <= 0 ) {
+			return 0;
+		}
+
+		$max_attempts              = max( 1, $max_attempts );
+		$error_message             = AIPS_AI_Error_Classifier::redact_secrets( $error_message );
+		$sanitized_terminal_status = sanitize_key( (string) apply_filters( 'aips_author_topic_terminal_status', $terminal_status, $topic_id ) );
+		if ( '' === $sanitized_terminal_status ) {
+			$sanitized_terminal_status = 'needs_attention';
+		}
+
+		$this->wpdb->query( $this->wpdb->prepare(
+			"UPDATE {$this->table_name}
+			SET attempts = attempts + 1,
+				last_error = %s,
+				claimed_at = 0
+			WHERE id = %d",
+			$error_message,
+			$topic_id
+		) );
+
+		$attempts = (int) $this->wpdb->get_var( $this->wpdb->prepare(
+			"SELECT attempts FROM {$this->table_name} WHERE id = %d",
+			$topic_id
+		) );
+
+		if ( $attempts >= $max_attempts ) {
+			$this->wpdb->update(
+				$this->table_name,
+				array( 'status' => $sanitized_terminal_status ),
+				array( 'id' => $topic_id ),
+				array( '%s' ),
+				array( '%d' )
+			);
+		}
+
+		$this->invalidate_cache_domain(
+			'author_topic',
+			$this->author_topic_context_by_id( $topic_id ),
+			'author_topic_generation_failed'
+		);
+
+		return $attempts;
+	}
+
+	/**
 	 * Get approved topics for an author (for post generation).
 	 *
-	 * @param int $author_id Author ID.
-	 * @param int $limit     Optional. Maximum number of topics to return. Default 1.
-	 * @param int $after_id  Optional. Return topics with ID greater than this value. Default 0.
+	 * @param int  $author_id        Author ID.
+	 * @param int  $limit            Optional. Maximum number of topics to return. Default 1.
+	 * @param int  $after_id         Optional. Return topics with ID greater than this value. Default 0.
+	 * @param bool $prioritize_fresh Optional. Order lower-attempt topics first when $after_id is 0. Default true.
 	 * @return array Array of approved topic objects.
 	 */
-	public function get_approved_for_generation($author_id, $limit = 1, $after_id = 0) {
+	public function get_approved_for_generation($author_id, $limit = 1, $after_id = 0, $prioritize_fresh = true) {
 		$logs_table    = $this->wpdb->prefix . 'aips_author_topic_logs';
 		$claim_timeout = (int) apply_filters( 'aips_topic_claim_timeout_seconds', 900, null );
+		$max_attempts  = max( 1, (int) apply_filters( 'aips_author_topic_max_attempts', 3 ) );
 		$now           = AIPS_DateTime::now()->timestamp();
 		$cutoff        = $now - max( 60, $claim_timeout );
 
 		return $this->cache_read(
 			'author_topics.get_approved_for_generation',
 			array(
-				'author_id' => absint( $author_id ),
-				'limit'     => (int) $limit,
-				'after_id'  => (int) $after_id,
+				'author_id'        => absint( $author_id ),
+				'limit'            => (int) $limit,
+				'after_id'         => (int) $after_id,
+				'prioritize_fresh' => (bool) $prioritize_fresh,
 			),
-			function() use ( $author_id, $limit, $after_id, $logs_table, $cutoff ) {
+			function() use ( $author_id, $limit, $after_id, $prioritize_fresh, $logs_table, $cutoff, $max_attempts ) {
 				if ($after_id > 0) {
 					return $this->wpdb->get_results($this->wpdb->prepare(
 						"SELECT t.* FROM {$this->table_name} t
@@ -602,14 +727,37 @@ class AIPS_Author_Topics_Repository {
 							AND l.post_id IS NOT NULL
 						WHERE t.author_id = %d
 						AND t.status = 'approved'
+						AND t.attempts < %d
 						AND l.id IS NULL
 						AND (t.claimed_at = 0 OR t.claimed_at < %d)
 						AND t.id > %d
 						ORDER BY t.id ASC
 						LIMIT %d",
 						$author_id,
+						$max_attempts,
 						$cutoff,
 						$after_id,
+						$limit
+					));
+				}
+
+				if ( ! $prioritize_fresh ) {
+					return $this->wpdb->get_results($this->wpdb->prepare(
+						"SELECT t.* FROM {$this->table_name} t
+						LEFT JOIN {$logs_table} l
+							ON l.author_topic_id = t.id
+							AND l.action = 'post_generated'
+							AND l.post_id IS NOT NULL
+						WHERE t.author_id = %d
+						AND t.status = 'approved'
+						AND t.attempts < %d
+						AND l.id IS NULL
+						AND (t.claimed_at = 0 OR t.claimed_at < %d)
+						ORDER BY t.id ASC
+						LIMIT %d",
+						$author_id,
+						$max_attempts,
+						$cutoff,
 						$limit
 					));
 				}
@@ -622,11 +770,13 @@ class AIPS_Author_Topics_Repository {
 						AND l.post_id IS NOT NULL
 					WHERE t.author_id = %d
 					AND t.status = 'approved'
+					AND t.attempts < %d
 					AND l.id IS NULL
 					AND (t.claimed_at = 0 OR t.claimed_at < %d)
-					ORDER BY t.id ASC
+					ORDER BY t.attempts ASC, t.id ASC
 					LIMIT %d",
 					$author_id,
+					$max_attempts,
 					$cutoff,
 					$limit
 				));
@@ -696,16 +846,81 @@ class AIPS_Author_Topics_Repository {
 	}
 	
 	/**
-	 * Get topic counts by status for an author.
+	 * Get topic counts by status grouped by author for a list of author IDs.
 	 *
+	 * Batches the status count queries for multiple authors into a single SQL statement
+	 * with `WHERE t.author_id IN (...)` to avoid N+1 queries in list views.
+	 *
+	 * @param array $author_ids Array of author IDs.
+	 * @return array<int, array{pending: int, approved: int, rejected: int, posts_generated: int, needs_attention: int}>
+	 *         Map of author_id => array of bucket counts.
+	 */
+	public function get_status_counts_bulk( array $author_ids ) {
+		$sanitized_ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $author_ids ) ) ) );
+		if ( empty( $sanitized_ids ) ) {
+			return array();
+		}
+
+		return $this->cache_read(
+			'author_topics.get_status_counts_bulk',
+			array(
+				'author_ids' => implode( ',', $sanitized_ids ),
+			),
+			function() use ( $sanitized_ids ) {
+				$has_post     = $this->generated_post_exists_sql();
+				$placeholders = implode( ',', array_fill( 0, count( $sanitized_ids ), '%d' ) );
+
+				$results = $this->wpdb->get_results(
+					$this->wpdb->prepare(
+						"SELECT
+							t.author_id,
+							CASE
+								WHEN t.status = 'approved' AND {$has_post} THEN 'posts_generated'
+								ELSE t.status
+							END AS bucket,
+							COUNT(*) AS count
+						FROM {$this->table_name} t
+						WHERE t.author_id IN ({$placeholders})
+						GROUP BY t.author_id, bucket",
+						$sanitized_ids
+					),
+					ARRAY_A
+				);
+
+				$counts = array();
+				foreach ( $sanitized_ids as $author_id ) {
+					$counts[ $author_id ] = array(
+						'pending'         => 0,
+						'approved'        => 0,
+						'rejected'        => 0,
+						'posts_generated' => 0,
+						'needs_attention' => 0,
+					);
+				}
+
+				foreach ( $results as $row ) {
+					$aid    = (int) $row['author_id'];
+					$bucket = $row['bucket'];
+					if ( isset( $counts[ $aid ] ) && array_key_exists( $bucket, $counts[ $aid ] ) ) {
+						$counts[ $aid ][ $bucket ] = (int) $row['count'];
+					}
+				}
+
+				return $counts;
+			}
+		);
+	}
+
+	/**
 	 * Returns counts for each status bucket:
 	 * - pending:         topics awaiting review
 	 * - approved:        approved topics that have not yet produced a post
 	 * - rejected:        rejected topics
 	 * - posts_generated: approved topics that have at least one generated post
+	 * - needs_attention: topics that reached max failed generation attempts
 	 *
-	 * The four buckets are mutually exclusive and exhaustive, so
-	 * pending + approved + rejected + posts_generated == total topics for
+	 * The five buckets are mutually exclusive and exhaustive, so
+	 * pending + approved + rejected + posts_generated + needs_attention == total topics for
 	 * the author.
 	 *
 	 * @param int $author_id Author ID.
@@ -740,6 +955,7 @@ class AIPS_Author_Topics_Repository {
 					'approved'        => 0,
 					'rejected'        => 0,
 					'posts_generated' => 0,
+					'needs_attention' => 0,
 				);
 
 				foreach ($results as $row) {
@@ -771,9 +987,10 @@ class AIPS_Author_Topics_Repository {
 				);
 
 				$counts = array(
-					'pending' => 0,
-					'approved' => 0,
-					'rejected' => 0
+					'pending'         => 0,
+					'approved'        => 0,
+					'rejected'        => 0,
+					'needs_attention' => 0,
 				);
 
 				foreach ($results as $row) {
@@ -930,7 +1147,7 @@ class AIPS_Author_Topics_Repository {
 			),
 			'author_topics.get_by_author_bucket'      => array(
 				'tier'        => 'medium',
-				'description' => 'Cache author-topic lists for a status bucket (pending, approved, rejected, posts_generated).',
+				'description' => 'Cache author-topic lists for a status bucket (pending, approved, rejected, posts_generated, needs_attention).',
 			),
 			'author_topics.get_by_id'                 => array(
 				'tier'        => 'medium',
@@ -948,6 +1165,10 @@ class AIPS_Author_Topics_Repository {
 			'author_topics.get_status_counts'         => array(
 				'tier'        => 'medium',
 				'description' => 'Cache per-author topic status counts.',
+			),
+			'author_topics.get_status_counts_bulk'    => array(
+				'tier'        => 'medium',
+				'description' => 'Cache bulk per-author topic status counts.',
 			),
 			'author_topics.get_global_status_counts'  => array(
 				'tier'        => 'medium',

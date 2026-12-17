@@ -1,43 +1,22 @@
-# Batch Job & Cron Processing Skill
+---
+name: batch-job-changes
+description: Implement or modify bulk batch jobs, WP-Cron slice handlers, and managed background processes in wp-ai-scheduler using AIPS_Bulk_Batch_Processor, AIPS_Bulk_Batch_Job_Store, AIPS_Batch_Queue_Service, and AIPS_Managed_Background_Process.
+---
 
-Use this skill when adding or modifying bulk batch jobs, WP-Cron handlers, or background task queues in `wp-ai-scheduler`.
+# Batch Job & Background Processing Skill
 
-## Scope
-- Batch job strategies registered with `AIPS_Bulk_Batch_Processor`.
-- Background task queues managed via `AIPS_Bulk_Batch_Job_Store`.
-- WP-Cron hooks and single-event slice processing routines.
+Canonical cross-agent skill specification: [`.agents/skills/batch-job-changes/SKILL.md`](../../../.agents/skills/batch-job-changes/SKILL.md)
+
+Use this skill when adding or modifying bulk batch jobs, WP-Cron slice handlers, or managed background processes in `wp-ai-scheduler`.
 
 ## Required workflow
 
-1. **Register Strategy**
-   - Register new batch strategy identifiers in `boot_cron()` within `ai-post-scheduler.php` or dedicated scheduler services.
-   - Use `$processor->register('strategy_name', array($instance, 'process_slice'))`.
+Follow [`.agents/skills/batch-job-changes/SKILL.md`](../../../.agents/skills/batch-job-changes/SKILL.md):
 
-2. **Implement Slice Handler**
-   - Slices must process a fixed batch size (e.g., 5-10 items per slice).
-   - Ensure the handler is fully idempotent: if re-run on the same slice, it yields consistent results without duplicating records.
-   - Return clean batch execution status (completed, pending, or failed).
-
-3. **Manage Queue & Store State**
-   - Read and persist slice metrics using `AIPS_Bulk_Batch_Job_Store`.
-   - Log errors per-item via `AIPS_Logger` or `AIPS_History_Service` while allowing non-fatal errors to be tracked gracefully.
-
-4. **Schedule Slices Safety**
-   - Reschedule remaining slices via `aips_process_bulk_batch` single-event cron timers until job completion.
-   - Do not use blocking loops or un-sliced loops.
-
-5. **Validation**
-   - Add PHPUnit tests covering enqueueing, slice processing, error handling, and queue completion state transitions.
-
-## Guardrails
-- Never execute database queries via direct `$wpdb` in job strategy handlers; use repository methods.
-- Ensure context generation inside batch jobs utilizes `AIPS_Generation_Context_Factory`.
-
-## Useful files
-- `ai-post-scheduler/includes/class-aips-bulk-batch-processor.php`
-- `ai-post-scheduler/includes/class-aips-bulk-batch-job-store.php`
-- `ai-post-scheduler/includes/class-aips-scheduler-service.php`
-- `ai-post-scheduler/tests/Test_AIPS_Bulk_Batch_Processor.php`
+1. **Choose the execution model**: Prefer `AIPS_Managed_Background_Process` / `AIPS_Embeddings_Background_Process` registered in `AIPS_Background_Process_Manager` (`aips_bg_process_tick`) for long-running jobs needing pause/resume/cancel, locks, or quota limits; use `AIPS_Bulk_Batch_Processor` (`aips_process_bulk_batch`) for bulk post-generation item strategies queued in `AIPS_Bulk_Batch_Job_Store`.
+2. **Implement idempotent work units**: For `AIPS_Bulk_Batch_Processor`, register per-item callbacks `callable($item, $job_id, $job)` in `boot_cron()` and build contexts via `AIPS_Generation_Context_Factory`. For `AIPS_Managed_Background_Process`, implement bounded `count_remaining()` and `process_slice(int $cursor, int $limit, array $options)`.
+3. **Preserve repository & observability rules**: Keep all SQL inside repositories, surface status via Heartbeat (`assets/js/background-processes.js`), log per-item failures cleanly, and verify with `php -l` and `make test-session ARGS="..."` per `TESTING.md`.
 
 ## Useful agents
-- `.claude/agents/batch-job-reviewer.md` — post-implementation review
+- `.claude/agents/background-job-reviewer.md` — post-implementation review across cron, batch, and managed background processes
+- `.claude/agents/bootstrap-dependency-reviewer.md` — review `boot_cron()` and container wiring when adding new handlers

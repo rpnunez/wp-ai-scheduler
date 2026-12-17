@@ -55,6 +55,11 @@ class AIPS_Internal_Links_Controller {
 	private $job_scheduler;
 
 	/**
+	 * @var AIPS_Cron_Backend_Interface
+	 */
+	private $cron_backend;
+
+	/**
 	 * Initialize the controller and register AJAX hooks.
 	 *
 	 * @param AIPS_Internal_Links_Service|null          $service          Internal links service.
@@ -63,6 +68,7 @@ class AIPS_Internal_Links_Controller {
 	 * @param AIPS_Logger|null                          $logger           Logger instance.
 	 * @param AIPS_Internal_Link_Inserter_Service|null  $inserter_service Link inserter service.
 	 * @param AIPS_Job_Scheduler|null                   $job_scheduler    Job scheduler service.
+	 * @param AIPS_Cron_Backend_Interface|null          $cron_backend     Cron backend adapter.
 	 */
 	public function __construct(
 		$service = null,
@@ -70,7 +76,8 @@ class AIPS_Internal_Links_Controller {
 		$embeddings_repo = null,
 		$logger = null,
 		$inserter_service = null,
-		$job_scheduler = null
+		$job_scheduler = null,
+		$cron_backend = null
 	) {
 		$container              = AIPS_Container::get_instance();
 		$this->service          = $service          ?: new AIPS_Internal_Links_Service();
@@ -79,6 +86,7 @@ class AIPS_Internal_Links_Controller {
 		$this->logger           = $logger           ?: new AIPS_Logger();
 		$this->inserter_service = $inserter_service ?: new AIPS_Internal_Link_Inserter_Service();
 		$this->job_scheduler    = $job_scheduler    ?: new AIPS_Job_Scheduler();
+		$this->cron_backend     = $cron_backend     ?: ($container->has(AIPS_Cron_Backend_Interface::class) ? $container->make(AIPS_Cron_Backend_Interface::class) : AIPS_Cron_Backend_Resolver::resolve());
 
 		// AJAX endpoints — suggestion management
 		add_action('wp_ajax_aips_internal_links_get_suggestions', array($this, 'ajax_get_suggestions'));
@@ -379,11 +387,11 @@ class AIPS_Internal_Links_Controller {
 			AIPS_Ajax_Response::error(array('message' => __('Embeddings are not available. Please configure AI Engine.', 'ai-post-scheduler')));
 		}
 
-		// The indexing job runs under the background process manager, which
-		// applies the embeddings rate limits and supports pause/resume/stop.
+		// The indexing job runs under AIPS_Job_Manager via AIPS_Background_Processes_Controller,
+		// which applies the embeddings rate limits and supports pause/resume/stop.
 		$result = AIPS_Container::get_instance()
-			->make(AIPS_Background_Process_Manager::class)
-			->control(AIPS_Internal_Links_Indexing_Process::KEY, AIPS_Background_Process_Manager::ACTION_START);
+			->make(AIPS_Background_Processes_Controller::class)
+			->control(AIPS_Internal_Links_Indexing_Service::KEY, AIPS_Background_Processes_Controller::ACTION_START);
 
 		if (is_wp_error($result)) {
 			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
@@ -791,11 +799,10 @@ class AIPS_Internal_Links_Controller {
 	 */
 	private function get_indexing_process_snapshot() {
 		try {
-			$process = AIPS_Container::get_instance()
-				->make(AIPS_Background_Process_Manager::class)
-				->get(AIPS_Internal_Links_Indexing_Process::KEY);
+			$controller = AIPS_Container::get_instance()
+				->make(AIPS_Background_Processes_Controller::class);
 
-			return $process ? $process->get_snapshot() : array();
+			return $controller ? $controller->get_snapshot(AIPS_Internal_Links_Indexing_Service::KEY) : array();
 		} catch (\Throwable $e) {
 			return array();
 		}
@@ -826,21 +833,11 @@ class AIPS_Internal_Links_Controller {
 
 		$timestamp = time() + 5;
 
-		if (function_exists('as_schedule_single_action')) {
-			as_schedule_single_action($timestamp, 'aips_index_posts_batch', array($args), 'aips-internal-links');
-		} else {
-			// Use centralized job scheduler
-			$this->job_scheduler->schedule_simple(
-				'aips_index_posts_batch',
-				$timestamp,
-				array($args),
-				array(
-					'job_type'      => 'internal_links_indexing',
-					'retry_options' => array(
-						'max_attempts' => 3,
-					),
-				)
-			);
-		}
+		$this->cron_backend->schedule_single(
+			$timestamp,
+			'aips_index_posts_batch',
+			array($args),
+			AIPS_Cron_Registry::GROUP_INTERNAL_LINKS
+		);
 	}
 }
