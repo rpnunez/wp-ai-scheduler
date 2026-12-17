@@ -167,7 +167,7 @@ class AIPS_DevStackTips_Hosting_VPS_Setup {
 				echo "[CREATED] Template: {$item['name']}\n";
 			}
 
-			$schedule_title = 'Hosting & VPS: ' . $item['name'] . ' (weekly)';
+			$schedule_title = $item['name'] . ' (weekly)';
 			$next_run = $this->next_weekday_at_ten($item['weekday']);
 			$schedule_data = array(
 				'template_id' => (int) $template_id,
