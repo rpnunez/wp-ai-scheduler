@@ -1047,7 +1047,7 @@
 			}
 
 			AIPS.Utilities.confirm(
-				this.format(set.ad_type === 'image' ? l10n.confirmDeleteImageSet : l10n.confirmDeleteSet, set.name, id),
+				this.format(set.tracked_url ? l10n.confirmDeleteImageSet : l10n.confirmDeleteSet, set.name, id),
 				l10n.confirmDeleteSetTitle,
 				[
 					{ label: l10n.cancel, className: 'aips-btn aips-btn-secondary' },
