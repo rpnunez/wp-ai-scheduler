@@ -65,7 +65,7 @@ class AIPS_History_Controller {
 		$retry_service = null,
 		$exporter = null
 	) {
-		$this->repository    = $repository ?: new AIPS_History_Repository();
+		$this->repository    = $repository ?: AIPS_History_Repository::instance();
 		$this->analytics     = $analytics ?: AIPS_History_Analytics_Repository::instance();
 		$this->maintenance   = $maintenance ?: AIPS_History_Maintenance_Repository::instance();
 		$this->renderer      = $renderer ?: new AIPS_History_Renderer();

@@ -81,7 +81,7 @@ class AIPS_History_Filters {
 		$filters->correlation_id = self::text($source, 'correlation_id');
 		$filters->date_from      = self::text($source, 'date_from');
 		$filters->date_to        = self::text($source, 'date_to');
-		$filters->page           = isset($source['paged']) ? max(1, absint($source['paged'])) : 1;
+		$filters->page           = isset($source['paged']) && is_scalar($source['paged']) ? max(1, (int) $source['paged']) : 1;
 
 		return $filters;
 	}

@@ -34,7 +34,7 @@ class AIPS_History_Page {
 	 * @param AIPS_History_Renderer|null             $renderer   Row, timeline and pagination renderer.
 	 */
 	public function __construct($repository = null, $analytics = null, $renderer = null) {
-		$this->repository = $repository ?: new AIPS_History_Repository();
+		$this->repository = $repository ?: AIPS_History_Repository::instance();
 		$this->analytics  = $analytics ?: AIPS_History_Analytics_Repository::instance();
 		$this->renderer   = $renderer ?: new AIPS_History_Renderer();
 	}

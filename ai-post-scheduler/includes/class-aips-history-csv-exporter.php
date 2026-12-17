@@ -25,7 +25,7 @@ class AIPS_History_Csv_Exporter {
 	 * @return string
 	 */
 	public function get_filename(): string {
-		return sanitize_file_name('aips-history-export-' . date('Y-m-d-H-i-s') . '.csv');
+		return sanitize_file_name('aips-history-export-' . AIPS_DateTime::now()->toDisplay('Y-m-d-H-i-s') . '.csv');
 	}
 
 	/**
