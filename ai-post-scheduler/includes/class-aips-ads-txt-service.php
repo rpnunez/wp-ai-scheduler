@@ -96,7 +96,9 @@ class AIPS_Ads_Txt_Service {
 	 * @return string
 	 */
 	public function get_body(): string {
-		$body = $this->config->get_option(self::BODY_OPTION, '');
+		$body = $this->config->has_option(self::BODY_OPTION)
+			? $this->config->get_option(self::BODY_OPTION)
+			: '';
 		return is_string($body) ? $body : '';
 	}
 
@@ -106,7 +108,8 @@ class AIPS_Ads_Txt_Service {
 	 * @return bool
 	 */
 	public function is_enabled(): bool {
-		return (bool) (int) $this->config->get_option(self::ENABLED_OPTION, 0);
+		return $this->config->has_option(self::ENABLED_OPTION)
+			&& (bool) (int) $this->config->get_option(self::ENABLED_OPTION);
 	}
 
 	/**
