@@ -102,14 +102,14 @@ class AIPS_Attribution_Repository {
 		$offers = $this->wpdb->prefix . 'aips_affiliate_links';
 		return (array) $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT e.offer_id, COALESCE(o.label, '') AS offer_label,
+				"SELECT e.offer_id, COALESCE(NULLIF(o.label, ''), o.tag, '') AS offer_label,
 					SUM(CASE WHEN e.event_type = 'click' THEN 1 ELSE 0 END) AS clicks,
 					SUM(CASE WHEN e.event_type = 'conversion' THEN 1 ELSE 0 END) AS conversions,
 					COALESCE(SUM(CASE WHEN e.event_type = 'conversion' THEN e.revenue_estimate ELSE 0 END), 0) AS revenue
 				 FROM {$this->table} e
 				 LEFT JOIN {$offers} o ON o.id = e.offer_id
 				 WHERE e.offer_id > 0 AND e.created_at >= %d
-				 GROUP BY e.offer_id, o.label
+				 GROUP BY e.offer_id, o.label, o.tag
 				 ORDER BY clicks DESC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$this->since( $days )
 			)

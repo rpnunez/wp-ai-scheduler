@@ -240,6 +240,28 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		$this->assertSame( '', $cloak->get_ad_set_url( $ad_set_id ) );
 	}
 
+	public function test_offer_stats_fall_back_to_tag_when_label_is_empty() {
+		$offer_id = ( new AIPS_Affiliate_Links_Repository() )->insert( array(
+			'tag'           => 'nolabel-gear',
+			'label'         => '',
+			'affiliate_url' => 'https://shop.example.com/p?aff=9',
+		) );
+		$this->assertNotFalse( $offer_id );
+		( new AIPS_Attribution_Repository() )->record_event( array( 'offer_id' => $offer_id, 'event_type' => 'click' ) );
+
+		$offers = ( new AIPS_Attribution_Service() )->get_analytics( 1 )['offers'];
+		$row    = null;
+		foreach ( $offers as $offer ) {
+			if ( (int) $offer['offer_id'] === (int) $offer_id ) {
+				$row = $offer;
+			}
+		}
+
+		$this->assertNotNull( $row, 'The offer with a click should be listed.' );
+		$this->assertSame( 'nolabel-gear', $row['label'] );
+		$this->assertSame( 1, $row['clicks'] );
+	}
+
 	// --- H-02: query restoration is conservative -----------------------------------------
 
 	public function test_query_restore_only_touches_matching_links_and_honors_enforce_flag() {
@@ -394,6 +416,10 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 	}
 
 	public function test_get_posts_by_offer_id_paginated_matches_exact_offer_only() {
+		// get_edit_post_link() is empty unless the current user can edit the
+		// post; the modal's endpoint is admin-only, so test as an admin.
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
 		$repo      = new AIPS_Affiliate_Links_Repository();
 		$offer_id  = $repo->insert( array( 'tag' => 'a', 'affiliate_url' => 'https://example.com/a' ) );
 		// A second offer whose ID, serialized as "i:<other>;", must not collide
@@ -412,6 +438,11 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		}
 		$this->assertNotContains( $other_post, $ids );
 		$this->assertSame( 3, $repo->count_posts_by_offer_id( $offer_id ) );
+
+		foreach ( $result as $row ) {
+			$this->assertNotEmpty( $row['edit_link'], 'Each associated post must carry an edit link for the admin modal.' );
+			$this->assertNotEmpty( $row['view_link'], 'Each associated post must carry a view link for the admin modal.' );
+		}
 	}
 
 	public function test_get_posts_by_offer_id_paginated_pages_bounded_results() {
@@ -469,5 +500,120 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		$this->assertSame( 3, $response['data']['total'] );
 		$this->assertSame( 2, $response['data']['total_pages'] );
 		$this->assertSame( 1, $response['data']['page'] );
+	}
+
+	// --- Orphan scan/replace UI (#2499): find_orphaned_injected_posts() and ajax_replace_offer() ---
+
+	public function test_find_orphaned_injected_posts_detects_missing_ids_and_ignores_valid_ones() {
+		$repo        = new AIPS_Affiliate_Links_Repository();
+		$valid_offer = $repo->insert( array( 'tag' => 'f', 'affiliate_url' => 'https://example.com/f' ) );
+		$deleted_id  = 999999;
+
+		$orphan_post = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $orphan_post, '_aips_affiliate_injected', array( $valid_offer, $deleted_id ) );
+
+		$clean_post = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $clean_post, '_aips_affiliate_injected', array( $valid_offer ) );
+
+		$orphans = $repo->find_orphaned_injected_posts();
+		$ids     = array_column( $orphans, 'ID' );
+
+		$this->assertContains( $orphan_post, $ids );
+		$this->assertNotContains( $clean_post, $ids );
+
+		$orphan_row = $orphans[ array_search( $orphan_post, $ids, true ) ];
+		$this->assertSame( array( $deleted_id ), $orphan_row['missing_offer_ids'] );
+	}
+
+	public function test_ajax_orphans_scan_returns_orphans_json() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$deleted_id  = 888888;
+		$orphan_post = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $orphan_post, '_aips_affiliate_injected', array( $deleted_id ) );
+
+		$_POST = array( 'nonce' => wp_create_nonce( 'aips_ajax_nonce' ) );
+		$_REQUEST   = $_POST;
+		$controller = new AIPS_Affiliate_Links_Controller();
+
+		ob_start();
+		try {
+			$controller->ajax_orphans_scan();
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected.
+		}
+		$response = json_decode( ob_get_clean(), true );
+		$_POST    = array();
+		$_REQUEST = array();
+
+		$this->assertTrue( $response['success'] );
+		$ids = array_column( $response['data']['orphans'], 'ID' );
+		$this->assertContains( $orphan_post, $ids );
+	}
+
+	public function test_ajax_replace_offer_repoints_meta_across_all_matching_posts() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$repo       = new AIPS_Affiliate_Links_Repository();
+		$target_id  = $repo->insert( array( 'tag' => 'g', 'affiliate_url' => 'https://example.com/g' ) );
+		$missing_id = 777777;
+
+		$posts = $this->make_offer_and_injected_posts( $missing_id, 3 );
+		// An unrelated post referencing a different offer must be left untouched.
+		$other_offer = $repo->insert( array( 'tag' => 'h', 'affiliate_url' => 'https://example.com/h' ) );
+		$other_post  = $this->make_offer_and_injected_posts( $other_offer, 1 )[0];
+
+		$_POST = array(
+			'nonce'           => wp_create_nonce( 'aips_ajax_nonce' ),
+			'source_offer_id' => $missing_id,
+			'target_offer_id' => $target_id,
+		);
+		$_REQUEST   = $_POST;
+		$controller = new AIPS_Affiliate_Links_Controller();
+
+		ob_start();
+		try {
+			$controller->ajax_replace_offer();
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected.
+		}
+		$response = json_decode( ob_get_clean(), true );
+		$_POST    = array();
+		$_REQUEST = array();
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 3, $response['data']['updated'] );
+
+		foreach ( $posts as $post_id ) {
+			$this->assertSame( array( $target_id ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
+		}
+		$this->assertSame( array( $other_offer ), get_post_meta( $other_post, '_aips_affiliate_injected', true ) );
+	}
+
+	public function test_ajax_replace_offer_rejects_missing_or_equal_ids() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$repo      = new AIPS_Affiliate_Links_Repository();
+		$offer_id  = $repo->insert( array( 'tag' => 'i', 'affiliate_url' => 'https://example.com/i' ) );
+
+		foreach ( array(
+			array( 'source_offer_id' => 0, 'target_offer_id' => $offer_id ),
+			array( 'source_offer_id' => 123456, 'target_offer_id' => 0 ),
+			array( 'source_offer_id' => $offer_id, 'target_offer_id' => $offer_id ),
+			array( 'source_offer_id' => 123456, 'target_offer_id' => 999999 ),
+		) as $payload ) {
+			$_POST = array_merge( array( 'nonce' => wp_create_nonce( 'aips_ajax_nonce' ) ), $payload );
+			$_REQUEST   = $_POST;
+			$controller = new AIPS_Affiliate_Links_Controller();
+
+			ob_start();
+			try {
+				$controller->ajax_replace_offer();
+			} catch ( WPAjaxDieContinueException $e ) {
+				// Expected.
+			}
+			$response = json_decode( ob_get_clean(), true );
+			$_POST    = array();
+			$_REQUEST = array();
+
+			$this->assertFalse( $response['success'], 'Payload must be rejected: ' . wp_json_encode( $payload ) );
+		}
 	}
 }

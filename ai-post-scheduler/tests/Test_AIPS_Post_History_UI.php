@@ -152,6 +152,9 @@ if (!class_exists('AIPS_Test_Stub_History_Repository', false)) {
 		public function count_completed_for_schedule($schedule) {
 			return 0;
 		}
+		public function get_distinct_generated_post_ids() {
+			return array();
+		}
 		public function invalidate_schedule_completed_count_cache($schedule_id) {
 		}
 		public function get_conversation_transcript_for_post($post_id) {

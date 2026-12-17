@@ -22,6 +22,17 @@
 - **Expired fallback offers on deal posts:** a deal post whose `fallback_offer_id` has itself expired now uses the first usable offer on that offer's fallback chain; `validate_fallback()` rejects an expired offer (`aips_fallback_expired`).
 - **URL replacement keeps backslashes:** `AIPS_Affiliate_Url_Replace_Process` now slashes content before `wp_update_post()`, so escapes such as `\u0026` in Gutenberg block attributes survive. Its matching logic is exposed as `replace_url_in_content()`.
 
+### Added - Affiliate offer administration (issue #2499, slices 1-3)
+- **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
+- **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).
+- **Orphaned offers:** scan for posts that still reference deleted offers and move them to a live offer, using `aips_affiliate_orphans_scan` and `aips_affiliate_replace_offer`.
+- Ported from the three slice PRs (#2515, #2517, #2518) that were merged into `feat/monetization-admin-2499` but never reached `main`.
+- **Monetization sub-views:** each view in the Monetization tab is now a `.aips-monetization-view` panel with a `data-view`, and switching views fires `aips:monetization:view` so later views (ad configuration, blocks, analytics) can load their own scripts.
+
+### Fixed - Retroactive Suggestions Queue never opened (issue #2499)
+- The Monetization tab's view switcher called `.show()` on panels hidden with `.aips-is-hidden`, which is `display: none !important`, so the Suggestions Queue and its Scan button stayed hidden. The switcher now toggles the class.
+- Offers saved without the optional label showed as "(unnamed #ID)" in the Monetization analytics overview. `AIPS_Attribution_Repository::get_stats_by_offer()` now falls back to the offer's tag when its label is empty.
+
 ### Added - Embeddings model picker and re-index warnings (issue #2493)
 - **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
 - **Where embeddings run:** under the model field, a notice says whether embeddings run on a WordPress AI connector, fall back to AI Engine while text uses WordPress AI, or cannot run at all.
@@ -61,6 +72,8 @@
   - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
 
 ### Fixed
+- **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
+- **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
 - **Author Topic Generation Skipped Days on Provider Outages:**
   - `AIPS_Author_Topics_Scheduler::generate_topics_for_author()` no longer advances an author's topic slot when generation fails with a system-wide error (quota exhausted, rate limit, open circuit breaker, missing connector). The due slot is retried on the next hourly `aips_generate_author_topics` tick, and the catch-up in `calculate_next_run()` keeps the time of day once a run succeeds. Author-specific failures still advance the schedule.
   - `AIPS_Author_Post_Generator::is_systemic_generation_error()` also stops an author post batch when a plain-text provider 429, 5xx or timeout arrives as `generation_failed`, using the same message check as `AIPS_AI_Error_Classifier`.
