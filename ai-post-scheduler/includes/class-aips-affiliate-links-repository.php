@@ -817,26 +817,36 @@ class AIPS_Affiliate_Links_Repository {
 	/**
 	 * Get a bounded page of posts (published, draft or scheduled) whose
 	 * `_aips_affiliate_injected` meta records the given offer, ordered by post
-	 * ID for cursor-based batching by the offer expiration cron.
+	 * ID for cursor-based batching by the offer expiration job.
 	 *
 	 * Uses the same exact serialized-int LIKE fragment as
-	 * get_posts_by_offer_id_paginated(), then confirms the match in PHP.
+	 * get_posts_by_offer_id_paginated(), then confirms the match in PHP. The
+	 * page also reports how many rows the LIKE matched and the last post ID it
+	 * read: the caller advances its cursor and decides whether more rows follow
+	 * from those, because a row the PHP check drops (for example an array key
+	 * that looks like the offer ID) must not end the walk early.
 	 *
 	 * @param int $offer_id Offer ID.
 	 * @param int $after_id Return posts with an ID greater than this (cursor).
-	 * @param int $limit    Maximum rows to return (1-500).
-	 * @return int[] Post IDs.
+	 * @param int $limit    Maximum rows to read (1-500).
+	 * @return array{ids:int[],last_id:int,rows:int} Confirmed post IDs, the last
+	 *                                               post ID read, rows read.
 	 */
-	public function get_post_ids_by_offer_after( $offer_id, $after_id, $limit ) {
+	public function get_post_page_by_offer_after( $offer_id, $after_id, $limit ) {
+		$page     = array(
+			'ids'     => array(),
+			'last_id' => absint( $after_id ),
+			'rows'    => 0,
+		);
 		$offer_id = absint( $offer_id );
 		if ( ! $offer_id ) {
-			return array();
+			return $page;
 		}
 
 		$limit = max( 1, min( 500, absint( $limit ) ) );
 		$like  = '%i:' . $offer_id . ';%';
 
-		$rows = $this->wpdb->get_results(
+		$rows = (array) $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				"SELECT p.ID, pm.meta_value
 				 FROM {$this->wpdb->posts} p
@@ -854,15 +864,70 @@ class AIPS_Affiliate_Links_Repository {
 			)
 		);
 
-		$ids = array();
-		foreach ( (array) $rows as $row ) {
-			$injected = maybe_unserialize( $row->meta_value );
+		foreach ( $rows as $row ) {
+			$page['last_id'] = max( $page['last_id'], (int) $row->ID );
+			$injected        = maybe_unserialize( $row->meta_value );
 			if ( is_array( $injected ) && in_array( $offer_id, array_map( 'absint', $injected ), true ) ) {
-				$ids[] = (int) $row->ID;
+				$page['ids'][] = (int) $row->ID;
 			}
 		}
 
-		return array_values( array_unique( $ids ) );
+		$page['rows'] = count( $rows );
+		$page['ids']  = array_values( array_unique( $page['ids'] ) );
+
+		return $page;
+	}
+
+	/**
+	 * Count the posts (published, draft or scheduled) whose
+	 * `_aips_affiliate_injected` meta matches the offer's serialized-int LIKE
+	 * fragment. This is the number of rows get_post_page_by_offer_after() reads
+	 * for the offer, used to size the offer expiration job.
+	 *
+	 * @param int $offer_id Offer ID.
+	 * @return int
+	 */
+	public function count_posts_by_offer( $offer_id ) {
+		$offer_id = absint( $offer_id );
+		if ( ! $offer_id ) {
+			return 0;
+		}
+
+		return (int) $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(*)
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s
+				   AND p.post_status IN ('publish', 'draft', 'future')
+				   AND pm.meta_value LIKE %s",
+				'_aips_affiliate_injected',
+				'%i:' . $offer_id . ';%'
+			)
+		);
+	}
+
+	/**
+	 * Record that the offer expiration job finished walking an expired offer's
+	 * posts. The signature covers the offer's expiry and resolved fallback, so
+	 * the offer is walked again only when one of those changes.
+	 *
+	 * @param int    $offer_id  Offer ID.
+	 * @param string $signature Sweep signature (md5 hex), or '' to clear it.
+	 * @return bool
+	 */
+	public function mark_offer_expiry_swept( $offer_id, $signature ) {
+		$signature = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $signature ) );
+
+		$result = $this->wpdb->update(
+			$this->table,
+			array( 'expiry_swept_sig' => '' === $signature ? null : substr( $signature, 0, 32 ) ),
+			array( 'id' => absint( $offer_id ) ),
+			array( '%s' ),
+			array( '%d' )
+		);
+
+		return false !== $result;
 	}
 
 	/**

@@ -41,17 +41,16 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 			}
 		};
 
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_CURSOR );
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_OFFER_STATE );
 		delete_option( AIPS_Deal_Expiration_Service::OPTION_UNPUBLISH );
 		AIPS_Config::get_instance()->flush_option_cache();
+
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}aips_jobs WHERE job_type = %s", AIPS_Job_Registry::TYPE_OFFER_EXPIRATION ) );
 	}
 
 	public function tearDown(): void {
 		remove_all_filters( 'aips_offer_expiration_batch_size' );
 		delete_option( AIPS_Deal_Expiration_Service::OPTION_UNPUBLISH );
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_CURSOR );
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_OFFER_STATE );
 		AIPS_Config::get_instance()->flush_option_cache();
 		$_POST    = array();
 		$_REQUEST = array();
@@ -64,6 +63,41 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 
 	private function service() {
 		return new AIPS_Deal_Expiration_Service( $this->repo, $this->logger );
+	}
+
+	/**
+	 * Start an offer_expiration job through the hourly entry point and drive
+	 * it through AIPS_Job_Manager until it stops.
+	 *
+	 * @param int $now       Run time (UTC).
+	 * @param int $max_ticks Tick limit.
+	 * @return array The run summary plus `status` (the job status, or the
+	 *               run_scheduled() status when no job was started) and `job_id`.
+	 */
+	private function run_expiry( $now, $max_ticks = 50 ) {
+		$started = $this->service()->run_scheduled( $now );
+		if ( 'dispatched' !== $started['status'] ) {
+			return $started;
+		}
+
+		$manager = AIPS_Container::get_instance()->get_job_manager();
+		$jobs    = AIPS_Container::get_instance()->get_job_repository();
+		for ( $i = 0; $i < $max_ticks; $i++ ) {
+			$record = $jobs->find( $started['job_id'] );
+			if ( ! $record || ! in_array( $record->get_status(), array( AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING ), true ) ) {
+				break;
+			}
+			$manager->handle_tick( $started['job_id'] );
+		}
+
+		$record = $jobs->find( $started['job_id'] );
+		return array_merge(
+			$record->get_result(),
+			array(
+				'status' => $record->get_status(),
+				'job_id' => $started['job_id'],
+			)
+		);
 	}
 
 	private function links_service() {
@@ -148,6 +182,7 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'aips_affiliate_links', $expected );
 		$this->assertContains( 'expires_at', $expected['aips_affiliate_links'] );
 		$this->assertContains( 'fallback_offer_id', $expected['aips_affiliate_links'] );
+		$this->assertContains( 'expiry_swept_sig', $expected['aips_affiliate_links'] );
 	}
 
 	public function test_plugin_version_is_bumped_for_the_schema_change() {
@@ -160,6 +195,7 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 
 		// Simulate a 3.9.1 table: no expiry index or columns, cron never scheduled.
 		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX IF EXISTS expires_at" );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS expiry_swept_sig" );
 		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS fallback_offer_id" );
 		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS expires_at" );
 		wp_clear_scheduled_hook( AIPS_Deal_Expiration_Service::CRON_HOOK );
@@ -167,6 +203,10 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$columns_before = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" );
 		$this->assertNotContains( 'expires_at', $columns_before );
 		$this->assertNotContains( 'fallback_offer_id', $columns_before );
+
+		// Pre-release builds kept the sweep's progress in options.
+		update_option( 'aips_offer_expiration_cursor', 12, false );
+		update_option( 'aips_offer_expiry_state', array( 1 => array( 'done' => true ) ), false );
 
 		$method = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_10_0' );
 		$method->setAccessible( true );
@@ -177,7 +217,10 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$columns_after = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" );
 		$this->assertContains( 'expires_at', $columns_after );
 		$this->assertContains( 'fallback_offer_id', $columns_after );
+		$this->assertContains( 'expiry_swept_sig', $columns_after );
 		$this->assertContains( 'expires_at', $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) );
+		$this->assertFalse( get_option( 'aips_offer_expiration_cursor' ) );
+		$this->assertFalse( get_option( 'aips_offer_expiry_state' ) );
 		$this->assertNotFalse( wp_next_scheduled( AIPS_Deal_Expiration_Service::CRON_HOOK ) );
 
 		// Second run is a no-op that still succeeds.
@@ -559,9 +602,9 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 			. '<a href="https://other.example.com/?aff=2">Other offer</a></p>';
 		$post_id = $this->make_post_with_offer( array( $retired, $other ), $content );
 
-		$summary = $this->service()->run_scheduled( self::NOW );
+		$summary = $this->run_expiry( self::NOW );
 
-		$this->assertSame( 'done', $summary['status'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $summary['status'] );
 		$this->assertGreaterThanOrEqual( 1, $summary['offer_swapped'] );
 
 		$live_url = AIPS_Affiliate_Link_Inserter_Service::public_url_for( $this->repo->get_by_id( $live ) );
@@ -589,15 +632,15 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$retired = $this->make_offer( 'https://old.example.com/', self::PAST, $live );
 		$post_id = $this->make_post_with_offer( array( $retired ), '<p><a href="https://old.example.com/">Old</a></p>' );
 
-		$this->service()->run_scheduled( self::NOW );
+		$this->run_expiry( self::NOW );
 		$content_after_first = get_post( $post_id )->post_content;
 		$markers_after_first = get_post_meta( $post_id, AIPS_Deal_Expiration_Service::META_EXPIRED_OFFERS, true );
-		$state               = get_option( AIPS_Deal_Expiration_Service::OPTION_OFFER_STATE );
-		$this->assertTrue( $state[ $retired ]['done'] );
+		$this->assertSame( 32, strlen( (string) $this->repo->get_by_id( $retired )->expiry_swept_sig ) );
 
-		$second = $this->service()->run_scheduled( self::NOW + HOUR_IN_SECONDS );
+		// The finished sweep is recorded on the offer, so the next hour starts no job.
+		$second = $this->run_expiry( self::NOW + HOUR_IN_SECONDS );
 
-		$this->assertSame( 0, $second['offer_swapped'] + $second['offer_expired'] + $second['offer_archived'] + $second['offer_failed'] );
+		$this->assertSame( 'nothing_to_do', $second['status'] );
 		$this->assertSame( $content_after_first, get_post( $post_id )->post_content );
 		$this->assertSame( $markers_after_first, get_post_meta( $post_id, AIPS_Deal_Expiration_Service::META_EXPIRED_OFFERS, true ) );
 		$this->assertSame( array( $live ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
@@ -608,7 +651,7 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$content = '<p><a href="https://old.example.com/">Old</a></p>';
 		$post_id = $this->make_post_with_offer( array( $retired ), $content );
 
-		$first = $this->service()->run_scheduled( self::NOW );
+		$first = $this->run_expiry( self::NOW );
 
 		$this->assertGreaterThanOrEqual( 1, $first['offer_expired'] );
 		$this->assertSame( $content, get_post( $post_id )->post_content );
@@ -619,9 +662,11 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$this->assertSame( 0, $markers[ $retired ]['fallback'] );
 		$this->assertSame( self::NOW, $markers[ $retired ]['at'] );
 
-		// The post is handled once, even when the per-offer progress is lost.
-		delete_option( AIPS_Deal_Expiration_Service::OPTION_OFFER_STATE );
-		$this->service()->run_scheduled( self::NOW + HOUR_IN_SECONDS );
+		// The post is handled once, even when the offer's finished sweep is forgotten.
+		$this->repo->mark_offer_expiry_swept( $retired, '' );
+		$again = $this->run_expiry( self::NOW + HOUR_IN_SECONDS );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $again['status'] );
+		$this->assertSame( 0, $again['offer_expired'] );
 		$markers = get_post_meta( $post_id, AIPS_Deal_Expiration_Service::META_EXPIRED_OFFERS, true );
 		$this->assertSame( self::NOW, $markers[ $retired ]['at'] );
 		$this->assertSame( $content, get_post( $post_id )->post_content );
@@ -635,7 +680,7 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$content = '<p><a href="https://old.example.com/">Old</a></p>';
 		$post_id = $this->make_post_with_offer( array( $retired ), $content );
 
-		$summary = $this->service()->run_scheduled( self::NOW );
+		$summary = $this->run_expiry( self::NOW );
 
 		$this->assertGreaterThanOrEqual( 1, $summary['offer_archived'] );
 		$this->assertSame( 'draft', get_post_status( $post_id ) );
@@ -648,13 +693,14 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$retired = $this->make_offer( 'https://old.example.com/', self::PAST );
 		$post_id = $this->make_post_with_offer( array( $retired ), '<p><a href="https://old.example.com/">Old</a></p>' );
 
-		$this->service()->run_scheduled( self::NOW );
+		$this->run_expiry( self::NOW );
 		$this->assertSame( array( $retired ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
 
 		$live = $this->make_offer( 'https://live.example.com/' );
 		$this->repo->update( $retired, array( 'fallback_offer_id' => $live ) );
 
-		$this->service()->run_scheduled( self::NOW + HOUR_IN_SECONDS );
+		// A new fallback changes the sweep signature, so the offer is walked again.
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $this->run_expiry( self::NOW + HOUR_IN_SECONDS )['status'] );
 
 		$this->assertSame( array( $live ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
 		$this->assertStringContainsString( 'https://live.example.com/', get_post( $post_id )->post_content );
@@ -684,26 +730,75 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 			return $count;
 		};
 
-		$this->service()->run_scheduled( self::NOW );
+		$started = $this->service()->run_scheduled( self::NOW );
+		$this->assertSame( 'dispatched', $started['status'] );
+		$this->assertSame( 3, $started['total'] );
+
+		$manager = AIPS_Container::get_instance()->get_job_manager();
+		$manager->handle_tick( $started['job_id'] );
 		$this->assertSame( 2, $swapped() );
 
-		$this->service()->run_scheduled( self::NOW );
+		$record = AIPS_Container::get_instance()->get_job_repository()->find( $started['job_id'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $record->get_status() );
+		$this->assertSame( AIPS_Deal_Expiration_Service::PHASE_OFFERS, $record->get_payload()['phase'] );
+
+		$manager->handle_tick( $started['job_id'] );
 		$this->assertSame( 3, $swapped() );
+
+		$record = AIPS_Container::get_instance()->get_job_repository()->find( $started['job_id'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $record->get_status() );
+		$this->assertSame( 3, $record->get_processed() );
 	}
 
-	public function test_lock_blocks_the_offer_pass() {
+	public function test_offer_pass_does_not_stop_at_a_row_that_only_looks_like_the_offer() {
+		add_filter( 'aips_offer_expiration_batch_size', static function () {
+			return 1;
+		} );
+
+		$live    = $this->make_offer( 'https://live.example.com/' );
+		$retired = $this->make_offer( 'https://old.example.com/', self::PAST, $live );
+
+		// The LIKE matches this post (the offer ID is an array key), the PHP check drops it.
+		$decoy = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $decoy, '_aips_affiliate_injected', array( $retired => 0 ) );
+		$post_id = $this->make_post_with_offer( array( $retired ), '<p><a href="https://old.example.com/">Old</a></p>' );
+
+		$page = $this->repo->get_post_page_by_offer_after( $retired, 0, 1 );
+		$this->assertSame( array(), $page['ids'] );
+		$this->assertSame( 1, $page['rows'] );
+		$this->assertSame( $decoy, $page['last_id'] );
+
+		$summary = $this->run_expiry( self::NOW );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $summary['status'] );
+		$this->assertSame( array( $live ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
+		$this->assertSame( array( $retired => 0 ), get_post_meta( $decoy, '_aips_affiliate_injected', true ) );
+	}
+
+	public function test_open_or_paused_job_blocks_a_second_run_until_resumed() {
 		$live    = $this->make_offer( 'https://live.example.com/' );
 		$retired = $this->make_offer( 'https://old.example.com/', self::PAST, $live );
 		$post_id = $this->make_post_with_offer( array( $retired ), '<p><a href="https://old.example.com/">Old</a></p>' );
 
-		$this->assertTrue( AIPS_Lock::acquire( AIPS_Deal_Expiration_Service::LOCK_KEY, 60 ) );
-		try {
-			$summary = $this->service()->run_scheduled( self::NOW );
-			$this->assertSame( 'locked', $summary['status'] );
-			$this->assertSame( array( $retired ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
-		} finally {
-			AIPS_Lock::release( AIPS_Deal_Expiration_Service::LOCK_KEY );
-		}
+		$started = $this->service()->run_scheduled( self::NOW );
+		$this->assertSame( 'dispatched', $started['status'] );
+		$this->assertSame( 'already_open', $this->service()->run_scheduled( self::NOW )['status'] );
+
+		$manager = AIPS_Container::get_instance()->get_job_manager();
+		$this->assertTrue( $manager->pause( $started['job_id'] ) );
+		$this->assertSame( 'already_open', $this->service()->run_scheduled( self::NOW + HOUR_IN_SECONDS )['status'] );
+
+		// A paused job does nothing on a tick.
+		$manager->handle_tick( $started['job_id'] );
+		$this->assertSame( array( $retired ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
+
+		$this->assertTrue( $manager->resume( $started['job_id'] ) );
+		$manager->handle_tick( $started['job_id'] );
+		$this->assertSame( array( $live ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );
+
+		$record = AIPS_Container::get_instance()->get_job_repository()->find( $started['job_id'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $record->get_status() );
+		$this->assertSame( 1, $record->get_result()['offer_swapped'] );
 	}
 
 	public function test_not_yet_expired_offer_is_left_alone() {
@@ -712,7 +807,7 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$content = '<p><a href="https://future.example.com/">Future</a></p>';
 		$post_id = $this->make_post_with_offer( array( $future ), $content );
 
-		$this->service()->run_scheduled( self::NOW );
+		$this->assertSame( 'nothing_to_do', $this->run_expiry( self::NOW )['status'] );
 
 		$this->assertSame( $content, get_post( $post_id )->post_content );
 		$this->assertSame( array( $future ), get_post_meta( $post_id, '_aips_affiliate_injected', true ) );

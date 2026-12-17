@@ -370,8 +370,8 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
-		// migrate_to_3_10_0() adds offer-level expiry (expires_at, fallback_offer_id
-		// and the expires_at index) to aips_affiliate_links and syncs recurring
+		// migrate_to_3_10_0() adds offer-level expiry (expires_at, fallback_offer_id,
+		// expiry_swept_sig and the expires_at index) to aips_affiliate_links and syncs recurring
 		// cron schedules so existing installs get aips_process_offer_expirations
 		// (issue #2480). The ALTERs are no-ops once dbDelta has added the schema.
 		if ( version_compare( $from_version, '3.10.0', '<' ) && ! $this->migrate_to_3_10_0() ) {
@@ -2173,13 +2173,16 @@ class AIPS_DB_Migrations {
 	 * Migration for version 3.10.0 (issue #2480).
 	 *
 	 * Adds offer-level expiry to `aips_affiliate_links`: nullable `expires_at`
-	 * (DATETIME, stored in UTC), nullable `fallback_offer_id` and an index on
-	 * `expires_at`, then syncs recurring cron schedules so existing installs
+	 * (DATETIME, stored in UTC), nullable `fallback_offer_id`, nullable
+	 * `expiry_swept_sig` (the offer_expiration job's record of a finished
+	 * sweep) and an index on `expires_at`, removes the pre-release
+	 * `aips_offer_expiration_cursor` / `aips_offer_expiry_state` options, then
+	 * syncs recurring cron schedules so existing installs
 	 * register the hourly `aips_process_offer_expirations` hook (activation,
 	 * which normally schedules it, is skipped by in-place updates).
 	 *
 	 * Idempotent: every ALTER is guarded by SHOW COLUMNS / SHOW INDEX and
-	 * verified afterwards. Existing rows keep NULL in both columns, so no offer
+	 * verified afterwards. Existing rows keep NULL in the new columns, so no offer
 	 * expires because of the upgrade.
 	 *
 	 * @return bool False when a structural change could not be applied, so the
@@ -2196,6 +2199,7 @@ class AIPS_DB_Migrations {
 		$columns = array(
 			'expires_at'        => 'ADD COLUMN `expires_at` datetime NULL DEFAULT NULL AFTER `cloak_slug`',
 			'fallback_offer_id' => 'ADD COLUMN `fallback_offer_id` bigint(20) unsigned NULL DEFAULT NULL AFTER `expires_at`',
+			'expiry_swept_sig'  => 'ADD COLUMN `expiry_swept_sig` varchar(32) NULL DEFAULT NULL AFTER `fallback_offer_id`',
 		);
 		foreach ( $columns as $column => $add_clause ) {
 			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -2216,6 +2220,11 @@ class AIPS_DB_Migrations {
 				return false;
 			}
 		}
+
+		// Pre-release builds kept the expiry sweep's progress in options; the
+		// offer_expiration job and the expiry_swept_sig column replace them.
+		delete_option( 'aips_offer_expiration_cursor' );
+		delete_option( 'aips_offer_expiry_state' );
 
 		if ( class_exists( 'AIPS_Cron_Manager' ) ) {
 			( new AIPS_Cron_Manager() )->sync_recurring_schedules();
