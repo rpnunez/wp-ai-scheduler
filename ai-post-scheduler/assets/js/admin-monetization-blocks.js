@@ -56,6 +56,7 @@
 
 			$(document).on('click', '.aips-mblk-modal-close', this.closeModal.bind(this));
 			$(document).on('click', '#aips-mblk-modal .aips-modal-overlay', this.closeModal.bind(this));
+			$(document).on('keydown', this.onModalKeydown.bind(this));
 			$(document).on('click', '#aips-mblk-save-btn', this.onSave.bind(this));
 			$(document).on('change', '#aips-mblk-type', this.onTypeChange.bind(this));
 
@@ -605,6 +606,18 @@
 		// Preview
 		// ------------------------------------------------------------------
 
+		/**
+		 * Close the block modal when Escape is pressed.
+		 *
+		 * @param {Event} e Keydown event.
+		 * @return {void}
+		 */
+		onModalKeydown: function(e) {
+			if (e.key === 'Escape' && $('#aips-mblk-modal').is(':visible')) {
+				this.closeModal();
+			}
+		},
+
 		schedulePreview: function() {
 			var self = this;
 			if (!$('#aips-mblk-modal').is(':visible')) {
@@ -612,7 +625,9 @@
 			}
 			clearTimeout(this.previewTimer);
 			this.previewTimer = setTimeout(function() {
-				self.refreshPreview();
+				if ($('#aips-mblk-modal').is(':visible')) {
+					self.refreshPreview();
+				}
 			}, 600);
 		},
 
