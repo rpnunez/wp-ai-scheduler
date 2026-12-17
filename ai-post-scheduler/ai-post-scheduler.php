@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.9.1
+ * Version: 3.10.0
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.9.1');
+    define('AIPS_VERSION', '3.10.0');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -1152,6 +1152,30 @@ function aips_init() {
 }
 
 add_action('plugins_loaded', 'aips_init', 5);
+
+// Live Connection: REST API, Abilities API, Webhook Queue, and Daily Summary hooks.
+add_action('init', function () {
+    if (class_exists('AIPS_Rest_Controller')) {
+        new AIPS_Rest_Controller();
+    }
+    if (class_exists('AIPS_Abilities')) {
+        new AIPS_Abilities();
+    }
+});
+
+add_action('aips_process_webhook_queue', function () {
+    if (class_exists('AIPS_Webhook_Sender')) {
+        $sender = new AIPS_Webhook_Sender();
+        $sender->process_queue();
+    }
+});
+
+add_action('aips_daily_summary', function () {
+    if (class_exists('AIPS_Daily_Summary_Service')) {
+        $service = new AIPS_Daily_Summary_Service();
+        $service->send_daily_summary();
+    }
+});
 
 /**
  * Tell Query Monitor that files under the real (symlink-resolved) plugin
