@@ -204,4 +204,12 @@ class Test_AIPS_History_Modal_Collaborators extends WP_UnitTestCase {
 		$this->assertArrayHasKey('events', $view['timeline_data']);
 		$this->assertStringStartsWith('aips-log-detail-7-', $view['display_logs'][0]['sections'][0]['detail_id']);
 	}
+
+	public function test_summary_analyzer_accepts_partial_container() {
+		$summary = (new AIPS_History_Run_Summary_Analyzer())->analyze(array(), array());
+
+		$this->assertSame('Automation task', $summary['what_happened']);
+		$this->assertSame('In progress', $summary['outcome_label']);
+		$this->assertSame('No major content changes detected', $summary['what_changed']);
+	}
 }

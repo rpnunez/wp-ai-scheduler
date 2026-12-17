@@ -1549,6 +1549,7 @@ return array(
     'Test_AIPS_History_Grouping' => $baseDir . '/tests/Test_AIPS_History_Grouping.php',
     'Test_AIPS_History_Lifecycle_Events' => $baseDir . '/tests/Test_AIPS_History_Lifecycle_Events.php',
     'Test_AIPS_History_Lookup_And_Partial' => $baseDir . '/tests/Test_AIPS_History_Lookup_And_Partial.php',
+    'Test_AIPS_History_Modal_Collaborators' => $baseDir . '/tests/Test_AIPS_History_Modal_Collaborators.php',
     'Test_AIPS_History_Repository_Query_Methods' => $baseDir . '/tests/Test_AIPS_History_Repository_Query_Methods.php',
     'Test_AIPS_History_Record_Kind' => $baseDir . '/tests/Test_AIPS_History_Record_Kind.php',
     'Test_AIPS_History_Security' => $baseDir . '/tests/Test_AIPS_History_Security.php',

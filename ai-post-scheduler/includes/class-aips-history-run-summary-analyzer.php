@@ -16,14 +16,18 @@ class AIPS_History_Run_Summary_Analyzer {
 	 * @return array<string,string>
 	 */
 	public function analyze($container, $logs) {
-		$text = strtolower(((string) $container['creation_method']) . ' ' . ((string) $container['template_name']));
+		$creation_method = isset($container['creation_method']) ? (string) $container['creation_method'] : '';
+		$template_name   = isset($container['template_name']) ? (string) $container['template_name'] : '';
+		$status          = isset($container['status']) ? $container['status'] : '';
+
+		$text = strtolower($creation_method . ' ' . $template_name);
 		if (strpos($text, 'content_index') !== false || strpos($text, 'content index') !== false) {
 			$what_happened = __('Content indexing', 'ai-post-scheduler');
 		} elseif (strpos($text, 'research') !== false) {
 			$what_happened = __('Research run', 'ai-post-scheduler');
 		} elseif (strpos($text, 'embedding') !== false) {
 			$what_happened = __('Embeddings processing', 'ai-post-scheduler');
-		} elseif (strpos($text, 'author') !== false && strpos($text, 'topic') !== false && strpos((string) $container['creation_method'], '_post') === false) {
+		} elseif (strpos($text, 'author') !== false && strpos($text, 'topic') !== false && strpos($creation_method, '_post') === false) {
 			$what_happened = __('Author topic generation', 'ai-post-scheduler');
 		} elseif (strpos($text, 'schedule') !== false) {
 			$what_happened = __('Scheduled post generation', 'ai-post-scheduler');
@@ -33,15 +37,15 @@ class AIPS_History_Run_Summary_Analyzer {
 				: __('Automation task', 'ai-post-scheduler');
 		}
 
-		$outcome = in_array($container['status'], array('completed', 'indexed'), true)
+		$outcome = in_array($status, array('completed', 'indexed'), true)
 			? __('Success', 'ai-post-scheduler')
-			: ($container['status'] === 'failed'
+			: ($status === 'failed'
 				? __('Failed', 'ai-post-scheduler')
-				: ($container['status'] === 'stalled'
+				: ($status === 'stalled'
 					? __('Stalled', 'ai-post-scheduler')
-					: ($container['status'] === 'partial'
+					: ($status === 'partial'
 						? __('Partial', 'ai-post-scheduler')
-						: ($container['status'] === 'terminated'
+						: ($status === 'terminated'
 							? __('Terminated', 'ai-post-scheduler')
 							: __('In progress', 'ai-post-scheduler')))));
 
@@ -99,7 +103,7 @@ class AIPS_History_Run_Summary_Analyzer {
 		} elseif ($saw_draft_result) {
 			$changes[] = __('Draft result', 'ai-post-scheduler');
 		}
-		if ($container['status'] === 'failed') {
+		if ($status === 'failed') {
 			$changes[] = __('Run ended with an error', 'ai-post-scheduler');
 		}
 

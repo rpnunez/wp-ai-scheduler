@@ -1584,6 +1584,7 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'Test_AIPS_History_Grouping' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Grouping.php',
         'Test_AIPS_History_Lifecycle_Events' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Lifecycle_Events.php',
         'Test_AIPS_History_Lookup_And_Partial' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Lookup_And_Partial.php',
+        'Test_AIPS_History_Modal_Collaborators' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Modal_Collaborators.php',
         'Test_AIPS_History_Repository_Query_Methods' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Repository_Query_Methods.php',
         'Test_AIPS_History_Record_Kind' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Record_Kind.php',
         'Test_AIPS_History_Security' => __DIR__ . '/../..' . '/tests/Test_AIPS_History_Security.php',

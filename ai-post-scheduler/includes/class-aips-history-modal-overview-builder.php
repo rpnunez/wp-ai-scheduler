@@ -327,15 +327,16 @@ class AIPS_History_Modal_Overview_Builder {
 	 * @return mixed
 	 */
 	private function suggested_action($container) {
-		if ($container['status'] === 'failed') {
+		$status = isset($container['status']) ? $container['status'] : '';
+		if ($status === 'failed') {
 			return !empty($container['template_name'])
 				? __('Review the error and retry this run after correcting its template or AI configuration.', 'ai-post-scheduler')
 				: __('Review the error and technical log before retrying the originating workflow.', 'ai-post-scheduler');
 		}
-		if ($container['status'] === 'stalled') {
+		if ($status === 'stalled') {
 			return __('No activity has been logged for a while. If it does not resume, use Clear In-Progress on the History page to close it, then retry the originating workflow.', 'ai-post-scheduler');
 		}
-		if ($container['status'] === 'processing') {
+		if ($status === 'processing') {
 			return __('Allow the run to finish; reload History if it remains in progress unexpectedly.', 'ai-post-scheduler');
 		}
 		return '';

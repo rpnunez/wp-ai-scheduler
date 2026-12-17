@@ -31,7 +31,13 @@ class AIPS_History_Modal_Builder {
 	 * @param AIPS_History_Modal_Overview_Builder|null $overview_builder     Builds Overview metadata.
 	 * @param AIPS_History_Timeline_Builder|null       $timeline_builder     Builds the Timeline tab.
 	 */
-	public function __construct($display_logs_builder = null, $trigger_resolver = null, $summary_analyzer = null, $overview_builder = null, $timeline_builder = null) {
+	public function __construct(
+		?AIPS_History_Display_Logs_Builder $display_logs_builder = null,
+		?AIPS_History_Trigger_Resolver $trigger_resolver = null,
+		?AIPS_History_Run_Summary_Analyzer $summary_analyzer = null,
+		?AIPS_History_Modal_Overview_Builder $overview_builder = null,
+		?AIPS_History_Timeline_Builder $timeline_builder = null
+	) {
 		$this->display_logs_builder = $display_logs_builder ?: new AIPS_History_Display_Logs_Builder();
 		$this->trigger_resolver     = $trigger_resolver ?: new AIPS_History_Trigger_Resolver();
 		$this->summary_analyzer     = $summary_analyzer ?: new AIPS_History_Run_Summary_Analyzer();
