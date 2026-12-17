@@ -58,6 +58,11 @@ class AIPS_Affiliate_Links_Service {
 	 * @return void
 	 */
 	public function inject_for_post( $post_id ) {
+		// Expired deal posts (issue #2480) receive no new affiliate offers.
+		if ( AIPS_Deal_Expiration_Service::is_expired( $post_id ) ) {
+			return;
+		}
+
 		$mappings = $this->get_applicable_mappings( $post_id );
 
 		if ( empty( $mappings ) ) {
@@ -143,6 +148,127 @@ class AIPS_Affiliate_Links_Service {
 		}
 
 		return array();
+	}
+
+	/**
+	 * Replace one affiliate offer with another across posts (issue #2480).
+	 *
+	 * Rewrites `_aips_affiliate_injected` on every post that recorded the
+	 * source offer and, when `$rewrite_content` is true, dispatches the existing
+	 * AIPS_Affiliate_Url_Replace_Process background job once per distinct
+	 * source URL (its /go/ cloak and its raw affiliate URL) so links in post
+	 * content point at the target offer's public URL. The job replaces exact
+	 * URL matches only, so unrelated links and query parameters elsewhere are
+	 * preserved. Cloak redirects of both offers are left untouched.
+	 *
+	 * A deleted (orphaned) source offer has no known URL, so only its meta
+	 * references are rewritten.
+	 *
+	 * @param int  $source_id       Offer to replace.
+	 * @param int  $target_id       Replacement offer (must exist and be enabled).
+	 * @param bool $rewrite_content Whether to rewrite links in post content.
+	 * @param bool $dry_run         When true, only report the affected counts.
+	 * @return array|WP_Error {
+	 *     @type bool   $dry_run         Whether nothing was changed.
+	 *     @type int    $meta_posts      Posts recording the source offer.
+	 *     @type int    $updated         Posts whose meta was rewritten.
+	 *     @type array  $content_matches Map of source URL => posts containing it.
+	 *     @type string $new_url         Target offer public URL.
+	 *     @type array  $jobs            Dispatched URL-replace job IDs keyed by source URL.
+	 * }
+	 */
+	public function replace_offer( $source_id, $target_id, $rewrite_content = true, $dry_run = false ) {
+		$source_id = absint( $source_id );
+		$target_id = absint( $target_id );
+
+		if ( ! $source_id || ! $target_id || $source_id === $target_id ) {
+			return new WP_Error( 'aips_invalid_offers', __( 'Valid distinct source and target offer IDs are required.', 'ai-post-scheduler' ) );
+		}
+
+		$target = $this->repo->get_by_id( $target_id );
+		if ( ! $target ) {
+			return new WP_Error( 'aips_target_missing', __( 'Target offer not found.', 'ai-post-scheduler' ) );
+		}
+		if ( empty( $target->enabled ) ) {
+			return new WP_Error( 'aips_target_inactive', __( 'Target offer is disabled.', 'ai-post-scheduler' ) );
+		}
+
+		$new_url = AIPS_Affiliate_Link_Inserter_Service::public_url_for( $target );
+		$source  = $this->repo->get_by_id( $source_id );
+
+		$old_urls = array();
+		if ( $source ) {
+			$keep     = array( $new_url, (string) $target->affiliate_url );
+			$old_urls = array_values( array_unique( array_filter(
+				array( AIPS_Affiliate_Link_Inserter_Service::public_url_for( $source ), (string) $source->affiliate_url ),
+				static function ( $url ) use ( $keep ) {
+					return '' !== $url && ! in_array( $url, $keep, true );
+				}
+			) ) );
+		}
+
+		$content_matches = array();
+		foreach ( $old_urls as $old_url ) {
+			$content_matches[ $old_url ] = (int) $this->repo->count_posts_with_url( $old_url );
+		}
+
+		$posts  = $this->repo->get_posts_by_offer_id( $source_id );
+		$result = array(
+			'dry_run'         => (bool) $dry_run,
+			'meta_posts'      => count( $posts ),
+			'updated'         => 0,
+			'content_matches' => $content_matches,
+			'new_url'         => $new_url,
+			'jobs'            => array(),
+		);
+
+		if ( $dry_run ) {
+			return $result;
+		}
+
+		foreach ( $posts as $p ) {
+			$ids = get_post_meta( $p['ID'], AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, true );
+			if ( is_array( $ids ) ) {
+				$new_ids = array_values( array_unique( array_map( static function ( $id ) use ( $source_id, $target_id ) {
+					return absint( $id ) === $source_id ? $target_id : absint( $id );
+				}, $ids ) ) );
+				update_post_meta( $p['ID'], AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, $new_ids );
+				$result['updated']++;
+			}
+		}
+
+		if ( $rewrite_content && '' !== $new_url ) {
+			$job_manager = AIPS_Container::get_instance()->get_job_manager();
+			// Dispatch even when the LIKE count is 0: the count only sees the raw
+			// URL, while the job also matches its entity-encoded (&#038;) forms.
+			foreach ( $content_matches as $old_url => $count ) {
+				try {
+					$result['jobs'][ $old_url ] = $job_manager->dispatch(
+						AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+						array(
+							'old_url' => $old_url,
+							'new_url' => $new_url,
+						),
+						array( 'total' => $count )
+					);
+				} catch ( Throwable $e ) {
+					$this->logger->log( sprintf( 'Offer replacement %d -> %d: could not start the URL replacement job for %s: %s', $source_id, $target_id, $old_url, $e->getMessage() ), 'error' );
+				}
+			}
+		}
+
+		$this->logger->log(
+			sprintf(
+				'Offer replacement %d -> %d: rewrote offer references on %d post(s); %d content URL replacement job(s) started.',
+				$source_id,
+				$target_id,
+				$result['updated'],
+				count( $result['jobs'] )
+			),
+			'info'
+		);
+
+		return $result;
 	}
 
 	/**

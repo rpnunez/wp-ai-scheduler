@@ -530,37 +530,29 @@ class AIPS_Affiliate_Links_Controller {
 
 	/**
 	 * AJAX: Replace an existing-injected offer ID with a target offer ID across posts.
+	 *
+	 * Optional request params:
+	 * - `rewrite_content` (bool, default true): also start background jobs that
+	 *   rewrite links to the source offer in post content.
+	 * - `dry_run` (bool, default false): only return the affected counts.
 	 */
 	public function ajax_replace_offer() {
 		$this->verify_request();
-		$source_id = isset( $_POST['source_offer_id'] ) ? absint( wp_unslash( $_POST['source_offer_id'] ) ) : 0;
-		$target_id = isset( $_POST['target_offer_id'] ) ? absint( wp_unslash( $_POST['target_offer_id'] ) ) : 0;
-		if ( ! $source_id || ! $target_id || $source_id === $target_id ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Valid distinct source and target offer IDs are required.', 'ai-post-scheduler' ) ) );
+		$source_id       = isset( $_POST['source_offer_id'] ) ? absint( wp_unslash( $_POST['source_offer_id'] ) ) : 0;
+		$target_id       = isset( $_POST['target_offer_id'] ) ? absint( wp_unslash( $_POST['target_offer_id'] ) ) : 0;
+		$rewrite_content = isset( $_POST['rewrite_content'] ) ? filter_var( wp_unslash( $_POST['rewrite_content'] ), FILTER_VALIDATE_BOOLEAN ) : true;
+		$dry_run         = isset( $_POST['dry_run'] ) ? filter_var( wp_unslash( $_POST['dry_run'] ), FILTER_VALIDATE_BOOLEAN ) : false;
+
+		$result = $this->service->replace_offer( $source_id, $target_id, $rewrite_content, $dry_run );
+		if ( is_wp_error( $result ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => $result->get_error_message() ) );
 		}
 
-		$target_offer = $this->repo->get_by_id( $target_id );
-		if ( ! $target_offer ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Target offer not found.', 'ai-post-scheduler' ) ) );
-		}
+		$result['message'] = $dry_run
+			? sprintf( __( '%d posts reference this offer.', 'ai-post-scheduler' ), $result['meta_posts'] )
+			: sprintf( __( 'Updated %d posts.', 'ai-post-scheduler' ), $result['updated'] );
 
-		$posts   = $this->repo->get_posts_by_offer_id( $source_id );
-		$updated = 0;
-		foreach ( $posts as $p ) {
-			$ids = get_post_meta( $p['ID'], '_aips_affiliate_injected', true );
-			if ( is_array( $ids ) ) {
-				$new_ids = array_values( array_unique( array_map( static function ( $id ) use ( $source_id, $target_id ) {
-					return absint( $id ) === $source_id ? $target_id : absint( $id );
-				}, $ids ) ) );
-				update_post_meta( $p['ID'], '_aips_affiliate_injected', $new_ids );
-				$updated++;
-			}
-		}
-
-		AIPS_Ajax_Response::success( array(
-			'updated' => $updated,
-			'message' => sprintf( __( 'Updated %d posts.', 'ai-post-scheduler' ), $updated ),
-		) );
+		AIPS_Ajax_Response::success( $result );
 	}
 
 	/**

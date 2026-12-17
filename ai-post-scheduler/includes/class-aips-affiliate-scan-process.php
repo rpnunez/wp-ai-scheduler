@@ -109,6 +109,11 @@ class AIPS_Affiliate_Scan_Process {
 			$content    = (string) $post->post_content;
 			$title      = (string) $post->post_title;
 
+			// Expired deal posts (issue #2480) get no new offer suggestions.
+			if (AIPS_Deal_Expiration_Service::is_expired($post_id)) {
+				continue;
+			}
+
 			// Get post tags & category
 			$tag_terms = get_the_tags($post_id);
 			$tag_names = (!empty($tag_terms) && !is_wp_error($tag_terms)) ? wp_list_pluck($tag_terms, 'name') : array();

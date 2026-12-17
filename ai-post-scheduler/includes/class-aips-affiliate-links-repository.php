@@ -681,6 +681,59 @@ class AIPS_Affiliate_Links_Repository {
 	}
 
 	/**
+	 * Get a bounded page of published posts carrying an `offer_expires_at`
+	 * deal expiry that has not been processed yet, for the deal expiration
+	 * cron (issue #2480).
+	 *
+	 * Posts already marked with `$processed_meta_key` are skipped, so repeat
+	 * runs are idempotent. Purely numeric expiries (Unix timestamps) that are
+	 * still in the future are filtered out in SQL; any other value (a date
+	 * string) is returned so the caller can parse it in PHP, because its
+	 * timezone handling cannot be expressed reliably in SQL.
+	 *
+	 * @param int    $after_id           Return posts with an ID greater than this (cursor).
+	 * @param int    $limit              Maximum rows to return (1-500).
+	 * @param int    $now_ts             Current Unix timestamp (UTC).
+	 * @param string $expires_meta_key   Meta key holding the expiry.
+	 * @param string $processed_meta_key Meta key marking a processed post.
+	 * @return array<int,array{post_id:int,expires_at:string}> Rows ordered by post ID.
+	 */
+	public function get_offer_expiry_candidates( $after_id, $limit, $now_ts, $expires_meta_key = 'offer_expires_at', $processed_meta_key = '_aips_offer_expired_at' ) {
+		$limit = max( 1, min( 500, absint( $limit ) ) );
+
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT p.ID AS post_id, pm.meta_value AS expires_at
+				 FROM {$this->wpdb->posts} p
+				 INNER JOIN {$this->wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = %s
+				 LEFT JOIN {$this->wpdb->postmeta} done ON p.ID = done.post_id AND done.meta_key = %s
+				 WHERE p.ID > %d
+				   AND p.post_status = 'publish'
+				   AND done.meta_id IS NULL
+				   AND pm.meta_value <> ''
+				   AND ( pm.meta_value NOT REGEXP '^[0-9]+$' OR CAST( pm.meta_value AS UNSIGNED ) <= %d )
+				 ORDER BY p.ID ASC
+				 LIMIT %d",
+				(string) $expires_meta_key,
+				(string) $processed_meta_key,
+				absint( $after_id ),
+				(int) $now_ts,
+				$limit
+			)
+		);
+
+		$candidates = array();
+		foreach ( (array) $rows as $row ) {
+			$candidates[] = array(
+				'post_id'    => (int) $row->post_id,
+				'expires_at' => (string) $row->expires_at,
+			);
+		}
+
+		return $candidates;
+	}
+
+	/**
 	 * Sanitize CTA position, falling back to 'append'.
 	 *
 	 * @param string $position Raw position value.
