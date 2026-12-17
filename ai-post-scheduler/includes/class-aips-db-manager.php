@@ -43,6 +43,10 @@ class AIPS_DB_Manager {
         'aips_post_images',
         'aips_post_images_generated',
         'aips_jobs',
+        'aips_ad_slot_profiles',
+        'aips_ad_sets',
+        'aips_monetization_blocks',
+        'aips_affiliate_clicks',
     );
 
     public function __construct() {
@@ -114,6 +118,10 @@ class AIPS_DB_Manager {
         $table_post_images          = $tables['aips_post_images'];
         $table_post_images_generated = $tables['aips_post_images_generated'];
         $table_jobs                 = $tables['aips_jobs'];
+        $table_ad_slot_profiles     = $tables['aips_ad_slot_profiles'];
+        $table_ad_sets              = $tables['aips_ad_sets'];
+        $table_monetization_blocks  = $tables['aips_monetization_blocks'];
+        $table_affiliate_clicks     = $tables['aips_affiliate_clicks'];
 
         $sql = array();
 
@@ -210,6 +218,7 @@ class AIPS_DB_Manager {
             campaign_id bigint(20) DEFAULT NULL,
             affiliate_links_enabled tinyint(1) DEFAULT 0,
             affiliate_link_override_id bigint(20) DEFAULT 0,
+            ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -246,6 +255,7 @@ class AIPS_DB_Manager {
             season_end_date bigint(20) unsigned DEFAULT NULL,
             dynamic_quantity_rules text DEFAULT NULL,
             campaign_metadata longtext DEFAULT NULL,
+            ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             KEY template_id (template_id),
@@ -694,6 +704,10 @@ class AIPS_DB_Manager {
             category_ids text DEFAULT NULL,
             prompt_guidance text DEFAULT NULL,
             is_global_fallback tinyint(1) NOT NULL DEFAULT 0,
+            promo_code varchar(100) DEFAULT NULL,
+            preferred_anchors text DEFAULT NULL,
+            injection_mode varchar(32) NOT NULL DEFAULT 'hybrid',
+            cloak_slug varchar(191) DEFAULT NULL,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
@@ -896,6 +910,78 @@ class AIPS_DB_Manager {
             KEY updated_at (updated_at)
         ) $charset_collate;";
 
+        $sql[] = "CREATE TABLE $table_ad_slot_profiles (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(191) NOT NULL,
+            slug varchar(191) NOT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            paragraph_interval int(11) NOT NULL DEFAULT 3,
+            max_ads_per_post int(11) NOT NULL DEFAULT 3,
+            min_post_chars int(11) NOT NULL DEFAULT 500,
+            allowed_days_of_month varchar(191) DEFAULT NULL,
+            placement_position varchar(32) NOT NULL DEFAULT 'after_paragraphs',
+            max_per_set int(11) NOT NULL DEFAULT 1,
+            repeat_spacing int(11) NOT NULL DEFAULT 1,
+            min_paragraphs_before_first int(11) NOT NULL DEFAULT 2,
+            avoid_post_end tinyint(1) NOT NULL DEFAULT 1,
+            avoid_adjacent_monetization tinyint(1) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY slug (slug),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_ad_sets (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            name varchar(191) NOT NULL,
+            ad_type varchar(32) NOT NULL DEFAULT 'html',
+            html_content longtext DEFAULT NULL,
+            image_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            image_url varchar(500) DEFAULT NULL,
+            target_url varchar(500) DEFAULT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            weight int(11) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY profile_id (profile_id),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_monetization_blocks (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(191) NOT NULL,
+            block_type varchar(32) NOT NULL DEFAULT 'lead_gen',
+            keywords text DEFAULT NULL,
+            category_ids text DEFAULT NULL,
+            placement_position varchar(32) NOT NULL DEFAULT 'append',
+            config_json longtext DEFAULT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY block_type (block_type),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_affiliate_clicks (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            offer_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            ad_set_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            event_type varchar(32) NOT NULL DEFAULT 'click',
+            revenue_estimate decimal(10,4) NOT NULL DEFAULT 0.0000,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY offer_id (offer_id),
+            KEY post_id (post_id),
+            KEY ad_set_id (ad_set_id),
+            KEY event_type (event_type),
+            KEY created_at (created_at)
+        ) $charset_collate;";
+
         return $sql;
     }
 
@@ -1073,6 +1159,21 @@ class AIPS_DB_Manager {
             'aips_post_images_generated' => array(
                 array( 'created_at', false ),
                 array( 'updated_at', false ),
+            ),
+            'aips_ad_slot_profiles' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_ad_sets' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_monetization_blocks' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_affiliate_clicks' => array(
+                array( 'created_at', false ),
             ),
         );
     }

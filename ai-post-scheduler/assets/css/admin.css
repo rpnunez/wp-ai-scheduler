@@ -7049,88 +7049,14 @@ li.toplevel_page_ai-post-scheduler li:has(> a[href*="aips-author-topics"]) {
 
 /* ===================================================================
 
-Studio Launchpad & Workspace Component Styles
+Studio Workspace Component Styles
    ========================================================================== */
 
 .aips-studio-wrap .aips-page-header {
 	margin-bottom: var(--aips-space-6);
 }
 
-.aips-launchpad-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-	gap: var(--aips-space-4);
-	margin-bottom: var(--aips-space-6);
-}
-
-.aips-launchpad-card {
-	background: var(--aips-white);
-	border: 1px solid var(--aips-gray-200);
-	border-radius: var(--aips-radius-lg);
-	padding: var(--aips-space-6);
-	box-shadow: var(--aips-shadow-sm);
-	display: flex;
-	flex-direction: column;
-	justify-content: space-between;
-	transition: transform var(--aips-transition-base), box-shadow var(--aips-transition-base), border-color var(--aips-transition-base);
-	position: relative;
-	overflow: hidden;
-}
-
-.aips-launchpad-card:hover {
-	transform: translateY(-2px);
-	box-shadow: var(--aips-shadow-md);
-	border-color: var(--aips-primary);
-}
-
-.aips-launchpad-card::before {
-	content: '';
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	height: 3px;
-	background: var(--aips-gray-300);
-	transition: background var(--aips-transition-base);
-}
-
-.aips-card-templates::before { background: #2271b1; }
-.aips-card-voices::before { background: #7c3aed; }
-.aips-card-structures::before { background: #059669; }
-.aips-card-post-slices::before { background: #d97706; }
-
-.aips-card-header {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--aips-space-4);
-	margin-bottom: var(--aips-space-3);
-}
-
-.aips-card-icon-wrap {
-	width: 48px;
-	height: 48px;
-	border-radius: var(--aips-radius-md);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-}
-
-.aips-card-templates .aips-card-icon-wrap { background: rgba(34, 113, 177, 0.1); color: #2271b1; }
-.aips-card-voices .aips-card-icon-wrap { background: rgba(124, 58, 237, 0.1); color: #7c3aed; }
-.aips-card-structures .aips-card-icon-wrap { background: rgba(5, 150, 105, 0.1); color: #059669; }
-.aips-card-post-slices .aips-card-icon-wrap { background: rgba(217, 119, 6, 0.1); color: #d97706; }
-
-.aips-card-icon-wrap .dashicons {
-	font-size: 26px;
-	width: 26px;
-	height: 26px;
-}
-
-.aips-card-title-group {
-	flex: 1;
-}
-
+/* Card title and footer are shared by Pending Review cards. */
 .aips-card-title {
 	font-size: var(--aips-text-lg);
 	font-weight: var(--aips-font-bold);
@@ -7139,52 +7065,12 @@ Studio Launchpad & Workspace Component Styles
 	line-height: var(--aips-leading-tight);
 }
 
-.aips-card-badges {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--aips-space-1);
-}
-
-.aips-card-desc {
-	font-size: var(--aips-text-sm);
-	color: var(--aips-gray-600);
-	line-height: var(--aips-leading-normal);
-	margin: 0 0 var(--aips-space-5);
-	flex: 1;
-}
-
 .aips-card-footer {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	padding-top: var(--aips-space-4);
 	border-top: 1px solid var(--aips-gray-100);
-}
-
-.aips-card-btn-open,
-.aips-card-btn-open:hover,
-.aips-card-btn-open:focus,
-.aips-card-btn-open:active,
-a.aips-card-btn-open,
-a.aips-card-btn-open:hover,
-a.aips-card-btn-open:focus,
-a.aips-card-btn-open:active {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--aips-space-1);
-	width: 100%;
-	justify-content: center;
-	color: #ffffff !important;
-	text-decoration: none !important;
-}
-
-.aips-card-btn-open:hover,
-.aips-card-btn-open:focus,
-a.aips-card-btn-open:hover,
-a.aips-card-btn-open:focus {
-	background: var(--aips-primary-hover);
-	color: #ffffff !important;
-	box-shadow: var(--aips-shadow-sm);
 }
 
 /* Studio Workspace Focused View */
@@ -7474,8 +7360,14 @@ button.aips-rail-item.aips-rail-item-child.active,
 	min-width: 0;
 }
 
+.aips-hub-main {
+	min-width: 0;
+	width: 100%;
+}
+
 .aips-rail-layout .aips-tab-content,
-.aips-rail-main .aips-tab-content {
+.aips-rail-main .aips-tab-content,
+.aips-hub-main .aips-tab-content {
 	background: transparent !important;
 	padding: 0 !important;
 	margin: 0 !important;
@@ -7486,7 +7378,10 @@ button.aips-rail-item.aips-rail-item-child.active,
 
 .aips-rail-layout .aips-tab-content > .aips-content-clusters-tab,
 .aips-rail-layout .aips-tab-content > .aips-content-cannibalization-tab,
-.aips-rail-layout .aips-tab-content > .aips-content-intelligence-tab {
+.aips-rail-layout .aips-tab-content > .aips-content-intelligence-tab,
+.aips-hub-main .aips-tab-content > .aips-content-clusters-tab,
+.aips-hub-main .aips-tab-content > .aips-content-cannibalization-tab,
+.aips-hub-main .aips-tab-content > .aips-content-intelligence-tab {
 	background: transparent;
 	padding: 0;
 	margin: 0;
@@ -7505,6 +7400,45 @@ button.aips-rail-item.aips-rail-item-child.active,
 		width: 100% !important;
 		min-width: 0 !important;
 		margin-bottom: var(--aips-space-4);
+	}
+
+	.aips-settings-section-card table.form-table,
+	.aips-settings-section-card table.form-table tbody,
+	.aips-settings-section-card table.form-table tr,
+	.aips-settings-section-card table.form-table th,
+	.aips-settings-section-card table.form-table td {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	.aips-settings-section-card table.form-table th {
+		padding-bottom: 0;
+	}
+
+	.aips-settings-section-card table.form-table input[type="text"],
+	.aips-settings-section-card table.form-table input[type="number"],
+	.aips-settings-section-card table.form-table input[type="url"],
+	.aips-settings-section-card table.form-table input[type="email"],
+	.aips-settings-section-card table.form-table select,
+	.aips-settings-section-card table.form-table textarea {
+		width: 100%;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	.aips-settings-section-card table.form-table td p.description,
+	.aips-settings-section-card table.form-table td .description {
+		overflow-wrap: anywhere;
+	}
+
+	.aips-wp-ai-connectors,
+	.aips-wp-ai-connectors select {
+		max-width: 100%;
+		min-width: 0 !important;
+		width: 100%;
+		box-sizing: border-box;
 	}
 }
 
@@ -10104,6 +10038,31 @@ tr.aips-row-details > td {
 	color: var(--aips-white);
 	white-space: pre-wrap;
 	word-break: break-all;
+}
+
+@media screen and (max-width: 782px) {
+	.aips-logs-master-detail {
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	.aips-logs-sidebar {
+		width: 100%;
+		border-right: 0;
+		border-bottom: 1px solid var(--aips-gray-200);
+	}
+
+	.aips-logs-file-list {
+		max-height: 220px;
+	}
+
+	.aips-logs-toolbar,
+	.aips-logs-toolbar-top,
+	.aips-logs-toolbar-bottom,
+	.aips-logs-actions {
+		flex-wrap: wrap;
+		min-width: 0;
+	}
 }
 
 .aips-logs-loading,
