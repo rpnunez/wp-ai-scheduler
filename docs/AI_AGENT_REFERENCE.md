@@ -54,6 +54,7 @@ Recurring hooks:
 - `aips_fetch_sources`
 - `aips_cleanup_bulk_batch_jobs`
 - `aips_database_prune_cleanup`
+- `aips_process_offer_expirations` (hourly; deal expiration, see `AIPS_Deal_Expiration_Service`)
 
 Single-event hooks:
 
