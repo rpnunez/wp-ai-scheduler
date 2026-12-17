@@ -240,6 +240,28 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 		$this->assertSame( '', $cloak->get_ad_set_url( $ad_set_id ) );
 	}
 
+	public function test_offer_stats_fall_back_to_tag_when_label_is_empty() {
+		$offer_id = ( new AIPS_Affiliate_Links_Repository() )->insert( array(
+			'tag'           => 'nolabel-gear',
+			'label'         => '',
+			'affiliate_url' => 'https://shop.example.com/p?aff=9',
+		) );
+		$this->assertNotFalse( $offer_id );
+		( new AIPS_Attribution_Repository() )->record_event( array( 'offer_id' => $offer_id, 'event_type' => 'click' ) );
+
+		$offers = ( new AIPS_Attribution_Service() )->get_analytics( 1 )['offers'];
+		$row    = null;
+		foreach ( $offers as $offer ) {
+			if ( (int) $offer['offer_id'] === (int) $offer_id ) {
+				$row = $offer;
+			}
+		}
+
+		$this->assertNotNull( $row, 'The offer with a click should be listed.' );
+		$this->assertSame( 'nolabel-gear', $row['label'] );
+		$this->assertSame( 1, $row['clicks'] );
+	}
+
 	// --- H-02: query restoration is conservative -----------------------------------------
 
 	public function test_query_restore_only_touches_matching_links_and_honors_enforce_flag() {
