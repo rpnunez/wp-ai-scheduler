@@ -1139,6 +1139,10 @@ final class AI_Post_Scheduler {
         // Monetization tracking: ad impression beacon + click attribution for
         // cloaked affiliate offers and image-ad links served via /go/.
         (new AIPS_Monetization_Tracking_Service())->register_frontend();
+
+        // Product/Offer JSON-LD for deal and review posts with product custom
+        // fields (issue #2480). Suppressible via `aips_output_product_jsonld`.
+        (new AIPS_Schema_Jsonld_Service())->register_frontend();
     }
 }
 
