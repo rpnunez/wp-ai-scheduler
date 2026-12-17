@@ -55,7 +55,7 @@ if (!class_exists('AIPS_Golden_Helper')) {
             $text = preg_replace('/Uniqueness seed:\s*[a-f0-9]{8,}/i', 'Uniqueness seed: <SEED>', $text);
 
             // Replace post IDs / history IDs / term IDs if present in tags or URLs
-            $text = preg_replace('/http:\/\/[a-z0-9\.:\/-]+/i', '<SITE_URL>', $text);
+            $text = preg_replace('/https?:\/\/[a-z0-9\.:\/-]+/i', '<SITE_URL>', $text);
 
             // Normalize line endings to LF
             $text = str_replace(array("\r\n", "\r"), "\n", $text);

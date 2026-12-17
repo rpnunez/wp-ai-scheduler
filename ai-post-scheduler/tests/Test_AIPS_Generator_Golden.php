@@ -153,6 +153,16 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
             'source_group_ids'       => json_encode(array(5)),
         );
 
+        // Seed a trusted source in group 5 so the sources block is actually exercised.
+        $sources_repo = new AIPS_Sources_Repository();
+        $sources_repo->create(array(
+            'url'             => 'https://example.org/renewable-energy-2026',
+            'label'           => 'IEA Renewables Report',
+            'extracted_text'  => 'Global solar and wind capacity grew by 22% in 2025.',
+            'source_group_id' => 5,
+            'is_active'       => 1,
+        ));
+
         $context = new AIPS_Template_Context($template, null, 'Renewable Energy Trends');
 
         $this->fake_provider->script_text_response('<p>Renewable energy sources such as solar and wind continue to expand rapidly.</p>'); // content
