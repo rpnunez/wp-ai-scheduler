@@ -10,14 +10,14 @@ if (!defined('ABSPATH')) {
             $created_at = isset($item->created_at) ? (int) $item->created_at : 0;
             $group_label = __('Unknown date', 'ai-post-scheduler');
             if ($created_at > 0) {
-                $group_label = $history_handler->get_timeline_group_label($created_at, isset($now_timestamp) ? (int) $now_timestamp : null);
+                $group_label = $history_renderer->get_timeline_group_label($created_at, isset($now_timestamp) ? (int) $now_timestamp : null);
             }
             // Title precedence: generated title, then the creation method's label, then the SQL fallback.
             $item_method = isset($item->creation_method) ? (string) $item->creation_method : '';
             if (!empty($item->generated_title)) {
                 $title = $item->generated_title;
-            } elseif (AIPS_History::has_creation_method_label($item_method)) {
-                $title = AIPS_History::get_creation_method_label($item_method);
+            } elseif (AIPS_History_Labels::has_creation_method_label($item_method)) {
+                $title = AIPS_History_Labels::get_creation_method_label($item_method);
             } else {
                 $title = !empty($item->event_label) ? $item->event_label : __('Generation Event', 'ai-post-scheduler');
             }

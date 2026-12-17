@@ -780,14 +780,13 @@ class AIPS_Admin_Menu {
     /**
      * Render the History page.
      *
-     * Delegates rendering to the AIPS_History class.
+     * Delegates rendering to AIPS_History_Page.
      *
      * @return void
      */
     public function render_history_page() {
         AIPS_Admin_Menu_Helper::safe_render(function() {
-            $history_handler = new AIPS_History();
-            $history_handler->render_page();
+            (new AIPS_History_Page())->render();
         }, __('History', 'ai-post-scheduler'));
     }
 

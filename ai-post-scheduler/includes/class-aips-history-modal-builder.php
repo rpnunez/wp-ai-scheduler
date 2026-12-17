@@ -9,8 +9,6 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_History_Modal_Builder {
 
-	private const MAX_PER_PAGE = 100;
-
 	/** @var AIPS_History_Repository_Interface */
 	private $history_repository;
 
@@ -65,7 +63,7 @@ class AIPS_History_Modal_Builder {
         $creation_method = isset($history_item->creation_method) ? (string) $history_item->creation_method : '';
         $is_generation   = isset($history_item->record_kind) && AIPS_History_Record_Kind::is_valid($history_item->record_kind)
             ? ($history_item->record_kind === AIPS_History_Record_Kind::GENERATION)
-            : AIPS_History::is_generation_method($creation_method);
+            : AIPS_History_Record_Kind::for_creation_method($creation_method) === AIPS_History_Record_Kind::GENERATION;
         $show_milestones = $post_id > 0 && $is_generation;
 
         $post_type = '';
@@ -76,7 +74,7 @@ class AIPS_History_Modal_Builder {
         } elseif (!empty($container['post_type'])) {
             $post_type = $container['post_type'];
         }
-        $post_type_label = self::humanize_post_type_label($post_type);
+        $post_type_label = AIPS_History_Labels::humanize_post_type_label($post_type);
 
         // Title
         $generated_title = '';
@@ -283,46 +281,6 @@ class AIPS_History_Modal_Builder {
             return $map[$key];
         }
         return ucwords(str_replace(array('_', '-'), ' ', (string) $raw_type));
-    }
-
-    /**
-     * Humanize a technical post type slug into a user-friendly label.
-     *
-     * @param string $post_type Post type slug.
-     * @return string
-     */
-    public static function humanize_post_type_label($post_type) {
-        if (empty($post_type)) {
-            return __('Post', 'ai-post-scheduler');
-        }
-        if ($post_type === 'aips_stress_cpt') {
-            return __('Stress Test', 'ai-post-scheduler');
-        }
-        $obj = get_post_type_object($post_type);
-        if ($obj && !empty($obj->labels->singular_name)) {
-            return $obj->labels->singular_name;
-        }
-        return ucwords(str_replace(array('_', '-'), ' ', (string) $post_type));
-    }
-
-    /**
-     * Get items per page for History from user meta Screen Options, falling back to 50.
-     *
-     * Capped at MAX_PER_PAGE: with collapsing, each entry can expand to a full group of
-     * rows, so an unbounded page size would hydrate and render a very large page.
-     *
-     * @param int $default Default fallback.
-     * @return int
-     */
-    public function get_per_page($default = 50) {
-        $user_id = get_current_user_id();
-        if ($user_id) {
-            $user_option = get_user_meta($user_id, 'aips_history_per_page', true);
-            if (!empty($user_option) && (int) $user_option > 0) {
-                return min((int) $user_option, self::MAX_PER_PAGE);
-            }
-        }
-        return $default;
     }
 
     /**
