@@ -135,10 +135,21 @@ class AIPS_Affiliate_Link_Inserter_Service {
 	 * @return string
 	 */
 	public function get_public_url( $mapping ) {
+		return self::public_url_for( $mapping );
+	}
+
+	/**
+	 * Static form of get_public_url(), for callers (e.g. deal expiration) that
+	 * need an offer's public URL without constructing the AI-backed inserter.
+	 *
+	 * @param object $mapping Mapping row.
+	 * @return string
+	 */
+	public static function public_url_for( $mapping ) {
 		if ( ! empty( $mapping->cloak_slug ) ) {
 			return home_url( AIPS_Cloak_Redirect_Service::PATH_PREFIX . sanitize_title( $mapping->cloak_slug ) );
 		}
-		return (string) $mapping->affiliate_url;
+		return isset( $mapping->affiliate_url ) ? (string) $mapping->affiliate_url : '';
 	}
 
 	/**
