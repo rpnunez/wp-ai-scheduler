@@ -5,6 +5,8 @@
  * Presentation only. Rows are loaded over AJAX by assets/js/admin-ad-config.js
  * (AIPS.AdConfig) the first time the "Ads" sub-view is opened, using the
  * aips_ad_profiles_* and aips_ad_set* actions of AIPS_Ad_Config_Controller.
+ * The ads.txt card is loaded the same way by AIPS.AdsTxt, using the
+ * aips_ads_txt_* actions of AIPS_Ads_Txt_Controller.
  *
  * @package AI_Post_Scheduler
  * @since 3.9.1
@@ -132,6 +134,70 @@ if ( ! defined( 'ABSPATH' ) ) {
 						<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
 						<?php esc_html_e( 'Add Ad Set', 'ai-post-scheduler' ); ?>
 					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- ads.txt (AIPS_Ads_Txt_Controller: aips_ads_txt_get / _validate / _save) -->
+	<div id="aips-adstxt-panel" class="aips-content-panel aips-adcfg-panel">
+		<div class="aips-filter-bar">
+			<div class="aips-filter-left">
+				<div>
+					<h3 class="aips-adcfg-panel-title">
+						<?php esc_html_e( 'ads.txt', 'ai-post-scheduler' ); ?>
+						<span id="aips-adstxt-status" class="aips-badge aips-badge-neutral aips-is-hidden"></span>
+					</h3>
+					<p class="aips-form-help aips-adcfg-panel-desc"><?php esc_html_e( 'List the ad networks and resellers allowed to sell your ad space (IAB ads.txt). When serving is on, the plugin answers /ads.txt at the root of your domain.', 'ai-post-scheduler' ); ?></p>
+				</div>
+			</div>
+		</div>
+
+		<div class="aips-panel-body">
+			<div id="aips-adstxt-loading" class="aips-adcfg-state">
+				<span class="spinner is-active aips-spinner-inline"></span>
+				<?php esc_html_e( 'Loading ads.txt…', 'ai-post-scheduler' ); ?>
+			</div>
+
+			<div id="aips-adstxt-error" class="aips-adcfg-state aips-is-hidden" role="alert">
+				<span class="dashicons dashicons-warning" aria-hidden="true"></span>
+				<span id="aips-adstxt-error-text"><?php esc_html_e( 'ads.txt could not be loaded.', 'ai-post-scheduler' ); ?></span>
+				<button type="button" id="aips-adstxt-retry-btn" class="aips-btn aips-btn-sm aips-btn-secondary"><?php esc_html_e( 'Try again', 'ai-post-scheduler' ); ?></button>
+			</div>
+
+			<div id="aips-adstxt-form" class="aips-is-hidden">
+				<div id="aips-adstxt-notice-physical" class="notice notice-warning inline aips-is-hidden">
+					<p><?php esc_html_e( 'A file named ads.txt already exists in the site folder. The web server sends that file before WordPress runs, so the content below is not served. Delete or rename that file to use this one.', 'ai-post-scheduler' ); ?></p>
+				</div>
+				<div id="aips-adstxt-notice-subdir" class="notice notice-warning inline aips-is-hidden">
+					<p><?php esc_html_e( 'This site is not at the root of its domain. Buyers only read ads.txt from the domain root, so it cannot be served from this site. Add it to the site at the domain root instead.', 'ai-post-scheduler' ); ?></p>
+				</div>
+
+				<div class="aips-form-group">
+					<label class="aips-form-label" for="aips-adstxt-body"><?php esc_html_e( 'Content', 'ai-post-scheduler' ); ?></label>
+					<textarea id="aips-adstxt-body" class="aips-form-input aips-adcfg-code" rows="10" spellcheck="false" autocomplete="off" placeholder="<?php esc_attr_e( 'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0', 'ai-post-scheduler' ); ?>"></textarea>
+					<p class="aips-form-help"><?php esc_html_e( 'One seller per line: advertising system domain, your publisher account ID, DIRECT or RESELLER, and optionally the certification authority ID. Lines starting with # are comments; contact=, subdomain=, ownerdomain= and managerdomain= lines are allowed. Up to 64 KB.', 'ai-post-scheduler' ); ?></p>
+				</div>
+
+				<div class="aips-form-group">
+					<label class="aips-form-label aips-toggle-label">
+						<input type="checkbox" id="aips-adstxt-enabled">
+						<?php esc_html_e( 'Serve this file at /ads.txt', 'ai-post-scheduler' ); ?>
+					</label>
+					<p class="aips-form-help">
+						<?php esc_html_e( 'Off by default. Buyers read it from:', 'ai-post-scheduler' ); ?>
+						<a id="aips-adstxt-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+					</p>
+				</div>
+
+				<div id="aips-adstxt-results" class="aips-adstxt-results aips-is-hidden" aria-live="polite">
+					<p id="aips-adstxt-summary" class="aips-adstxt-summary"></p>
+					<ul id="aips-adstxt-issues" class="aips-adstxt-issues"></ul>
+				</div>
+
+				<div class="aips-adstxt-actions">
+					<button type="button" id="aips-adstxt-validate-btn" class="aips-btn aips-btn-secondary"><?php esc_html_e( 'Validate', 'ai-post-scheduler' ); ?></button>
+					<button type="button" id="aips-adstxt-save-btn" class="aips-btn aips-btn-primary"><?php esc_html_e( 'Save ads.txt', 'ai-post-scheduler' ); ?></button>
 				</div>
 			</div>
 		</div>
@@ -418,6 +484,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<span class="dashicons dashicons-admin-page" aria-hidden="true"></span>
 		</button>
 	</div>
+</script>
+
+<script type="text/html" id="aips-tmpl-adstxt-issue">
+	<li class="aips-adstxt-issue">
+		<span class="aips-badge {{badge_class}}">{{severity_label}}</span>
+		<strong class="aips-adstxt-issue-line">{{line_label}}</strong>
+		<span class="aips-adstxt-issue-message">{{message}}</span>
+		<code class="aips-adstxt-issue-content">{{content}}</code>
+	</li>
 </script>
 
 <script type="text/html" id="aips-tmpl-adcfg-muted">

@@ -100,3 +100,57 @@
 	max-height: 240px;
 	height: auto;
 }
+
+/* ads.txt card */
+
+#aips-adstxt-panel .notice.inline {
+	margin: 0 0 var(--aips-space-4, 16px);
+}
+
+#aips-adstxt-body {
+	width: 100%;
+	white-space: pre;
+	overflow-wrap: normal;
+	overflow-x: auto;
+}
+
+.aips-adstxt-results {
+	margin: 0 0 var(--aips-space-4, 16px);
+}
+
+.aips-adstxt-summary {
+	margin: 0 0 var(--aips-space-2, 8px);
+	font-weight: 600;
+}
+
+.aips-adstxt-issues {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	max-height: 260px;
+	overflow-y: auto;
+}
+
+.aips-adstxt-issue {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--aips-space-2, 8px);
+	padding: var(--aips-space-1, 4px) 0;
+	border-bottom: 1px solid var(--aips-gray-100, #f0f0f1);
+}
+
+.aips-adstxt-issue-content {
+	flex-basis: 100%;
+	font-size: var(--aips-text-xs, 12px);
+	word-break: break-all;
+}
+
+.aips-adstxt-issue-content:empty {
+	display: none;
+}
+
+.aips-adstxt-actions {
+	display: flex;
+	gap: var(--aips-space-2, 8px);
+}

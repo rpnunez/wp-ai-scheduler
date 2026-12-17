@@ -8,6 +8,10 @@
  * aips_ad_profile_delete, aips_ad_sets_list, aips_ad_set_save,
  * aips_ad_set_delete).
  *
+ * AIPS.AdsTxt drives the ads.txt card in the same view through
+ * AIPS_Ads_Txt_Controller (aips_ads_txt_get, aips_ads_txt_validate,
+ * aips_ads_txt_save).
+ *
  * The per-row "Stats" button (.aips-ad-set-stats-btn) is rendered here but
  * wired up by the ad analytics script.
  *
@@ -1145,7 +1149,232 @@
 		}
 	};
 
+	/**
+	 * ads.txt card in the Ads view (AIPS_Ads_Txt_Controller: aips_ads_txt_get,
+	 * aips_ads_txt_validate, aips_ads_txt_save). Loaded with the Ads view.
+	 */
+	AIPS.AdsTxt = {
+		/** @type {boolean} Whether the current state has been requested once. */
+		loaded: false,
+
+		/**
+		 * Bootstrap the card when it is on the page.
+		 *
+		 * @return {void}
+		 */
+		init: function() {
+			if (!$('#aips-adstxt-panel').length) {
+				return;
+			}
+			this.bindEvents();
+
+			if (!$('#aips-adcfg-view').hasClass('aips-is-hidden')) {
+				this.ensureLoaded();
+			}
+		},
+
+		/**
+		 * Register delegated event listeners.
+		 *
+		 * @return {void}
+		 */
+		bindEvents: function() {
+			$(document).on('aips:monetization:view', this.onViewChange.bind(this));
+			$(document).on('click', '#aips-adstxt-retry-btn', this.load.bind(this));
+			$(document).on('click', '#aips-adstxt-validate-btn', this.onValidate.bind(this));
+			$(document).on('click', '#aips-adstxt-save-btn', this.onSave.bind(this));
+		},
+
+		/**
+		 * Lazy-load when the Ads sub-view is opened.
+		 *
+		 * @param {Event}  e    Custom event.
+		 * @param {string} view Sub-view key.
+		 * @return {void}
+		 */
+		onViewChange: function(e, view) {
+			if (view === 'ad-config') {
+				this.ensureLoaded();
+			}
+		},
+
+		/**
+		 * Load the state once.
+		 *
+		 * @return {void}
+		 */
+		ensureLoaded: function() {
+			if (this.loaded) {
+				return;
+			}
+			this.loaded = true;
+			this.load();
+		},
+
+		/**
+		 * Toggle loading / error / form states.
+		 *
+		 * @param {string} state loading | error | form.
+		 * @return {void}
+		 */
+		setState: function(state) {
+			$('#aips-adstxt-loading').toggleClass('aips-is-hidden', state !== 'loading');
+			$('#aips-adstxt-error').toggleClass('aips-is-hidden', state !== 'error');
+			$('#aips-adstxt-form').toggleClass('aips-is-hidden', state !== 'form');
+		},
+
+		/**
+		 * Fetch the stored body, switch and serving status.
+		 *
+		 * @return {void}
+		 */
+		load: function() {
+			var self = this;
+			this.setState('loading');
+
+			AIPS.AdConfig.request('aips_ads_txt_get').done(function(response) {
+				if (!response || !response.success) {
+					$('#aips-adstxt-error-text').text(AIPS.AdConfig.errorMessage(response, l10n.adsTxtLoadFailed));
+					self.setState('error');
+					return;
+				}
+				self.applyState(response.data || {});
+				self.setState('form');
+			}).fail(function() {
+				$('#aips-adstxt-error-text').text(l10n.adsTxtLoadFailed);
+				self.setState('error');
+			});
+		},
+
+		/**
+		 * Fill the card from a state payload.
+		 *
+		 * @param {Object} data State from aips_ads_txt_get / aips_ads_txt_save.
+		 * @return {void}
+		 */
+		applyState: function(data) {
+			$('#aips-adstxt-body').val(data.body || '');
+			$('#aips-adstxt-enabled').prop('checked', !!data.enabled);
+			$('#aips-adstxt-url').attr('href', data.public_url || '#').text(data.public_url || '');
+			$('#aips-adstxt-notice-physical').toggleClass('aips-is-hidden', !data.physical_file_exists);
+			$('#aips-adstxt-notice-subdir').toggleClass('aips-is-hidden', data.served_at_root !== false);
+
+			var $status = $('#aips-adstxt-status').removeClass('aips-is-hidden aips-badge-success aips-badge-warning aips-badge-neutral');
+			if (data.is_serving) {
+				$status.addClass('aips-badge-success').text(l10n.adsTxtServing);
+			} else if (data.enabled) {
+				$status.addClass('aips-badge-warning').text(l10n.adsTxtNotServing);
+			} else {
+				$status.addClass('aips-badge-neutral').text(l10n.adsTxtOff);
+			}
+
+			this.renderResults(data.validation);
+		},
+
+		/**
+		 * Show a validation summary and the per-line errors and warnings.
+		 *
+		 * @param {Object|undefined} validation Validation result.
+		 * @return {void}
+		 */
+		renderResults: function(validation) {
+			var $results = $('#aips-adstxt-results');
+			var $list = $('#aips-adstxt-issues').empty();
+
+			if (!validation) {
+				$results.addClass('aips-is-hidden');
+				return;
+			}
+
+			var errors = validation.errors || [];
+			var warnings = validation.warnings || [];
+			var records = (validation.stats && validation.stats.records) ? validation.stats.records : 0;
+			var summary;
+
+			if (errors.length) {
+				summary = AIPS.AdConfig.format(l10n.adsTxtSummaryErrors, errors.length, warnings.length);
+			} else if (warnings.length) {
+				summary = AIPS.AdConfig.format(l10n.adsTxtSummaryWarnings, records, warnings.length);
+			} else {
+				summary = AIPS.AdConfig.format(l10n.adsTxtSummaryValid, records);
+			}
+			$('#aips-adstxt-summary').text(summary);
+
+			var addIssue = function(issue, isError) {
+				$list.append(AIPS.Templates.render('aips-tmpl-adstxt-issue', {
+					badge_class: isError ? 'aips-badge-error' : 'aips-badge-warning',
+					severity_label: isError ? l10n.adsTxtError : l10n.adsTxtWarning,
+					line_label: issue.line > 0 ? AIPS.AdConfig.format(l10n.adsTxtLine, issue.line) : l10n.adsTxtWholeFile,
+					message: issue.message || '',
+					content: issue.content || ''
+				}));
+			};
+			errors.forEach(function(issue) { addIssue(issue, true); });
+			warnings.forEach(function(issue) { addIssue(issue, false); });
+
+			$results.removeClass('aips-is-hidden');
+		},
+
+		/**
+		 * Validate the typed content without saving it.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onValidate: function(e) {
+			e.preventDefault();
+			var self = this;
+			var $btn = $('#aips-adstxt-validate-btn').prop('disabled', true);
+
+			AIPS.AdConfig.request('aips_ads_txt_validate', { body: $('#aips-adstxt-body').val() }).done(function(response) {
+				if (!response || !response.success) {
+					AIPS.Utilities.showToast(AIPS.AdConfig.errorMessage(response), 'error');
+					return;
+				}
+				self.renderResults(response.data.validation);
+			}).fail(function() {
+				AIPS.Utilities.showToast(l10n.requestFailed, 'error');
+			}).always(function() {
+				$btn.prop('disabled', false);
+			});
+		},
+
+		/**
+		 * Save the content and the serving switch.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onSave: function(e) {
+			e.preventDefault();
+			var self = this;
+			var $btn = $('#aips-adstxt-save-btn');
+			var label = $btn.text();
+			$btn.prop('disabled', true).text(l10n.saving);
+
+			AIPS.AdConfig.request('aips_ads_txt_save', {
+				body: $('#aips-adstxt-body').val(),
+				enabled: $('#aips-adstxt-enabled').is(':checked') ? '1' : '0'
+			}).done(function(response) {
+				if (!response || !response.success) {
+					if (response && response.data && response.data.validation) {
+						self.renderResults(response.data.validation);
+					}
+					AIPS.Utilities.showToast(AIPS.AdConfig.errorMessage(response, l10n.saveFailed), 'error');
+					return;
+				}
+				self.applyState(response.data);
+				AIPS.Utilities.showToast(response.data.message || l10n.adsTxtSaved, 'success');
+			}).fail(function() {
+				AIPS.Utilities.showToast(l10n.saveFailed, 'error');
+			}).always(function() {
+				$btn.prop('disabled', false).text(label);
+			});
+		}
+	};
+
 	$(document).ready(function() {
 		AIPS.AdConfig.init();
+		AIPS.AdsTxt.init();
 	});
 })(jQuery);

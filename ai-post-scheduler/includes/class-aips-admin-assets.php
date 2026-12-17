@@ -368,6 +368,22 @@ class AIPS_Admin_Assets {
 			'mediaUnavailable'          => __('The Media Library is not available on this page.', 'ai-post-scheduler'),
 			'chooseImage'               => __('Choose banner image', 'ai-post-scheduler'),
 			'useImage'                  => __('Use this image', 'ai-post-scheduler'),
+			'adsTxtLoadFailed'          => __('ads.txt could not be loaded.', 'ai-post-scheduler'),
+			'adsTxtSaved'               => __('ads.txt saved.', 'ai-post-scheduler'),
+			'adsTxtServing'             => __('Served', 'ai-post-scheduler'),
+			'adsTxtNotServing'          => __('On, not served', 'ai-post-scheduler'),
+			'adsTxtOff'                 => __('Off', 'ai-post-scheduler'),
+			'adsTxtError'               => __('Error', 'ai-post-scheduler'),
+			'adsTxtWarning'             => __('Warning', 'ai-post-scheduler'),
+			/* translators: %d: line number */
+			'adsTxtLine'                => __('Line %d', 'ai-post-scheduler'),
+			'adsTxtWholeFile'           => __('Whole file', 'ai-post-scheduler'),
+			/* translators: %d: number of seller records */
+			'adsTxtSummaryValid'        => __('No problems found. %d seller records.', 'ai-post-scheduler'),
+			/* translators: 1: number of seller records, 2: number of warnings */
+			'adsTxtSummaryWarnings'     => __('%1$d seller records, %2$d warnings. It can be saved; check the warnings below.', 'ai-post-scheduler'),
+			/* translators: 1: number of errors, 2: number of warnings */
+			'adsTxtSummaryErrors'       => __('%1$d errors, %2$d warnings. Fix the errors before saving.', 'ai-post-scheduler'),
 		));
 	}
 
