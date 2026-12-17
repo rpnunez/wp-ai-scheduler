@@ -65,3 +65,10 @@ Single-event hooks:
 - `aips_process_bulk_batch`
 - `aips_process_author_embeddings`
 - `aips_index_posts_batch`
+
+## Live Connection: Webhooks, REST `aips/v1`, & MCP Abilities (3.10.0)
+- **Webhooks & ntfy**: `AIPS_Webhooks_Repository` (`aips_webhook_endpoints`), `AIPS_Webhook_Deliveries_Repository` (`aips_webhook_deliveries`), `AIPS_Webhook_Sender` (HMAC-SHA256 `X-AIPS-Signature`, ntfy preset headers, WP-Cron retry backoff 1m/5m/30m), `AIPS_Webhooks_Controller` (`aips_save_webhooks`, `aips_test_webhook`, `aips_get_webhook_deliveries`).
+- **Daily Summary**: `AIPS_Daily_Summary_Service` (`aips_daily_summary_time`, default `08:00`).
+- **REST API (`aips/v1`)**: `AIPS_Rest_Controller` (`/health`, `/events`, `/history`, `/history/{id}`, `/history/{id}/retry`, `/schedules`, `/summary`, `/schedules/{id}/run|pause|resume`). Requires `manage_options` (Application Password).
+- **MCP / Abilities (`aips/*`)**: `AIPS_Abilities` registers `aips/get-health`, `aips/get-daily-summary`, `aips/list-failures`, `aips/get-history`, `aips/retry-generation`, `aips/run-schedule`, `aips/pause-schedule`, `aips/resume-schedule` on `wp_abilities_api_init`.
+  - **MCP Setup**: Install the WP MCP Adapter plugin on WordPress, create an Application Password for an admin user, and add `@automattic/mcp-wordpress-remote` to your MCP client config pointing to your site URL with the Application Password.

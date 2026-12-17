@@ -617,3 +617,10 @@ Skip semantic re-indexing (embeddings + relationships) for a post save. Auto-lin
 Response and prompt limits default through `AIPS_Config`: `aips_source_fetch_max_response_bytes` (2097152 bytes; responses reaching the limit are rejected) and `aips_source_prompt_total_max_chars` (16000 Unicode snippet characters). Per-Source limits remain in effect. Archive selection projects one least-used/FIFO snapshot per eligible Source without loading raw HTML.
 
 Injected `AIPS_AI_Service_Interface` implementations must support the internal `_aips_on_submission` option: invoke its callable immediately before the first provider attempt, after local guards, and strip it from provider parameters and logs. Preserve the same one-shot callback across retries and JSON fallbacks. The default service implements this boundary; rendering alone never invokes it.
+
+## Live Connection Hooks (3.10.0)
+- `aips_process_webhook_queue` (cron): Processes due webhook deliveries with 1m, 5m, 30m retry backoff.
+- `aips_daily_summary` (cron): Dispatches the daily operational summary.
+- `aips_daily_summary_ready`: Fired with `($summary, $title, $message)` when the daily summary is built.
+- `aips_retry_history_generation`: Fired by REST/Ability `retry` with `($history_id, $row)`.
+- `aips_run_schedule_now`: Fired by REST/Ability `run` with `($schedule_id)`.
