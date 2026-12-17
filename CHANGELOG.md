@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added - Affiliate offer administration (issue #2499, slices 1-3)
+- **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
+- **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).
+- **Orphaned offers:** scan for posts that still reference deleted offers and move them to a live offer, using `aips_affiliate_orphans_scan` and `aips_affiliate_replace_offer`.
+- Ported from the three slice PRs (#2515, #2517, #2518) that were merged into `feat/monetization-admin-2499` but never reached `main`.
+
 ### Added - Embeddings model picker and re-index warnings (issue #2493)
 - **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
 - **Where embeddings run:** under the model field, a notice says whether embeddings run on a WordPress AI connector, fall back to AI Engine while text uses WordPress AI, or cannot run at all.
