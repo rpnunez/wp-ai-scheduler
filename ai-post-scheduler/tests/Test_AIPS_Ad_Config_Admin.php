@@ -221,12 +221,23 @@ class Test_AIPS_Ad_Config_Admin extends WP_UnitTestCase {
 		$cloak  = new AIPS_Cloak_Redirect_Service();
 		$this->assertNotSame( '', $cloak->get_ad_set_url( $set_id ) );
 
+		global $wpdb;
+		$attribution = new AIPS_Attribution_Repository();
+		$attribution->record_event( array( 'ad_set_id' => $set_id, 'event_type' => 'impression' ) );
+		$attribution->record_event( array( 'ad_set_id' => $set_id, 'event_type' => 'click' ) );
+		$clicks_table = $wpdb->prefix . 'aips_affiliate_clicks';
+		$count_rows   = function () use ( $wpdb, $clicks_table, $set_id ) {
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$clicks_table} WHERE ad_set_id = %d", $set_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		};
+		$this->assertSame( 2, $count_rows() );
+
 		$response = $this->call_ajax( array( $controller, 'ajax_profile_delete' ), array( 'id' => $profile_id ) );
 
 		$this->assertTrue( $response['success'] );
 		$this->assertNull( ( new AIPS_Ad_Slot_Profile_Repository() )->get_by_id( $profile_id ) );
 		$this->assertNull( ( new AIPS_Ad_Set_Repository() )->get_by_id( $set_id ) );
 		$this->assertSame( '', ( new AIPS_Cloak_Redirect_Service() )->get_ad_set_url( $set_id ) );
+		$this->assertSame( 0, $count_rows(), 'Deleting a profile should remove its ad sets\' attribution rows.' );
 	}
 
 	// --- Ad sets ------------------------------------------------------------------------

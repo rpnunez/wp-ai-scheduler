@@ -93,8 +93,12 @@ class AIPS_Ad_Config_Controller {
 		if ( ! $id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid profile ID.', 'ai-post-scheduler' ) ) );
 		}
+		// Clean up each child ad set the same way ajax_ad_set_delete() does, so
+		// deleting a profile leaves no redirects or attribution rows behind.
+		$attribution = new AIPS_Attribution_Repository();
 		foreach ( $this->ad_set_repo->get_by_profile( $id ) as $child ) {
 			$this->cloak->remove_ad_set( (int) $child->id );
+			$attribution->delete_for_ad_set( (int) $child->id );
 		}
 		$this->profile_repo->delete( $id );
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Ad-slot profile deleted.', 'ai-post-scheduler' ) ) );
