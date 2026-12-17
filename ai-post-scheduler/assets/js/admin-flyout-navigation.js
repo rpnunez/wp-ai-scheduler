@@ -488,8 +488,8 @@
 		 */
 		handleItemKeydown: function(event, $item) {
 			var $items = this.$panel.find('[role="menuitem"]');
-			var index = $items.index($item);
-			var next = index;
+			var $columnItems = $item.closest('.aips-admin-flyout-column').find('[role="menuitem"]');
+			var index = $columnItems.index($item);
 			var forwardKey = this.isRtl() ? 'ArrowLeft' : 'ArrowRight';
 			var backKey = this.isRtl() ? 'ArrowRight' : 'ArrowLeft';
 			var $columns = this.$panel.find('.aips-admin-flyout-column');
@@ -509,18 +509,17 @@
 			}
 
 			if (event.key === 'ArrowDown') {
-				next = (index + 1) % $items.length;
+				$columnItems.eq((index + 1) % $columnItems.length).focus();
 			} else if (event.key === 'ArrowUp') {
-				next = (index - 1 + $items.length) % $items.length;
+				$columnItems.eq((index - 1 + $columnItems.length) % $columnItems.length).focus();
 			} else if (event.key === 'Home') {
-				next = 0;
+				$items.first().focus();
 			} else if (event.key === 'End') {
-				next = $items.length - 1;
+				$items.last().focus();
 			} else {
 				return;
 			}
 			event.preventDefault();
-			$items.eq(next).focus();
 		},
 
 		/**
