@@ -1350,7 +1350,7 @@ class AIPS_Settings_UI {
         $value = AIPS_Config::get_instance()->get_option('aips_log_retention_days', 30);
         ?>
         <div class="aips-log-retention-field">
-            <input type="number" name="aips_log_retention_days" id="aips_log_retention_days" value="<?php echo esc_attr($value); ?>" min="1" max="365" class="small-text">
+            <input type="number" name="aips_log_retention_days" id="aips_log_retention_days" value="<?php echo esc_attr($value); ?>" min="0" max="365" class="small-text">
             <span><?php esc_html_e('Days', 'ai-post-scheduler'); ?></span>
             <button type="button" id="aips_prune_logs_btn" class="button button-secondary" style="margin-left: 12px;">
                 <span class="dashicons dashicons-trash" style="vertical-align: middle;"></span>

@@ -97,6 +97,6 @@ class AIPS_Action_Scheduler_Queue {
 			return;
 		}
 
-		wp_unschedule_hook( $hook );
+		wp_clear_scheduled_hook( $hook, $args );
 	}
 }

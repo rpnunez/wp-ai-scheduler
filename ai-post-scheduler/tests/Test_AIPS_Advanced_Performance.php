@@ -68,8 +68,8 @@ class Test_AIPS_Advanced_Performance extends WP_UnitTestCase {
 			wp_mkdir_p( $log_dir );
 		}
 
-		$old_file = path_join( $log_dir, 'test-old-' . uniqid() . '.log' );
-		$new_file = path_join( $log_dir, 'test-new-' . uniqid() . '.log' );
+		$old_file = path_join( $log_dir, 'aips-test-old-' . uniqid() . '.log' );
+		$new_file = path_join( $log_dir, 'aips-test-new-' . uniqid() . '.log' );
 
 		file_put_contents( $old_file, 'Old log line' );
 		file_put_contents( $new_file, 'New log line' );
