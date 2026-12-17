@@ -47,10 +47,43 @@ class AIPS_Notification_Templates {
 	private $templates = array();
 
 	/**
+	 * Type slugs still backed by the plugin's own built-in template.
+	 *
+	 * Used by uses_design_system() to tell a built-in template apart from one a
+	 * third party has registered or replaced through the
+	 * `aips_notification_templates` hook.  A third-party template carries its own
+	 * body, which must keep rendering through the legacy `{{token}}` path rather
+	 * than being discarded in favour of the designed layout.
+	 *
+	 * An earlier revision compared `spl_object_id()` instead.  That is unsafe:
+	 * PHP reuses object ids once an object is garbage collected, so a *second*
+	 * replacement of the same slug could be allocated onto the freed built-in's
+	 * id and be mistaken for the built-in itself.  Tracking the slug and clearing
+	 * it on registration has no such failure mode.
+	 *
+	 * @var array<string, true>
+	 */
+	private $builtin_types = array();
+
+	/**
+	 * True once register_defaults() has finished.
+	 *
+	 * Every register() call after that point comes from third-party code.
+	 *
+	 * @var bool
+	 */
+	private $defaults_locked = false;
+
+	/**
 	 * Constructor – registers built-in templates then fires the action hook.
 	 */
 	public function __construct() {
 		$this->register_defaults();
+
+		// Record which templates are the plugin's own, and latch, before
+		// third-party code gets a chance to add or replace any.
+		$this->builtin_types   = array_fill_keys(array_keys($this->templates), true);
+		$this->defaults_locked = true;
 
 		/**
 		 * Action: aips_notification_templates
@@ -72,7 +105,16 @@ class AIPS_Notification_Templates {
 	 * @return void
 	 */
 	public function register(AIPS_Notification_Template $template) {
-		$this->templates[$template->get_type()] = $template;
+		$type = $template->get_type();
+
+		// Any registration after the defaults were locked comes from third-party
+		// code, so this slug stops being a built-in — permanently, no matter how
+		// many times it is replaced afterwards.
+		if ($this->defaults_locked) {
+			unset($this->builtin_types[$type]);
+		}
+
+		$this->templates[$type] = $template;
 	}
 
 	/**
@@ -92,6 +134,38 @@ class AIPS_Notification_Templates {
 	 */
 	public function all() {
 		return $this->templates;
+	}
+
+	/**
+	 * Whether a notification type should be rendered through the designed email
+	 * layout rather than its template's own `{{token}}` body.
+	 *
+	 * Only the plugin's own, unmodified built-in templates qualify.  A type added
+	 * by third-party code, or a built-in type whose template another plugin has
+	 * replaced through the `aips_notification_templates` hook, keeps rendering its
+	 * registered body — otherwise that custom body (and any custom tokens in it)
+	 * would be silently dropped in favour of the generic designed view.
+	 *
+	 * @param string $type Notification type slug.
+	 * @return bool
+	 */
+	public function uses_design_system($type) {
+		$type = (string) $type;
+
+		$is_builtin = isset($this->templates[$type]) && isset($this->builtin_types[$type]);
+
+		/**
+		 * Filter: aips_email_uses_design_system
+		 *
+		 * Lets an integration opt a custom notification type into the designed
+		 * layout (return true), or opt a built-in type back out of it (return
+		 * false) so its template body is used instead.
+		 *
+		 * @since 3.8.0
+		 * @param bool   $uses_design_system Whether the designed layout is used.
+		 * @param string $type               Notification type slug.
+		 */
+		return (bool) apply_filters('aips_email_uses_design_system', $is_builtin, $type);
 	}
 
 	// -----------------------------------------------------------------------
