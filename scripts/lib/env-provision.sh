@@ -72,7 +72,13 @@ aips_ensure_instance_env() {
                 need_new_instance=1
             else
                 existing_dir="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$cur_web_container" 2>/dev/null || true)"
-                if [ -n "$existing_dir" ] && [ "$existing_dir" != "$PWD" ]; then
+                local current_dir="$PWD"
+                if [ -n "$existing_dir" ] && command -v cygpath >/dev/null 2>&1; then
+                    # Docker Desktop labels use Windows paths; Git Bash uses /c/ paths.
+                    existing_dir="$(cygpath -m "$existing_dir")"
+                    current_dir="$(cygpath -m "$current_dir")"
+                fi
+                if [ -n "$existing_dir" ] && [ "$existing_dir" != "$current_dir" ]; then
                     need_new_instance=1
                 fi
             fi
