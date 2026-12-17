@@ -199,11 +199,13 @@ class AIPS_Template_Repository {
             'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
             'ad_slot_profile_id' => isset($data['ad_slot_profile_id']) ? absint($data['ad_slot_profile_id']) : 0,
             'is_active' => isset($data['is_active']) ? 1 : 0,
+			'feedback_enabled' => array_key_exists('feedback_enabled', $data) ? $data['feedback_enabled'] : null,
+			'feedback_config' => isset($data['feedback_config']) ? $data['feedback_config'] : null,
             'created_at' => $now,
             'updated_at' => $now,
         );
 
-        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d');
+        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%s', '%d', '%d');
 
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         // Read insert_id before cache invalidation: invalidation can write
@@ -228,6 +230,15 @@ class AIPS_Template_Repository {
         $update_data = array();
         $format = array();
         $allowed_sources = array('ai_prompt', 'unsplash', 'media_library');
+
+		if (array_key_exists('feedback_enabled', $data)) {
+			$update_data['feedback_enabled'] = $data['feedback_enabled'];
+			$format[] = '%d';
+		}
+		if (array_key_exists('feedback_config', $data)) {
+			$update_data['feedback_config'] = $data['feedback_config'];
+			$format[] = '%s';
+		}
 
         if (isset($data['name'])) {
             $update_data['name'] = sanitize_text_field($data['name']);

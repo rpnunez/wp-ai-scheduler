@@ -187,6 +187,9 @@ class AIPS_Admin_Assets {
 
         if (self::PAGE_GENERATED_POSTS === $page || $this->hook_contains($hook, self::PAGE_GENERATED_POSTS)) {
 			$this->enqueue_generated_posts_assets();
+			if (AIPS_Config::get_instance()->get_option('aips_post_feedback_enabled')) {
+				$this->enqueue_post_feedback_assets();
+			}
 			$this->enqueue_content_indexer_assets();
 			$this->enqueue_link_report_assets();
 			$this->enqueue_broken_links_assets();
@@ -686,6 +689,58 @@ class AIPS_Admin_Assets {
             'hasUnsplashAccessKey' => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
         ));
     }
+
+	/**
+	 * Enqueue generated-post feedback assets and localized UI strings.
+	 *
+	 * The stylesheet extends the main admin stylesheet, while the script uses
+	 * jQuery and integrates with the shared utility module when it is available.
+	 *
+	 * @return void
+	 */
+	private function enqueue_post_feedback_assets() {
+		wp_enqueue_style('aips-admin-post-feedback', AIPS_PLUGIN_URL . 'assets/css/admin-post-feedback.css', array('aips-admin-style'), AIPS_VERSION);
+		wp_enqueue_script('aips-admin-post-feedback', AIPS_PLUGIN_URL . 'assets/js/admin-post-feedback.js', array('jquery'), AIPS_VERSION, true);
+		$liked = array(
+			'tone_style'    => __('Strong tone/style', 'ai-post-scheduler'),
+			'originality'   => __('Original and distinctive', 'ai-post-scheduler'),
+			'relevance'     => __('Highly relevant', 'ai-post-scheduler'),
+			'accuracy'      => __('Accurate and trustworthy', 'ai-post-scheduler'),
+			'structure'     => __('Clear structure', 'ai-post-scheduler'),
+			'depth'         => __('Good depth', 'ai-post-scheduler'),
+			'engagement'    => __('Engaging', 'ai-post-scheduler'),
+			'seo'           => __('Strong SEO', 'ai-post-scheduler'),
+			'policy_safety' => __('Good policy/safety handling', 'ai-post-scheduler'),
+			'other'         => __('Other strength', 'ai-post-scheduler'),
+		);
+		$disliked = array(
+			'tone_style'    => __('Poor tone/style', 'ai-post-scheduler'),
+			'originality'   => __('Too generic', 'ai-post-scheduler'),
+			'relevance'     => __('Off-topic or irrelevant', 'ai-post-scheduler'),
+			'accuracy'      => __('Factually weak', 'ai-post-scheduler'),
+			'structure'     => __('Poor structure', 'ai-post-scheduler'),
+			'depth'         => __('Insufficient depth', 'ai-post-scheduler'),
+			'engagement'    => __('Not engaging', 'ai-post-scheduler'),
+			'seo'           => __('Weak SEO', 'ai-post-scheduler'),
+			'policy_safety' => __('Policy/safety concern', 'ai-post-scheduler'),
+			'other'         => __('Other issue', 'ai-post-scheduler'),
+		);
+		wp_localize_script('aips-admin-post-feedback', 'aipsPostFeedback', array(
+			'ajaxUrl'     => admin_url('admin-ajax.php'),
+			'nonce'       => wp_create_nonce(AIPS_Post_Feedback_Controller::NONCE_ACTION),
+			'reasons'     => array(
+				'liked'    => $liked,
+				'disliked' => $disliked,
+			),
+			'noReason'    => __('No reason', 'ai-post-scheduler'),
+			'saved'       => __('Feedback saved.', 'ai-post-scheduler'),
+			'cleared'     => __('Feedback cleared.', 'ai-post-scheduler'),
+			'error'       => __('Could not update feedback.', 'ai-post-scheduler'),
+			'partial'     => __('Some posts could not be updated.', 'ai-post-scheduler'),
+			'selectPosts' => __('Select posts and a feedback action.', 'ai-post-scheduler'),
+			'maxBulk'     => AIPS_Post_Feedback_Controller::MAX_BULK,
+		));
+	}
 
     /**
      * Enqueue only the assets required for the History modal opener on native

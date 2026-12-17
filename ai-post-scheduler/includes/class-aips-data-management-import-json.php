@@ -122,10 +122,26 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 					continue;
 				}
 
+				// Validate rows structure for audit tables that require it
+				if ('aips_post_feedback' === $table_name && !is_array($rows)) {
+					$error_count++;
+					continue;
+				}
+
+				if (!is_array($rows)) {
+					// Non-audit tables: malformed data should be reported, not silently skipped
+					$this->repository->enable_foreign_key_checks();
+					return new WP_Error('malformed_table_data', sprintf(__('Table %s contains malformed data.', 'ai-post-scheduler'), esc_html($table_name)));
+				}
+
 				$full_table_name = $tables[$table_name];
 				$this->repository->truncate_table($full_table_name);
 
 				foreach ($rows as $row) {
+					if (!is_array($row)) {
+						$error_count++;
+						continue;
+					}
 					if (!$this->repository->insert_row($full_table_name, $row)) {
 						$error_count++;
 					} else {

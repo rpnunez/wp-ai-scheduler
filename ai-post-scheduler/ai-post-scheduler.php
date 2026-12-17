@@ -323,6 +323,17 @@ final class AI_Post_Scheduler {
             return AIPS_History_Repository::instance();
         });
 
+		$container->singleton(AIPS_Post_Feedback_Repository::class, function() {
+			return new AIPS_Post_Feedback_Repository();
+		});
+
+		$container->singleton(AIPS_Post_Feedback_Service::class, function($container) {
+			return new AIPS_Post_Feedback_Service(
+				$container->make(AIPS_Post_Feedback_Repository::class),
+				$container->make(AIPS_History_Repository::class)
+			);
+		});
+
 		$container->singleton(AIPS_History_Repository_Interface::class, function( $container ) {
 			return $container->make(AIPS_History_Repository::class);
 		});
@@ -983,7 +994,17 @@ final class AI_Post_Scheduler {
      * @return void
      */
     private function boot_cron() {
-        // Lazy cron-hook dispatch: the registry maps each plugin cron hook to a
+		add_action('aips_index_post_feedback_event', function($event_id, $attempt = 0) {
+			// The global switch is authoritative and is checked before feedback dependencies are resolved.
+			if (!AIPS_Config::get_instance()->get_option('aips_post_feedback_enabled')) {
+				return;
+			}
+
+			AIPS_Container::get_instance()
+				->make(AIPS_Post_Feedback_Service::class)
+				->process_index_event($event_id, $attempt);
+		}, 10, 2);
+
         // Register lazy cron dispatch handlers via AIPS_Cron_Manager.
         AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->register_dispatch_handlers('cron');
 
@@ -1071,6 +1092,7 @@ final class AI_Post_Scheduler {
 
         // Native WordPress post list/editor History links for plugin containers.
         new AIPS_Post_History_UI();
+		new AIPS_Post_Feedback_Editor();
 
         // "Internal Links" panel in the Classic and Block editors.
         new AIPS_Internal_Links_Editor_Panel();

@@ -166,6 +166,11 @@ class AIPS_Templates_Controller {
                 : wp_json_encode(array()),
             'is_active' => isset($_POST['is_active']) ? (filter_var(wp_unslash($_POST['is_active']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 1,
         );
+		if (isset($_POST['feedback_enabled'])) {
+			$data['feedback_enabled'] = AIPS_Post_Feedback_Settings::sanitize_enabled(sanitize_text_field(wp_unslash($_POST['feedback_enabled'])));
+			$feedback_config = AIPS_Post_Feedback_Settings::sanitize_config(isset($_POST['feedback_config']) ? $_POST['feedback_config'] : array());
+			$data['feedback_config'] = empty($feedback_config) ? null : wp_json_encode($feedback_config);
+		}
 
         if ($data['include_sources'] && empty(array_filter(json_decode($data['source_group_ids'], true)))) {
             AIPS_Ajax_Response::error(__('Select at least one source group when sources are enabled.', 'ai-post-scheduler'));

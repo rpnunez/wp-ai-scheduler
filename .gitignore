@@ -46,6 +46,7 @@ Thumbs.db
 *.log
 *.tmp
 /tmp/
+.worktrees/
 node_modules/
 scripts/__pycache__/
 
@@ -61,6 +62,5 @@ wordpress/
 # IDE path-mapping mirror — populated by `make sync-wp-core`, never committed
 .docker/wp-html/*
 !.docker/wp-html/.gitkeep
-
 # Agent temporary files/artifacts
 .artifacts/

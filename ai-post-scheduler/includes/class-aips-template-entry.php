@@ -164,6 +164,8 @@ class AIPS_Template_Entry {
 	 * @var string|null
 	 */
 	public readonly ?string $source_group_ids;
+	public readonly ?int $feedback_enabled;
+	public readonly array $feedback_config;
 
 	/**
 	 * Whether affiliate links should be woven into generated posts.
@@ -231,6 +233,8 @@ class AIPS_Template_Entry {
 		?int $article_structure_id,
 		bool $include_sources,
 		?string $source_group_ids,
+		?int $feedback_enabled,
+		array $feedback_config,
 		bool $affiliate_links_enabled,
 		int $affiliate_link_override_id,
 		int $ad_slot_profile_id
@@ -253,6 +257,8 @@ class AIPS_Template_Entry {
 		$this->article_structure_id             = $article_structure_id;
 		$this->include_sources                  = $include_sources;
 		$this->source_group_ids                 = $source_group_ids;
+		$this->feedback_enabled                 = $feedback_enabled;
+		$this->feedback_config                  = $feedback_config;
 		$this->affiliate_links_enabled          = $affiliate_links_enabled;
 		$this->affiliate_link_override_id       = $affiliate_link_override_id;
 		$this->ad_slot_profile_id               = $ad_slot_profile_id;
@@ -304,6 +310,8 @@ class AIPS_Template_Entry {
 			$article_structure_id,
 			1 === (int) ($source->include_sources ?? 0),
 			isset($source->source_group_ids) && $source->source_group_ids !== '' ? (string) $source->source_group_ids : null,
+			isset($source->feedback_enabled) && null !== $source->feedback_enabled ? (int) $source->feedback_enabled : null,
+			AIPS_Template_Data::parse_feedback_config($source->feedback_config ?? null),
 			1 === (int) ($source->affiliate_links_enabled ?? 0),
 			(int) ($source->affiliate_link_override_id ?? 0),
 			(int) ($source->ad_slot_profile_id ?? 0)

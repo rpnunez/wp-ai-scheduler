@@ -557,6 +557,7 @@
 - **Accessibility:** Added missing `aria-label` attributes to checkboxes in the Planner and Research admin templates to improve screen reader accessibility.
 
 - **Performance:** Fixed N+1 queries in Generated Posts controller by batching `get_post()` calls using `_prime_post_caches()`.
+- **Generated Post Feedback**: Added opt-in Like/Dislike feedback for generated posts with optional reasons/comments, global → Author → Template configuration and weight overrides, semantic prompt guidance for every generation path, editor and Generated Posts controls, append-only audit history, JSON/MySQL portability, and regeneration predecessor lineage without copied reactions.
 - **Content Intelligence Suite & Dedicated Pages**: Restructured the tab-heavy Content Indexer into the modern **Content Intelligence** suite using a Hybrid 2-Level architecture:
   - **Primary Hub (`aips-content-intelligence`)**: Interactive Semantic Graph Visualizer, multi-dimensional vector health metrics, and backfill scan coverage controls.
   - **Dedicated Topic Clusters & Gaps Page (`aips-post-clusters`)**: Standalone workflow page for thematic topic clusters, core Pillar Post designation, community cohesion meters, and AI gap topic generation with 1-click author assignment.

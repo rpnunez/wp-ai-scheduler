@@ -75,6 +75,10 @@ class AIPS_Templates {
             'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
             'is_active' => isset($data['is_active']) ? (filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
         );
+		if (array_key_exists('feedback_enabled', $data)) {
+			$template_data['feedback_enabled'] = $data['feedback_enabled'];
+			$template_data['feedback_config'] = isset($data['feedback_config']) ? $data['feedback_config'] : null;
+		}
         
         // Forwarded only when supplied, so an update without it keeps the saved profile.
         if (isset($data['ad_slot_profile_id'])) {
