@@ -32,6 +32,10 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 			? $overrides['stress_test_service']
 			: null;
 
+		$history_maintenance = isset($overrides['history_maintenance'])
+			? $overrides['history_maintenance']
+			: $this->mock_history_maintenance();
+
 		// clear_embeddings_cache() builds its own embeddings repository and
 		// deletes transients via $wpdb, so stub it to keep the service isolated.
 		$service = $this->getMockBuilder('AIPS_System_Diagnostics_Service')
@@ -42,6 +46,7 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 				$date_time_db_repair,
 				$db_prune_service,
 				$stress_test_service,
+				$history_maintenance,
 			))
 			->onlyMethods(array('clear_embeddings_cache'))
 			->getMock();
@@ -56,10 +61,17 @@ class Test_AIPS_System_Diagnostics_Service extends WP_UnitTestCase {
 	private function mock_history_repository() {
 		$mock = $this->getMockBuilder('AIPS_History_Repository')
 			->disableOriginalConstructor()
-			->onlyMethods(array('repair_missing_campaign_ids', 'get_partial_generations'))
+			->onlyMethods(array('get_partial_generations'))
 			->getMock();
 		$mock->method('get_partial_generations')->willReturn(array('items' => array()));
 		return $mock;
+	}
+
+	private function mock_history_maintenance() {
+		return $this->getMockBuilder('AIPS_History_Maintenance_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('repair_missing_campaign_ids'))
+			->getMock();
 	}
 
 	private function mock_resilience_service() {

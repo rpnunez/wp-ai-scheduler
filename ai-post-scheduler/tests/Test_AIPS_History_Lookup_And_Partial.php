@@ -8,6 +8,12 @@
  */
 
 class Test_AIPS_History_Lookup_And_Partial extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
+	/** @var AIPS_History_Maintenance_Repository */
+	private $history_maintenance;
+
 
 	/** @var AIPS_History_Repository */
 	private $repository;
@@ -18,6 +24,8 @@ class Test_AIPS_History_Lookup_And_Partial extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
+		$this->history_maintenance = new AIPS_History_Maintenance_Repository();
 		$this->service    = new AIPS_History_Service($this->repository);
 
 		// Queue health is cached and history writes do not invalidate it, so an earlier
@@ -76,7 +84,7 @@ class Test_AIPS_History_Lookup_And_Partial extends WP_UnitTestCase {
 	public function test_review_actions_do_not_leak_into_stats() {
 		$this->row('post_review_action', array('post_id' => 11), 'failed');
 
-		$this->assertSame(0, $this->repository->get_stats()['failed']);
+		$this->assertSame(0, $this->history_analytics->get_stats()['failed']);
 	}
 
 	// -- get_by_post_id ------------------------------------------------------------
@@ -214,22 +222,22 @@ class Test_AIPS_History_Lookup_And_Partial extends WP_UnitTestCase {
 	public function test_sync_moves_the_latest_generation_row_between_completed_and_partial() {
 		$id = $this->row('post_generation', array('post_id' => 51), 'completed');
 
-		$this->assertTrue($this->repository->sync_generation_status_for_post(51, true));
+		$this->assertTrue($this->history_maintenance->sync_generation_status_for_post(51, true));
 		$this->assertSame('partial', $this->status_of($id));
 
-		$this->assertFalse($this->repository->sync_generation_status_for_post(51, true), 'No change when already partial.');
+		$this->assertFalse($this->history_maintenance->sync_generation_status_for_post(51, true), 'No change when already partial.');
 
-		$this->assertTrue($this->repository->sync_generation_status_for_post(51, false));
+		$this->assertTrue($this->history_maintenance->sync_generation_status_for_post(51, false));
 		$this->assertSame('completed', $this->status_of($id));
 	}
 
 	public function test_sync_never_touches_failed_or_in_progress_rows() {
 		$failed = $this->row('post_generation', array('post_id' => 52), 'failed');
-		$this->assertFalse($this->repository->sync_generation_status_for_post(52, true));
+		$this->assertFalse($this->history_maintenance->sync_generation_status_for_post(52, true));
 		$this->assertSame('failed', $this->status_of($failed));
 
 		$open = $this->row('post_generation', array('post_id' => 53), 'processing');
-		$this->assertFalse($this->repository->sync_generation_status_for_post(53, true));
+		$this->assertFalse($this->history_maintenance->sync_generation_status_for_post(53, true));
 		$this->assertSame('processing', $this->status_of($open));
 	}
 
@@ -266,7 +274,7 @@ class Test_AIPS_History_Lookup_And_Partial extends WP_UnitTestCase {
 		$event   = $this->row('post_review_action', array('post_id' => $incomplete), 'completed');
 		$fine    = $this->row('post_generation', array('post_id' => $complete), 'completed');
 
-		$changed = $this->repository->backfill_partial_generation_status();
+		$changed = $this->history_maintenance->backfill_partial_generation_status();
 
 		$this->assertSame(1, $changed);
 		$this->assertSame('partial', $this->status_of($latest));

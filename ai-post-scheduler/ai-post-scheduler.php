@@ -327,6 +327,18 @@ final class AI_Post_Scheduler {
 			return $container->make(AIPS_History_Repository::class);
 		});
 
+		$container->singleton(AIPS_History_Analytics_Repository::class, function( $container ) {
+			return AIPS_History_Analytics_Repository::instance();
+		});
+
+		$container->singleton(AIPS_History_Error_Repository::class, function( $container ) {
+			return AIPS_History_Error_Repository::instance();
+		});
+
+		$container->singleton(AIPS_History_Maintenance_Repository::class, function( $container ) {
+			return AIPS_History_Maintenance_Repository::instance();
+		});
+
         // Register AIPS_History_Service
         $container->singleton(AIPS_History_Service::class, function( $container ) {
             return AIPS_History_Service::instance();

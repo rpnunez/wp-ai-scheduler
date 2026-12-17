@@ -17,12 +17,24 @@ class AIPS_History {
     private $repository;
 
     /**
+     * @var AIPS_History_Analytics_Repository Stats queries
+     */
+    private $analytics;
+
+    /**
+     * @var AIPS_History_Maintenance_Repository Closes stalled runs on "Clear in-progress"
+     */
+    private $maintenance;
+
+    /**
      * Initialize history handler dependencies and AJAX hooks.
      *
      * @return void
      */
     public function __construct() {
-        $this->repository = new AIPS_History_Repository();
+        $this->repository  = new AIPS_History_Repository();
+        $this->analytics   = AIPS_History_Analytics_Repository::instance();
+        $this->maintenance = AIPS_History_Maintenance_Repository::instance();
         
         add_action('wp_ajax_aips_bulk_delete_history', array($this, 'ajax_bulk_delete_history'));
         add_action('wp_ajax_aips_clear_history', array($this, 'ajax_clear_history'));
@@ -205,7 +217,7 @@ class AIPS_History {
         // "Clear in-progress" must not delete runs that are still working. Only rows
         // that are currently Stalled are closed (as terminated), and they are kept.
         if ($status === 'processing' && $older_than_days === 0) {
-            $closed  = $this->repository->close_stalled_processing_rows(
+            $closed  = $this->maintenance->close_stalled_processing_rows(
                 AIPS_History_Record_Kind::GENERATION
             );
             $message = sprintf(
@@ -697,7 +709,7 @@ class AIPS_History {
      * @return array
      */
     public function get_stats() {
-        return $this->repository->get_stats();
+        return $this->analytics->get_stats();
     }
 
     /**
@@ -707,7 +719,7 @@ class AIPS_History {
      * @return array
      */
     public function get_template_stats($template_id) {
-        return $this->repository->get_template_stats($template_id);
+        return $this->analytics->get_template_stats($template_id);
     }
 
     /**
@@ -716,7 +728,7 @@ class AIPS_History {
      * @return array
      */
     public function get_all_template_stats() {
-        return $this->repository->get_all_template_stats();
+        return $this->analytics->get_all_template_stats();
     }
 
 	/**

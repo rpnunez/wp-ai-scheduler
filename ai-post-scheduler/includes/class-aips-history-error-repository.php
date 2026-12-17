@@ -11,6 +11,11 @@ class AIPS_History_Error_Repository {
 	const AI_ERROR_LIST_MAX_PER_PAGE = 100;
 	const AI_ERROR_EXPORT_MAX_ROWS   = 2000;
 
+	/**
+	 * @var self|null Singleton instance.
+	 */
+	private static $instance = null;
+
 	/** @var wpdb */
 	private $wpdb;
 
@@ -21,14 +26,25 @@ class AIPS_History_Error_Repository {
 	private $table_name_log;
 
 	/**
-	 * @param wpdb   $wpdb           WordPress database instance.
-	 * @param string $table_name     History table name.
-	 * @param string $table_name_log History log table name.
+	 * Get the shared singleton instance.
+	 *
+	 * @return self
 	 */
-	public function __construct($wpdb, $table_name, $table_name_log) {
+	public static function instance(): self {
+		if (self::$instance === null) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Initialize the repository.
+	 */
+	public function __construct() {
+		global $wpdb;
 		$this->wpdb           = $wpdb;
-		$this->table_name     = $table_name;
-		$this->table_name_log = $table_name_log;
+		$this->table_name     = $wpdb->prefix . 'aips_history';
+		$this->table_name_log = $wpdb->prefix . 'aips_history_log';
 	}
 
 	/**

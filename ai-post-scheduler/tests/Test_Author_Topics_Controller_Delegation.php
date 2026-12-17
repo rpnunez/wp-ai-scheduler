@@ -7,7 +7,7 @@
  *   - ajax_get_similar_topics     -> expansion_service->find_similar_topics()
  *   - ajax_suggest_related_topics -> expansion_service->suggest_related_topics()
  *   - ajax_compute_topic_embeddings -> Author Topic Embeddings background process
- *   - ajax_get_bulk_generate_estimate -> history_repository->get_estimated_generation_time()
+ *   - ajax_get_bulk_generate_estimate -> history_analytics->get_estimated_generation_time()
  *
  * @package AI_Post_Scheduler
  */
@@ -335,18 +335,18 @@ public function test_compute_embeddings_errors_when_the_open_run_is_paused() {
 }
 
 // -----------------------------------------------------------------------
-// ajax_get_bulk_generate_estimate -> history_repository->get_estimated_generation_time()
+// ajax_get_bulk_generate_estimate -> history_analytics->get_estimated_generation_time()
 // -----------------------------------------------------------------------
 
 /**
  * ajax_get_bulk_generate_estimate must delegate to
- * history_repository->get_estimated_generation_time(), not instantiate
- * AIPS_History_Repository inline.
+ * history_analytics->get_estimated_generation_time(), not instantiate
+ * AIPS_History_Analytics_Repository inline.
  */
 public function test_get_bulk_generate_estimate_delegates_to_history_repository() {
 		wp_set_current_user( $this->admin_user_id );
 
-		$mock_history_repo = $this->getMockBuilder( 'AIPS_History_Repository' )
+		$mock_history_repo = $this->getMockBuilder( 'AIPS_History_Analytics_Repository' )
 			->disableOriginalConstructor()
 			->onlyMethods( array( 'get_estimated_generation_time' ) )
 			->getMock();

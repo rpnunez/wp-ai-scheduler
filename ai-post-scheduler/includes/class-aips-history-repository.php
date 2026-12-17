@@ -13,8 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-if (!trait_exists('AIPS_Cacheable_Repository')) {
-    require_once __DIR__ . '/trait-aips-cacheable-repository.php';
+if (!trait_exists('AIPS_History_Cacheable_Repository')) {
+    require_once __DIR__ . '/trait-aips-history-cacheable-repository.php';
 }
 
 /**
@@ -24,7 +24,7 @@ if (!trait_exists('AIPS_Cacheable_Repository')) {
  * Encapsulates all database operations related to generation history.
  */
 class AIPS_History_Repository implements AIPS_History_Repository_Interface {
-    use AIPS_Cacheable_Repository;
+    use AIPS_History_Cacheable_Repository;
 
     /**
      * Default maximum rows collapsed into a single History group.
@@ -35,30 +35,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * How many (id, method) rows to scan per query when planning a collapsed page.
      */
     const COLLAPSE_SCAN_BATCH = 100;
-
-    /**
-     * Seconds without activity after which an in-progress run is shown as stalled.
-     */
-    const STALLED_AFTER_SECONDS = 900;
-
-    /**
-     * Seconds without activity after which a long-running chained job (indexing,
-     * embeddings, batches) is shown as stalled. These jobs legitimately wait on
-     * rate limits and cron slices between log entries.
-     */
-    const STALLED_AFTER_CHAIN_SECONDS = 21600;
-
-    /**
-     * Maximum page size for the interactive AI Errors list.
-     */
-    const AI_ERROR_LIST_MAX_PER_PAGE = 100;
-
-    /**
-     * Maximum rows included in one AI Errors export.
-     *
-     * Callers must set for_export to request a page larger than the list cap.
-     */
-    const AI_ERROR_EXPORT_MAX_ROWS = 2000;
 
     /**
      * Get the shared singleton instance.
@@ -101,239 +77,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     }
 
     /**
-     * creation_method values that are events or configuration changes rather than
-     * generation runs. They never own a generated post's components, so lookups by
-     * post must skip them.
-     *
-     * @return string[]
-     */
-    public static function event_only_creation_methods() {
-        return array_merge(
-            AIPS_History_Event_Recorder::lifecycle_creation_methods(),
-            array(
-                'notification_sent', 'topic_post_generation', 'bulk_delete', 'bulk_delete_feedback',
-                'bulk_schedule', 'settings_connection_test', 'stress_test', 'taxonomy_generation',
-            )
-        );
-    }
-
-    /**
-     * Placeholders string for the event-only creation methods.
-     *
-     * @return string e.g. "'a', 'b'" (values are code constants, escaped anyway).
-     */
-    private static function event_only_in_sql() {
-        return self::quoted_sql_list(self::event_only_creation_methods());
-    }
-
-    /**
-     * Comma-separated, escaped SQL string literals for a list of values.
-     *
-     * @param string[] $values Values to quote.
-     * @return string e.g. "'a', 'b'"
-     */
-    private static function quoted_sql_list(array $values) {
-        return implode(', ', array_map(function ($value) {
-            return "'" . esc_sql($value) . "'";
-        }, $values));
-    }
-
-    /**
-     * creation_method values written by real post-generation runs.
-     *
-     * These classify a row as a generation run when it is written without an explicit
-     * record_kind, and during the one-off backfill of existing rows (see
-     * AIPS_History_Record_Kind). Queries never use this list: they filter on the stored
-     * record_kind through generation_run_condition(). The generator tags every run
-     * explicitly, so this list only matters for rows written some other way.
-     *
-     * 'bulk_generate' is the Planner's per-post run; the bulk summary container shares
-     * the value, so the bulk service tags that container 'job' explicitly.
-     * 'post_generation' is the run container's own type, which becomes its
-     * creation_method when the caller passes none.
-     *
-     * @return string[]
-     */
-    public static function generation_run_creation_methods() {
-        $methods = array('scheduled', 'manual', 'regenerate', 'retry', 'bulk_generate', 'post_generation', 'author_post_gen', 'ai_edit', 'catchup');
-
-        /**
-         * Filters the creation_method values classified as post-generation runs when a
-         * row is written without an explicit record_kind, and by the backfill.
-         *
-         * It does not change rows that are already stored: after adding a method here,
-         * run AIPS_History_Repository::backfill_record_kind() to promote its existing
-         * rows (only rows still marked 'event' are touched).
-         *
-         * @param string[] $methods creation_method values.
-         */
-        $methods = apply_filters('aips_generation_run_creation_methods', $methods);
-
-        return array_values(array_unique(array_filter(array_map('strval', (array) $methods))));
-    }
-
-    /**
-     * SQL condition matching one or more record kinds.
-     *
-     * @param string|string[] $kinds Single kind or array of kinds ('generation', 'job', 'event').
-     * @param string          $alias Optional table alias (without the dot).
-     * @return string SQL snippet e.g. "record_kind = 'generation'" or "h.record_kind IN ('generation', 'job')".
-     */
-    public static function kind_condition($kinds, $alias = '') {
-        $kinds  = array_values(array_intersect((array) $kinds, AIPS_History_Record_Kind::all()));
-        $prefix = ($alias !== '') ? $alias . '.' : '';
-
-        if (empty($kinds)) {
-            return '1=0';
-        }
-
-        if (count($kinds) === 1) {
-            return $prefix . "record_kind = '" . esc_sql($kinds[0]) . "'";
-        }
-
-        $in_sql = implode("', '", array_map('esc_sql', $kinds));
-        return $prefix . "record_kind IN ('" . $in_sql . "')";
-    }
-
-    /**
-     * SQL condition matching generation runs: rows whose stored record_kind is
-     * 'generation'.
-     *
-     * The kind is written with the row (see AIPS_History_Record_Kind), so no query has
-     * to guess from creation_method names which rows are real post generations.
-     *
-     * @param string $alias Optional table alias (without the dot).
-     * @return string
-     */
-    public static function generation_run_condition($alias = '') {
-        return self::kind_condition(AIPS_History_Record_Kind::GENERATION, $alias);
-    }
-
-    /**
-     * SQL condition matching background-job rows: content indexing, embeddings, bulk
-     * slices, source fetches and the like.
-     *
-     * Reported separately from the run figures (see get_stats()['jobs']).
-     *
-     * @param string $alias Optional table alias (without the dot).
-     * @return string
-     */
-    public static function background_job_condition($alias = '') {
-        return self::kind_condition(AIPS_History_Record_Kind::JOB, $alias);
-    }
-
-    /**
-     * Derived table holding the newest completed/partial generation run per post.
-     *
-     * Join on `latest_history_id = h.id`. Event rows are always newer than the run
-     * they describe, so a bare MAX(id) per post would pick them instead.
-     *
-     * @param array $filters {
-     *     Optional filters.
-     *
-     *     @type string $post_status Restrict to posts with this wp_posts.post_status. The
-     *                               newest run per post is unchanged by it; it only keeps
-     *                               the aggregate from scanning posts the caller will
-     *                               discard anyway.
-     *     @type int    $campaign_id Restrict to this campaign. Unlike post_status this
-     *                               changes which run is newest: only that campaign's runs
-     *                               are considered.
-     *     @type int    $post_id     Restrict to this post (an indexed lookup, for
-     *                               single-post updates).
-     * }
-     * @return string Parenthesised sub-select exposing post_id and latest_history_id.
-     */
-    public static function latest_generation_run_subquery(array $filters = array()) {
-        global $wpdb;
-
-        $table       = $wpdb->prefix . 'aips_history';
-        $join        = '';
-        $post_status = isset($filters['post_status']) ? (string) $filters['post_status'] : '';
-        $campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
-        $post_id     = isset($filters['post_id']) ? absint($filters['post_id']) : 0;
-        if ($post_status !== '') {
-            $join = "INNER JOIN {$wpdb->posts} p ON p.ID = r.post_id AND p.post_status = '" . esc_sql($post_status) . "'";
-        }
-        $campaign_sql = $campaign_id ? "AND r.campaign_id = {$campaign_id}" : '';
-        $post_sql     = $post_id ? "AND r.post_id = {$post_id}" : '';
-
-        return "(SELECT r.post_id, MAX(r.id) AS latest_history_id
-                FROM {$table} r
-                {$join}
-                WHERE r.status IN ('completed', 'partial')
-                  AND r.post_id IS NOT NULL
-                  {$campaign_sql}
-                  {$post_sql}
-                  AND " . self::generation_run_condition('r') . "
-                GROUP BY r.post_id)";
-    }
-
-    /**
-     * creation_method LIKE patterns of chained, long-running jobs.
-     *
-     * @return string[]
-     */
-    public static function chain_method_patterns() {
-        return array('%content_index%', '%embedding%', '%batch%', '%internal_link%', '%bulk%');
-    }
-
-    /**
-     * Whether a creation method belongs to a chained, long-running job.
-     *
-     * @param string|null $creation_method Raw creation_method.
-     * @return bool
-     */
-    public static function is_chain_method($creation_method) {
-        $creation_method = (string) $creation_method;
-        foreach (self::chain_method_patterns() as $pattern) {
-            if ($creation_method !== '' && strpos($creation_method, trim($pattern, '%')) !== false) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Inactivity threshold (seconds) after which a processing run counts as stalled.
-     *
-     * @param string|null $creation_method Raw creation_method.
-     * @return int
-     */
-    public static function stalled_threshold_seconds($creation_method = '') {
-        $default = self::is_chain_method($creation_method) ? self::STALLED_AFTER_CHAIN_SECONDS : self::STALLED_AFTER_SECONDS;
-
-        /**
-         * Filters how long (seconds) an in-progress History run may go without
-         * logged activity before it is shown as Stalled.
-         *
-         * @param int    $seconds         Threshold in seconds.
-         * @param string $creation_method Run creation method.
-         */
-        return max(60, (int) apply_filters('aips_history_stalled_after_seconds', $default, (string) $creation_method));
-    }
-
-    /**
-     * Resolve the display status of a run: 'stalled' replaces 'processing' once the
-     * run has been idle past its threshold; every other status is returned as is.
-     *
-     * @param string      $status          Stored status.
-     * @param string|null $creation_method Raw creation_method.
-     * @param int         $last_activity   Unix time of the newest log entry or the run start.
-     * @param int|null    $now             Current time (defaults to now).
-     * @return string
-     */
-    public static function resolve_effective_status($status, $creation_method, $last_activity, $now = null) {
-        if ((string) $status !== 'processing') {
-            return (string) $status;
-        }
-
-        $now = $now === null ? AIPS_DateTime::now()->timestamp() : (int) $now;
-
-        return ($now - (int) $last_activity) >= self::stalled_threshold_seconds($creation_method) ? 'stalled' : 'processing';
-    }
-
-    /**
      * Count completed generations for a schedule.
      *
      * @param int|object $schedule Schedule ID or schedule object.
@@ -373,7 +116,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'history.get_schedule_completed_count',
             array( 'schedule_id' => $schedule_id ),
             function() use ( $schedule, $schedule_id ) {
-                $generation_cond = self::generation_run_condition();
+                $generation_cond = AIPS_History_Sql::generation_run_condition();
                 $count = $this->wpdb->get_var($this->wpdb->prepare(
                     "SELECT COALESCE(COUNT(*), 0) FROM {$this->table_name}
                     WHERE template_id = %d
@@ -403,115 +146,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     }
 
     /**
-     * Backfill missing campaign attribution from linked templates.
-     *
-     * Repairs history rows created before generator-facing template entries
-     * started carrying campaign_id forward.
-     *
-     * @param int $campaign_id Optional campaign ID scope.
-     * @return void
-     */
-    public function repair_missing_campaign_ids($campaign_id = 0) {
-        $templates_table = $this->wpdb->prefix . 'aips_templates';
-        $campaign_id = absint($campaign_id);
-
-        if ($campaign_id > 0) {
-            $this->wpdb->query($this->wpdb->prepare(
-                "UPDATE {$this->table_name} h
-                INNER JOIN {$templates_table} t ON h.template_id = t.id
-                SET h.campaign_id = t.campaign_id
-                WHERE h.campaign_id IS NULL
-                AND t.campaign_id = %d",
-                $campaign_id
-            ));
-            return;
-        }
-
-        $this->wpdb->query(
-            "UPDATE {$this->table_name} h
-            INNER JOIN {$templates_table} t ON h.template_id = t.id
-            SET h.campaign_id = t.campaign_id
-            WHERE h.campaign_id IS NULL
-            AND t.campaign_id IS NOT NULL"
-        );
-    }
-
-	/**
-	 * @var AIPS_History_Analytics_Repository|null
-	 */
-	private $analytics_repository;
-
-	/**
-	 * @return AIPS_History_Analytics_Repository
-	 */
-	private function analytics_repository() {
-		if (null === $this->analytics_repository) {
-			$this->analytics_repository = new AIPS_History_Analytics_Repository($this->wpdb, $this->table_name, $this->table_name_log, $this);
-		}
-		return $this->analytics_repository;
-	}
-
-	/**
-	 * Get daily success failure trend.
-	 *
-	 * @param mixed $days Parameter.
-	 * @return mixed
-	 */
-	public function get_daily_success_failure_trend($days = 14) {
-		return $this->analytics_repository()->get_daily_success_failure_trend($days);
-	}
-
-	/**
-	 * Get average duration by flow.
-	 *
-	 * @param mixed $days Parameter.
-	 * @return mixed
-	 */
-	public function get_average_duration_by_flow($days = 14) {
-		return $this->analytics_repository()->get_average_duration_by_flow($days);
-	}
-
-	/**
-	 * Get retry counts by service.
-	 *
-	 * @param mixed $days Parameter.
-	 * @return mixed
-	 */
-	public function get_retry_counts_by_service($days = 14) {
-		return $this->analytics_repository()->get_retry_counts_by_service($days);
-	}
-
-	/**
-	 * Get top failure reasons.
-	 *
-	 * @param mixed $days Parameter.
-	 * @param mixed $limit Parameter.
-	 * @return mixed
-	 */
-	public function get_top_failure_reasons($days = 14, $limit = 8) {
-		return $this->analytics_repository()->get_top_failure_reasons($days, $limit);
-	}
-
-	/**
-	 * Get stress test runs.
-	 *
-	 * @param mixed $limit Parameter.
-	 * @return mixed
-	 */
-	public function get_stress_test_runs($limit = 20) {
-		return $this->analytics_repository()->get_stress_test_runs($limit);
-	}
-
-	/**
-	 * Get stress test run by id.
-	 *
-	 * @param mixed $history_id Parameter.
-	 * @return mixed
-	 */
-	public function get_stress_test_run_by_id($history_id) {
-		return $this->analytics_repository()->get_stress_test_run_by_id($history_id);
-	}
-    /**
      * Get auxiliary creation methods.
      * @return mixed
      */
@@ -538,48 +172,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'batch_jobs' => '%batch%',
             'post_review' => 'post_review_action',
         );
-    }
-
-    /**
-     * SQL condition that is true for a processing run that has gone idle.
-     *
-     * Idle means no log entry (falling back to created_at) within the run's
-     * threshold. The threshold comes from stalled_threshold_seconds() for each
-     * creation method currently in progress, so the SQL (filter, stats, queue
-     * health) and the per-row badge share one definition, including any
-     * aips_history_stalled_after_seconds override. Placeholders and args are
-     * returned together so callers can splice the condition into any clause.
-     *
-     * @param string $alias History table alias.
-     * @return array{0:string,1:array} Tuple of [sql, args].
-     */
-    private function stalled_condition($alias = 'h') {
-        $now           = AIPS_DateTime::now()->timestamp();
-        $last_activity = "GREATEST({$alias}.created_at, COALESCE((SELECT MAX(sl.timestamp) FROM {$this->table_name_log} sl WHERE sl.history_id = {$alias}.id), 0))";
-
-        $methods = $this->wpdb->get_col("SELECT DISTINCT COALESCE(creation_method, '') FROM {$this->table_name} WHERE status = 'processing'");
-
-        $cases = '';
-        $args  = array();
-        foreach ((array) $methods as $method) {
-            if ($method === '') {
-                continue;
-            }
-            $cases .= ' WHEN %s THEN %d';
-            $args[] = (string) $method;
-            $args[] = $now - self::stalled_threshold_seconds($method);
-        }
-        $args[] = $now - self::stalled_threshold_seconds('');
-
-        // With no in-progress method to special-case, a CASE without any WHEN is a SQL
-        // syntax error, so fall back to the default threshold alone.
-        $threshold = $cases === ''
-            ? '%d'
-            : "CASE COALESCE({$alias}.creation_method, ''){$cases} ELSE %d END";
-
-        $sql = "({$alias}.status = 'processing' AND {$last_activity} < {$threshold})";
-
-        return array($sql, $args);
     }
 
     /**
@@ -616,7 +208,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             }
             $last_log              = isset($activity[(int) $row->id]) ? (int) $activity[(int) $row->id]->last_log : 0;
             $row->last_activity_at = max((int) $row->created_at, $last_log);
-            $row->effective_status = self::resolve_effective_status('processing', isset($row->creation_method) ? $row->creation_method : '', $row->last_activity_at, $now);
+            $row->effective_status = AIPS_History_Stalled_Policy::resolve_effective_status('processing', isset($row->creation_method) ? $row->creation_method : '', $row->last_activity_at, $now);
         }
     }
 
@@ -633,14 +225,14 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $where_args = array();
 
         if (!empty($args['record_kind'])) {
-            $where_clauses[] = self::kind_condition($args['record_kind'], 'h');
+            $where_clauses[] = AIPS_History_Sql::kind_condition($args['record_kind'], 'h');
         } elseif (!empty($args['domain']) && sanitize_key($args['domain']) === 'post_review') {
             // Explicit post review event domain requested.
         } elseif (!empty($args['creation_method']) && in_array($args['creation_method'], AIPS_History_Record_Kind::event_creation_methods(), true)) {
             // Explicit event creation method filter requested.
         } else {
             // Default list hides all event rows (lifecycle containers, notifications, review actions, wrappers).
-            $where_clauses[] = self::kind_condition(array(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::JOB), 'h');
+            $where_clauses[] = AIPS_History_Sql::kind_condition(array(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::JOB), 'h');
         }
         // Keep excluding legacy orphaned containers that have no contextual linkage.
         $where_clauses[] = "NOT (h.creation_method IS NULL AND h.template_id IS NULL AND h.topic_id IS NULL AND h.post_id IS NULL AND h.author_id IS NULL)";
@@ -657,14 +249,14 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 // Restrict to generation rows so completed jobs with a post_id
                 // do not appear on Generated Posts.
                 $where_clauses[] = "h.status IN ('completed', 'partial', 'indexed')";
-                $where_clauses[] = self::generation_run_condition('h');
+                $where_clauses[] = AIPS_History_Sql::generation_run_condition('h');
             } elseif ($args['status'] === 'stalled') {
-                list($stalled_sql, $stalled_args) = $this->stalled_condition('h');
+                list($stalled_sql, $stalled_args) = AIPS_History_Sql::stalled_condition('h');
                 $where_clauses[] = $stalled_sql;
                 $where_args      = array_merge($where_args, $stalled_args);
             } elseif ($args['status'] === 'processing') {
                 // A run that has gone idle is Stalled, not Processing.
-                list($stalled_sql, $stalled_args) = $this->stalled_condition('h');
+                list($stalled_sql, $stalled_args) = AIPS_History_Sql::stalled_condition('h');
                 $where_clauses[] = "(h.status = 'processing' AND NOT {$stalled_sql})";
                 $where_args      = array_merge($where_args, $stalled_args);
             } else {
@@ -712,9 +304,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 $where_args[] = $domain_patterns[$domain];
             } elseif ($domain === 'generation_runs') {
                 // Exactly the rows the run statistics count.
-                $where_clauses[] = self::generation_run_condition('h');
+                $where_clauses[] = AIPS_History_Sql::generation_run_condition('h');
             } elseif ($domain === 'background_jobs') {
-                $where_clauses[] = self::background_job_condition('h');
+                $where_clauses[] = AIPS_History_Sql::background_job_condition('h');
             } elseif ($domain === 'post_generation') {
                 $post_generation_clauses = array();
                 foreach ($domain_patterns as $pattern) {
@@ -1232,7 +824,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $posts_table = $this->wpdb->posts;
         $postmeta_table = $this->wpdb->postmeta;
         // Newest generation run per post: event rows are always newer than the run they describe.
-        $latest_run = self::latest_generation_run_subquery();
+        $latest_run = AIPS_History_Sql::latest_generation_run_subquery();
 
         $query = "SELECT
                 h.*,
@@ -1319,7 +911,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
             $last_log = !empty($history->log) ? (int) end($history->log)->timestamp : 0;
             $history->last_activity_at = max((int) $history->created_at, $last_log);
-            $history->effective_status = self::resolve_effective_status($history->status, isset($history->creation_method) ? $history->creation_method : '', $history->last_activity_at);
+            $history->effective_status = AIPS_History_Stalled_Policy::resolve_effective_status($history->status, isset($history->creation_method) ? $history->creation_method : '', $history->last_activity_at);
         }
 
         return $history;
@@ -1340,7 +932,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $count = $this->wpdb->get_var($this->wpdb->prepare(
             "SELECT COUNT(*) FROM {$this->table_name}
              WHERE post_id = %d AND status IN ('completed', 'partial')
-               AND " . self::generation_run_condition(),
+               AND " . AIPS_History_Sql::generation_run_condition(),
             $post_id
         ));
         
@@ -1368,7 +960,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                     creation_method, status, generated_title, error_message,
                     created_at, completed_at, record_kind
              FROM {$this->table_name}
-             WHERE post_id = %d AND " . self::generation_run_condition() . "
+             WHERE post_id = %d AND " . AIPS_History_Sql::generation_run_condition() . "
              ORDER BY created_at DESC, id DESC LIMIT 1",
             $post_id
         ));
@@ -1475,12 +1067,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             return $this->history_log_has_event_columns;
         }
 
-        $column = $this->wpdb->get_var($this->wpdb->prepare(
-            "SHOW COLUMNS FROM `{$this->table_name_log}` LIKE %s",
-            'event_type'
-        ));
-
-        $this->history_log_has_event_columns = ($column === 'event_type');
+        $this->history_log_has_event_columns = AIPS_History_Sql::log_has_event_columns();
 
         return $this->history_log_has_event_columns;
     }
@@ -1513,101 +1100,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         return array($event_type, $event_status);
     }
 
-    /**
-     * Get the estimated generation time based on recent successful generations.
-     *
-     * Retrieves the average of the most recent recorded generation times
-     * from post metadata to provide an estimate for bulk generation tasks.
-     *
-     * @param int $limit Number of recent samples to use for calculation (default: 20).
-     * @return array {
-     *     @type int $per_post_seconds Estimated seconds per post.
-     *     @type int $sample_size      Number of valid samples used for the estimate.
-     * }
-     */
-	public function get_estimated_generation_time($limit = 20) {
-		return $this->analytics_repository()->get_estimated_generation_time($limit);
-	}
-
-	/**
-	 * Get stats.
-	 * @return mixed
-	 */
-	public function get_stats() {
-		return $this->analytics_repository()->get_stats();
-	}
-
-	/**
-	 * Get daily generation counts.
-	 *
-	 * @param mixed $days Parameter.
-	 * @return mixed
-	 */
-	public function get_daily_generation_counts($days = 14) {
-		return $this->analytics_repository()->get_daily_generation_counts($days);
-	}
-
-	/**
-	 * Get template stats.
-	 *
-	 * @param mixed $template_id Parameter.
-	 * @return mixed
-	 */
-	public function get_template_stats($template_id) {
-		return $this->analytics_repository()->get_template_stats($template_id);
-	}
-
-	/**
-	 * Get all template stats.
-	 * @return mixed
-	 */
-	public function get_all_template_stats() {
-		return $this->analytics_repository()->get_all_template_stats();
-	}
-
-	/**
-	 * Get schedule generated post counts.
-	 *
-	 * @param mixed $history_ids Parameter.
-	 * @return mixed
-	 */
-	public function get_schedule_generated_post_counts($history_ids) {
-		return $this->analytics_repository()->get_schedule_generated_post_counts($history_ids);
-	}
-
-	/**
-	 * Get recent schedule post logs.
-	 *
-	 * @param mixed $history_id Parameter.
-	 * @param mixed $limit Parameter.
-	 * @return mixed
-	 */
-	public function get_recent_schedule_post_logs($history_id, $limit = 10) {
-		return $this->analytics_repository()->get_recent_schedule_post_logs($history_id, $limit);
-	}
-
-	/**
-	 * Get author schedule logs by event types.
-	 *
-	 * @param mixed $author_id Parameter.
-	 * @param mixed $event_types Parameter.
-	 * @return mixed
-	 */
-	public function get_author_schedule_logs_by_event_types($author_id, $event_types = array(), $limit = 100) {
-		return $this->analytics_repository()->get_author_schedule_logs_by_event_types($author_id, $event_types, $limit);
-	}
-
-	/**
-	 * Get activity feed.
-	 *
-	 * @param mixed $limit Parameter.
-	 * @param mixed $offset Parameter.
-	 * @param mixed $filters Parameter.
-	 * @return mixed
-	 */
-	public function get_activity_feed($limit = 50, $offset = 0, $filters = array()) {
-		return $this->analytics_repository()->get_activity_feed($limit, $offset, $filters);
-	}
     /**
      * Get logs by history id.
      *
@@ -2029,459 +1521,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     }
 
     /**
-     * Count generation runs that are in progress but idle past their threshold.
-     *
-     * Scoped to generation runs by default to match the Overview "Generation runs: stalled"
-     * tile and provide accurate stuck job counts for queue health.
-     *
-     * @param string|string[] $kinds Record kinds to inspect. Default 'generation'.
-     * @return array{count:int,oldest_idle_seconds:int|null}
-     */
-    public function get_stalled_summary($kinds = AIPS_History_Record_Kind::GENERATION) {
-        list($stalled_sql, $stalled_args) = $this->stalled_condition('h');
-        $kind_sql                          = self::kind_condition($kinds, 'h');
-
-        $row = $this->wpdb->get_row($this->wpdb->prepare(
-            "SELECT COUNT(*) AS total,
-                    MIN(GREATEST(h.created_at, COALESCE((SELECT MAX(sl.timestamp) FROM {$this->table_name_log} sl WHERE sl.history_id = h.id), 0))) AS oldest_activity
-             FROM {$this->table_name} h
-             WHERE {$stalled_sql}
-               AND {$kind_sql}",
-            $stalled_args
-        ));
-
-        $count = $row ? (int) $row->total : 0;
-
-        return array(
-            'count'               => $count,
-            'oldest_idle_seconds' => ($count > 0 && $row->oldest_activity !== null)
-                ? max(0, AIPS_DateTime::now()->timestamp() - (int) $row->oldest_activity)
-                : null,
-        );
-    }
-
-    /**
-     * Keep a post's latest generation run in step with its component state.
-     *
-     * A generation that finished with missing components is 'partial'; once the
-     * components are fixed it becomes 'completed' again (and vice versa). The row that
-     * moves is the post's newest completed/partial generation run, the same row the
-     * Pending Review and Partial Generations tabs show. Indexing, other background jobs
-     * and event containers carry the post_id too and are always newer than the run, so
-     * they are never the target; failed and in-progress rows are left alone.
-     *
-     * @param int  $post_id    Post ID.
-     * @param bool $incomplete Whether any component is still missing.
-     * @return bool True when a row changed.
-     */
-    public function sync_generation_status_for_post($post_id, $incomplete) {
-        $post_id = absint($post_id);
-        if (!$post_id) {
-            return false;
-        }
-
-        // One conditional UPDATE: no read is needed to find out the row is already correct.
-        $target     = $incomplete ? 'partial' : 'completed';
-        $latest_run = self::latest_generation_run_subquery(array('post_id' => $post_id));
-
-        $updated = $this->wpdb->query($this->wpdb->prepare(
-            "UPDATE {$this->table_name} h
-             INNER JOIN {$latest_run} latest ON latest.latest_history_id = h.id
-             SET h.status = %s
-             WHERE h.status <> %s",
-            $target,
-            $target
-        ));
-
-        return $this->finish_bulk_status_update($updated) > 0;
-    }
-
-    /**
-     * Classify existing rows as generation runs or background jobs.
-     *
-     * The schema upgrade adds record_kind with the default 'event', so every existing
-     * row starts as an event. This promotes the rows that are generation runs or jobs
-     * from their creation_method, in batches. Only rows still marked 'event' are
-     * touched, so a kind written by newer code is never overwritten and a second run
-     * changes nothing.
-     *
-     * 'bulk_generate' is both the Planner's per-post run and the bulk summary container:
-     * a completed row without a post is the summary and becomes a job; with a post, or
-     * failed, pending or in progress, it is a run. New rows are tagged when written;
-     * this is the best available rule for historic ones.
-     *
-     * Rows that carry a post but match no known method are left as events; they are
-     * returned in `unclassified` (method => count) so the caller can report them.
-     *
-     * @param int $batch_size Rows updated per statement.
-     * @return array{generation:int, job:int, errors:int, unclassified:array<string,int>}
-     */
-    public function backfill_record_kind($batch_size = 1000) {
-        $batch_size = max(1, absint($batch_size));
-
-        $runs   = self::quoted_sql_list(self::generation_run_creation_methods());
-        $events = self::quoted_sql_list(AIPS_History_Record_Kind::event_creation_methods());
-        $jobs   = self::quoted_sql_list(AIPS_History_Record_Kind::job_creation_methods());
-        $chain  = array();
-        foreach (self::chain_method_patterns() as $pattern) {
-            $chain[] = "creation_method LIKE '{$pattern}'";
-        }
-
-        // Only a finished row can be told apart: a Planner run that is still pending or
-        // in progress has no post yet either, and must stay a generation.
-        $bulk_summary = "(creation_method = 'bulk_generate' AND post_id IS NULL AND status = 'completed')";
-
-        $conditions = array(
-            AIPS_History_Record_Kind::GENERATION => "((creation_method IN ({$runs}) AND NOT {$bulk_summary})"
-                . " OR ((creation_method IS NULL OR creation_method = '')"
-                . ' AND (template_id IS NOT NULL OR topic_id IS NOT NULL OR post_id IS NOT NULL OR author_id IS NOT NULL)))',
-            AIPS_History_Record_Kind::JOB        => '(((creation_method IN (' . $jobs . ') OR ' . implode(' OR ', $chain) . ')'
-                . " AND creation_method NOT IN ({$runs}) AND creation_method NOT IN ({$events}))"
-                . " OR {$bulk_summary})",
-        );
-
-        $counts = array(AIPS_History_Record_Kind::GENERATION => 0, AIPS_History_Record_Kind::JOB => 0);
-        $errors = 0;
-
-        // The SQL contains LIKE wildcards, so it is not passed through prepare(); every
-        // interpolated value is a code constant or an integer.
-        foreach ($conditions as $kind => $condition) {
-            $total = 0;
-            do {
-                $changed = $this->wpdb->query(
-                    "UPDATE {$this->table_name} SET record_kind = '{$kind}' WHERE record_kind = 'event' AND {$condition} LIMIT {$batch_size}"
-                );
-                if ($changed === false) {
-                    $errors++;
-                    break;
-                }
-                $total += (int) $changed;
-            } while ((int) $changed === $batch_size);
-
-            $counts[$kind] = $this->finish_bulk_status_update($total);
-        }
-
-        return array(
-            'generation'   => $counts[AIPS_History_Record_Kind::GENERATION],
-            'job'          => $counts[AIPS_History_Record_Kind::JOB],
-            'errors'       => $errors,
-            'unclassified' => $this->unclassified_methods_with_posts(),
-        );
-    }
-
-    /**
-     * Creation methods of rows that carry a post but are still marked 'event' without
-     * being a known event type: the rows a name-based backfill may have misjudged.
-     *
-     * @param int $limit Maximum number of methods to return.
-     * @return array<string,int> creation_method => row count, most frequent first.
-     */
-    private function unclassified_methods_with_posts($limit = 10) {
-        $events = self::quoted_sql_list(AIPS_History_Record_Kind::event_creation_methods());
-        $rows   = $this->wpdb->get_results(
-            "SELECT creation_method AS method, COUNT(*) AS n
-             FROM {$this->table_name}
-             WHERE record_kind = 'event'
-               AND post_id IS NOT NULL
-               AND creation_method NOT IN ({$events})
-             GROUP BY creation_method
-             ORDER BY n DESC
-             LIMIT " . absint($limit)
-        );
-
-        $methods = array();
-        foreach ((array) $rows as $row) {
-            $methods[(string) $row->method] = (int) $row->n;
-        }
-
-        return $methods;
-    }
-
-    /**
-     * Fill aips_history.post_type from the linked post for generation runs that lack it.
-     *
-     * Rows written after the column was introduced (3.4.0) but before the write path
-     * populated it have a NULL post_type. Only generation-run rows whose post still
-     * exists are touched, an existing value is never overwritten, and event rows are
-     * left alone. Batched and idempotent.
-     *
-     * @param int $batch_size Rows updated per statement.
-     * @return int Number of rows changed.
-     */
-    public function backfill_post_type($batch_size = 500) {
-        $batch_size    = max(1, absint($batch_size));
-        $posts_table   = $this->wpdb->posts;
-        $run_condition = self::generation_run_condition('h');
-        $total         = 0;
-
-        do {
-            $ids = $this->wpdb->get_col($this->wpdb->prepare(
-                "SELECT h.id
-                 FROM {$this->table_name} h
-                 INNER JOIN {$posts_table} p ON p.ID = h.post_id
-                 WHERE h.post_id IS NOT NULL
-                   AND (h.post_type IS NULL OR h.post_type = '')
-                   AND p.post_type <> ''
-                   AND {$run_condition}
-                 LIMIT %d",
-                $batch_size
-            ));
-            if (empty($ids)) {
-                break;
-            }
-
-            $ids          = array_map('intval', $ids);
-            $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
-            $updated      = $this->wpdb->query($this->wpdb->prepare(
-                "UPDATE {$this->table_name} h
-                 INNER JOIN {$posts_table} p ON p.ID = h.post_id
-                 SET h.post_type = p.post_type
-                 WHERE h.id IN ({$placeholders})",
-                $ids
-            ));
-            if ($updated === false) {
-                return $this->finish_bulk_status_update(false);
-            }
-            if ($updated < 1) {
-                break;
-            }
-            $total += (int) $updated;
-        } while (count($ids) === $batch_size);
-
-        return $this->finish_bulk_status_update($total);
-    }
-
-    /**
-     * Mark existing generation runs as partial when their post is flagged incomplete.
-     *
-     * One-time backfill for rows written before generations could be 'partial'.
-     * Only the newest generation run of each post is touched.
-     *
-     * @return int Number of rows changed.
-     */
-    public function backfill_partial_generation_status() {
-        return $this->finish_bulk_status_update(
-            $this->set_run_status_by_incomplete_flag('true', 'completed', 'partial')
-        );
-    }
-
-    /**
-     * Move each post's newest generation run between statuses according to its post's
-     * incomplete flag.
-     *
-     * @param string $flag   Value the post's incomplete meta must have ('true' or 'false').
-     * @param string $from   Current run status to change.
-     * @param string $to     New run status.
-     * @return int|false Rows changed, or false when the query failed.
-     */
-    private function set_run_status_by_incomplete_flag($flag, $from, $to) {
-        $latest_run = self::latest_generation_run_subquery();
-
-        return $this->wpdb->query($this->wpdb->prepare(
-            "UPDATE {$this->table_name} h
-             INNER JOIN {$latest_run} latest ON latest.latest_history_id = h.id
-             INNER JOIN {$this->wpdb->postmeta} pm ON pm.post_id = h.post_id AND pm.meta_key = %s AND pm.meta_value = %s
-             SET h.status = %s
-             WHERE h.status = %s",
-            AIPS_Post_Manager::META_GENERATION_INCOMPLETE,
-            $flag,
-            $to,
-            $from
-        ));
-    }
-
-    /**
-     * Repair statuses written by the sync before it targeted the generation run.
-     *
-     * The sync and the 3.7.13 backfill picked each post's newest non-event row, which
-     * for an indexed post is the content_indexing row. That row was marked 'partial'
-     * (indexing never ends partial) while the real run kept its old status. This:
-     *
-     * 1. resets content_indexing rows that carry a post_id from 'partial' to 'completed'
-     *    (only that creation_method: it is the only background job the old sync reached
-     *    in practice, and any other 'partial' row may be a real run the allowlist does
-     *    not name);
-     * 2. marks each post's newest run 'partial' when its post is flagged incomplete;
-     * 3. marks it 'completed' again when the post's incomplete flag is 'false'.
-     *
-     * Idempotent: a second run changes nothing.
-     *
-     * @return array{jobs_reset:int, marked_partial:int, marked_completed:int, errors:int}
-     *         `errors` counts the statements that failed; callers should not treat the
-     *         repair as done when it is above zero.
-     */
-    public function repair_generation_statuses() {
-        $jobs_reset = $this->wpdb->query(
-            "UPDATE {$this->table_name}
-             SET status = 'completed'
-             WHERE post_id IS NOT NULL
-               AND status = 'partial'
-               AND creation_method = 'content_indexing'"
-        );
-        $marked_partial   = $this->set_run_status_by_incomplete_flag('true', 'completed', 'partial');
-        $marked_completed = $this->set_run_status_by_incomplete_flag('false', 'partial', 'completed');
-
-        $errors = count(array_filter(array($jobs_reset, $marked_partial, $marked_completed), function ($result) {
-            return $result === false;
-        }));
-
-        return array(
-            'jobs_reset'       => $this->finish_bulk_status_update($jobs_reset),
-            'marked_partial'   => $this->finish_bulk_status_update($marked_partial),
-            'marked_completed' => $this->finish_bulk_status_update($marked_completed),
-            'errors'           => $errors,
-        );
-    }
-
-    /**
-     * Close event-only containers that were left in 'processing'.
-     *
-     * One-shot event containers (review-queue actions, topic-generation wrappers,
-     * notifications) used to be created without ever being closed. A container is
-     * closed as 'failed' when any of its log entries carries a failed event status,
-     * and as 'completed' otherwise. completed_at is set to its last log activity.
-     *
-     * @param string[] $creation_methods creation_method values to repair.
-     * @return int Number of rows closed.
-     */
-    public function close_orphaned_event_rows(array $creation_methods) {
-        $creation_methods = array_values(array_filter(array_map('strval', $creation_methods)));
-
-        // Without the indexed event_status column a failed run cannot be told
-        // apart from a successful one, so leave the rows untouched.
-        if (empty($creation_methods) || !$this->history_log_has_event_columns()) {
-            return 0;
-        }
-
-        $placeholders = implode(', ', array_fill(0, count($creation_methods), '%s'));
-
-        $updated = $this->wpdb->query($this->wpdb->prepare(
-            "UPDATE {$this->table_name} h
-             SET h.status = CASE
-                     WHEN EXISTS (
-                         SELECT 1 FROM {$this->table_name_log} l
-                         WHERE l.history_id = h.id AND l.event_status = 'failed'
-                     ) THEN 'failed'
-                     ELSE 'completed'
-                 END,
-                 h.completed_at = GREATEST(
-                     h.created_at,
-                     COALESCE((SELECT MAX(l2.timestamp) FROM {$this->table_name_log} l2 WHERE l2.history_id = h.id), 0)
-                 )
-             WHERE h.status = 'processing'
-               AND h.creation_method IN ({$placeholders})",
-            $creation_methods
-        ));
-
-        return $this->finish_bulk_status_update($updated);
-    }
-
-    /**
-     * Close 'processing' containers that have shown no activity for a while.
-     *
-     * Last activity is the newest log entry, falling back to created_at. Matching
-     * rows are closed as 'terminated' (never deleted) with an explanatory message,
-     * so a genuinely running job keeps its row and a dead one stops showing as
-     * in progress.
-     *
-     * @param int      $stale_seconds   Inactivity, in seconds, after which a row is stale.
-     * @param string[] $exclude_methods creation_method values that must never be closed
-     *                                  (persistent lifecycle containers).
-     * @return int Number of rows closed.
-     */
-    public function close_stale_processing_rows($stale_seconds, array $exclude_methods = array()) {
-        $stale_seconds = max(60, (int) $stale_seconds);
-        $cutoff        = AIPS_DateTime::now()->timestamp() - $stale_seconds;
-        $last_activity = "GREATEST(h.created_at, COALESCE((SELECT MAX(l.timestamp) FROM {$this->table_name_log} l WHERE l.history_id = h.id), 0))";
-
-        // Placeholders appear in SQL order: message, excluded methods, cutoff.
-        $args            = array(__('Closed automatically: no activity was recorded and the run did not finish.', 'ai-post-scheduler'));
-        $where_exclude   = '';
-        $exclude_methods = array_values(array_filter(array_map('strval', $exclude_methods)));
-        if (!empty($exclude_methods)) {
-            $where_exclude = " AND COALESCE(h.creation_method, '') NOT IN (" . implode(', ', array_fill(0, count($exclude_methods), '%s')) . ')';
-            $args          = array_merge($args, $exclude_methods);
-        }
-        $args[] = $cutoff;
-
-        $updated = $this->wpdb->query($this->wpdb->prepare(
-            "UPDATE {$this->table_name} h
-             SET h.completed_at = {$last_activity},
-                 h.error_message = CASE WHEN h.error_message IS NULL OR h.error_message = '' THEN %s ELSE h.error_message END,
-                 h.status = 'terminated'
-             WHERE h.status = 'processing'{$where_exclude}
-               AND {$last_activity} < %d",
-            $args
-        ));
-
-        return $this->finish_bulk_status_update($updated);
-    }
-
-    /**
-     * Close runs that are currently shown as Stalled.
-     *
-     * Uses the same idle thresholds as the Stalled status (15 minutes for
-     * generation runs, longer for chained jobs), so a run that History still shows
-     * as Processing is never closed. Rows are marked 'terminated', not deleted.
-     * Scoped by default to generation runs, matching the Clear In-Progress button in the
-     * Generation runs overview card. Event rows are never closed.
-     *
-     * @param string|string[] $kinds           Record kinds to close. Default 'generation'.
-     * @param string[]        $exclude_methods Optional creation_method values that must never be closed.
-     * @return int Number of rows closed.
-     */
-    public function close_stalled_processing_rows($kinds = AIPS_History_Record_Kind::GENERATION, array $exclude_methods = array()) {
-        // If an array of exclude_methods was passed into first parameter (legacy callers), adapt gracefully.
-        if (is_array($kinds) && !empty($kinds) && !AIPS_History_Record_Kind::is_valid(reset($kinds))) {
-            $exclude_methods = $kinds;
-            $kinds           = AIPS_History_Record_Kind::GENERATION;
-        }
-
-        list($stalled_sql, $stalled_args) = $this->stalled_condition('h');
-        $kind_sql                          = self::kind_condition($kinds, 'h');
-
-        $args            = array(__('Closed automatically: no activity was recorded and the run did not finish.', 'ai-post-scheduler'));
-        $args            = array_merge($args, $stalled_args);
-        $where_exclude   = '';
-        $exclude_methods = array_values(array_filter(array_map('strval', $exclude_methods)));
-        if (!empty($exclude_methods)) {
-            $where_exclude = " AND COALESCE(h.creation_method, '') NOT IN (" . implode(', ', array_fill(0, count($exclude_methods), '%s')) . ')';
-            $args          = array_merge($args, $exclude_methods);
-        }
-
-        $updated = $this->wpdb->query($this->wpdb->prepare(
-            "UPDATE {$this->table_name} h
-             SET h.completed_at = GREATEST(h.created_at, COALESCE((SELECT MAX(sl.timestamp) FROM {$this->table_name_log} sl WHERE sl.history_id = h.id), 0)),
-                 h.error_message = CASE WHEN h.error_message IS NULL OR h.error_message = '' THEN %s ELSE h.error_message END,
-                 h.status = 'terminated'
-             WHERE {$stalled_sql}
-               AND {$kind_sql}{$where_exclude}",
-            $args
-        ));
-
-        return $this->finish_bulk_status_update($updated);
-    }
-
-    /**
-     * Normalise a bulk UPDATE result and invalidate History caches when rows changed.
-     *
-     * @param int|false $updated Result of $wpdb->query().
-     * @return int Rows affected.
-     */
-    private function finish_bulk_status_update($updated) {
-        if ($updated === false) {
-            return false;
-        }
-        if ($updated < 1) {
-            return 0;
-        }
-
-        $this->invalidate_cache_domain('history', array(), 'history_mutated');
-
-        return (int) $updated;
-    }
-
-    /**
      * Determine whether featured image generation failed for a history run.
      *
      * @param int $history_id History ID.
@@ -2596,76 +1635,5 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         }
 
         return $revisions;
-    }
-
-	/**
-	 * @var AIPS_History_Error_Repository|null
-	 */
-	private $error_repository;
-
-	/**
-	 * @return AIPS_History_Error_Repository
-	 */
-	private function error_repository() {
-		if (null === $this->error_repository) {
-			$this->error_repository = new AIPS_History_Error_Repository($this->wpdb, $this->table_name, $this->table_name_log);
-		}
-		return $this->error_repository;
-	}
-
-	/**
-	 * @param array $args Filter and pagination arguments.
-	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
-	 */
-	public function get_ai_errors($args = array()) {
-		return $this->error_repository()->get_ai_errors($args);
-	}
-
-	/**
-	 * Retrieve a single AI error record with full details by history log ID.
-	 *
-	 * @param int $log_id History log row ID.
-	 * @return array|null
-	 */
-	public function get_ai_error_by_id($log_id) {
-		return $this->error_repository()->get_ai_error_by_id($log_id);
-	}
-
-	/**
-	 * Retrieve summary statistics for AI errors.
-	 *
-	 * @param array $args Filter arguments.
-	 * @return array
-	 */
-	public function get_ai_error_summary_stats($args = array()) {
-		return $this->error_repository()->get_ai_error_summary_stats($args);
-	}
-    /**
-     * Repository cache group.
-     * @return mixed
-     */
-    protected function repository_cache_group(): string {
-        return 'aips_history';
-    }
-
-    /**
-     * Return the explicit repository cache policies for history reads.
-     *
-     * @return array
-     */
-    protected function repository_cache_policies(): array {
-        return array(
-            'history.get_stats'                    => array(
-                'tier'        => 'medium',
-                'tags'        => array( 'history' ),
-                'description' => 'Cache history aggregate stats (total, completed, failed, etc.).',
-            ),
-            'history.get_schedule_completed_count' => array(
-                'tier'        => 'long',
-                'tags'        => array( 'history', 'history_schedule:{schedule_id}' ),
-                'cache_null'  => false,
-                'description' => 'Cache per-schedule completed generation counts.',
-            ),
-        );
     }
 }
