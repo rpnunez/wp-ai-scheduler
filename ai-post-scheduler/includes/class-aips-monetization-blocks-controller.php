@@ -103,7 +103,7 @@ class AIPS_Monetization_Blocks_Controller {
 
 		$data = $this->get_block_data_from_request();
 
-		if ( empty( $data['name'] ) ) {
+		if ( '' === $data['name'] ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Block name is required.', 'ai-post-scheduler' ) ) );
 		}
 		$this->validate_block_data( $data );
