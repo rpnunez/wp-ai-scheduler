@@ -251,6 +251,8 @@ class Test_AIPS_Author_Post_Generator_Batching extends WP_UnitTestCase {
 		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('wrapped', 'x', array('cause_code' => 'rate_limit_exceeded'))));
 		$this->assertTrue(AIPS_AI_Error_Classifier::is_systemic_generation_error(new WP_Error('aips_generation_missing_required_content', 'x', array('cause_code' => 'insufficient_quota'))));
 		$this->assertFalse(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('generation_failed', 'x')));
+		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('generation_failed', '429 Too Many Requests')));
+		$this->assertTrue(AIPS_Author_Post_Generator::is_systemic_generation_error(new WP_Error('generation_failed', 'cURL error 28: Operation timed out')));
 		$this->assertSame('rate_limit_exceeded', AIPS_Author_Post_Generator::get_generation_error_cause(new WP_Error('wrapped', 'x', array('cause_code' => 'rate_limit_exceeded'))));
 	}
 

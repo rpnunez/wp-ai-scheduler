@@ -134,7 +134,7 @@ class AIPS_Generation_Component_Validator {
 	public function validate_content( $content, array $options = array() ): array {
 		$raw = (string) $content;
 
-		if ( $this->has_unresolved_placeholders( $raw ) ) {
+		if ( $this->has_unresolved_placeholders( $raw, true ) ) {
 			return array( 'valid' => false, 'reason' => 'unresolved_placeholders' );
 		}
 
@@ -192,11 +192,37 @@ class AIPS_Generation_Component_Validator {
 	/**
 	 * Check whether text contains unresolved {{variable}} placeholders.
 	 *
-	 * @param string $text Input text.
+	 * @param string $text                Input text.
+	 * @param bool   $ignore_code_regions Skip <pre>, <code> and Markdown code before checking.
+	 *                                    Only post content may hold code samples, so titles,
+	 *                                    excerpts and slugs keep the strict check.
 	 * @return bool
 	 */
-	public function has_unresolved_placeholders( string $text ): bool {
-		return (bool) preg_match( '/\{\{[^{}]+\}\}/', $text );
+	public function has_unresolved_placeholders( string $text, bool $ignore_code_regions = false ): bool {
+		$haystack = $ignore_code_regions ? $this->strip_code_regions( $text ) : $text;
+		return (bool) preg_match( '/\{\{[^{}]+\}\}/', $haystack );
+	}
+
+	/**
+	 * Remove code samples before placeholder detection.
+	 *
+	 * Template engines such as Blade, Twig, Vue and Handlebars use {{ ... }}
+	 * as real syntax, so a code sample in <pre>/<code> or a Markdown fence is
+	 * not a leaked AIPS variable.
+	 *
+	 * @param string $text Input text.
+	 * @return string Text without code regions.
+	 */
+	private function strip_code_regions( string $text ): string {
+		// One pass so HTML tags, fences and inline spans can't cross each other;
+		// a space keeps braces on either side of a removed span from joining.
+		$stripped = preg_replace(
+			'#<pre\b[^>]*>.*?</pre\s*>|<code\b[^>]*>.*?</code\s*>|(`{3,}|~{3,})[\s\S]*?\1|(?<!`)(`{1,2})(?!`)[^\n]+?\2(?!`)#is',
+			' ',
+			$text
+		);
+
+		return is_string( $stripped ) ? $stripped : $text;
 	}
 
 	/**

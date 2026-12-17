@@ -366,7 +366,7 @@ class AIPS_Schedule_Catchup_Service {
 		$total_qty     = count( $existing_post_ids ) + $remaining_qty;
 		$start_index   = count( $existing_post_ids );
 
-		$schedule_obj              = (object) array_merge( (array) $template, (array) $schedule );
+		$schedule_obj              = AIPS_Template_Entry::merge_schedule( $template, $schedule );
 		$schedule_obj->schedule_id = $schedule_id;
 		$schedule_obj->name        = $template->name;
 

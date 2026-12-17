@@ -227,6 +227,11 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             'season_end_date' => isset($data['season_end_date']) ? absint($data['season_end_date']) : null,
         );
 
+        // Only touch the per-schedule Ad-Slot Profile override when the caller supplies it.
+        if (array_key_exists('ad_slot_profile_id', $data)) {
+            $schedule_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+        }
+
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
             $existing = $this->repository->get_by_id($schedule_id);
