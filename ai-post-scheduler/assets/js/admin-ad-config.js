@@ -486,23 +486,40 @@
 				return null;
 			}
 
+			var placement = $('#aips-adcfg-profile-placement').val() || 'after_paragraphs';
+			var everyFew = placement === 'after_paragraphs';
 			var numbers = {
-				paragraph_interval: '#aips-adcfg-profile-interval',
-				max_ads_per_post: '#aips-adcfg-profile-max-ads',
-				min_paragraphs_before_first: '#aips-adcfg-profile-min-before',
 				max_per_set: '#aips-adcfg-profile-max-per-set',
 				repeat_spacing: '#aips-adcfg-profile-repeat-spacing',
 				min_post_chars: '#aips-adcfg-profile-min-chars'
+			};
+			var defaults = {
+				paragraph_interval: 3,
+				max_ads_per_post: 3,
+				min_paragraphs_before_first: 2
 			};
 			var payload = {
 				id: $('#aips-adcfg-profile-id').val() || 0,
 				name: name,
 				slug: String($('#aips-adcfg-profile-slug').val() || '').trim(),
 				is_active: $('#aips-adcfg-profile-active').is(':checked') ? 1 : 0,
-				placement_position: $('#aips-adcfg-profile-placement').val() || 'after_paragraphs',
+				placement_position: placement,
 				avoid_post_end: $('#aips-adcfg-profile-avoid-end').is(':checked') ? 1 : 0,
 				avoid_adjacent_monetization: $('#aips-adcfg-profile-avoid-adjacent').is(':checked') ? 1 : 0
 			};
+
+			if (everyFew) {
+				numbers.paragraph_interval = '#aips-adcfg-profile-interval';
+				numbers.max_ads_per_post = '#aips-adcfg-profile-max-ads';
+				numbers.min_paragraphs_before_first = '#aips-adcfg-profile-min-before';
+			} else {
+				payload.paragraph_interval = this.readInt('#aips-adcfg-profile-interval') || defaults.paragraph_interval;
+				payload.max_ads_per_post = this.readInt('#aips-adcfg-profile-max-ads') || defaults.max_ads_per_post;
+				payload.min_paragraphs_before_first = this.readInt('#aips-adcfg-profile-min-before');
+				if (payload.min_paragraphs_before_first === null) {
+					payload.min_paragraphs_before_first = defaults.min_paragraphs_before_first;
+				}
+			}
 
 			for (var key in numbers) {
 				if (!Object.prototype.hasOwnProperty.call(numbers, key)) {
