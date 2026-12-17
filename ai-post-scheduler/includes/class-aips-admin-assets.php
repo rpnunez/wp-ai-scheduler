@@ -227,6 +227,11 @@ class AIPS_Admin_Assets {
 			$this->enqueue_settings_assets();
 		}
 
+        if ($this->is_automations_tab($page, 'monetization')) {
+			wp_enqueue_media();
+			$this->enqueue_ad_config_assets();
+		}
+
         if (self::PAGE_INTERNAL_LINKS === $page || $this->hook_contains($hook, self::PAGE_INTERNAL_LINKS) || $this->is_automations_tab($page, 'internal-links')) {
 			AIPS_Background_Process_Assets::enqueue();
 			$this->enqueue_internal_links_assets();
@@ -259,6 +264,111 @@ class AIPS_Admin_Assets {
 			$this->enqueue_logs_tab_assets();
 		}
 
+	}
+
+	/**
+	 * Enqueue the Monetization tab's "Ads" view (Ad-Slot Profiles and Ad Sets).
+	 *
+	 * Markup: templates/admin/partials/monetization-ad-config.php.
+	 *
+	 * @return void
+	 */
+	private function enqueue_ad_config_assets() {
+		wp_enqueue_style(
+			'aips-admin-ad-config',
+			AIPS_PLUGIN_URL . 'assets/css/admin-ad-config.css',
+			array('aips-admin-style'),
+			AIPS_VERSION
+		);
+
+		wp_enqueue_script(
+			'aips-admin-ad-config',
+			AIPS_PLUGIN_URL . 'assets/js/admin-ad-config.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script('aips-admin-ad-config', 'aipsAdConfigL10n', array(
+			'ajaxUrl'                   => admin_url('admin-ajax.php'),
+			'nonce'                     => wp_create_nonce('aips_ajax_nonce'),
+			'placements'                => array(
+				'after_paragraphs' => __('Every few paragraphs', 'ai-post-scheduler'),
+				'mid_post'         => __('Middle of the post', 'ai-post-scheduler'),
+				'end_of_post'      => __('End of the post', 'ai-post-scheduler'),
+			),
+			'active'                    => __('Active', 'ai-post-scheduler'),
+			'inactive'                  => __('Inactive', 'ai-post-scheduler'),
+			'adSets'                    => __('Ad Sets', 'ai-post-scheduler'),
+			'stats'                     => __('Stats', 'ai-post-scheduler'),
+			'cancel'                    => __('Cancel', 'ai-post-scheduler'),
+			'saving'                    => __('Saving...', 'ai-post-scheduler'),
+			'requestFailed'             => __('The request failed. Please try again.', 'ai-post-scheduler'),
+			'saveFailed'                => __('Could not save. Please try again.', 'ai-post-scheduler'),
+			'deleteFailed'              => __('Could not delete. Please try again.', 'ai-post-scheduler'),
+			'loadProfilesFailed'        => __('Ad-slot profiles could not be loaded.', 'ai-post-scheduler'),
+			'loadSetsFailed'            => __('Ad sets could not be loaded.', 'ai-post-scheduler'),
+			/* translators: 1: paragraph interval, 2: maximum number of ads per post */
+			'ruleInterval'              => __('Every %1$d paragraphs, up to %2$d ads', 'ai-post-scheduler'),
+			/* translators: %d: minimum number of characters */
+			'ruleMinChars'              => __('Posts of %d+ characters', 'ai-post-scheduler'),
+			/* translators: %s: comma-separated days of the month */
+			'ruleDays'                  => __('Days %s', 'ai-post-scheduler'),
+			'ruleAnyDay'                => __('Any day', 'ai-post-scheduler'),
+			/* translators: 1: max uses of one ad set per post (a number or "no limit"), 2: other ads required between repeats */
+			'ruleRotation'              => __('Same ad set: %1$s per post, %2$d apart', 'ai-post-scheduler'),
+			'unlimited'                 => __('no limit', 'ai-post-scheduler'),
+			'addProfile'                => __('Add Ad-Slot Profile', 'ai-post-scheduler'),
+			'editProfile'               => __('Edit Ad-Slot Profile', 'ai-post-scheduler'),
+			/* translators: %s: profile name */
+			'editProfileLabel'          => __('Edit profile %s', 'ai-post-scheduler'),
+			/* translators: %s: profile name */
+			'deleteProfileLabel'        => __('Delete profile %s', 'ai-post-scheduler'),
+			'profileNameRequired'       => __('Profile name is required.', 'ai-post-scheduler'),
+			/* translators: 1: field label, 2: minimum, 3: maximum */
+			'numberOutOfRange'          => __('%1$s must be a whole number from %2$s to %3$s.', 'ai-post-scheduler'),
+			'profileSaved'              => __('Ad-slot profile saved.', 'ai-post-scheduler'),
+			'profileDeleted'            => __('Ad-slot profile deleted.', 'ai-post-scheduler'),
+			'confirmDeleteProfileTitle' => __('Delete ad-slot profile', 'ai-post-scheduler'),
+			/* translators: %s: profile name */
+			'confirmDeleteProfile'      => __('Delete the profile "%s"? All of its ad sets are deleted too, and the tracked /go/ad-… links of its image ads stop working. Templates and schedules that use this profile will place no ads. This cannot be undone.', 'ai-post-scheduler'),
+			'deleteProfile'             => __('Delete profile', 'ai-post-scheduler'),
+			'addSet'                    => __('Add Ad Set', 'ai-post-scheduler'),
+			'editSet'                   => __('Edit Ad Set', 'ai-post-scheduler'),
+			/* translators: %s: ad set name */
+			'editSetLabel'              => __('Edit ad set %s', 'ai-post-scheduler'),
+			/* translators: %s: ad set name */
+			'deleteSetLabel'            => __('Delete ad set %s', 'ai-post-scheduler'),
+			'typeHtml'                  => __('HTML', 'ai-post-scheduler'),
+			'typeImage'                 => __('Image', 'ai-post-scheduler'),
+			/* translators: %d: number of characters of ad HTML */
+			'htmlChars'                 => __('%d characters of HTML', 'ai-post-scheduler'),
+			'noDestination'             => __('No destination URL', 'ai-post-scheduler'),
+			'trackedNotApplicable'      => __('Not used for HTML ads', 'ai-post-scheduler'),
+			'trackedNoDestination'      => __('None: add a destination URL', 'ai-post-scheduler'),
+			'trackedInactive'           => __('Off while the ad set is inactive', 'ai-post-scheduler'),
+			'trackedMissing'            => __('Missing: save the ad set again', 'ai-post-scheduler'),
+			'copyLink'                  => __('Copy tracked link', 'ai-post-scheduler'),
+			'copied'                    => __('Link copied.', 'ai-post-scheduler'),
+			'copyFailed'                => __('Could not copy the link.', 'ai-post-scheduler'),
+			'setNameRequired'           => __('Ad set name is required.', 'ai-post-scheduler'),
+			'htmlRequired'              => __('Enter the ad HTML.', 'ai-post-scheduler'),
+			'imageRequired'             => __('Choose a banner image.', 'ai-post-scheduler'),
+			'targetUrlInvalid'          => __('The destination URL must start with http:// or https://.', 'ai-post-scheduler'),
+			'setSaved'                  => __('Ad set saved.', 'ai-post-scheduler'),
+			'setDeleted'                => __('Ad set deleted.', 'ai-post-scheduler'),
+			/* translators: %s: error message from the redirect service */
+			'redirectWarning'           => __('The ad set was saved, but its tracked link could not be updated: %s', 'ai-post-scheduler'),
+			'confirmDeleteSetTitle'     => __('Delete ad set', 'ai-post-scheduler'),
+			/* translators: %s: ad set name */
+			'confirmDeleteSet'          => __('Delete the ad set "%s"? Its click and impression stats are deleted too. Posts that already contain it keep their copy. This cannot be undone.', 'ai-post-scheduler'),
+			/* translators: 1: ad set name, 2: ad set ID */
+			'confirmDeleteImageSet'     => __('Delete the ad set "%1$s"? Its tracked link /go/ad-%2$d stops redirecting, so the banner in posts that already contain it will lead nowhere, and its click and impression stats are deleted. This cannot be undone.', 'ai-post-scheduler'),
+			'deleteSet'                 => __('Delete ad set', 'ai-post-scheduler'),
+			'mediaUnavailable'          => __('The Media Library is not available on this page.', 'ai-post-scheduler'),
+			'chooseImage'               => __('Choose banner image', 'ai-post-scheduler'),
+			'useImage'                  => __('Use this image', 'ai-post-scheduler'),
+		));
 	}
 
 	/**

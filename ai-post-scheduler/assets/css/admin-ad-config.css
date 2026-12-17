@@ -1,0 +1,102 @@
+/**
+ * Monetization tab: Ad configuration view (Ad-Slot Profiles and Ad Sets).
+ *
+ * @package AI_Post_Scheduler
+ * @since 3.9.1
+ */
+
+.aips-adcfg-panel + .aips-adcfg-panel {
+	margin-top: var(--aips-space-5, 20px);
+}
+
+.aips-adcfg-panel-title {
+	margin: 0;
+	font-size: var(--aips-text-base, 14px);
+}
+
+.aips-adcfg-panel-desc {
+	margin: var(--aips-space-1, 4px) 0 0;
+}
+
+.aips-adcfg-state {
+	display: flex;
+	align-items: center;
+	gap: var(--aips-space-2, 8px);
+	padding: var(--aips-space-4, 16px) var(--aips-space-5, 20px);
+}
+
+.aips-adcfg-table .cell-actions {
+	white-space: nowrap;
+}
+
+.aips-adcfg-table .cell-actions .dashicons {
+	margin-right: 2px;
+}
+
+.aips-adcfg-rules {
+	font-size: var(--aips-text-xs, 12px);
+	color: var(--aips-gray-600, #50575e);
+}
+
+.aips-adcfg-profile-row.is-selected {
+	background: var(--aips-primary-light, #f0f6fc);
+}
+
+.aips-adcfg-tracked-link {
+	align-items: center;
+}
+
+.aips-adcfg-tracked-url {
+	word-break: break-all;
+	font-size: var(--aips-text-xs, 12px);
+}
+
+.aips-adcfg-days-grid {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: 4px;
+	max-width: 420px;
+}
+
+.aips-adcfg-day {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: var(--aips-text-xs, 12px);
+}
+
+.aips-adcfg-days {
+	border: 0;
+	margin: 0 0 var(--aips-space-4, 16px);
+	padding: 0;
+}
+
+.aips-adcfg-radio {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-right: var(--aips-space-4, 16px);
+}
+
+.aips-adcfg-code {
+	font-family: Menlo, Consolas, monospace;
+	font-size: 12px;
+}
+
+.aips-adcfg-preview {
+	min-height: 60px;
+}
+
+.aips-adcfg-preview-frame {
+	width: 100%;
+	min-height: 120px;
+	border: 0;
+	background: #fff;
+}
+
+.aips-adcfg-preview-img {
+	display: block;
+	max-width: 100%;
+	max-height: 240px;
+	height: auto;
+}

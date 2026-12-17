@@ -106,7 +106,13 @@ class AIPS_Ad_Config_Controller {
 		if ( ! $profile_id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Profile ID is required.', 'ai-post-scheduler' ) ) );
 		}
-		AIPS_Ajax_Response::success( array( 'ad_sets' => $this->ad_set_repo->get_by_profile( $profile_id ) ) );
+		$ad_sets = (array) $this->ad_set_repo->get_by_profile( $profile_id );
+		foreach ( $ad_sets as $ad_set ) {
+			// The live /go/ad-<id> link, or '' when none is provisioned (HTML ads,
+			// inactive sets, image ads without a destination, or a failed sync).
+			$ad_set->tracked_url = 'image' === $ad_set->ad_type ? $this->cloak->get_ad_set_url( (int) $ad_set->id ) : '';
+		}
+		AIPS_Ajax_Response::success( array( 'ad_sets' => $ad_sets ) );
 	}
 
 	public function ajax_ad_set_save() {
