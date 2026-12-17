@@ -205,6 +205,8 @@ class AIPS_Publish_Linking_Service {
 			)
 		);
 
+		$this->maybe_queue_campaign_silo_inbound($post_id);
+
 		/**
 		 * Fires after a newly published AIPS post was linked into the site.
 		 *
@@ -212,8 +214,6 @@ class AIPS_Publish_Linking_Service {
 		 * @param array $run      Inbound run summary (applied, review, skipped, job_id).
 		 * @param int   $outbound Outbound suggestions queued for review.
 		 */
-		$this->maybe_queue_campaign_silo_inbound($post_id);
-
 		do_action('aips_publish_linking_completed', $post_id, $run, $outbound);
 
 		return array(

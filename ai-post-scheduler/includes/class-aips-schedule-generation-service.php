@@ -1462,6 +1462,8 @@ class AIPS_Schedule_Generation_Service {
 					'topic'                => isset( $schedule->topic ) ? $schedule->topic : '',
 					'article_structure_id' => $article_structure_id,
 					'campaign_id'          => is_array( $campaign_plan ) ? $campaign_plan['campaign_id'] : null,
+					'campaign_mode'        => is_array( $campaign_plan ) ? $campaign_plan['mode'] : null,
+					// For campaign_rotate this is the one template this run uses.
 					'campaign_templates'   => is_array( $campaign_plan ) ? $campaign_plan['template_ids'] : null,
 				)
 			);

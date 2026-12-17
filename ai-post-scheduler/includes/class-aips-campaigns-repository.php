@@ -805,6 +805,26 @@ class AIPS_Campaigns_Repository {
 	}
 
 	/**
+	 * IDs of posts a campaign has generated, from its history records.
+	 *
+	 * @param int $campaign_id Campaign ID.
+	 * @return int[]
+	 */
+	public function get_generated_post_ids($campaign_id) {
+		$campaign_id = absint($campaign_id);
+		if (!$campaign_id) {
+			return array();
+		}
+
+		$rows = $this->wpdb->get_col($this->wpdb->prepare(
+			"SELECT DISTINCT post_id FROM {$this->history_table} WHERE campaign_id = %d AND post_id IS NOT NULL",
+			$campaign_id
+		));
+
+		return array_values(array_filter(array_map('intval', (array) $rows)));
+	}
+
+	/**
 	 * Invalidate cache for a specific campaign or all campaigns.
 	 *
 	 * @param int $campaign_id Optional campaign ID. If omitted or 0, invalidates all campaigns.

@@ -168,14 +168,9 @@ class AIPS_Silo_Service {
 		$campaign_post_ids = array();
 		$campaign          = null;
 		if ($campaign_id && $campaign_id > 0 && class_exists('AIPS_Campaigns_Repository')) {
-			$campaign = AIPS_Campaigns_Repository::instance()->get_campaign_by_id($campaign_id);
-			global $wpdb;
-			$history_table = $wpdb->prefix . 'aips_history';
-			$rows          = $wpdb->get_col($wpdb->prepare(
-				"SELECT DISTINCT post_id FROM `{$history_table}` WHERE campaign_id = %d AND post_id IS NOT NULL",
-				$campaign_id
-			));
-			$campaign_post_ids = array_values(array_filter(array_map('intval', (array) $rows)));
+			$campaigns_repository = AIPS_Campaigns_Repository::instance();
+			$campaign             = $campaigns_repository->get_campaign_by_id($campaign_id);
+			$campaign_post_ids    = $campaigns_repository->get_generated_post_ids($campaign_id);
 			if ($campaign && !empty($campaign->pillar_post_id)) {
 				$campaign_post_ids[] = (int) $campaign->pillar_post_id;
 			}
