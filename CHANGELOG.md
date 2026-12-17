@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+### Added - Embeddings model picker and re-index warnings (issue #2493)
+- **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
+- **Where embeddings run:** under the model field, a notice says whether embeddings run on a WordPress AI connector, fall back to AI Engine while text uses WordPress AI, or cannot run at all.
+- **Vector size guidance:** Vector Dimensions shows the selected model's supported range and recommended sizes, and warns when the value is out of range.
+- **Model change detection:** Content Intelligence now raises its re-index banner when stored vectors were made with a different model than the active one, not only when dimensions differ. `aips_indexer_get_status` returns `stored_models`, `active_model` and `model_mismatch`.
+- New `AIPS_Embeddings_Model_Catalog` and `AIPS_Embeddings_Model_Field`; filters `aips_embeddings_model_presets` and `aips_embeddings_model_registry`.
+
+### Fixed - Embeddings use WordPress AI connectors natively (issue #2493)
+- **Native WordPress AI embeddings:** `AIPS_WP_AI_Client_Provider::generate_embedding()` now calls `wp_ai_client_embedding()` (WordPress 7.2+) on the first allowed, configured connector that supports the configured embeddings model, with the same failover and connector cooldown rules as text. Before, it probed the prompt builder (which has no embeddings method) with an empty prompt and always fell back to AI Engine, so embeddings kept going to OpenAI after text moved to Gemini.
+- AI Engine is now only a fallback when no connector supports the model natively (for example `text-embedding-3-small` with only the Google connector). A connector that supports the model and then fails throws its error instead of silently switching to AI Engine.
+- `AIPS_Embeddings_Service` passes `aips_embeddings_dimensions` to the provider and includes it in the raw-vector cache key, so a size change cannot return old-size vectors. AI Engine ignores the dimensions parameter.
+- New filter `aips_wp_ai_client_embedding_builder` for supplying a prebuilt embedding builder.
+
+### Fixed - Embedding failures no longer block text generation (issue #2493)
+- **Separate circuit breaker for embeddings:** `AIPS_Resilience_Service` now keeps one breaker per capability (`text` for text/JSON/images, `embedding` for embeddings). An OpenAI 429 or `insufficient_quota` on an embedding call opens only the embeddings breaker, so text generation on another provider (for example Gemini) keeps running. The text breaker keeps the old `aips_circuit_breaker_state` transient, so existing state carries over.
+- `is_blocking()`, `check_circuit_breaker()`, `record_success()`, `record_failure()`, `get_circuit_breaker_status()` take an optional capability (default `text`). `reset_circuit_breaker()` with no argument resets every breaker. New `get_all_circuit_breaker_statuses()`.
+- `aips_circuit_breaker_opened` / `aips_circuit_breaker_closed` payloads include `capability`; embedding events use their own dedupe keys. Closing the embeddings breaker no longer schedules a missed-run catch-up.
+- System Status shows a row per breaker with its own Reset button. Breaker notifications say which requests are blocked.
+- Embedding errors are now parsed by the provider that served the call instead of the text provider.
+
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
 - **Generation-Time AI Link Injection:**
   - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.
@@ -19,6 +39,9 @@
   - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
 
 ### Fixed
+- **Author Topic Generation Skipped Days on Provider Outages:**
+  - `AIPS_Author_Topics_Scheduler::generate_topics_for_author()` no longer advances an author's topic slot when generation fails with a system-wide error (quota exhausted, rate limit, open circuit breaker, missing connector). The due slot is retried on the next hourly `aips_generate_author_topics` tick, and the catch-up in `calculate_next_run()` keeps the time of day once a run succeeds. Author-specific failures still advance the schedule.
+  - `AIPS_Author_Post_Generator::is_systemic_generation_error()` also stops an author post batch when a plain-text provider 429, 5xx or timeout arrives as `generation_failed`, using the same message check as `AIPS_AI_Error_Classifier`.
 - **Template Code Samples Failed the Placeholder Check:**
   - `AIPS_Generation_Component_Validator::has_unresolved_placeholders()` now ignores `{{ }}` inside `<pre>`, `<code>` and Markdown code, so Blade, Twig and Vue samples in generated posts no longer fail quality validation as `unresolved_placeholders`. A leaked template variable in prose is still flagged.
   - `AIPS_Template_Processor` now replaces template variables written with spaces inside the braces, such as `{{ topic }}`.
