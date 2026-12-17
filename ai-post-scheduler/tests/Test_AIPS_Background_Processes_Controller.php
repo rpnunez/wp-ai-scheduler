@@ -34,10 +34,10 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		parent::tearDown();
 	}
 
-	public function test_snapshots_cover_all_eight_processes() {
+	public function test_snapshots_cover_all_nine_processes() {
 		$snapshots = $this->controller->get_snapshots();
 
-		$this->assertCount( 8, $snapshots );
+		$this->assertCount( 9, $snapshots );
 		$keys = wp_list_pluck( $snapshots, 'key' );
 
 		$this->assertContains( 'internal_links_indexing', $keys );
@@ -48,6 +48,7 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertContains( 'bulk_generation', $keys );
 		$this->assertContains( AIPS_Affiliate_Scan_Process::KEY, $keys );
 		$this->assertContains( AIPS_Affiliate_Url_Replace_Process::KEY, $keys );
+		$this->assertContains( AIPS_Deal_Expiration_Service::KEY, $keys );
 	}
 
 	public function test_affiliate_process_snapshots_cover_idle_running_paused_and_recent_runs() {
@@ -130,6 +131,68 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 			AIPS_Background_Processes_Controller::get_bulk_generation_job_types(),
 			$directory['bulk_generation']['job_types']
 		);
+		$this->assertSame( array( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN ), $directory[ AIPS_Affiliate_Scan_Process::KEY ]['job_types'] );
+		$this->assertSame( array( AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE ), $directory[ AIPS_Affiliate_Url_Replace_Process::KEY ]['job_types'] );
+		$this->assertSame( array( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION ), $directory[ AIPS_Deal_Expiration_Service::KEY ]['job_types'] );
+	}
+
+	public function test_offer_expiration_is_listed_started_paused_resumed_and_stopped() {
+		$key = AIPS_Deal_Expiration_Service::KEY;
+
+		// Nothing is due yet, so the process is idle and cannot be started.
+		$idle = $this->controller->get_snapshot( $key );
+		$this->assertSame( 'idle', $idle['status'] );
+		$this->assertFalse( $idle['can_start'] );
+		$this->assertFalse( $idle['uses_ai'] );
+
+		$nothing = $this->controller->control( $key, AIPS_Background_Processes_Controller::ACTION_START );
+		$this->assertWPError( $nothing );
+		$this->assertSame( 'aips_bg_nothing_to_do', $nothing->get_error_code() );
+
+		// One published deal whose expiry has passed.
+		$deal = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $deal, AIPS_Deal_Expiration_Service::META_EXPIRES, '2020-01-01 00:00:00' );
+
+		$ready = $this->controller->get_snapshot( $key );
+		$this->assertSame( 'idle', $ready['status'] );
+		$this->assertTrue( $ready['can_start'] );
+		$this->assertSame( 1, (int) $ready['total'] );
+
+		$estimate = $this->controller->get_estimate( $key );
+		$this->assertSame( 1, (int) $estimate['items'] );
+		$this->assertSame( 0, (int) $estimate['ai_calls'] );
+
+		// Start, then pause and resume like every other job.
+		$running = $this->controller->control( $key, AIPS_Background_Processes_Controller::ACTION_START );
+		$this->assertIsArray( $running );
+		$this->assertSame( 'running', $running['status'] );
+		$this->assertTrue( $running['can_pause'] );
+		$this->assertTrue( $running['can_cancel'] );
+
+		$again = $this->controller->control( $key, AIPS_Background_Processes_Controller::ACTION_START );
+		$this->assertWPError( $again );
+		$this->assertSame( 'aips_bg_already_open', $again->get_error_code() );
+
+		$paused = $this->controller->control( $key, AIPS_Background_Processes_Controller::ACTION_PAUSE );
+		$this->assertSame( 'paused', $paused['status'] );
+		$this->assertTrue( $paused['can_resume'] );
+		$this->assertFalse( $paused['can_pause'] );
+
+		// The admin bar reads the same summary.
+		$this->controller->flush_summary();
+		$summary = wp_list_pluck( $this->controller->get_summary(), 'status', 'key' );
+		$this->assertSame( 'paused', $summary[ $key ] );
+
+		// A paused job also holds back the hourly run.
+		$hourly = ( new AIPS_Deal_Expiration_Service() )->run_scheduled();
+		$this->assertSame( 'already_open', $hourly['status'] );
+
+		$resumed = $this->controller->control( $key, AIPS_Background_Processes_Controller::ACTION_RESUME );
+		$this->assertSame( 'running', $resumed['status'] );
+
+		$stopped = $this->controller->control( $key, AIPS_Background_Processes_Controller::ACTION_CANCEL );
+		$this->assertSame( 'idle', $stopped['status'] );
+		$this->assertSame( '', get_post_meta( $deal, AIPS_Deal_Expiration_Service::META_EXPIRED_AT, true ) );
 	}
 
 	public function test_bulk_generation_job_types_are_filterable_and_sanitized() {
