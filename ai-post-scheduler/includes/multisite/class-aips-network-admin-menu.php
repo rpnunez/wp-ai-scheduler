@@ -80,8 +80,6 @@ class AIPS_Network_Admin_Menu {
 			'ai_provider'                  => sanitize_key($_POST['ai_provider'] ?? ''),
 			'ai_model'                     => sanitize_text_field($_POST['ai_model'] ?? ''),
 			'ai_env_id'                    => sanitize_text_field($_POST['ai_env_id'] ?? ''),
-			'wp_ai_connector_mode'         => sanitize_key($_POST['wp_ai_connector_mode'] ?? 'all'),
-			'wp_ai_connector_failover'     => !empty($_POST['wp_ai_connector_failover']),
 			'temperature'                  => floatval($_POST['temperature'] ?? 0.7),
 			'max_tokens_limit'             => absint($_POST['max_tokens_limit'] ?? 16000),
 			'allow_site_ai_override'       => !empty($_POST['allow_site_ai_override']),

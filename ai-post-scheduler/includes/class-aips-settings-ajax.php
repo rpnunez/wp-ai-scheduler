@@ -59,10 +59,25 @@ class AIPS_Settings_AJAX {
 		$registered_settings = AIPS_Settings::get_registered_settings_args();
 		$updated = array();
 
+		$governed_ai_options = array(
+			'aips_ai_provider',
+			'aips_ai_model',
+			'aips_ai_env_id',
+			'aips_wp_ai_connector_mode',
+			'aips_wp_ai_connector_failover',
+			'aips_default_temperature',
+			'aips_max_tokens_limit',
+			'aips_prevent_scheduled_ai_generation',
+		);
+
 		foreach ($settings as $option_name => $raw_value) {
 			$option_name = is_string($option_name) ? sanitize_key($option_name) : '';
 
 			if (empty($option_name) || !isset($registered_settings[$option_name])) {
+				continue;
+			}
+
+			if (in_array($option_name, $governed_ai_options, true) && !AIPS_Capabilities::can_override_ai_settings()) {
 				continue;
 			}
 

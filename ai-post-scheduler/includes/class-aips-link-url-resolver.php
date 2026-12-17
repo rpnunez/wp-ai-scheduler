@@ -176,13 +176,15 @@ class AIPS_Link_Url_Resolver {
 
 		// If we are on a sub-site (site_path is not '/'), url_path must start with site_path
 		if ($site_path !== '/') {
-			return str_starts_with($url_path, $site_path);
+			$trimmed = rtrim($site_path, '/');
+			return $url_path === $trimmed || str_starts_with($url_path, $site_path);
 		}
 
 		// If we are on the main site (site_path is '/'), check if url_path matches any sub-site path
 		$sibling_paths = $this->get_multisite_sub_paths();
 		foreach ($sibling_paths as $sub_path) {
-			if ($sub_path !== '/' && str_starts_with($url_path, $sub_path)) {
+			$trimmed = rtrim($sub_path, '/');
+			if ($sub_path !== '/' && ($url_path === $trimmed || str_starts_with($url_path, $sub_path))) {
 				return false; // Belongs to a sibling sub-site, so external to main site
 			}
 		}
