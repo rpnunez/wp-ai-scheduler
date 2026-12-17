@@ -3610,4 +3610,16 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             ),
         );
     }
+
+	/**
+	 * Get distinct non-zero post IDs recorded in history.
+	 *
+	 * @return int[]
+	 */
+	public function get_distinct_generated_post_ids() {
+		$ids = $this->wpdb->get_col(
+			"SELECT DISTINCT post_id FROM {$this->table_name} WHERE post_id IS NOT NULL AND post_id > 0"
+		);
+		return !empty($ids) ? array_map('intval', $ids) : array();
+	}
 }
