@@ -47,9 +47,13 @@ class AIPS_Ajax_Middleware {
 		if ( $code === 'rate_limit_exceeded' ) {
 			// Prefer retry_after already attached by execute_safely(); only hit the
 			// transient as a fallback (e.g. errors constructed outside the service).
+			$container   = AIPS_Container::get_instance();
+			$resilience  = $container->has( AIPS_Resilience_Service::class )
+				? $container->make( AIPS_Resilience_Service::class )
+				: new AIPS_Resilience_Service();
 			$retry_after = isset( $response['retry_after'] )
 				? (int) $response['retry_after']
-				: AIPS_Container::get_instance()->make( AIPS_Resilience_Service::class )->get_rate_limit_retry_after();
+				: $resilience->get_rate_limit_retry_after();
 
 			$response['retry_after'] = $retry_after;
 			$response['message']     = self::format_rate_limit_message( $retry_after );
