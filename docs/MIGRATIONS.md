@@ -1,5 +1,15 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Campaign container (3.11.0)
+
+`migrate_to_3_11_0()` runs three idempotent steps and only acknowledges 3.11.0 when all of them succeed; a failed step restores the previous version gate so the next request retries.
+
+1. `migrate_campaign_templates_pivot()` makes sure `aips_campaign_templates` exists (it calls `install_tables()` when it is missing), adds the strategy and default columns to `aips_campaigns` (`prompt_directives`, `default_article_structure_id`, `default_post_status`, `default_voice_id`, `default_author_id`, `default_categories`, `default_tags`), copies each `aips_templates.campaign_id` that points at an existing campaign into the pivot with `INSERT IGNORE`, checks that no such template was missed, and only then drops the `campaign_id` index and column from `aips_templates`. Templates that point at a campaign that no longer exists are not linked.
+2. `migrate_campaign_silo_columns()` adds `silo_enabled`, `pillar_post_id`, `pillar_template_id` and `pillar_anchor_keywords` to `aips_campaigns`, with indexes on `silo_enabled` and `pillar_post_id`.
+3. `migrate_schedule_campaign_cursor()` adds `aips_schedule.campaign_template_cursor` (`int unsigned NOT NULL DEFAULT 0`), the index of the campaign template a `campaign_rotate` schedule uses on its next run.
+
+Every column is added only after `SHOW COLUMNS` reports it missing, so re-running the step is a no-op. The same columns are in `AIPS_DB_Manager::get_schema()`, so new installs get them from `dbDelta`. Tests: `tests/Test_AIPS_Campaigns_Migration.php`.
+
 ## Offer-level expiry (3.10.0)
 
 `aips_affiliate_links` gains `expires_at` (`datetime NULL DEFAULT NULL`, stored in UTC), `fallback_offer_id` (`bigint(20) unsigned NULL DEFAULT NULL`), `expiry_swept_sig` (`varchar(32) NULL DEFAULT NULL`, set when the offer expiration job has handled every post of an expired offer) and the `expires_at` index. They are in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds them on upgrade; `migrate_to_3_10_0()` then confirms each column and the index with `SHOW COLUMNS` / `SHOW INDEX`, adding any that are missing, deletes the `aips_offer_expiration_cursor` and `aips_offer_expiry_state` options left by earlier builds of this branch, and calls `AIPS_Cron_Manager::sync_recurring_schedules()` so existing installs get the hourly `aips_process_offer_expirations` event (in-place updates skip activation). A failed check restores the previous version gate so the next request retries. Existing offers keep NULL in both columns, so nothing expires because of the upgrade. Unlike most plugin time columns (BIGINT Unix timestamps), `expires_at` is a DATETIME by request; it is not listed in `get_datetime_column_map()`, so the Date/Time repair tool leaves it alone.
@@ -39,16 +49,6 @@ The AI Post Scheduler uses WordPress's built-in `dbDelta()` function to manage d
 - **Version Tracking**: Plugin tracks DB version in `aips_db_version` option
 
 ## Version-Specific Data Migrations
-
-### 3.8.0 - Campaigns container refactor and M:N template pivot table
-
-Runs after `install_tables()` creates `aips_campaign_templates` and adds default configuration columns to `aips_campaigns`:
-
-- Adds strategy and defaults columns to `aips_campaigns`: `prompt_directives`, `default_article_structure_id`, `default_post_status`, `default_voice_id`, `default_author_id`, `default_categories`, `default_tags`.
-- Backfills existing template assignments from `aips_templates.campaign_id` into `aips_campaign_templates`, linking valid active campaigns.
-- Validates row counts between `aips_templates` with positive campaign assignments and `aips_campaign_templates`.
-- Drops the legacy `aips_templates.campaign_id` column and index only after backfill count verification succeeds.
-- Repairs historical records attributing campaigns through the pivot table or post meta.
 
 ### 3.7.18 - Author topic auto-approval consolidation
 
