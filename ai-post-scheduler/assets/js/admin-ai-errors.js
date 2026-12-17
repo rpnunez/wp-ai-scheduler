@@ -106,6 +106,15 @@
 			$(document).on('click', '.aips-ai-error-row', this.handleRowClick.bind(this));
 			$(document).on('click', '.aips-ai-error-view-btn', this.handleViewDetailsClick.bind(this));
 			$(document).on('click', '.aips-log-text-toggle', this.handleLogTextToggle.bind(this));
+			// Line wrapping changes with the viewport width (rotation, resize).
+			var resizeTimer = null;
+			var self = this;
+			$(window).on('resize', function () {
+				window.clearTimeout(resizeTimer);
+				resizeTimer = window.setTimeout(function () {
+					self.revealLogTextToggles($('#aips-ai-errors-tbody'));
+				}, 150);
+			});
 			$(document).on('click', '.aips-ai-errors-page-btn', this.handlePaginationClick.bind(this));
 			$('#aips-ai-error-modal').on('click', '.aips-modal-close, .aips-modal-overlay', this.handleModalClose.bind(this));
 			$(document).on('keydown', this.handleModalKeydown.bind(this));
@@ -697,8 +706,10 @@
 		 */
 		revealLogTextToggles: function ($scope) {
 			$scope.find('.aips-log-text--clamp').each(function () {
-				var overflowing = this.scrollHeight > this.clientHeight + 1;
-				$(this).siblings('.aips-log-text-toggle').prop('hidden', !overflowing);
+				var $text = $(this);
+				// An expanded message must keep its toggle so it can be collapsed again.
+				var overflowing = $text.hasClass('is-expanded') || this.scrollHeight > this.clientHeight + 1;
+				$text.siblings('.aips-log-text-toggle').prop('hidden', !overflowing);
 			});
 		},
 

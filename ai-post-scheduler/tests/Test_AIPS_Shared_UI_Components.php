@@ -116,6 +116,21 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringContainsString('.aips-ai-errors-table :is(th, td):first-child', $css);
 	}
 
+	public function test_card_variant_and_state_borders_are_restated_after_the_shared_surface() {
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+
+		foreach (array('.aips-summary-card.highlight', '.aips-gap-card.priority-medium', '.aips-il-card.is-selected', '.aips-post-card.is-selected') as $selector) {
+			$this->assertStringContainsString('.wp-admin ' . $selector, $css, $selector . ' must keep its state border.');
+		}
+	}
+
+	public function test_bulk_bar_only_counts_row_checkboxes() {
+		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
+
+		$this->assertStringContainsString('rowCheckbox:', $js);
+		$this->assertStringNotContainsString("find('input[type=\"checkbox\"]:checked')", $js);
+	}
+
 	public function test_ai_errors_table_uses_scroll_container_and_wrapping_log_text() {
 		$template = file_get_contents(AIPS_PLUGIN_DIR . 'templates/admin/tab-ai-errors.php');
 

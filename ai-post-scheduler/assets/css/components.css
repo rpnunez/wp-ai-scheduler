@@ -452,7 +452,7 @@
 	}
 
 	/* Visible labels sit above their field. */
-	.wp-admin .aips-filters label:not(.screen-reader-text) {
+	.wp-admin .aips-filters label:not(.screen-reader-text):not(:has(input[type="checkbox"], input[type="radio"])) {
 		display: block;
 		margin: 0 0 var(--aips-space-1);
 		font-size: var(--aips-text-xs);
@@ -553,6 +553,10 @@
 	.wp-admin :is(.aips-panel-toolbar, .aips-toolbar, .aips-bulk-bar) :is(select, .aips-form-select) {
 		flex: 1 1 140px;
 		max-width: none;
+	}
+
+	.aips-has-sticky-bulk-bar #wpbody-content {
+		padding-bottom: var(--aips-bulk-bar-height, 72px);
 	}
 
 	/* While rows are selected the bulk toolbar sticks to the bottom of the screen
@@ -701,4 +705,26 @@
 	.wp-admin .aips-ai-errors-table tbody tr:hover td:first-child {
 		background: var(--aips-gray-50);
 	}
+}
+
+/* ==========================================================================
+   9. Card state and variant borders
+   The shared surface sets the whole border, so state / priority variants that
+   only change a border colour or side must be restated after it.
+   ========================================================================== */
+
+.wp-admin .aips-summary-card.highlight { border-left: 3px solid var(--aips-primary); }
+.wp-admin .aips-summary-card.warning { border-left: 3px solid var(--aips-warning); }
+.wp-admin .aips-summary-card.error { border-left: 3px solid var(--aips-error); }
+
+.wp-admin .aips-gap-card { border-left: 4px solid var(--aips-error); }
+.wp-admin .aips-gap-card.priority-medium { border-left-color: var(--aips-warning); }
+
+.wp-admin .aips-il-card.is-selected {
+	border-color: var(--aips-primary);
+}
+
+.wp-admin .aips-post-card.is-selected {
+	border-color: var(--aips-primary);
+	box-shadow: 0 0 0 2px var(--aips-primary);
 }

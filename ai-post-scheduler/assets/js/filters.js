@@ -68,18 +68,19 @@
 
 			$(advanced).addClass('aips-filter-advanced');
 
-			var $toggle = $(
-				'<button type="button" class="aips-btn aips-btn-secondary aips-filters__toggle" aria-expanded="false">' +
-					'<span class="aips-filters__toggle-label">' +
-						'<span class="dashicons dashicons-filter" aria-hidden="true"></span>' +
-						'<span class="aips-filters__toggle-text"></span>' +
-						'<span class="aips-filters__count" hidden></span>' +
-					'</span>' +
-					'<span class="dashicons dashicons-arrow-down-alt2 aips-filters__chevron" aria-hidden="true"></span>' +
-				'</button>'
+			var $toggle = $('<button>', {
+				type: 'button',
+				'class': 'aips-btn aips-btn-secondary aips-filters__toggle',
+				'aria-expanded': 'false',
+				'aria-controls': barId
+			}).append(
+				$('<span>', { 'class': 'aips-filters__toggle-label' }).append(
+					$('<span>', { 'class': 'dashicons dashicons-filter', 'aria-hidden': 'true' }),
+					$('<span>', { 'class': 'aips-filters__toggle-text', text: l10n.filters || 'Filters' }),
+					$('<span>', { 'class': 'aips-filters__count', hidden: 'hidden' })
+				),
+				$('<span>', { 'class': 'dashicons dashicons-arrow-down-alt2 aips-filters__chevron', 'aria-hidden': 'true' })
 			);
-			$toggle.attr('aria-controls', barId);
-			$toggle.find('.aips-filters__toggle-text').text(l10n.filters || 'Filters');
 			$bar.prepend($toggle);
 
 			var self = this;
@@ -259,14 +260,18 @@
 				$toolbar.find('select[id*="bulk"], select[name*="bulk"], button[id*="bulk"], .aips-bulk-actions').length > 0;
 		},
 
+		// Only real row checkboxes count: option checkboxes (for example "Active" in a
+		// modal, or per-row enable toggles) must not summon the bulk bar.
+		rowCheckbox: 'tbody .check-column input[type="checkbox"], input.aips-il-select, input.aips-sug-cb, input.topic-checkbox, input.aips-row-checkbox',
+
 		selectedCount: function ($toolbar) {
 			var $scope = $toolbar.closest('.aips-tab-pane, .aips-page-container, .wrap');
 			if (!$scope.length) {
 				$scope = $(document);
 			}
-			return $scope.find('input[type="checkbox"]:checked')
-				.not($toolbar.find('input'))
-				.not($scope.find('.aips-filters input, .aips-filter-bar input'))
+			return $scope.find(this.rowCheckbox)
+				.filter(':checked')
+				.not('.aips-modal input')
 				.length;
 		},
 
@@ -280,10 +285,26 @@
 
 			if (sticky && !isSticky) {
 				// Keep the page from jumping when the toolbar leaves the flow.
-				$toolbar.before($('<div class="aips-bulk-bar-spacer" aria-hidden="true"></div>').height($toolbar.outerHeight()));
+				$toolbar.before($('<div>', { 'class': 'aips-bulk-bar-spacer', 'aria-hidden': 'true' }).height($toolbar.outerHeight()));
 				$toolbar.addClass('is-sticky');
 			} else if (!sticky && isSticky) {
 				$toolbar.removeClass('is-sticky').prev('.aips-bulk-bar-spacer').remove();
+			}
+
+			this.syncBodyPadding();
+		},
+
+		// Reserve room at the bottom of the page so the fixed bar never hides the last rows or pagination.
+		syncBodyPadding: function () {
+			var $sticky = $(this.selector).filter('.is-sticky').first();
+			var root = document.documentElement;
+
+			if ($sticky.length) {
+				root.style.setProperty('--aips-bulk-bar-height', $sticky.outerHeight() + 'px');
+				document.body.classList.add('aips-has-sticky-bulk-bar');
+			} else {
+				root.style.removeProperty('--aips-bulk-bar-height');
+				document.body.classList.remove('aips-has-sticky-bulk-bar');
 			}
 		}
 	};
