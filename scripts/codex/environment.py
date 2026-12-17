@@ -72,6 +72,11 @@ def configure(config, environ, state, repo):
     web['build']['context'] = str(repo)
     web['build']['dockerfile'] = str(state / 'Dockerfile')
     web['build']['secrets'] = ['codex_ca']
+    build_args = dict(web['build'].get('args', {}))
+    for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'NO_PROXY', 'no_proxy'):
+        if environ.get(key):
+            build_args[key] = environ[key]
+    web['build']['args'] = build_args
     config['secrets'] = {'codex_ca': {'file': str(state / 'ca-certificates.crt')}}
     web['volumes'].extend([
         {'type': 'bind', 'source': str(state / 'ca-certificates.crt'),

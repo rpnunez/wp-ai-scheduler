@@ -93,7 +93,7 @@ if [ ! -f /var/www/html/wp-includes/version.php ]; then
   fi
   # WP-CLI runs as root; hand the core files to the web server user.
   # The bind-mounted plugin directory is skipped (slow on Windows/macOS hosts).
-  find /var/www/html -path /var/www/html/wp-content/plugins/ai-post-scheduler -prune -o -exec chown www-data:www-data {} +
+  find /var/www/html \( -path /var/www/html/wp-content/plugins/ai-post-scheduler -o -path /var/www/html/wp-content/mu-plugins \) -prune -o -exec chown www-data:www-data {} +
 fi
 
 # Step 2: create wp-config.php if missing.
