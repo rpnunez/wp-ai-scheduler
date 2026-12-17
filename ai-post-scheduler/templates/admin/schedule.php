@@ -21,6 +21,55 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 			</div>
 		</div>
 
+		<?php
+		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')
+			? (new AIPS_Schedule_Catchup_Service())->preview()
+			: array('slots' => 0, 'posts' => 0, 'estimated_ai_calls' => 0);
+		$catchup_mode = sanitize_key((string) AIPS_Config::get_instance()->get_option('aips_catchup_mode', 'off'));
+		$catchup_off  = ('off' === $catchup_mode);
+		if (!empty($catchup_preview['slots'])) :
+		?>
+		<div id="aips-catchup-banner" class="notice notice-info aips-catchup-banner" data-catchup-mode="<?php echo esc_attr($catchup_mode); ?>" style="padding: 12px 16px; margin: 12px 0;">
+			<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+				<div>
+					<strong><?php esc_html_e('Missed Schedule Runs Detected:', 'ai-post-scheduler'); ?></strong>
+					<span class="aips-catchup-summary">
+						<?php
+						echo esc_html(sprintf(
+							/* translators: 1: missed slot count, 2: missed post count, 3: estimated AI calls */
+							_n('%1$d missed slot (%2$d post, ~%3$d AI calls)', '%1$d missed slots (%2$d posts, ~%3$d AI calls)', (int) $catchup_preview['slots'], 'ai-post-scheduler'),
+							(int) $catchup_preview['slots'],
+							(int) $catchup_preview['posts'],
+							(int) $catchup_preview['estimated_ai_calls']
+						));
+						?>
+					</span>
+					<?php if ($catchup_off) : ?>
+						<span class="aips-catchup-mode-note" style="margin-left: 8px; color: #646970;">
+							<?php esc_html_e('(Catch-Up Mode is Off — Preview only; enable Manual or Automatic in Settings -> Resilience to run catch-up.)', 'ai-post-scheduler'); ?>
+						</span>
+					<?php endif; ?>
+				</div>
+				<div class="aips-catchup-actions" style="display: flex; gap: 8px;">
+					<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-catchup-preview-btn"><?php esc_html_e('Preview Catch-Up', 'ai-post-scheduler'); ?></button>
+					<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-catchup-run-btn"<?php echo $catchup_off ? ' disabled aria-disabled="true" title="' . esc_attr__('Catch-Up Mode is currently Off (Preview only).', 'ai-post-scheduler') . '"' : ''; ?>><?php esc_html_e('Run Catch-Up', 'ai-post-scheduler'); ?></button>
+					<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-catchup-skip-btn"><?php esc_html_e('Skip All', 'ai-post-scheduler'); ?></button>
+				</div>
+			</div>
+			<div class="aips-catchup-preview-details" style="margin-top: 8px;" hidden></div>
+		</div>
+		<?php endif; ?>
+
+		<script type="text/html" id="aips-tmpl-catchup-preview">
+			<div class="aips-catchup-preview-box" style="padding: 8px 12px; background: #f6f7f7; border: 1px solid #dcdcde; border-radius: 4px; display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px;">
+				<span><strong><?php esc_html_e('Pending slots:', 'ai-post-scheduler'); ?></strong> {{slots}}</span>
+				<span><strong><?php esc_html_e('Pending posts:', 'ai-post-scheduler'); ?></strong> {{posts}}</span>
+				<span><strong><?php esc_html_e('Estimated AI calls:', 'ai-post-scheduler'); ?></strong> ~{{estimated_ai_calls}}</span>
+				<span><strong><?php esc_html_e('Tick budget:', 'ai-post-scheduler'); ?></strong> {{tick_budget}}</span>
+				<span><strong><?php esc_html_e('Circuit breaker:', 'ai-post-scheduler'); ?></strong> {{breaker_status}}</span>
+			</div>
+		</script>
+
 		<!-- Schedules List Table (renders its own card; no outer panel) -->
 		<?php
 		$schedules_list_table = new AIPS_Schedules_List_Table();

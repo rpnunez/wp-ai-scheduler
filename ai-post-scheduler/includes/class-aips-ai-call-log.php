@@ -30,6 +30,7 @@ class AIPS_AI_Call_Log {
 		'embeddings_not_supported',
 		'circuit_breaker_open',
 		'rate_limit_exceeded',
+		'ai_output_budget_invalid',
 	);
 
 	/**
@@ -67,14 +68,18 @@ class AIPS_AI_Call_Log {
 	 * @param WP_Error|Exception|string|null      $error    Failure, or null on success.
 	 * @param string|null                         $response Provider response, when the call succeeded.
 	 * @param AIPS_AI_Provider_Interface|null     $provider Provider that served the call. Required to increment the counter.
+	 * @param array                               $outcome  Observed provider request metadata.
 	 * @return void
 	 */
-	public function record($type, $prompt, $options, $error = null, $response = null, $provider = null) {
-		$this->count_call($type, $error, $provider);
+	public function record($type, $prompt, $options, $error = null, $response = null, $provider = null, array $outcome = array()) {
+		if (($outcome['submitted'] ?? null) !== false) {
+			$this->count_call($type, $error, $provider);
+		}
 
 		$prompt_for_length   = (string) $prompt;
 		$response_for_length = (string) $response;
 		$options             = $this->summarize_conversation_option($options);
+		unset($options['api_key'], $options['apiKey']);
 
 		if ($error instanceof WP_Error) {
 			$error_message = $error->get_error_message();
@@ -96,7 +101,7 @@ class AIPS_AI_Call_Log {
 				'content' => $response,
 				'error'   => $error_message,
 			),
-		);
+		) + ($outcome === array() ? array() : array('provider_outcome' => $outcome));
 
 		// Match the entry's success flag: any non-null error (even '') is a failure.
 		$failed  = null !== $error_message;
@@ -111,7 +116,7 @@ class AIPS_AI_Call_Log {
 			'response'        => $response,
 			'options'         => $options,
 			'error_message'   => $error_message,
-		));
+		) + ($outcome === array() ? array() : array('provider_outcome' => $outcome)));
 	}
 
 	/**

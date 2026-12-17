@@ -1173,7 +1173,7 @@ class AIPS_Similarity_Evaluator {
 		$history = $history_service->find_incomplete('author_embeddings', array('author_id' => $author_id))
 			?: $history_service->create('author_embeddings', array('author_id' => $author_id, 'creation_method' => 'author_embeddings'));
 
-		$topics = $topics_repo->get_approved_for_generation($author_id, $batch_size, $last_processed_id);
+		$topics = $topics_repo->get_approved_for_generation($author_id, $batch_size, $last_processed_id, false);
 
 		$stats = array(
 			'success'           => 0,

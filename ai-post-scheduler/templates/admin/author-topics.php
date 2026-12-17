@@ -41,7 +41,8 @@ if (!$author) {
 
 $topics_repository  = new AIPS_Author_Topics_Repository();
 $status_counts      = $topics_repository->get_status_counts($author_id);
-$total_topics       = $status_counts['pending'] + $status_counts['approved'] + $status_counts['rejected'] + $status_counts['posts_generated'];
+$needs_attention    = isset($status_counts['needs_attention']) ? (int) $status_counts['needs_attention'] : 0;
+$total_topics       = $status_counts['pending'] + $status_counts['approved'] + $status_counts['rejected'] + $status_counts['posts_generated'] + $needs_attention;
 // Same bucket as the "Posts Generated" tab so the card, tab count and table agree.
 $posts_count        = (int) $status_counts['posts_generated'];
 ?>
@@ -87,6 +88,16 @@ $posts_count        = (int) $status_counts['posts_generated'];
 					<span class="aips-stat-value aips-text-primary" id="stat-generated-count"><?php echo esc_html($posts_count); ?></span>
 				</div>
 				<div class="aips-stat-subtext"><?php esc_html_e('Articles created from topics', 'ai-post-scheduler'); ?></div>
+			</div>
+			<div class="aips-stat-card aips-stat-needs-attention">
+				<div class="aips-stat-header">
+					<span class="aips-stat-label"><?php esc_html_e('Needs Attention', 'ai-post-scheduler'); ?></span>
+					<span class="dashicons dashicons-warning aips-stat-icon aips-text-danger" aria-hidden="true"></span>
+				</div>
+				<div class="aips-stat-value-wrap">
+					<span class="aips-stat-value aips-text-danger" id="stat-needs-attention-count"><?php echo esc_html($needs_attention); ?></span>
+				</div>
+				<div class="aips-stat-subtext"><?php esc_html_e('Topics paused after repeated errors', 'ai-post-scheduler'); ?></div>
 			</div>
 			<div class="aips-stat-card">
 				<div class="aips-stat-header">
@@ -281,6 +292,27 @@ $posts_count        = (int) $status_counts['posts_generated'];
 <div class="cell-actions">
 	<div class="aips-row-action-group">
 		<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
+	</div>
+</div>
+</script>
+
+<script type="text/html" id="aips-tmpl-topic-actions-needs-attention">
+<div class="cell-actions">
+	<div class="aips-row-action-group">
+		<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-topic" data-id="{{id}}" title="{{editTitle}}">{{editLabel}}</button>
+		<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-row-action-overflow-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="aips-author-topic-row-actions-{{id}}" title="{{moreActionsTitle}}">
+			<span class="screen-reader-text">{{moreActionsLabel}}</span>
+		</button>
+	</div>
+	<div id="aips-author-topic-row-actions-{{id}}" class="aips-row-action-menu" hidden>
+		<button type="button" class="aips-row-action-item aips-approve-topic" data-id="{{id}}">
+			<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+			<span>{{approveLabel}}</span>
+		</button>
+		<button type="button" class="aips-row-action-item aips-reject-topic" data-id="{{id}}">
+			<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>
+			<span>{{rejectLabel}}</span>
+		</button>
 	</div>
 </div>
 </script>

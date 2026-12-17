@@ -60,9 +60,12 @@ if (!function_exists('aips_test_wp_ai_client_connectors')) {
  * @return mixed
  */
 if (!function_exists('aips_test_wp_ai_client_prompt_builder')) {
-	function aips_test_wp_ai_client_prompt_builder($builder, $prompt) {
+	function aips_test_wp_ai_client_prompt_builder($builder, $prompt, $provider = null, $message = null) {
 		global $aips_wp_ai_client_test_builder;
 
+		if (is_object($aips_wp_ai_client_test_builder) && method_exists($aips_wp_ai_client_test_builder, 'set_request_message')) {
+			$aips_wp_ai_client_test_builder->set_request_message($message);
+		}
 		return isset($aips_wp_ai_client_test_builder) ? $aips_wp_ai_client_test_builder : $builder;
 	}
 }
@@ -174,6 +177,34 @@ class AIPS_Test_WP_AI_Client_Builder_Erroring_Chain extends AIPS_Test_WP_AI_Clie
     }
 }
 
+class AIPS_Test_WP_AI_Client_Builder_Rich_Result extends AIPS_Test_WP_AI_Client_Builder {
+	public $request_message = null;
+	public $resolved_model = null;
+	public $temperature_at_generation = null;
+
+	public function set_request_message($message): void {
+		$this->request_message = $message;
+	}
+
+	public function generate_text_result() {
+		if ($this->request_message !== null && $this->resolved_model !== null) {
+			$model = $this->resolved_model;
+			$event = new class($this->request_message, $model) {
+				public function __construct(private $message, private $model) {}
+				public function getMessages(): array {
+					return array($this->message);
+				}
+				public function getModel() {
+					return $this->model;
+				}
+			};
+			do_action('wp_ai_client_before_generate_result', $event);
+			$this->temperature_at_generation = $model->getConfig()->getTemperature();
+		}
+		return $this->generate_text();
+	}
+}
+
 /**
  * File-object stand-in for the AI Client's generated-image result.
  */
@@ -220,7 +251,7 @@ class Test_AIPS_WP_AI_Client_Provider extends WP_UnitTestCase {
 		$aips_wp_ai_client_test_connectors = $this->get_routing_test_connectors();
         add_filter('aips_wp_ai_client_has_configured_connector', 'aips_test_wp_ai_client_connector_configured');
 		add_filter('aips_wp_ai_client_connectors', 'aips_test_wp_ai_client_connectors');
-		add_filter('aips_wp_ai_client_prompt_builder', 'aips_test_wp_ai_client_prompt_builder', 10, 2);
+        add_filter('aips_wp_ai_client_prompt_builder', 'aips_test_wp_ai_client_prompt_builder', 10, 4);
         delete_option('aips_ai_provider');
 		$config = AIPS_Config::get_instance();
 		$config->set_option('aips_wp_ai_connector_mode', 'all');
@@ -381,6 +412,130 @@ class Test_AIPS_WP_AI_Client_Provider extends WP_UnitTestCase {
         $this->assertSame(0.4, $builder->captured_temperature);
         $this->assertSame(512, $builder->captured_max_tokens);
     }
+
+	public function test_post_generation_omits_temperature_when_model_cannot_be_observed() {
+		global $aips_wp_ai_client_test_builder;
+
+		$builder = new AIPS_Test_WP_AI_Client_Builder();
+		$builder->text_response = 'Generated text';
+		$aips_wp_ai_client_test_builder = $builder;
+		$provider = new AIPS_WP_AI_Client_Provider();
+
+		$result = $provider->generate_text('Prompt', array(
+			'post_generation' => true,
+			'model'           => 'model-a, model-b',
+			'temperature'     => 0,
+			'max_tokens'      => 512,
+		));
+
+		$this->assertSame('Generated text', $result);
+		$this->assertSame(array('model-a', 'model-b'), $builder->captured_model_preferences);
+		$this->assertNull($builder->captured_temperature);
+		$this->assertSame(512, $builder->captured_max_tokens);
+		$this->assertSame(array('temperature' => 'model_support_unknown'), $provider->get_last_request_metadata()['omitted_options']);
+		$this->assertTrue($provider->get_last_request_metadata()['submitted']);
+	}
+
+	public function test_post_generation_applies_zero_after_a_supported_model_is_selected() {
+		global $aips_wp_ai_client_test_builder;
+
+		$model_class = 'WordPress\GoogleAiProvider\Models\GoogleTextGenerationModel';
+		$connector_autoloader = WP_PLUGIN_DIR . '/ai-provider-for-google/src/autoload.php';
+		if (!class_exists($model_class) && is_readable($connector_autoloader)) {
+			require_once $connector_autoloader;
+		}
+		if (!class_exists($model_class) || !class_exists('WordPress\AiClient\Messages\DTO\UserMessage')) {
+			$this->markTestSkipped('This case requires the official Google connector and WordPress AI Client DTOs.');
+		}
+
+		$metadata = new \WordPress\AiClient\Providers\Models\DTO\ModelMetadata(
+			'gemini-3.1-pro-preview', 'Gemini', array(),
+			array(new \WordPress\AiClient\Providers\Models\DTO\SupportedOption(
+				\WordPress\AiClient\Providers\Models\Enums\OptionEnum::temperature()
+			))
+		);
+		$provider_metadata = new \WordPress\AiClient\Providers\DTO\ProviderMetadata(
+			'google', 'Google', \WordPress\AiClient\Providers\Enums\ProviderTypeEnum::cloud()
+		);
+		$builder = new AIPS_Test_WP_AI_Client_Builder_Rich_Result();
+		$builder->resolved_model = new $model_class($metadata, $provider_metadata);
+		$builder->text_response = 'Generated text';
+		$aips_wp_ai_client_test_builder = $builder;
+		$provider = new AIPS_WP_AI_Client_Provider();
+
+		$this->assertSame('Generated text', $provider->generate_text('Prompt', array(
+			'post_generation' => true,
+			'temperature'     => 0,
+		)));
+		$this->assertNull($builder->captured_temperature);
+		$this->assertSame(0.0, $builder->temperature_at_generation);
+		$this->assertNull($builder->resolved_model->getConfig()->getTemperature());
+		$this->assertSame(0.0, $provider->get_last_request_metadata()['temperature']);
+		$this->assertSame('gemini-3.1-pro-preview', $provider->get_last_request_metadata()['model']);
+		$this->assertSame(array(), $provider->get_last_request_metadata()['omitted_options']);
+	}
+
+	public function test_post_generation_rejects_rich_result_truncation_without_connector_failover() {
+		global $aips_wp_ai_client_test_builder;
+
+		$builder = new AIPS_Test_WP_AI_Client_Builder_Rich_Result();
+		$builder->text_response = new class {
+			public function getCandidates(): array {
+				return array(new class {
+					public function getFinishReason(): string {
+						return 'length';
+					}
+				});
+			}
+			public function getTokenUsage(): object {
+				return new class {
+					public function getPromptTokens(): int {
+						return 4;
+					}
+					public function getCompletionTokens(): int {
+						return 16;
+					}
+				};
+			}
+			public function toText(): string {
+				return 'Partial text';
+			}
+		};
+		$aips_wp_ai_client_test_builder = $builder;
+		$provider = new AIPS_WP_AI_Client_Provider();
+
+		try {
+			$provider->generate_text('Prompt', array('post_generation' => true));
+			$this->fail('Expected the truncated result to reach recovery.');
+		} catch (Exception $error) {
+			$this->assertSame('output_token_limit_reached', $provider->extract_error_code($error->getMessage()));
+			$this->assertCount(1, $builder->attempted_providers);
+			$this->assertSame('length', $provider->get_last_request_metadata()['finish_reason']);
+			$this->assertSame(16, $provider->get_last_request_metadata()['usage']['output_tokens']);
+			$this->assertTrue($provider->get_last_request_metadata()['submitted']);
+		}
+	}
+
+	public function test_post_json_normalizes_wordpress_token_limit_error() {
+		global $aips_wp_ai_client_test_builder;
+
+		$builder = new AIPS_Test_WP_AI_Client_Builder_Rich_Result();
+		$builder->text_response = new WP_Error('prompt_token_limit_reached', 'Output stopped.');
+		$aips_wp_ai_client_test_builder = $builder;
+		$provider = new AIPS_WP_AI_Client_Provider();
+
+		try {
+			$provider->generate_json('Prompt', array(
+				'post_generation' => true,
+				'json_schema' => array('type' => 'object'),
+			));
+			$this->fail('Expected the output-token limit to be surfaced.');
+		} catch (Exception $error) {
+			$this->assertSame('output_token_limit_reached', $provider->extract_error_code($error->getMessage()));
+			$this->assertCount(1, $builder->attempted_providers);
+			$this->assertSame('length', $provider->get_last_request_metadata()['finish_reason']);
+		}
+	}
 
 	public function test_selected_connectors_are_attempted_in_saved_order_with_failover() {
 		global $aips_wp_ai_client_test_builder, $aips_wp_ai_client_test_connectors;

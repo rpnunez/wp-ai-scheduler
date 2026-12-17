@@ -633,6 +633,16 @@ $site_ctx = AIPS_Site_Context::get();
 </div>
 </script>
 
+<script type="text/html" id="aips-tmpl-topic-actions-needs-attention">
+<div class="cell-actions">
+    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
+</div>
+<div class="cell-actions" style="margin-top: 6px;">
+    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-approve-topic" data-id="{{id}}">{{approveLabel}}</button>
+    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-reject-topic" data-id="{{id}}">{{rejectLabel}}</button>
+</div>
+</script>
+
 <!-- Feedback Tab Templates -->
 <script type="text/html" id="aips-tmpl-feedback-table">
 <table class="aips-table aips-feedback-table">

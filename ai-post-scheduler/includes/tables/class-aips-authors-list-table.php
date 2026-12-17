@@ -48,7 +48,7 @@ class AIPS_Authors_List_Table extends AIPS_List_Table {
 	/**
 	 * Bulk author topic status counts.
 	 *
-	 * @var array<int, array{pending:int, approved:int, rejected:int, posts_generated:int}>
+	 * @var array<int, array{pending:int, approved:int, rejected:int, posts_generated:int, needs_attention:int}>
 	 */
 	protected $all_topic_status_counts = array();
 
@@ -373,10 +373,11 @@ class AIPS_Authors_List_Table extends AIPS_List_Table {
 	 * @return string
 	 */
 	protected function column_content($item) {
-		$author_id     = (int) $item->id;
-		$status_counts = isset($this->all_topic_status_counts[$author_id]) ? $this->all_topic_status_counts[$author_id] : $this->topics_repository->get_status_counts($author_id);
-		$total_topics  = $status_counts['pending'] + $status_counts['approved'] + $status_counts['rejected'];
-		$posts_count   = isset($this->all_post_generation_counts[$author_id]) ? $this->all_post_generation_counts[$author_id] : $this->logs_repository->count_generated_posts_by_author($author_id);
+		$author_id       = (int) $item->id;
+		$status_counts   = isset($this->all_topic_status_counts[$author_id]) ? $this->all_topic_status_counts[$author_id] : $this->topics_repository->get_status_counts($author_id);
+		$needs_attention = isset($status_counts['needs_attention']) ? (int) $status_counts['needs_attention'] : 0;
+		$total_topics    = $status_counts['pending'] + $status_counts['approved'] + $status_counts['rejected'] + $needs_attention;
+		$posts_count     = isset($this->all_post_generation_counts[$author_id]) ? $this->all_post_generation_counts[$author_id] : $this->logs_repository->count_generated_posts_by_author($author_id);
 
 		$topics_url = add_query_arg(array(
 			'page'      => 'aips-automations',
@@ -397,6 +398,9 @@ class AIPS_Authors_List_Table extends AIPS_List_Table {
 		$html .= '<span class="aips-topic-count-pending">' . sprintf(esc_html__('%d pending', 'ai-post-scheduler'), $status_counts['pending']) . '</span> | ';
 		$html .= '<span class="aips-topic-count-approved">' . sprintf(esc_html__('%d approved', 'ai-post-scheduler'), $status_counts['approved']) . '</span> | ';
 		$html .= '<span class="aips-topic-count-rejected">' . sprintf(esc_html__('%d rejected', 'ai-post-scheduler'), $status_counts['rejected']) . '</span>';
+		if ($needs_attention > 0) {
+			$html .= ' | <span class="aips-topic-count-needs-attention">' . sprintf(esc_html__('%d needs attention', 'ai-post-scheduler'), $needs_attention) . '</span>';
+		}
 		$html .= '</div>';
 		$html .= '</div>';
 

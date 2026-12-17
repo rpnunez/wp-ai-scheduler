@@ -266,9 +266,12 @@ class AIPS_AI_Edit_Controller {
 		}
 		
 		// Add current post data to context
+		$validator = new AIPS_Generation_Component_Validator();
+		$title_valid = $validator->validate_title((string) $post->post_title, array('min_length' => 1))['valid'];
+
 		$context['post_id'] = $post_id;
 		$context['history_id'] = $history_id;
-		$context['current_title'] = $post->post_title;
+		$context['current_title'] = $title_valid ? $post->post_title : '';
 		$context['current_excerpt'] = $post->post_excerpt;
 		$context['current_content'] = $post->post_content;
 
@@ -440,9 +443,12 @@ class AIPS_AI_Edit_Controller {
 			AIPS_Ajax_Response::error(__('Post not found.', 'ai-post-scheduler'));
 		}
 
+		$validator = new AIPS_Generation_Component_Validator();
+		$title_valid = $validator->validate_title((string) $post->post_title, array('min_length' => 1))['valid'];
+
 		$context['post_id'] = $post_id;
 		$context['history_id'] = $history_id;
-		$context['current_title'] = $post->post_title;
+		$context['current_title'] = $title_valid ? $post->post_title : '';
 		$context['current_excerpt'] = $post->post_excerpt;
 		$context['current_content'] = $post->post_content;
 		if (isset($_POST['current_content'])) {

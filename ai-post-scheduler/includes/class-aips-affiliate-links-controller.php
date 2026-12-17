@@ -147,6 +147,15 @@ class AIPS_Affiliate_Links_Controller {
 		}
 
 		$data   = $this->extract_mapping_data();
+
+		if ( empty( $data['tag'] ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Tag is required.', 'ai-post-scheduler' ) ) );
+		}
+
+		if ( empty( $data['affiliate_url'] ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Affiliate URL is required.', 'ai-post-scheduler' ) ) );
+		}
+
 		$result = $this->repo->update( $id, $data );
 
 		if ( false === $result ) {
@@ -209,6 +218,10 @@ class AIPS_Affiliate_Links_Controller {
 
 		if ( ! $post_id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid post ID.', 'ai-post-scheduler' ) ) );
+		}
+
+		if ( ! get_post( $post_id ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Post not found.', 'ai-post-scheduler' ) ) );
 		}
 
 		$this->service->inject_for_post( $post_id );
@@ -482,7 +495,7 @@ class AIPS_Affiliate_Links_Controller {
 			'cta_position'       => isset( $_POST['cta_position'] )       ? sanitize_text_field( wp_unslash( $_POST['cta_position'] ) )       : 'append',
 			'cta_heading'        => isset( $_POST['cta_heading'] )        ? sanitize_text_field( wp_unslash( $_POST['cta_heading'] ) )        : '',
 			'cta_match_text'     => isset( $_POST['cta_match_text'] )     ? sanitize_text_field( wp_unslash( $_POST['cta_match_text'] ) )     : '',
-			'cta_max_insertions' => isset( $_POST['cta_max_insertions'] ) ? absint( wp_unslash( $_POST['cta_max_insertions'] ) )              : 1,
+			'cta_max_insertions' => isset( $_POST['cta_max_insertions'] ) ? max( 1, min( 20, absint( wp_unslash( $_POST['cta_max_insertions'] ) ) ) ) : 1,
 			'use_ai_injection'   => isset( $_POST['use_ai_injection'] )   ? filter_var( wp_unslash( $_POST['use_ai_injection'] ), FILTER_VALIDATE_BOOLEAN ) : false,
 			'keywords'           => isset( $_POST['keywords'] )           ? sanitize_text_field( wp_unslash( $_POST['keywords'] ) )           : '',
 			'category_ids'       => $category_ids,
