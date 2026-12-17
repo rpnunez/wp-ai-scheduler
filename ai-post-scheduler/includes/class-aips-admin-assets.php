@@ -1507,6 +1507,7 @@ class AIPS_Admin_Assets {
                 'addNewSchedule'                 => __('Add New Schedule', 'ai-post-scheduler'),
                 'editSchedule'                   => __('Edit Schedule', 'ai-post-scheduler'),
                 'cloneSchedule'                  => __('Clone Schedule', 'ai-post-scheduler'),
+                'scheduleNotFound'               => __('That schedule is not in this list. Clear the filters and try again.', 'ai-post-scheduler'),
                 'saveSchedule'                   => __('Save Schedule', 'ai-post-scheduler'),
                 'scheduleSavedSuccess'           => __('Schedule saved successfully.', 'ai-post-scheduler'),
                 // Schedule wizard summary display

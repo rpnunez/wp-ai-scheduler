@@ -99,6 +99,7 @@
             this.initAIVariablesScanner();
             this.handleInitialTabFromHash();
             this.initScheduleAutoOpen();
+            this.initTemplateAutoOpen();
             this.initScheduleStatusStrip();
             this.initListTables();
         },
@@ -5125,6 +5126,70 @@
         },
 
         /**
+         * Read the current page's query string.
+         *
+         * @return {URLSearchParams}
+         */
+        getQueryParams: function() {
+            try {
+                return new URLSearchParams(window.location.search);
+            } catch (e) {
+                return { get: function() { return null; } };
+            }
+        },
+
+        /**
+         * Drop one-shot query parameters from the address bar so a refresh
+         * does not repeat the action they triggered.
+         *
+         * @param {string[]} keys Query parameter names.
+         */
+        removeQueryParams: function(keys) {
+            if (!window.history || !window.history.replaceState) {
+                return;
+            }
+            try {
+                var url = new URL(window.location.href);
+                keys.forEach(function(key) {
+                    url.searchParams.delete(key);
+                });
+                window.history.replaceState(null, '', url.toString());
+            } catch (e) {
+                // Leave the address bar alone when the URL API is unavailable.
+            }
+        },
+
+        /**
+         * Open the template editor from a deep link.
+         *
+         * Campaign pages link to the templates tab with ?action=new to add a
+         * template, or ?action=edit&template_id=<id> to edit one.
+         */
+        initTemplateAutoOpen: function() {
+            if (!$('#aips-template-modal').length) {
+                return;
+            }
+
+            var params = AIPS.getQueryParams();
+            var action = params.get('action');
+            var templateId = parseInt(params.get('template_id'), 10);
+
+            if ('new' === action) {
+                AIPS.openTemplateModal();
+            } else if ('edit' === action && templateId > 0) {
+                var $trigger = $('.aips-edit-template[data-id="' + templateId + '"]').first();
+                if (!$trigger.length) {
+                    $trigger = $('<button type="button"></button>').attr('data-id', templateId);
+                }
+                AIPS.editTemplate.call($trigger[0], { preventDefault: function() {} });
+            } else {
+                return;
+            }
+
+            AIPS.removeQueryParams(['action', 'template_id']);
+        },
+
+        /**
          * Auto-opens the schedule wizard with a pre-selected template when
          * the schedule page is loaded with a ?schedule_template= query parameter.
          */
@@ -5164,11 +5229,28 @@
                 }
             }
 
-            // Only proceed with a valid positive integer template ID or structure ID
+            // Campaign pages link here with ?edit=<schedule id> to edit one of the
+            // campaign's schedules, or ?campaign_id=<id> to add a schedule to it.
+            var deepLinkParams = AIPS.getQueryParams();
+            var editScheduleId = parseInt(deepLinkParams.get('edit'), 10);
+            var preselectCampaignIdNum = parseInt(deepLinkParams.get('campaign_id'), 10);
+
+            if (editScheduleId > 0) {
+                var $editTrigger = $('tr.aips-unified-row[data-type="template_schedule"][data-id="' + editScheduleId + '"] .aips-edit-schedule').first();
+                if ($editTrigger.length) {
+                    $editTrigger.trigger('click');
+                } else {
+                    AIPS.Utilities.showToast(aipsScheduleL10n.scheduleNotFound || 'That schedule is not in this list.', 'warning');
+                }
+                AIPS.removeQueryParams(['edit']);
+                return;
+            }
+
+            // Only proceed with a valid positive integer template, structure or campaign ID
             var preselectIdNum = parseInt(preselectId, 10);
             var preselectStructureIdNum = parseInt(preselectStructureId, 10);
 
-            if ((!preselectIdNum || preselectIdNum <= 0) && (!preselectStructureIdNum || preselectStructureIdNum <= 0)) {
+            if ((!preselectIdNum || preselectIdNum <= 0) && (!preselectStructureIdNum || preselectStructureIdNum <= 0) && (!preselectCampaignIdNum || preselectCampaignIdNum <= 0)) {
                 return;
             }
 
@@ -5204,8 +5286,11 @@
                 if (preselectStructureIdNum > 0) {
                     $('#article_structure_id').val(preselectStructureIdNum);
                 }
+                if (preselectCampaignIdNum > 0) {
+                    $('#schedule_campaign').val(String(preselectCampaignIdNum));
+                }
 
-                $('#aips-schedule-modal').find('.aips-modal-title').text('Add New Schedule');
+                $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.addNewSchedule || 'Add New Schedule');
                 $legacyModal.show();
             }
 
@@ -5215,6 +5300,7 @@
                     var cleanUrlObj = new URL(window.location.href);
                     cleanUrlObj.searchParams.delete('schedule_template');
                     cleanUrlObj.searchParams.delete('schedule_structure');
+                    cleanUrlObj.searchParams.delete('campaign_id');
                     cleanUrlObj.hash = '';
                     window.history.replaceState(null, '', cleanUrlObj.toString());
                 } catch (e) {
