@@ -48,7 +48,7 @@ class AIPS_Job_Manager {
 		$this->registry     = $registry ?: ( $container->has( AIPS_Job_Registry::class ) ? $container->make( AIPS_Job_Registry::class ) : new AIPS_Job_Registry() );
 		$this->repository   = $repository ?: ( $container->has( AIPS_Job_Repository::class ) ? $container->make( AIPS_Job_Repository::class ) : new AIPS_Job_Repository() );
 		$this->cron_manager = $cron_manager ?: ( $container->has( AIPS_Cron_Manager::class ) ? $container->make( AIPS_Cron_Manager::class ) : new AIPS_Cron_Manager() );
-		$this->cron_backend = $cron_backend ?: ( $container->has( AIPS_Cron_Backend_Interface::class ) ? $container->make( AIPS_Cron_Backend_Interface::class ) : AIPS_Cron_Backend_Resolver::resolve( $this->cron_manager ) );
+		$this->cron_backend = $cron_backend ?: ( $container->has( AIPS_Cron_Backend_Interface::class ) ? $container->make( AIPS_Cron_Backend_Interface::class ) : AIPS_Cron_Backend_Resolver::resolve() );
 		$this->logger       = $logger ?: ( $container->has( AIPS_Logger_Interface::class ) ? $container->make( AIPS_Logger_Interface::class ) : new AIPS_Logger() );
 
 		$this->register_hook_listeners();

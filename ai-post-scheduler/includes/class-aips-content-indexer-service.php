@@ -988,7 +988,6 @@ class AIPS_Content_Indexer_Service {
 							$rows = $this->get_job_repo()->compare_and_cancel($job_id, $status, $cursor, $expected_json);
 							if (1 === $rows) {
 								$this->cron_backend->unschedule(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
-								wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
 								break;
 							}
 							if (false === $rows) {
@@ -1034,7 +1033,6 @@ class AIPS_Content_Indexer_Service {
 						$rows = $this->get_job_repo()->compare_and_cancel($job_id, $status, $cursor, $expected_json);
 						if (1 === $rows) {
 							$this->cron_backend->unschedule(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
-							wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($job_id));
 							break;
 						}
 						if (false === $rows) {
@@ -1190,7 +1188,6 @@ class AIPS_Content_Indexer_Service {
 
 			delete_option(self::LEGACY_POST_QUEUE_OPTION);
 			delete_option(self::LEGACY_TOPIC_QUEUE_OPTION);
-			wp_clear_scheduled_hook('aips_process_pending_indexer_queue');
 			$this->cron_backend->unschedule_all('aips_process_pending_indexer_queue', AIPS_Cron_Registry::GROUP_INDEXER);
 
 			if (!empty($post_ids)) {
@@ -1407,7 +1404,6 @@ class AIPS_Content_Indexer_Service {
 		delete_option(self::LEGACY_POST_QUEUE_OPTION);
 		delete_option(self::LEGACY_TOPIC_QUEUE_OPTION);
 		delete_option(self::QUEUE_PAUSED_OPTION);
-		wp_clear_scheduled_hook('aips_process_pending_indexer_queue');
 		$this->cron_backend->unschedule_all('aips_process_pending_indexer_queue', AIPS_Cron_Registry::GROUP_INDEXER);
 
 		$open_jobs = $this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_CONTENT_INDEXER_QUEUE);

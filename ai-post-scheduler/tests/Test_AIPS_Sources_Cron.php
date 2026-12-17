@@ -5,6 +5,8 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		AIPS_DB_Manager::install_tables();
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_sources" );
 		$this->repo = new AIPS_Sources_Repository();
 		wp_clear_scheduled_hook( AIPS_Sources_Cron::HOOK );
 		wp_clear_scheduled_hook( AIPS_Sources_Cron::CONTINUATION_HOOK );
@@ -42,22 +44,22 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		$id = $this->source();
 		$cron = new AIPS_Sources_Cron( $this->repo );
 		$this->repo->set_active( $id, false );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 	}
 	public function test_disable_reactivate_and_delete_reconcile() {
 		$id = $this->source();
 		$cron = new AIPS_Sources_Cron( $this->repo );
 		$this->assertTrue( $this->repo->set_fetch_schedule( $id, null ) );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertNull( $this->repo->get_by_id( $id )->next_fetch_at );
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 		$this->repo->set_fetch_schedule( $id, 'daily' );
 		$this->repo->set_active( $id, true );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertNotFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 		$this->repo->delete( $id );
-		$cron->schedule();
+		$cron->reconcile_owned();
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 	}
 	public function test_equal_due_times_are_ordered_by_id() {
@@ -120,5 +122,27 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		$cron->run();
 		$this->assertCount( 11, array_unique( $fetcher->ids ) );
 		$this->assertFalse( wp_next_scheduled( AIPS_Sources_Cron::CONTINUATION_HOOK ) );
+	}
+
+	public function test_legacy_recurring_at_target_timestamp_becomes_single() {
+		$due = time() + 500;
+		$this->source( 'hourly', $due );
+		$this->assertTrue( false !== wp_schedule_event( $due, 'daily', AIPS_Sources_Cron::HOOK ) );
+		new AIPS_Sources_Cron( $this->repo );
+		$event = wp_get_scheduled_event( AIPS_Sources_Cron::HOOK );
+		$this->assertNotFalse( $event );
+		$this->assertFalse( $event->schedule );
+		$this->assertSame( $due, (int) $event->timestamp );
+	}
+
+	public function test_single_event_at_target_timestamp_is_left_in_place() {
+		$due = time() + 500;
+		$this->source( 'hourly', $due );
+		$this->assertTrue( false !== wp_schedule_single_event( $due, AIPS_Sources_Cron::HOOK ) );
+		new AIPS_Sources_Cron( $this->repo );
+		$event = wp_get_scheduled_event( AIPS_Sources_Cron::HOOK );
+		$this->assertNotFalse( $event );
+		$this->assertFalse( $event->schedule );
+		$this->assertSame( $due, (int) $event->timestamp );
 	}
 }

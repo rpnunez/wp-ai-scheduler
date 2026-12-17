@@ -660,7 +660,10 @@ class AIPS_Autolink_Run_Service {
 				$state['status'] = $status;
 				$this->save_current($state);
 				if ($status === AIPS_Link_Index_Service::STATUS_PAUSED) {
-					wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($state['job_id']));
+					$this->get_job_manager()->get_cron_backend()->unschedule(
+						AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+						array($state['job_id'])
+					);
 				}
 			}
 			return $state;
@@ -670,7 +673,10 @@ class AIPS_Autolink_Run_Service {
 		$finished = array(AIPS_Job_Record::STATUS_COMPLETED, AIPS_Job_Record::STATUS_CANCELLED, AIPS_Job_Record::STATUS_FAILED);
 		$state['status']      = in_array($status, $finished, true) ? $status : AIPS_Job_Record::STATUS_FAILED;
 		$state['finished_at'] = time();
-		wp_clear_scheduled_hook(AIPS_Job_Registry::DEFAULT_TICK_HOOK, array($state['job_id']));
+		$this->get_job_manager()->get_cron_backend()->unschedule(
+			AIPS_Job_Registry::DEFAULT_TICK_HOOK,
+			array($state['job_id'])
+		);
 		$this->save_current($state);
 		$this->archive($state);
 

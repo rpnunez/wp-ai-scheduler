@@ -271,7 +271,7 @@ class Test_AIPS_Job_Integration extends WP_UnitTestCase {
 			public function get_backend_name(): string {
 				return 'spy';
 			}
-			public function schedule_single( $timestamp, $hook, array $args = array(), $group = '' ) {
+			public function schedule_single( $timestamp, $hook, array $args = array(), $group = '', $unique = true ) {
 				$this->calls[] = array(
 					'timestamp' => $timestamp,
 					'hook'      => $hook,
@@ -297,6 +297,9 @@ class Test_AIPS_Job_Integration extends WP_UnitTestCase {
 			}
 			public function get_scheduled_actions( $hook = '', $group = '' ) {
 				return array();
+			}
+			public function unschedule_occurrence( $timestamp, $hook, array $args = array() ) {
+				return true;
 			}
 		};
 

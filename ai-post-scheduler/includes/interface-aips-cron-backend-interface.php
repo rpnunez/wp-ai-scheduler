@@ -19,9 +19,10 @@ interface AIPS_Cron_Backend_Interface {
 	 * @param string $hook      Action hook to trigger.
 	 * @param array  $args      Arguments to pass to the hook handler.
 	 * @param string $group     Logical group/namespace (e.g. ActionScheduler group).
+	 * @param bool   $unique    When true, skip creating a second event for the same hook+args.
 	 * @return bool True if successfully scheduled or already exists.
 	 */
-	public function schedule_single( $timestamp, $hook, array $args = array(), $group = '' );
+	public function schedule_single( $timestamp, $hook, array $args = array(), $group = '', $unique = true );
 
 	/**
 	 * Schedule a recurring action/event.
@@ -55,7 +56,7 @@ interface AIPS_Cron_Backend_Interface {
 	public function has_scheduled( $hook, array $args = array(), $group = '' );
 
 	/**
-	 * Unschedule a single matching action.
+	 * Unschedule every matching action for hook + args.
 	 *
 	 * @param string $hook Action hook.
 	 * @param array  $args Hook arguments.
@@ -85,10 +86,21 @@ interface AIPS_Cron_Backend_Interface {
 	 *                       'args'      => array,
 	 *                       'group'     => string,
 	 *                       'backend'   => string,
+	 *                       'schedule'  => string,
 	 *                   )
 	 *               )
 	 */
 	public function get_scheduled_actions( $hook = '', $group = '' );
+
+	/**
+	 * Unschedule one occurrence at a timestamp.
+	 *
+	 * @param int    $timestamp Unix timestamp of the occurrence.
+	 * @param string $hook      Action hook.
+	 * @param array  $args      Hook arguments.
+	 * @return bool True if unscheduled or not present.
+	 */
+	public function unschedule_occurrence( $timestamp, $hook, array $args = array() );
 
 	/**
 	 * Get the identifier name of the active backend.

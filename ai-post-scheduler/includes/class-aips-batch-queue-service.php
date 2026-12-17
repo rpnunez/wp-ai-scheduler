@@ -232,40 +232,13 @@ class AIPS_Batch_Queue_Service {
 	 * @return bool
 	 */
 	public function has_pending_slices( int $schedule_id ): bool {
-		$cron = _get_cron_array();
-		if ( is_array( $cron ) ) {
-			foreach ( $cron as $hooks ) {
-				if ( empty( $hooks[ self::HOOK ] ) || ! is_array( $hooks[ self::HOOK ] ) ) {
-					continue;
-				}
-				foreach ( $hooks[ self::HOOK ] as $event ) {
-					$args = isset( $event['args'] ) && is_array( $event['args'] ) ? $event['args'] : array();
-					if ( ! empty( $args ) && (int) $args[0] === $schedule_id ) {
-						return true;
-					}
-				}
+		foreach ( AIPS_Cron_Backend_Resolver::resolve()->get_scheduled_actions( self::HOOK ) as $action ) {
+			$args = isset( $action['args'] ) && is_array( $action['args'] ) ? $action['args'] : array();
+			if ( count( $args ) === 1 && isset( $args[0] ) && is_array( $args[0] ) ) {
+				$args = $args[0];
 			}
-		}
-
-		if ( function_exists( 'as_get_scheduled_actions' ) ) {
-			$as_actions = as_get_scheduled_actions( array(
-				'hook'     => self::HOOK,
-				'status'   => 'pending',
-				'per_page' => 100,
-			) );
-			if ( is_array( $as_actions ) ) {
-				foreach ( $as_actions as $action ) {
-					if ( ! is_object( $action ) || ! method_exists( $action, 'get_args' ) ) {
-						continue;
-					}
-					$args = (array) $action->get_args();
-					if ( count( $args ) === 1 && isset( $args[0] ) && is_array( $args[0] ) ) {
-						$args = $args[0];
-					}
-					if ( ! empty( $args ) && (int) $args[0] === $schedule_id ) {
-						return true;
-					}
-				}
+			if ( ! empty( $args ) && (int) $args[0] === $schedule_id ) {
+				return true;
 			}
 		}
 
@@ -285,55 +258,22 @@ class AIPS_Batch_Queue_Service {
 	 * @return int Number of events unscheduled.
 	 */
 	public function clear_pending_slices( int $schedule_id ): int {
-		$cron = _get_cron_array();
-
-		if ( ! is_array( $cron ) ) {
-			return 0;
-		}
-
+		$backend = AIPS_Cron_Backend_Resolver::resolve();
 		$cleared = 0;
 
-		foreach ( $cron as $timestamp => $hooks ) {
-			if ( ! isset( $hooks[ self::HOOK ] ) || ! is_array( $hooks[ self::HOOK ] ) ) {
+		foreach ( $backend->get_scheduled_actions( self::HOOK ) as $action ) {
+			$args = isset( $action['args'] ) && is_array( $action['args'] ) ? $action['args'] : array();
+			$match_args = $args;
+			if ( count( $match_args ) === 1 && isset( $match_args[0] ) && is_array( $match_args[0] ) ) {
+				$match_args = $match_args[0];
+			}
+
+			if ( empty( $match_args ) || (int) $match_args[0] !== $schedule_id ) {
 				continue;
 			}
 
-			foreach ( $hooks[ self::HOOK ] as $event ) {
-				$args = isset( $event['args'] ) && is_array( $event['args'] ) ? $event['args'] : array();
-
-				// Args layout is [ schedule_id, start_index, batch_size, total, correlation_id ].
-				if ( empty( $args ) || (int) $args[0] !== $schedule_id ) {
-					continue;
-				}
-
-				if ( wp_unschedule_event( (int) $timestamp, self::HOOK, $args ) !== false ) {
-					$cleared++;
-				}
-			}
-		}
-
-		if ( function_exists( 'as_get_scheduled_actions' ) && function_exists( 'as_unschedule_action' ) ) {
-			$as_actions = as_get_scheduled_actions(
-				array(
-					'hook'     => self::HOOK,
-					'status'   => 'pending',
-					'per_page' => 100,
-				)
-			);
-			if ( is_array( $as_actions ) ) {
-				foreach ( $as_actions as $action ) {
-					if ( ! is_object( $action ) || ! method_exists( $action, 'get_args' ) ) {
-						continue;
-					}
-					$args = (array) $action->get_args();
-					if ( count( $args ) === 1 && isset( $args[0] ) && is_array( $args[0] ) ) {
-						$args = $args[0];
-					}
-					if ( ! empty( $args ) && (int) $args[0] === $schedule_id ) {
-						as_unschedule_action( self::HOOK, $action->get_args() );
-						$cleared++;
-					}
-				}
+			if ( $backend->unschedule_occurrence( (int) $action['timestamp'], self::HOOK, $args ) ) {
+				$cleared++;
 			}
 		}
 

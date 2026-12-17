@@ -1,6 +1,9 @@
 <?php
 /**
- * AIPS Cron Backend WP-Cron — adapter delegating scheduling to WP-Cron via AIPS_Cron_Manager.
+ * AIPS Cron Backend WP-Cron — adapter that talks to wp_* only.
+ *
+ * Must not call AIPS_Cron_Manager. The manager is a policy facade on top of
+ * this adapter (or the Action Scheduler adapter).
  *
  * @package AI_Post_Scheduler
  */
@@ -12,33 +15,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 class AIPS_Cron_Backend_WP_Cron implements AIPS_Cron_Backend_Interface {
 
 	/**
-	 * Backing Cron Manager.
-	 *
-	 * @var AIPS_Cron_Manager
-	 */
-	private $cron_manager;
-
-	/**
-	 * @param AIPS_Cron_Manager|null $cron_manager Backing cron manager.
-	 */
-	public function __construct( AIPS_Cron_Manager $cron_manager = null ) {
-		$this->cron_manager = $cron_manager instanceof AIPS_Cron_Manager
-			? $cron_manager
-			: AIPS_Container::get_instance()->make( AIPS_Cron_Manager::class );
-	}
-
-	/**
 	 * @inheritDoc
 	 */
-	public function schedule_single( $timestamp, $hook, array $args = array(), $group = '' ) {
-		if ( $this->has_scheduled( $hook, $args, $group ) ) {
+	public function schedule_single( $timestamp, $hook, array $args = array(), $group = '', $unique = true ) {
+		if ( $unique && $this->has_scheduled( $hook, $args, $group ) ) {
 			return true;
 		}
 
-		// AIPS_Cron_Manager::schedule_single() is hook-first ($hook, $timestamp);
-		// the backend interface is timestamp-first — reorder when delegating.
-		$result = $this->cron_manager->schedule_single( $hook, $timestamp, $args );
-		return false !== $result;
+		return (bool) wp_schedule_single_event( (int) $timestamp, $hook, $args );
 	}
 
 	/**
@@ -46,17 +30,25 @@ class AIPS_Cron_Backend_WP_Cron implements AIPS_Cron_Backend_Interface {
 	 */
 	public function schedule_recurring( $timestamp, $interval, $hook, array $args = array(), $group = '' ) {
 		$recurrence = is_numeric( $interval ) ? $this->interval_to_recurrence( (int) $interval ) : (string) $interval;
-		// AIPS_Cron_Manager::schedule_recurring() is ($hook, $recurrence, $timestamp, $args);
-		// the backend interface is timestamp-first — reorder when delegating.
-		$result     = $this->cron_manager->schedule_recurring( $hook, $recurrence, $timestamp, $args );
-		return false !== $result;
+		$existing   = wp_get_scheduled_event( $hook, $args );
+
+		if ( $existing && isset( $existing->schedule ) && $existing->schedule === $recurrence ) {
+			return true;
+		}
+
+		if ( $existing ) {
+			wp_clear_scheduled_hook( $hook, $args );
+		}
+
+		return wp_schedule_event( (int) $timestamp, $recurrence, $hook, $args ) !== false;
 	}
 
 	/**
 	 * @inheritDoc
 	 */
 	public function next_scheduled( $hook, array $args = array() ) {
-		return $this->cron_manager->next_scheduled( $hook, $args );
+		$timestamp = wp_next_scheduled( $hook, $args );
+		return false !== $timestamp ? (int) $timestamp : false;
 	}
 
 	/**
@@ -70,21 +62,20 @@ class AIPS_Cron_Backend_WP_Cron implements AIPS_Cron_Backend_Interface {
 	 * @inheritDoc
 	 */
 	public function unschedule( $hook, array $args = array() ) {
-		$timestamp = $this->next_scheduled( $hook, $args );
-		if ( ! $timestamp ) {
-			return true;
-		}
-
-		$result = $this->cron_manager->unschedule_occurrence( $timestamp, $hook, $args );
-		return false !== $result;
+		wp_clear_scheduled_hook( $hook, $args );
+		return true;
 	}
 
 	/**
 	 * @inheritDoc
 	 */
 	public function unschedule_all( $hook, $group = '' ) {
-		$result = $this->cron_manager->unschedule_all_for_hook( $hook );
-		return false !== $result;
+		if ( '' === $hook ) {
+			return true;
+		}
+
+		wp_unschedule_hook( $hook );
+		return true;
 	}
 
 	/**
@@ -110,12 +101,17 @@ class AIPS_Cron_Backend_WP_Cron implements AIPS_Cron_Backend_Interface {
 					continue;
 				}
 				foreach ( $occurrences as $sig => $data ) {
+					$event_group = isset( $data['group'] ) ? (string) $data['group'] : '';
+					if ( '' !== $group && $event_group !== $group ) {
+						continue;
+					}
 					$actions[] = array(
 						'hook'      => $event_hook,
 						'timestamp' => (int) $timestamp,
 						'args'      => isset( $data['args'] ) && is_array( $data['args'] ) ? $data['args'] : array(),
-						'group'     => $group,
+						'group'     => $event_group,
 						'backend'   => 'wp_cron',
+						'schedule'  => isset( $data['schedule'] ) ? (string) $data['schedule'] : '',
 					);
 				}
 			}
@@ -127,12 +123,19 @@ class AIPS_Cron_Backend_WP_Cron implements AIPS_Cron_Backend_Interface {
 	/**
 	 * @inheritDoc
 	 */
+	public function unschedule_occurrence( $timestamp, $hook, array $args = array() ) {
+		return (bool) wp_unschedule_event( (int) $timestamp, $hook, $args );
+	}
+
+	/**
+	 * @inheritDoc
+	 */
 	public function get_backend_name() {
 		return 'wp_cron';
 	}
 
 	/**
-	 * Convert numeric interval in seconds to standard WP recurrence key or fallback.
+	 * Convert numeric interval in seconds to a WP recurrence slug.
 	 *
 	 * @param int $interval Seconds.
 	 * @return string Recurrence slug.
@@ -145,11 +148,17 @@ class AIPS_Cron_Backend_WP_Cron implements AIPS_Cron_Backend_Interface {
 			}
 		}
 
-		if ( $interval >= 86400 ) {
-			return 'daily';
-		} elseif ( $interval >= 43200 ) {
-			return 'twicedaily';
+		switch ( $interval ) {
+			case 604800:
+				return 'weekly';
+			case 86400:
+				return 'daily';
+			case 43200:
+				return 'twicedaily';
+			case 3600:
+				return 'hourly';
+			default:
+				return 'hourly';
 		}
-		return 'hourly';
 	}
 }

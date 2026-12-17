@@ -1,23 +1,9 @@
 <?php
 /**
- * AIPS Cron Manager — the single, testable layer between the plugin and the
- * WordPress WP-Cron API.
+ * AIPS Cron Manager — policy layer over AIPS_Cron_Backend_Interface.
  *
- * Every plugin interaction with `wp_schedule_event()`, `wp_schedule_single_event()`,
- * `wp_next_scheduled()`, `wp_unschedule_event()`, `wp_clear_scheduled_hook()` and
- * `wp_unschedule_hook()` is meant to flow through this wrapper so that:
- *
- *   - scheduling is reconciled from the declarative {@see AIPS_Cron_Registry}
- *     rather than duplicated across activation, settings and diagnostics;
- *   - deactivation can guarantee zero orphaned events (recurring, single, or
- *     parameterised) via {@see unschedule_all_plugin_crons()};
- *   - tests can assert scheduling behaviour against the registry without
- *     relying on the fragile global `$wp_cron` array.
- *
- * NOTE: In this phase the central lifecycle (activation, deactivation, boot,
- * diagnostics, DB manager, settings) routes through the manager, while leaf
- * services still call WP-Cron directly. A follow-up (Phase 2, issue #2369) will
- * migrate those remaining call sites.
+ * Domain code schedules, inspects, and clears work here (or on the job
+ * manager's cron backend). wp_* and as_* live only in the two adapters.
  *
  * @package AI_Post_Scheduler
  */
@@ -36,10 +22,19 @@ class AIPS_Cron_Manager {
 	private $registry;
 
 	/**
-	 * @param AIPS_Cron_Registry|null $registry Optional registry (defaults to the shared instance).
+	 * Active scheduling backend.
+	 *
+	 * @var AIPS_Cron_Backend_Interface|null
 	 */
-	public function __construct( AIPS_Cron_Registry $registry = null ) {
+	private $backend;
+
+	/**
+	 * @param AIPS_Cron_Registry|null           $registry Optional registry.
+	 * @param AIPS_Cron_Backend_Interface|null  $backend  Optional backend (defaults to resolver).
+	 */
+	public function __construct( AIPS_Cron_Registry $registry = null, AIPS_Cron_Backend_Interface $backend = null ) {
 		$this->registry = $registry instanceof AIPS_Cron_Registry ? $registry : AIPS_Cron_Registry::instance();
+		$this->backend  = $backend;
 	}
 
 	/**
@@ -51,13 +46,22 @@ class AIPS_Cron_Manager {
 		return $this->registry;
 	}
 
-	// -------------------------------------------------------------------------
-	// Thin WP-Cron primitives
-	// -------------------------------------------------------------------------
+	/**
+	 * Active cron backend (Action Scheduler or WP-Cron).
+	 *
+	 * @return AIPS_Cron_Backend_Interface
+	 */
+	public function get_backend() {
+		if ( ! $this->backend instanceof AIPS_Cron_Backend_Interface ) {
+			$this->backend = AIPS_Cron_Backend_Resolver::resolve();
+		}
+
+		return $this->backend;
+	}
 
 	/**
 	 * Schedule a recurring event, skipping the call if one is already scheduled
-	 * for the same hook + args (WP-Cron forbids duplicate recurring events).
+	 * for the same hook + args with the same recurrence.
 	 *
 	 * @param string   $hook       Cron hook name.
 	 * @param string   $recurrence Schedule slug (e.g. 'hourly').
@@ -66,23 +70,9 @@ class AIPS_Cron_Manager {
 	 * @return bool True when an event is (or already was) scheduled; false on failure.
 	 */
 	public function schedule_recurring( $hook, $recurrence, $timestamp = null, array $args = array() ) {
-		$existing = wp_get_scheduled_event( $hook, $args );
-
-		if ( $existing && isset( $existing->schedule ) && $existing->schedule === $recurrence ) {
-			// Already scheduled with the requested recurrence — nothing to do.
-			return true;
-		}
-
-		if ( $existing ) {
-			// A different recurrence (or a lingering single event) is scheduled
-			// for this hook+args: clear it first so the requested recurrence
-			// actually takes effect instead of being silently ignored.
-			$this->clear_hook( $hook, $args );
-		}
-
 		$timestamp = ( null === $timestamp ) ? time() : (int) $timestamp;
 
-		return wp_schedule_event( $timestamp, $recurrence, $hook, $args ) !== false;
+		return (bool) $this->get_backend()->schedule_recurring( $timestamp, $recurrence, $hook, $args );
 	}
 
 	/**
@@ -95,11 +85,7 @@ class AIPS_Cron_Manager {
 	 * @return bool True when the event is (or already was) scheduled; false on failure.
 	 */
 	public function schedule_single( $hook, $timestamp, array $args = array(), $dedupe = true ) {
-		if ( $dedupe && $this->next_scheduled( $hook, $args ) !== false ) {
-			return true;
-		}
-
-		return (bool) wp_schedule_single_event( (int) $timestamp, $hook, $args );
+		return (bool) $this->get_backend()->schedule_single( (int) $timestamp, $hook, $args, '', (bool) $dedupe );
 	}
 
 	/**
@@ -110,20 +96,7 @@ class AIPS_Cron_Manager {
 	 * @return int|false Timestamp, or false when nothing is scheduled.
 	 */
 	public function next_scheduled( $hook, array $args = array() ) {
-		$timestamp = wp_next_scheduled( $hook, $args );
-		if ( false !== $timestamp ) {
-			return $timestamp;
-		}
-
-		if ( function_exists( 'as_next_scheduled_action' ) ) {
-			$as_args = $this->normalize_action_scheduler_args( $args );
-			$as_next = as_next_scheduled_action( $hook, $as_args );
-			if ( false !== $as_next && null !== $as_next ) {
-				return is_object( $as_next ) && method_exists( $as_next, 'getTimestamp' ) ? $as_next->getTimestamp() : (int) $as_next;
-			}
-		}
-
-		return false;
+		return $this->get_backend()->next_scheduled( $hook, $args );
 	}
 
 	/**
@@ -135,132 +108,70 @@ class AIPS_Cron_Manager {
 	 * @return bool
 	 */
 	public function unschedule_occurrence( $timestamp, $hook, array $args = array() ) {
-		return (bool) wp_unschedule_event( (int) $timestamp, $hook, $args );
+		return (bool) $this->get_backend()->unschedule_occurrence( (int) $timestamp, $hook, $args );
 	}
 
 	/**
 	 * Clear every occurrence matching a hook + specific args.
 	 *
-	 * Mirrors {@see wp_clear_scheduled_hook()}: only events whose args equal the
-	 * ones passed are removed. Also cleans matching ActionScheduler actions if present.
-	 * Use {@see unschedule_all_for_hook()} to strip events regardless of their arguments.
-	 *
 	 * @param string $hook Cron hook name.
 	 * @param array  $args Arguments to match.
-	 * @return int|false Number cleared, or false on failure.
+	 * @return int|false 1 when the backend accepted the clear, false when it failed. Not a row count.
 	 */
 	public function clear_hook( $hook, array $args = array() ) {
-		$result = wp_clear_scheduled_hook( $hook, $args );
-
-		if ( function_exists( 'as_unschedule_action' ) ) {
-			$as_args = $this->normalize_action_scheduler_args( $args );
-			as_unschedule_action( $hook, $as_args );
-		}
-
-		return $result;
-	}
-
-	/**
-	 * Normalize arguments for ActionScheduler comparisons and unscheduling.
-	 *
-	 * Associative arrays are wrapped in a sequential array to match ActionScheduler's
-	 * internal unpacking/storage convention.
-	 *
-	 * @param array $args Arguments array.
-	 * @return array
-	 */
-	private function normalize_action_scheduler_args( array $args ) {
-		if ( empty( $args ) ) {
-			return array();
-		}
-
-		if ( array_keys( $args ) !== range( 0, count( $args ) - 1 ) ) {
-			return array( $args );
-		}
-
-		return $args;
+		return $this->get_backend()->unschedule( $hook, $args ) ? 1 : false;
 	}
 
 	/**
 	 * Remove every occurrence of a hook regardless of the arguments it was
-	 * scheduled with (wraps {@see wp_unschedule_hook()} and ActionScheduler).
+	 * scheduled with.
 	 *
 	 * @param string $hook Cron hook name.
 	 * @return int|false Number cleared, or false on failure.
 	 */
 	public function unschedule_all_for_hook( $hook ) {
-		$result = wp_unschedule_hook( $hook );
-
-		if ( function_exists( 'as_unschedule_all_actions' ) ) {
-			as_unschedule_all_actions( $hook );
-		}
-
-		return $result;
+		return $this->get_backend()->unschedule_all( $hook ) ? 1 : false;
 	}
-
-	// -------------------------------------------------------------------------
-	// Registry-driven reconciliation
-	// -------------------------------------------------------------------------
 
 	/**
 	 * Reconcile every manager-owned recurring event against its current enabled
 	 * state and recurrence.
 	 *
-	 * For each event:
-	 *   - disabled  → clear every occurrence of the hook;
-	 *   - enabled   → ensure exactly one event exists with the correct
-	 *                 recurrence, re-scheduling when the recurrence slug drifted.
-	 *
-	 * This replaces the ad-hoc scheduling loop in activation and the per-request
-	 * reconciliation that previously lived in `boot_admin()`.
-	 *
 	 * @return void
 	 */
 	public function sync_recurring_schedules() {
+		$backend = $this->get_backend();
+
 		foreach ( $this->registry->get_recurring_events() as $hook => $definition ) {
 			$enabled = $this->registry->is_event_enabled( $definition );
 
 			if ( ! $enabled ) {
-				$this->clear_hook( $hook );
+				$backend->unschedule_all( $hook );
 				continue;
 			}
 
 			$recurrence = $this->registry->resolve_recurrence( $definition );
-			$event      = wp_get_scheduled_event( $hook );
-
-			if ( $event && isset( $event->schedule ) && $event->schedule === $recurrence ) {
-				// Already scheduled with the right recurrence — nothing to do.
-				continue;
-			}
-
-			if ( $event ) {
-				// Recurrence drifted (or a one-off event lingered): clear and reschedule.
-				$this->clear_hook( $hook );
-			}
-
-			wp_schedule_event( time(), $recurrence, $hook );
+			$backend->schedule_recurring( time(), $recurrence, $hook );
 		}
 	}
 
 	/**
-	 * Unschedule every plugin cron hook — recurring, optional leaf-scheduled,
-	 * single/tick (with any arguments), and legacy — leaving zero orphaned
-	 * events behind. Called from {@see AI_Post_Scheduler::deactivate()}.
-	 *
-	 * Clears both WP-Cron events and ActionScheduler actions across all registered
-	 * plugin hooks and groups (issue #2375).
+	 * Unschedule every plugin cron hook and Action Scheduler group.
 	 *
 	 * @return void
 	 */
 	public function unschedule_all_plugin_crons() {
-		foreach ( $this->registry->get_all_hooks() as $hook ) {
-			$this->unschedule_all_for_hook( $hook );
-		}
+		$backends = array(
+			new AIPS_Cron_Backend_WP_Cron(),
+			new AIPS_Cron_Backend_ActionScheduler(),
+		);
 
-		// Clear all registered ActionScheduler groups to ensure zero orphaned actions
-		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+		foreach ( $backends as $backend ) {
+			foreach ( $this->registry->get_all_hooks() as $hook ) {
+				$backend->unschedule_all( $hook );
+			}
 			foreach ( $this->registry->get_action_scheduler_groups() as $group ) {
-				as_unschedule_all_actions( '', null, $group );
+				$backend->unschedule_all( '', $group );
 			}
 		}
 	}
@@ -268,26 +179,11 @@ class AIPS_Cron_Manager {
 	/**
 	 * Lightweight drift-safety reconciliation for admin page loads.
 	 *
-	 * Replaces the unconditional `ensure_schedule()` object construction that
-	 * `boot_admin()` previously ran on every request. Only the two leaf-scheduled
-	 * services (duplicate scan, Search Console sync) are reconciled here, and only
-	 * when there is actually something to reconcile — a wanted schedule, saved
-	 * credentials, or a stale event already in the cron table.
-	 *
-	 * Manager-owned recurring events are intentionally NOT force-rescheduled on
-	 * every admin load: that happens at activation (sync_recurring_schedules()),
-	 * on option changes (Settings reconcile hooks), and via the Diagnostics
-	 * "reschedule missed cron" repair. This keeps a deliberately-unscheduled
-	 * recurring event from being silently re-created on the next page view.
-	 * Ongoing enable/disable/connect transitions are handled by event-driven
-	 * reconcile hooks.
-	 *
 	 * @return void
 	 */
 	public function reconcile_admin_schedules() {
 		$config = AIPS_Config::get_instance();
 
-		// Duplicate scan: reconcile when a schedule is wanted, or a stale event lingers.
 		$dup_schedule = (string) $config->get_option( 'aips_duplicate_scan_schedule', 'off' );
 		$dup_wanted   = in_array( $dup_schedule, array( 'daily', 'weekly' ), true );
 
@@ -295,8 +191,6 @@ class AIPS_Cron_Manager {
 			( new AIPS_Duplicate_Group_Service() )->ensure_schedule();
 		}
 
-		// Search Console sync: reconcile when credentials are saved (possibly
-		// configured), or a stale event lingers from a prior connection.
 		$gsc_has_credentials = (string) $config->get_option( AIPS_GSC_Client::CREDENTIALS_OPTION, '' ) !== '';
 
 		if ( $gsc_has_credentials || $this->next_scheduled( AIPS_GSC_Keywords_Service::CRON_HOOK ) !== false ) {
@@ -304,16 +198,8 @@ class AIPS_Cron_Manager {
 		}
 	}
 
-	// -------------------------------------------------------------------------
-	// Lazy dispatch registration
-	// -------------------------------------------------------------------------
-
 	/**
 	 * Register the registry's lazy dispatch closures for a boot context.
-	 *
-	 * Each hook gets exactly one callback, resolving its service only when the
-	 * hook fires, so a cron request for a single hook never constructs the whole
-	 * scheduler object graph.
 	 *
 	 * @param string $context Either 'common' or 'cron'.
 	 * @return void

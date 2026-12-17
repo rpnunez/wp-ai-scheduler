@@ -38,7 +38,7 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 				$this->test_case = $test_case;
 			}
 
-			public function schedule_single($timestamp, $hook, array $args = array(), $group = '') {
+			public function schedule_single($timestamp, $hook, array $args = array(), $group = '', $unique = true ) {
 				$this->test_case->recorded_calls[] = array(
 					'method'    => 'schedule_single',
 					'timestamp' => $timestamp,
@@ -95,6 +95,16 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 
 			public function get_scheduled_actions($hook = '', $group = '') {
 				return array();
+			}
+
+			public function unschedule_occurrence($timestamp, $hook, array $args = array()) {
+				$this->test_case->recorded_calls[] = array(
+					'method'    => 'unschedule_occurrence',
+					'timestamp' => $timestamp,
+					'hook'      => $hook,
+					'args'      => $args,
+				);
+				return true;
 			}
 
 			public function get_backend_name() {
@@ -323,5 +333,42 @@ class Test_AIPS_Cron_Backend_Call_Sites extends WP_UnitTestCase {
 			),
 			$call['args']
 		);
+	}
+
+	public function test_production_php_does_not_call_wp_or_as_primitives_outside_adapters() {
+		$allowed = array(
+			'class-aips-cron-backend-wp-cron.php',
+			'class-aips-cron-backend-actionscheduler.php',
+			'class-aips-cron-backend-resolver.php',
+		);
+		$pattern = '/\b(wp_schedule_single_event|wp_schedule_event|wp_clear_scheduled_hook|wp_unschedule_event|wp_unschedule_hook|wp_next_scheduled|wp_get_scheduled_event|_get_cron_array|as_schedule_single_action|as_schedule_recurring_action|as_unschedule_action|as_unschedule_all_actions|as_next_scheduled_action|as_has_scheduled_action|as_get_scheduled_actions)\s*\(/';
+		$roots   = array(
+			AIPS_PLUGIN_DIR . 'includes',
+			AIPS_PLUGIN_DIR . 'templates',
+		);
+		$leaks   = array();
+
+		foreach ( $roots as $root ) {
+			$iterator = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $root ) );
+			foreach ( $iterator as $file ) {
+				if ( ! $file->isFile() || 'php' !== $file->getExtension() ) {
+					continue;
+				}
+				if ( in_array( $file->getFilename(), $allowed, true ) ) {
+					continue;
+				}
+				$contents = file_get_contents( $file->getPathname() );
+				if ( ! is_string( $contents ) ) {
+					continue;
+				}
+				$stripped = preg_replace( '#/\*.*?\*/#s', '', $contents );
+				$stripped = preg_replace( '#//.*$#m', '', $stripped );
+				if ( is_string( $stripped ) && preg_match( $pattern, $stripped ) ) {
+					$leaks[] = str_replace( AIPS_PLUGIN_DIR, '', $file->getPathname() );
+				}
+			}
+		}
+
+		$this->assertSame( array(), $leaks, 'Direct WP-Cron / Action Scheduler calls must live in adapters only.' );
 	}
 }

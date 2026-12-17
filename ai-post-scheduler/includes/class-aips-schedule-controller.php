@@ -106,53 +106,19 @@ class AIPS_Schedule_Controller {
         $queue_timeline = array();
         $now = time();
         $next_24h = $now + DAY_IN_SECONDS;
-        $cron = _get_cron_array();
-        if (is_array($cron)) {
-            foreach ($cron as $timestamp => $hooks) {
-                if ((int) $timestamp > $next_24h) {
+        $backend = $this->cron_manager->get_backend();
+        foreach ($queue_hooks as $hook) {
+            foreach ($backend->get_scheduled_actions($hook) as $action) {
+                $timestamp = isset($action['timestamp']) ? (int) $action['timestamp'] : 0;
+                if ($timestamp > $next_24h) {
                     continue;
                 }
-                foreach ($queue_hooks as $hook) {
-                    if (!isset($hooks[$hook])) {
-                        continue;
-                    }
-                    $count = is_array($hooks[$hook]) ? count($hooks[$hook]) : 0;
-                    $queue_depth[$hook] += $count;
-                    $queue_timeline[] = array(
-                        'hook' => $hook,
-                        'timestamp' => (int) $timestamp,
-                        'count' => $count,
-                    );
-                }
-            }
-        }
-
-        if ( function_exists( 'as_get_scheduled_actions' ) ) {
-            foreach ( $queue_hooks as $hook ) {
-                $as_actions = as_get_scheduled_actions( array(
-                    'hook'     => $hook,
-                    'status'   => 'pending',
-                    'per_page' => 100,
-                ) );
-                if ( is_array( $as_actions ) ) {
-                    $as_count = count( $as_actions );
-                    $queue_depth[$hook] += $as_count;
-                    foreach ( $as_actions as $action ) {
-                        if ( is_object( $action ) && method_exists( $action, 'get_schedule' ) ) {
-                            $sched = $action->get_schedule();
-                            if ( $sched && method_exists( $sched, 'get_date' ) && $sched->get_date() ) {
-                                $action_time = $sched->get_date()->getTimestamp();
-                                if ( $action_time <= $next_24h ) {
-                                    $queue_timeline[] = array(
-                                        'hook'      => $hook,
-                                        'timestamp' => (int) $action_time,
-                                        'count'     => 1,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
+                $queue_depth[$hook]++;
+                $queue_timeline[] = array(
+                    'hook'      => $hook,
+                    'timestamp' => $timestamp,
+                    'count'     => 1,
+                );
             }
         }
 

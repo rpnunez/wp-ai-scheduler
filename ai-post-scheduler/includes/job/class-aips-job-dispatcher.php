@@ -156,7 +156,7 @@ class AIPS_Job_Dispatcher {
 						$result->get_error_message()
 					);
 				} else {
-					$error_msg = 'Unknown error (wp_schedule_single_event returned false)';
+					$error_msg = 'Unknown error (cron backend schedule_single returned false)';
 				}
 				$last_error = $error_msg;
 

@@ -3,7 +3,7 @@
  * AIPS Cron Backend Resolver — selects the active scheduling backend adapter.
  *
  * Picks ActionScheduler when available (e.g. WooCommerce installed),
- * falling back to WP-Cron via AIPS_Cron_Manager.
+ * falling back to WP-Cron. Adapters never call AIPS_Cron_Manager.
  *
  * @package AI_Post_Scheduler
  */
@@ -35,11 +35,11 @@ class AIPS_Cron_Backend_Resolver {
 	/**
 	 * Resolve the active backend adapter.
 	 *
-	 * @param AIPS_Cron_Manager|null $cron_manager Optional Cron Manager for WP-Cron adapter.
-	 * @param bool                   $force_fresh  Whether to bypass cached instance (useful for tests).
+	 * @param mixed $unused       Unused. Kept so existing resolve($cron_manager) callers stay valid.
+	 * @param bool  $force_fresh  Whether to bypass cached instance (useful for tests).
 	 * @return AIPS_Cron_Backend_Interface
 	 */
-	public static function resolve( AIPS_Cron_Manager $cron_manager = null, $force_fresh = false ) {
+	public static function resolve( $unused = null, $force_fresh = false ) {
 		if ( ! $force_fresh && null !== self::$backend ) {
 			return self::$backend;
 		}
@@ -47,7 +47,7 @@ class AIPS_Cron_Backend_Resolver {
 		if ( self::is_action_scheduler_available() ) {
 			$backend = new AIPS_Cron_Backend_ActionScheduler();
 		} else {
-			$backend = new AIPS_Cron_Backend_WP_Cron( $cron_manager );
+			$backend = new AIPS_Cron_Backend_WP_Cron();
 		}
 
 		if ( ! $force_fresh ) {
