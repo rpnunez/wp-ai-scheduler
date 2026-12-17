@@ -72,9 +72,9 @@ class AIPS_Author_Topics_Controller {
 	private $similarity_evaluator;
 
 	/**
-	 * @var AIPS_History_Repository_Interface Repository for history data
+	 * @var AIPS_History_Analytics_Repository Generation-time estimates from history
 	 */
-	private $history_repository;
+	private $history_analytics;
 
 	/**
 	 * @var AIPS_Bulk_Generator_Service Shared bulk generation harness
@@ -100,13 +100,13 @@ class AIPS_Author_Topics_Controller {
 	 * Initialize the controller.
 	 *
 	 * @param AIPS_Similarity_Evaluator|null     $similarity_evaluator   Similarity evaluator.
-	 * @param AIPS_History_Repository_Interface|null $history_repository  History repository.
+	 * @param AIPS_History_Analytics_Repository|null $history_analytics  History analytics repository.
 	 * @param AIPS_Bulk_Generator_Service|null   $bulk_generator_service Bulk generator service.
 	 * @param AIPS_Job_Scheduler|null            $job_scheduler          Job scheduler service.
 	 * @param AIPS_Embeddings_Repository|null    $embeddings_repo        Embeddings repository.
 	 * @param AIPS_Relationships_Repository|null $relationships_repo     Relationships repository.
 	 */
-	public function __construct($similarity_evaluator = null, ?AIPS_History_Repository_Interface $history_repository = null, $bulk_generator_service = null, ?AIPS_Job_Scheduler $job_scheduler = null, ?AIPS_Embeddings_Repository $embeddings_repo = null, ?AIPS_Relationships_Repository $relationships_repo = null) {
+	public function __construct($similarity_evaluator = null, ?AIPS_History_Analytics_Repository $history_analytics = null, $bulk_generator_service = null, ?AIPS_Job_Scheduler $job_scheduler = null, ?AIPS_Embeddings_Repository $embeddings_repo = null, ?AIPS_Relationships_Repository $relationships_repo = null) {
 		$container = AIPS_Container::get_instance();
 		$this->repository             = new AIPS_Author_Topics_Repository();
 		$this->logs_repository        = new AIPS_Author_Topic_Logs_Repository();
@@ -115,7 +115,7 @@ class AIPS_Author_Topics_Controller {
 		$this->penalty_service        = new AIPS_Topic_Penalty_Service();
 		$this->history_service        = $container->has(AIPS_History_Service_Interface::class) ? $container->make(AIPS_History_Service_Interface::class) : new AIPS_History_Service();
 		$this->similarity_evaluator   = $similarity_evaluator ?: ($container->has(AIPS_Similarity_Evaluator::class) ? $container->make(AIPS_Similarity_Evaluator::class) : new AIPS_Similarity_Evaluator());
-		$this->history_repository     = $history_repository ?: ($container->has(AIPS_History_Repository_Interface::class) ? $container->make(AIPS_History_Repository_Interface::class) : new AIPS_History_Repository());
+		$this->history_analytics      = $history_analytics ?: ($container->has(AIPS_History_Analytics_Repository::class) ? $container->make(AIPS_History_Analytics_Repository::class) : AIPS_History_Analytics_Repository::instance());
 		$this->bulk_generator_service = $bulk_generator_service ?: new AIPS_Bulk_Generator_Service( $this->history_service );
 		$this->job_scheduler          = $job_scheduler ?: new AIPS_Job_Scheduler();
 		$this->embeddings_repo        = $embeddings_repo ?: ($container->has(AIPS_Embeddings_Repository::class) ? $container->make(AIPS_Embeddings_Repository::class) : new AIPS_Embeddings_Repository());
@@ -862,11 +862,7 @@ class AIPS_Author_Topics_Controller {
 			AIPS_Ajax_Response::error(__('Invalid topic or author ID.', 'ai-post-scheduler'));
 		}
 
-		$similarity_evaluator = AIPS_Container::get_instance()->has(AIPS_Similarity_Evaluator::class)
-			? AIPS_Container::get_instance()->make(AIPS_Similarity_Evaluator::class)
-			: new AIPS_Similarity_Evaluator();
-
-		$similar_topics = $similarity_evaluator->find_similar_topics($topic_id, $author_id, $limit);
+		$similar_topics = $this->similarity_evaluator->find_similar_topics($topic_id, $author_id, $limit);
 
 		// Enrich with topic details
 		foreach ($similar_topics as &$item) {
@@ -901,11 +897,7 @@ class AIPS_Author_Topics_Controller {
 			AIPS_Ajax_Response::error(__('Invalid author ID.', 'ai-post-scheduler'));
 		}
 
-		$similarity_evaluator = AIPS_Container::get_instance()->has(AIPS_Similarity_Evaluator::class)
-			? AIPS_Container::get_instance()->make(AIPS_Similarity_Evaluator::class)
-			: new AIPS_Similarity_Evaluator();
-
-		$suggestions = $similarity_evaluator->suggest_related_topics($author_id, $limit);
+		$suggestions = $this->similarity_evaluator->suggest_related_topics($author_id, $limit);
 
 		AIPS_Ajax_Response::success(array('suggestions' => $suggestions));
 	}
@@ -934,56 +926,63 @@ class AIPS_Author_Topics_Controller {
 
 		$author_id = isset($_POST['author_id']) ? absint($_POST['author_id']) : 0;
 
-		$result = AIPS_Container::get_instance()
-			->make(AIPS_Background_Process_Manager::class)
-			->control(AIPS_Author_Embeddings_Process::KEY, AIPS_Background_Process_Manager::ACTION_START, array('author_id' => $author_id));
-
-		if (is_wp_error($result)) {
-			$code = $result->get_error_code();
-
-			if ('aips_bg_nothing_to_do' === $code) {
-				AIPS_Ajax_Response::success(array(
-					'message'      => __('Every topic already has an embedding.', 'ai-post-scheduler'),
-					'queued_count' => 0,
-				));
-			}
-
-			if ('aips_bg_already_open' === $code) {
-				$run        = ( new AIPS_Background_Process_Repository() )->get_open(AIPS_Author_Embeddings_Process::KEY);
-				$run_author = ($run && isset($run->options['author_id'])) ? (int) $run->options['author_id'] : 0;
-
-				// A paused run processes nothing until it is resumed.
-				if ($run && AIPS_Background_Process_Repository::STATUS_PAUSED === $run->status) {
-					AIPS_Ajax_Response::error(__('Topic embeddings are paused. Resume the run from Diagnostics > Background Processes to continue.', 'ai-post-scheduler'));
-				}
-
-				// The open run covers one other author, or a single author while all were asked for.
-				if ($run && 0 !== $run_author && $run_author !== $author_id) {
-					AIPS_Ajax_Response::error(__('Embeddings for another author are already being processed. Wait for that run to finish, or stop it from Diagnostics > Background Processes, then try again.', 'ai-post-scheduler'));
-				}
-
-				AIPS_Ajax_Response::success(array(
-					'message'      => __('Topic embeddings are already being processed. See Diagnostics > Background Processes.', 'ai-post-scheduler'),
-					'queued_count' => 0,
-				));
-			}
-
-			AIPS_Ajax_Response::error($result->get_error_message());
+		$service = new AIPS_Author_Embeddings_Service();
+		$can     = $service->can_run();
+		if ( is_wp_error( $can ) ) {
+			AIPS_Ajax_Response::error( $can->get_error_message() );
 		}
 
-		AIPS_Ajax_Response::success(array(
+		$job_repo    = AIPS_Container::get_instance()->get_job_repository();
+		$job_manager = AIPS_Container::get_instance()->get_job_manager();
+
+		$active_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS );
+		if ( ! empty( $active_jobs ) ) {
+			$run        = $active_jobs[0];
+			$payload    = $run->get_payload();
+			$run_author = isset( $payload['author_id'] ) ? (int) $payload['author_id'] : 0;
+
+			if ( $run->is_paused() ) {
+				AIPS_Ajax_Response::error( __( 'Topic embeddings are paused. Resume the run from Diagnostics > Background Processes to continue.', 'ai-post-scheduler' ) );
+			}
+
+			if ( 0 !== $run_author && $run_author !== $author_id ) {
+				AIPS_Ajax_Response::error( __( 'Embeddings for another author are already being processed. Wait for that run to finish, or stop it from Diagnostics > Background Processes, then try again.', 'ai-post-scheduler' ) );
+			}
+
+			AIPS_Ajax_Response::success( array(
+				'message'      => __( 'Topic embeddings are already being processed. See Diagnostics > Background Processes.', 'ai-post-scheduler' ),
+				'queued_count' => 0,
+			) );
+		}
+
+		$remaining = $service->count_remaining( $author_id );
+		if ( $remaining <= 0 ) {
+			AIPS_Ajax_Response::success( array(
+				'message'      => __( 'Every topic already has an embedding.', 'ai-post-scheduler' ),
+				'queued_count' => 0,
+			) );
+		}
+
+		$job_id = $job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			array( 'author_id' => $author_id ),
+			array( 'total' => $remaining )
+		);
+
+		AIPS_Ajax_Response::success( array(
 			'message'      => sprintf(
 				/* translators: %d: number of topics queued. */
 				_n(
 					'Queued embeddings for %d topic. Processing runs in the background and can be paused from Diagnostics > Background Processes.',
 					'Queued embeddings for %d topics. Processing runs in the background and can be paused from Diagnostics > Background Processes.',
-					(int) $result['total'],
+					$remaining,
 					'ai-post-scheduler'
 				),
-				(int) $result['total']
+				$remaining
 			),
-			'queued_count' => (int) $result['total'],
-		));
+			'queued_count' => $remaining,
+			'job_id'       => $job_id,
+		) );
 	}
 
 	/**
@@ -1245,8 +1244,8 @@ class AIPS_Author_Topics_Controller {
 			AIPS_Ajax_Response::permission_denied();
 		}
 
-		// Use the history repository to get the estimate based on historical performance
-		$estimate           = $this->history_repository->get_estimated_generation_time(20);
+		// Estimate from historical generation performance
+		$estimate           = $this->history_analytics->get_estimated_generation_time(20);
 
 		$per_post_seconds   = $estimate['per_post_seconds'];
 		$sample_size        = $estimate['sample_size'];

@@ -62,6 +62,7 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 		'approved'        => 0,
 		'rejected'        => 0,
 		'posts_generated' => 0,
+		'needs_attention' => 0,
 		'all'             => 0,
 	);
 
@@ -91,7 +92,8 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 			$this->status_counts['approved']        = isset($counts['approved']) ? (int) $counts['approved'] : 0;
 			$this->status_counts['rejected']        = isset($counts['rejected']) ? (int) $counts['rejected'] : 0;
 			$this->status_counts['posts_generated'] = isset($counts['posts_generated']) ? (int) $counts['posts_generated'] : 0;
-			$this->status_counts['all']             = $this->status_counts['pending'] + $this->status_counts['approved'] + $this->status_counts['rejected'] + $this->status_counts['posts_generated'];
+			$this->status_counts['needs_attention'] = isset($counts['needs_attention']) ? (int) $counts['needs_attention'] : 0;
+			$this->status_counts['all']             = $this->status_counts['pending'] + $this->status_counts['approved'] + $this->status_counts['rejected'] + $this->status_counts['posts_generated'] + $this->status_counts['needs_attention'];
 		}
 
 		// Cache structure names
@@ -135,7 +137,7 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 	/**
 	 * Get the active status tab.
 	 *
-	 * @return string pending|approved|rejected|posts_generated|all
+	 * @return string pending|approved|rejected|posts_generated|needs_attention|all
 	 */
 	protected function get_current_view() {
 		return isset($_GET['topic_status']) ? sanitize_key(wp_unslash($_GET['topic_status'])) : 'pending';
@@ -187,6 +189,16 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 		if ('posts_generated' === $current_view) {
 			return array(
 				'delete' => __('Delete', 'ai-post-scheduler'),
+			);
+		}
+
+		if ('needs_attention' === $current_view) {
+			return array(
+				'approve'          => __('Approve Topics', 'ai-post-scheduler'),
+				'approve_feedback' => __('Approve with Feedback', 'ai-post-scheduler'),
+				'reject'           => __('Reject Topics', 'ai-post-scheduler'),
+				'reject_feedback'  => __('Reject with Feedback', 'ai-post-scheduler'),
+				'delete'           => __('Delete', 'ai-post-scheduler'),
 			);
 		}
 
@@ -250,6 +262,15 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 			('posts_generated' === $current_view) ? 'current' : '',
 			esc_html__('Posts Generated', 'ai-post-scheduler'),
 			$this->status_counts['posts_generated']
+		);
+
+		// Needs Attention view
+		$views['needs_attention'] = sprintf(
+			'<a href="%s" class="%s">%s <span class="count">(%d)</span></a>',
+			esc_url(add_query_arg('topic_status', 'needs_attention', $base_url)),
+			('needs_attention' === $current_view) ? 'current' : '',
+			esc_html__('Needs Attention', 'ai-post-scheduler'),
+			$this->status_counts['needs_attention']
 		);
 
 		// All view
@@ -380,11 +401,13 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 		$status  = $item->status ?? 'pending';
 		$actions = array();
 
-		// Pending topics already expose Approve/Reject as buttons; only rejected
-		// topics get an Approve link, and only non-rejected topics get Reject.
-		if ('rejected' === $status) {
+		// Pending topics already expose Approve/Reject as buttons; rejected and
+		// needs_attention topics get an Approve link, and approved / needs_attention
+		// topics get a Reject link.
+		if ('rejected' === $status || 'needs_attention' === $status) {
 			$actions['approve'] = sprintf('<a href="#" class="aips-approve-topic" data-topic-id="%d">%s</a>', $topic_id, esc_html__('Approve', 'ai-post-scheduler'));
-		} elseif ('pending' !== $status) {
+		}
+		if ('rejected' !== $status && 'pending' !== $status && 'posts_generated' !== $status) {
 			$actions['reject'] = sprintf('<a href="#" class="aips-reject-topic" data-topic-id="%d">%s</a>', $topic_id, esc_html__('Reject', 'ai-post-scheduler'));
 		}
 
@@ -427,6 +450,8 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 				return $this->render_status_badge(__('Rejected', 'ai-post-scheduler'), 'neutral', 'dashicons-dismiss');
 			case 'posts_generated':
 				return $this->render_status_badge(__('Post Generated', 'ai-post-scheduler'), 'info', 'dashicons-admin-post');
+			case 'needs_attention':
+				return $this->render_status_badge(__('Needs Attention', 'ai-post-scheduler'), 'error', 'dashicons-warning');
 			case 'pending':
 			default:
 				return $this->render_status_badge(__('Pending Review', 'ai-post-scheduler'), 'warning', 'dashicons-clock');
@@ -507,7 +532,13 @@ class AIPS_Author_Topics_List_Table extends AIPS_List_Table {
 			$html .= '<div style="font-size:12px;color:var(--aips-gray-600);margin-bottom:4px;"><strong style="color:var(--aips-gray-700);">' . esc_html__('Structure:', 'ai-post-scheduler') . '</strong> ' . esc_html($this->structure_names[$structure_id]) . '</div>';
 		}
 		if (!empty($item->generated_at)) {
-			$html .= '<div style="font-size:12px;color:var(--aips-gray-600);"><strong style="color:var(--aips-gray-700);">' . esc_html__('Created:', 'ai-post-scheduler') . '</strong> ' . esc_html(date_i18n(get_option('date_format') . ' ' . get_option('time_format'), (int) $item->generated_at)) . '</div>';
+			$html .= '<div style="font-size:12px;color:var(--aips-gray-600);margin-bottom:4px;"><strong style="color:var(--aips-gray-700);">' . esc_html__('Created:', 'ai-post-scheduler') . '</strong> ' . esc_html(date_i18n(get_option('date_format') . ' ' . get_option('time_format'), (int) $item->generated_at)) . '</div>';
+		}
+		if (!empty($item->attempts)) {
+			$html .= '<div style="font-size:12px;color:var(--aips-gray-600);margin-bottom:4px;"><strong style="color:var(--aips-gray-700);">' . esc_html__('Failed Attempts:', 'ai-post-scheduler') . '</strong> ' . esc_html((string) (int) $item->attempts) . '</div>';
+		}
+		if (!empty($item->last_error)) {
+			$html .= '<div style="font-size:12px;color:var(--aips-error);margin-bottom:4px;"><strong>' . esc_html__('Last Error:', 'ai-post-scheduler') . '</strong> ' . esc_html($item->last_error) . '</div>';
 		}
 		$html .= '</div>';
 

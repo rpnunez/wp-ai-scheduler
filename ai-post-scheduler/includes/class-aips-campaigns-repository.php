@@ -351,7 +351,7 @@ class AIPS_Campaigns_Repository {
 
 		$posts_table = $this->wpdb->posts;
 		// Newest generation run of this campaign per post; event rows are never "the post's run".
-		$latest_run  = AIPS_History_Repository::latest_generation_run_subquery(array('campaign_id' => $campaign_id));
+		$latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('campaign_id' => $campaign_id));
 
 		return $this->wpdb->get_results($this->wpdb->prepare(
 			"SELECT
@@ -952,6 +952,9 @@ class AIPS_Campaigns_Repository {
 	/**
 	 * Assign the pillar post only while the campaign does not have one.
 	 *
+	 * A stored pillar that was deleted or trashed counts as unset, so the next
+	 * pillar-template post replaces it.
+	 *
 	 * The predicate is in the UPDATE so two generations that both observed an
 	 * empty pillar cannot overwrite each other. The first committed claim wins;
 	 * a later claim matches zero rows and leaves the stored post in place.
@@ -970,7 +973,15 @@ class AIPS_Campaigns_Repository {
 		$updated = $this->wpdb->query($this->wpdb->prepare(
 			"UPDATE {$this->campaigns_table}
 			SET pillar_post_id = %d, updated_at = %d
-			WHERE id = %d AND (pillar_post_id IS NULL OR pillar_post_id = 0)",
+			WHERE id = %d
+			AND (
+				pillar_post_id IS NULL
+				OR pillar_post_id = 0
+				OR NOT EXISTS (
+					SELECT 1 FROM {$this->wpdb->posts} p
+					WHERE p.ID = pillar_post_id AND p.post_status <> 'trash'
+				)
+			)",
 			$post_id,
 			AIPS_DateTime::now()->timestamp(),
 			$campaign_id

@@ -1,5 +1,13 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Offer-level expiry (3.10.0)
+
+`aips_affiliate_links` gains `expires_at` (`datetime NULL DEFAULT NULL`, stored in UTC), `fallback_offer_id` (`bigint(20) unsigned NULL DEFAULT NULL`), `expiry_swept_sig` (`varchar(32) NULL DEFAULT NULL`, set when the offer expiration job has handled every post of an expired offer) and the `expires_at` index. They are in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds them on upgrade; `migrate_to_3_10_0()` then confirms each column and the index with `SHOW COLUMNS` / `SHOW INDEX`, adding any that are missing, deletes the `aips_offer_expiration_cursor` and `aips_offer_expiry_state` options left by earlier builds of this branch, and calls `AIPS_Cron_Manager::sync_recurring_schedules()` so existing installs get the hourly `aips_process_offer_expirations` event (in-place updates skip activation). A failed check restores the previous version gate so the next request retries. Existing offers keep NULL in both columns, so nothing expires because of the upgrade. Unlike most plugin time columns (BIGINT Unix timestamps), `expires_at` is a DATETIME by request; it is not listed in `get_datetime_column_map()`, so the Date/Time repair tool leaves it alone.
+
+## Remove Telemetry and Cache Monitor tables (3.8.1)
+
+`migrate_to_3_7_26()` drops `{prefix}aips_telemetry`, `{prefix}aips_cache_index`, and `{prefix}aips_cache_events` (`DROP TABLE IF EXISTS`). The upgrade gate is **3.8.1** so sites already stamped `3.8.0` on `main` still run the drop. Those tables are also gone from `AIPS_DB_Manager::get_schema()`, so new installs never create them and dbDelta does not recreate them on upgrade. The migration copies `aips_telemetry_prune_interval` to `aips_db_prune_interval` when the new option is unset, deletes the retired Telemetry / Cache Monitor options, and unschedules `aips_cache_monitor_maintenance`. Every step is idempotent.
+
 ## Author featured images and post content images (3.7.24)
 
 `aips_authors` gains `image_prompt`, `featured_image_unsplash_keywords`, and `featured_image_media_ids` (all text, nullable). `aips_post_images` stores content-image configuration per template or author. `aips_post_images_generated` stores each generated image per post and history run. Featured-image settings stay on the template and author rows.

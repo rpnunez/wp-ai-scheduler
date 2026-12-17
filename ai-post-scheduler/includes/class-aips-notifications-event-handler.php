@@ -105,6 +105,12 @@ class AIPS_Notifications_Event_Handler {
 				'accepted_args' => 4,
 			),
 			array(
+				'hook'          => 'aips_partial_generation_exhausted',
+				'method'        => 'handle_partial_generation_exhausted_notification',
+				'priority'      => 10,
+				'accepted_args' => 1,
+			),
+			array(
 				'hook'          => 'aips_notification_rollups',
 				'method'        => 'handle_summary_rollups_cron',
 				'priority'      => 10,
@@ -451,6 +457,36 @@ class AIPS_Notifications_Event_Handler {
 	}
 
 	/**
+	 * Hook handler for exhausted partial-generation repair notifications.
+	 *
+	 * @param array $payload Exhausted repair payload.
+	 * @return void
+	 */
+	public function handle_partial_generation_exhausted_notification($payload) {
+		if (!is_array($payload)) {
+			return;
+		}
+
+		$post_id = !empty($payload['post_id']) ? absint($payload['post_id']) : 0;
+		$title   = $post_id ? get_the_title($post_id) : '';
+		$label   = '' !== $title
+			? sprintf(__('Partial repair for "%s"', 'ai-post-scheduler'), $title)
+			: sprintf(__('Partial repair for Post #%d', 'ai-post-scheduler'), $post_id);
+
+		$url = $post_id ? admin_url('post.php?post=' . $post_id . '&action=edit') : '';
+
+		$this->notifications->generation_failed(array(
+			'resource_label' => !empty($payload['resource_label']) ? $payload['resource_label'] : $label,
+			'error_message'  => !empty($payload['last_error']) ? $payload['last_error'] : (!empty($payload['error_message']) ? $payload['error_message'] : __('Maximum partial repair attempts reached.', 'ai-post-scheduler')),
+			'post_id'        => $post_id,
+			'attempts'       => isset($payload['attempts']) ? absint($payload['attempts']) : 0,
+			'url'            => !empty($payload['url']) ? $payload['url'] : $url,
+			'dedupe_key'     => !empty($payload['dedupe_key']) ? $payload['dedupe_key'] : ('partial_exhausted_' . $post_id),
+			'dedupe_window'  => !empty($payload['dedupe_window']) ? absint($payload['dedupe_window']) : 3600,
+		));
+	}
+
+	/**
 	 * Hook handler for daily/weekly/monthly summary rollups.
 	 *
 	 * @return void
@@ -678,6 +714,8 @@ class AIPS_Notifications_Event_Handler {
 		if (!is_object($context) || !method_exists($context, 'get_type')) {
 			return __('Unknown', 'ai-post-scheduler');
 		}
+
+		$context = AIPS_Campaign_Context::unwrap($context);
 
 		if ($context instanceof AIPS_Template_Context) {
 			$template = $context->get_template();

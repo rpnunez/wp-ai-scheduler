@@ -115,40 +115,9 @@ class AIPS_Prompt_Builder_Post_Content {
 			}
 		}
 
-		if (method_exists($context, 'get_campaign_directives') || method_exists($context, 'get_campaign_goal')) {
-			$campaign_name       = method_exists($context, 'get_campaign_name') ? $context->get_campaign_name() : '';
-			$campaign_goal       = method_exists($context, 'get_campaign_goal') ? $context->get_campaign_goal() : '';
-			$campaign_directives = method_exists($context, 'get_campaign_directives') ? $context->get_campaign_directives() : '';
-
-			$campaign_lines = array();
-			if (!empty($campaign_name)) {
-				$campaign_lines[] = 'Campaign: ' . $campaign_name;
-			}
-			if (!empty($campaign_goal)) {
-				$campaign_lines[] = 'Content Goal: ' . $campaign_goal;
-			}
-			if (!empty($campaign_directives)) {
-				$campaign_lines[] = 'Directives: ' . $campaign_directives;
-			}
-
-			if (method_exists($context, 'is_silo_enabled') && $context->is_silo_enabled()) {
-				$pillar_id = method_exists($context, 'get_pillar_post_id') ? $context->get_pillar_post_id() : null;
-				if ($pillar_id && ($pillar_post = get_post($pillar_id))) {
-					$pillar_title = get_the_title($pillar_post);
-					$pillar_url   = get_permalink($pillar_post);
-					$keywords     = method_exists($context, 'get_pillar_anchor_keywords') ? $context->get_pillar_anchor_keywords() : array();
-					$kw_str       = !empty($keywords) ? implode(', ', $keywords) : $pillar_title;
-					$campaign_lines[] = sprintf(
-						'SEO Topic Hub: This article is part of a topic cluster around the cornerstone pillar "%s" (%s). Contextually reference or transition to this pillar subject, naturally targeting phrases such as: %s.',
-						$pillar_title,
-						$pillar_url,
-						$kw_str
-					);
-				}
-			}
-
-			if (!empty($campaign_lines)) {
-				$campaign_block   = "[CAMPAIGN STRATEGY & DIRECTIVES]\n" . implode("\n", $campaign_lines);
+		if ($context instanceof AIPS_Campaign_Context) {
+			$campaign_block = $context->build_content_directives_block();
+			if ($campaign_block !== '') {
 				$processed_prompt = $campaign_block . "\n\n" . $processed_prompt;
 			}
 		}
@@ -179,6 +148,7 @@ class AIPS_Prompt_Builder_Post_Content {
 		}
 
 		$processed_prompt = $this->inject_related_context($processed_prompt, $topic);
+		$processed_prompt = $this->inject_affiliate_instructions($processed_prompt, $context, $topic);
 
 		return apply_filters('aips_content_prompt', $processed_prompt, $context, $topic, $this);
 	}
@@ -260,6 +230,29 @@ class AIPS_Prompt_Builder_Post_Content {
 		}
 
 		return $prompt . "\n\n" . $rel_context;
+	}
+
+	/**
+	 * Inject affiliate linking requirements into prompt when enabled.
+	 *
+	 * @param string $prompt  Current assembled prompt.
+	 * @param mixed  $context Generation context or template.
+	 * @param string $topic   Target topic.
+	 * @return string Modified prompt.
+	 */
+	private function inject_affiliate_instructions($prompt, $context, $topic) {
+		$service = AIPS_Container::get_instance()->makeIfExists( AIPS_Affiliate_Links_Service::class, AIPS_Affiliate_Links_Service::class );
+		$offers  = $service->resolve_offers_for_context($context, $topic);
+		if (empty($offers)) {
+			return $prompt;
+		}
+
+		$aff_block = $service->format_prompt_instructions($offers);
+		if (!empty($aff_block)) {
+			$prompt .= "\n\n" . $aff_block;
+		}
+
+		return $prompt;
 	}
 
 	/**

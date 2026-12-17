@@ -145,6 +145,7 @@ class AIPS_Template_Repository {
      *     Template data.
      *
      *     @type string       $name                    Template name.
+     *     @type string       $description             Optional template description.
      *     @type string       $prompt_template         AI prompt template.
      *     @type string       $title_prompt            Title generation prompt.
      *     @type int          $voice_id                Voice ID.
@@ -158,6 +159,8 @@ class AIPS_Template_Repository {
      *     @type int|array    $post_category           Category ID or array of category IDs.
      *     @type string       $post_tags               Comma-separated tags.
      *     @type int          $post_author             Post author ID.
+     *     @type int          $affiliate_links_enabled Affiliate link injection flag.
+     *     @type int          $affiliate_link_override_id Optional pinned affiliate link override ID.
      *     @type int          $is_active               Active status flag.
      * }
      * @return int|false The inserted ID on success, false on failure.
@@ -170,6 +173,7 @@ class AIPS_Template_Repository {
 
         $insert_data = array(
             'name' => sanitize_text_field($data['name']),
+            'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
             'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
             'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
@@ -190,12 +194,15 @@ class AIPS_Template_Repository {
             'post_author' => isset($data['post_author']) ? absint($data['post_author']) : get_current_user_id(),
             'include_sources' => isset($data['include_sources']) ? (int) $data['include_sources'] : 0,
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
-            'is_active' => isset($data['is_active']) ? 1 : 0,
+            'affiliate_links_enabled' => filter_var(isset($data['affiliate_links_enabled']) ? $data['affiliate_links_enabled'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($data['ad_slot_profile_id']) ? absint($data['ad_slot_profile_id']) : 0,
+            'is_active' => !empty($data['is_active']) ? 1 : 0,
             'created_at' => $now,
             'updated_at' => $now,
         );
 
-        $format = array('%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d');
+        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d');
 
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         // Read insert_id before cache invalidation: invalidation can write
@@ -223,6 +230,11 @@ class AIPS_Template_Repository {
 
         if (isset($data['name'])) {
             $update_data['name'] = sanitize_text_field($data['name']);
+            $format[] = '%s';
+        }
+
+        if (isset($data['description'])) {
+            $update_data['description'] = sanitize_textarea_field($data['description']);
             $format[] = '%s';
         }
 
@@ -317,6 +329,21 @@ class AIPS_Template_Repository {
             $format[] = '%s';
         }
 
+        if (isset($data['affiliate_links_enabled'])) {
+            $update_data['affiliate_links_enabled'] = filter_var($data['affiliate_links_enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+            $format[] = '%d';
+        }
+
+        if (isset($data['affiliate_link_override_id'])) {
+            $update_data['affiliate_link_override_id'] = absint($data['affiliate_link_override_id']);
+            $format[] = '%d';
+        }
+
+        if (isset($data['ad_slot_profile_id'])) {
+            $update_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+            $format[] = '%d';
+        }
+
         if (isset($data['is_active'])) {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
             $format[] = '%d';
@@ -352,14 +379,21 @@ class AIPS_Template_Repository {
      */
     public function delete($id) {
         $id = absint($id);
+
+        // Delete the template first: if that fails, its campaign links must stay intact.
+        $result = $this->wpdb->delete($this->table_name, array('id' => $id), array('%d')) !== false;
+        if ( ! $result ) {
+            return false;
+        }
+
         $campaign_templates_table = $this->wpdb->prefix . 'aips_campaign_templates';
         $this->wpdb->delete($campaign_templates_table, array('template_id' => $id), array('%d'));
 
-        $result = $this->wpdb->delete($this->table_name, array('id' => $id), array('%d')) !== false;
-        if ( $result ) {
-            $this->invalidate_cache_domain( 'template', array( 'template_id' => absint( $id ) ), 'template_deleted' );
-        }
-        return $result;
+        $this->invalidate_cache_domain( 'template', array( 'template_id' => $id ), 'template_deleted' );
+        // Campaign template counts and lists read the pivot, so they are stale too.
+        $this->invalidate_cache_domain( 'campaign', array(), 'campaign_template_unlinked' );
+
+        return true;
     }
 
     /**

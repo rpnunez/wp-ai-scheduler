@@ -1,0 +1,117 @@
+/**
+ * Monetization tab, Blocks view.
+ *
+ * @package AI_Post_Scheduler
+ * @since 3.9.1
+ */
+
+#aips-mblk-view .aips-mblk-intro {
+	margin: 0;
+}
+
+#aips-mblk-view .aips-filter-right {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+.aips-mblk-matching {
+	max-width: 320px;
+	color: var(--aips-text-muted, #646970);
+	font-size: 12px;
+	word-break: break-word;
+}
+
+.aips-mblk-row-actions {
+	white-space: nowrap;
+}
+
+.aips-mblk-row-actions .aips-btn + .aips-btn {
+	margin-left: 4px;
+}
+
+.aips-mblk-categories-select {
+	width: 100%;
+	min-height: 110px;
+}
+
+.aips-mblk-notice {
+	margin: 0 0 12px;
+}
+
+/* Comparison rows editor */
+.aips-mblk-rows-table {
+	margin-bottom: 8px;
+}
+
+.aips-mblk-rows-table .aips-form-input {
+	width: 100%;
+	min-width: 0;
+}
+
+.aips-mblk-rows-actions-col {
+	width: 112px;
+	white-space: nowrap;
+	text-align: right;
+}
+
+.aips-mblk-rows-table tbody tr:first-child .aips-mblk-row-up,
+.aips-mblk-rows-table tbody tr:last-child .aips-mblk-row-down {
+	visibility: hidden;
+}
+
+/* WooCommerce product search */
+.aips-mblk-wc-search-row {
+	display: flex;
+	gap: 8px;
+}
+
+.aips-mblk-wc-search-row .aips-form-input {
+	flex: 1 1 auto;
+}
+
+.aips-mblk-wc-results {
+	margin: 8px 0 0;
+	padding: 4px;
+	max-height: 200px;
+	overflow-y: auto;
+	border: 1px solid var(--aips-border-color, #dcdcde);
+	border-radius: 4px;
+	list-style: none;
+}
+
+.aips-mblk-wc-results li {
+	margin: 0;
+	padding: 2px 4px;
+}
+
+.aips-mblk-wc-pick {
+	width: 100%;
+	justify-content: flex-start;
+	text-align: left;
+}
+
+.aips-mblk-wc-product-id {
+	max-width: 160px;
+}
+
+/* Preview */
+.aips-mblk-preview-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.aips-mblk-preview-header .aips-heading-sm {
+	margin: 0;
+}
+
+.aips-mblk-preview-frame {
+	display: block;
+	width: 100%;
+	min-height: 220px;
+	border: 1px dashed var(--aips-border-color, #c3c4c7);
+	border-radius: 4px;
+	background: #fff;
+}

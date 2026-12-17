@@ -12,8 +12,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-$campaigns_url = admin_url('admin.php?page=' . AIPS_Campaigns_Controller::PAGE_SLUG);
-$campaign_repo = AIPS_Campaigns_Repository::instance();
+$campaigns_url = AIPS_Admin_Menu_Helper::get_page_url('campaigns');
 
 $tabs = array(
 	'overview'   => array('label' => __('Overview', 'ai-post-scheduler'), 'icon' => 'dashicons-dashboard'),
@@ -66,9 +65,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 	return !in_array((int) $t->id, $linked_template_ids, true);
 });
 ?>
-<div class="wrap aips-wrap aips-admin-page aips-campaign-detail-workspace">
-	<div class="aips-page-container aips-campaigns-page">
-		<!-- Top Navigation Header -->
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-admin-page aips-campaign-detail-workspace', array('class' => 'aips-campaigns-page')); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top aips-flex-between">
 				<div>
@@ -89,6 +86,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 				</div>
 			</div>
 		</div>
+		<?php AIPS_Admin_Flyout_Navigation::render_compact_nav('aips-campaign-detail'); ?>
 
 		<?php if (!empty($detail_notice) && !empty($detail_notice['message'])) : ?>
 			<div class="notice notice-<?php echo 'error' === $detail_notice['type'] ? 'error' : 'success'; ?> is-dismissible"><p><?php echo esc_html($detail_notice['message']); ?></p></div>
@@ -727,8 +725,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 			</div>
 		<?php endif; ?>
 
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <!-- ============================================================ -->
 <!-- Link Template Modal                                          -->

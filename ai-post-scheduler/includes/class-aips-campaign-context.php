@@ -161,6 +161,79 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Campaign goal and directives as title-prompt instruction lines.
+	 *
+	 * Shared by the title builder and the combined metadata turn so campaign
+	 * titles follow the same directives in both modes.
+	 *
+	 * @return string Empty when the campaign has neither.
+	 */
+	public function build_title_directives(): string {
+		$lines = array();
+		if ($this->get_campaign_goal() !== '') {
+			$lines[] = 'Campaign Goal: ' . $this->get_campaign_goal();
+		}
+		if ($this->get_campaign_directives() !== '') {
+			$lines[] = 'Directives: ' . $this->get_campaign_directives();
+		}
+		return implode("\n", $lines);
+	}
+
+	/**
+	 * Prepend campaign title directives to existing title instructions.
+	 *
+	 * @param mixed  $context            Any generation context.
+	 * @param string $title_instructions Instructions resolved so far.
+	 * @return string
+	 */
+	public static function prepend_title_directives($context, $title_instructions) {
+		if (!$context instanceof self) {
+			return $title_instructions;
+		}
+		$block = $context->build_title_directives();
+		if ($block === '') {
+			return $title_instructions;
+		}
+		return !empty($title_instructions) ? $block . "\n" . $title_instructions : $block;
+	}
+
+	/**
+	 * Campaign strategy block for the post-content prompt.
+	 *
+	 * Includes the campaign name, goal, directives and, for silo campaigns
+	 * with a published pillar, the topic-hub instruction.
+	 *
+	 * @return string Empty when there is nothing to add.
+	 */
+	public function build_content_directives_block(): string {
+		$lines = array();
+		if ($this->get_campaign_name() !== '') {
+			$lines[] = 'Campaign: ' . $this->get_campaign_name();
+		}
+		if ($this->get_campaign_goal() !== '') {
+			$lines[] = 'Content Goal: ' . $this->get_campaign_goal();
+		}
+		if ($this->get_campaign_directives() !== '') {
+			$lines[] = 'Directives: ' . $this->get_campaign_directives();
+		}
+
+		$pillar_id = $this->is_silo_enabled() ? $this->get_pillar_post_id() : null;
+		$pillar    = $pillar_id ? get_post($pillar_id) : null;
+		if ($pillar && 'publish' === $pillar->post_status) {
+			$pillar_title = get_the_title($pillar);
+			$keywords     = $this->get_pillar_anchor_keywords();
+			$lines[]      = sprintf(
+				'SEO Topic Hub: This article is part of a topic cluster around the cornerstone pillar "%s" (%s). Contextually reference or transition to this pillar subject, naturally targeting phrases such as: %s.',
+				$pillar_title,
+				get_permalink($pillar),
+				!empty($keywords) ? implode(', ', $keywords) : $pillar_title
+			);
+		}
+
+		return empty($lines) ? '' : "[CAMPAIGN STRATEGY & DIRECTIVES]\n" . implode("\n", $lines);
+	}
+
+	/**
 	 * Get the context type identifier.
 	 *
 	 * @return string
@@ -502,6 +575,54 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	 */
 	public function get_affiliate_links_enabled() {
 		return (bool) $this->inner_context->get_affiliate_links_enabled();
+	}
+
+	/**
+	 * Get the per-run affiliate link override ID from the inner context.
+	 *
+	 * @return int
+	 */
+	public function get_affiliate_link_override_id() {
+		return (int) $this->inner_context->get_affiliate_link_override_id();
+	}
+
+	/**
+	 * Get the Ad-Slot Profile ID when the inner context carries one.
+	 *
+	 * @return int
+	 */
+	public function get_ad_slot_profile_id() {
+		return method_exists($this->inner_context, 'get_ad_slot_profile_id') ? absint($this->inner_context->get_ad_slot_profile_id()) : 0;
+	}
+
+	/**
+	 * Get the template row when the inner context is template-based.
+	 *
+	 * Code that branches on get_type() === 'template' (for example
+	 * AIPS_Generation_Session) calls get_template() on the context it holds,
+	 * so the decorator must answer it too.
+	 *
+	 * @return object|null
+	 */
+	public function get_template() {
+		return method_exists($this->inner_context, 'get_template') ? $this->inner_context->get_template() : null;
+	}
+
+	/**
+	 * Return the context a campaign decorator wraps, or the context itself.
+	 *
+	 * Callers that need the concrete source context (instanceof
+	 * AIPS_Template_Context / AIPS_Topic_Context checks) use this so campaign
+	 * runs keep the same template/topic behaviour as plain runs.
+	 *
+	 * @param mixed $context Any generation context (or other subject).
+	 * @return mixed
+	 */
+	public static function unwrap($context) {
+		while ($context instanceof self) {
+			$context = $context->get_inner_context();
+		}
+		return $context;
 	}
 
 	/**

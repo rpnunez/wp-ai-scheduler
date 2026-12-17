@@ -52,6 +52,7 @@ class AIPS_Generation_Trigger {
 			'scheduled', 'cron', 'bulk_batch_slice', 'template_schedule', 'schedule_execution', 'batch_job',
 			'author_topic_gen', 'author_post_gen',
 			'author_topic_generation', 'author_post_generation', 'author_embeddings',
+			'catchup',
 		);
 	}
 
@@ -169,10 +170,7 @@ class AIPS_Generation_Trigger {
 			}
 		}
 
-		$effective_context = $context;
-		if ($context instanceof AIPS_Campaign_Context && method_exists($context, 'get_inner_context')) {
-			$effective_context = $context->get_inner_context();
-		}
+		$effective_context = AIPS_Campaign_Context::unwrap($context);
 
 		if ($effective_context instanceof AIPS_Template_Context) {
 			$template = $effective_context->get_template();
