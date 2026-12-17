@@ -70,6 +70,10 @@ final class AIPS_Query_Monitor {
 	 * @return string
 	 */
 	public static function filter_component_context( $context, $file ) {
+		if ( ! defined( 'AIPS_PLUGIN_DIR' ) ) {
+			return $context;
+		}
+
 		$real = realpath( AIPS_PLUGIN_DIR );
 
 		if ( false === $real || ! is_string( $file ) ) {
