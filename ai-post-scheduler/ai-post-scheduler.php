@@ -1139,6 +1139,11 @@ final class AI_Post_Scheduler {
         // Monetization tracking: ad impression beacon + click attribution for
         // cloaked affiliate offers and image-ad links served via /go/.
         (new AIPS_Monetization_Tracking_Service())->register_frontend();
+
+        // ads.txt (opt-in): answers an exact GET/HEAD /ads.txt on parse_request,
+        // before WordPress queries posts, sends 404 headers or runs canonical
+        // redirects. Does nothing until the admin turns serving on.
+        (new AIPS_Ads_Txt_Service())->register_frontend();
     }
 }
 

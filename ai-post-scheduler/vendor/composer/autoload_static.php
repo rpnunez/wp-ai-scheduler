@@ -72,6 +72,8 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'AIPS_Admin_Menu_Helper' => __DIR__ . '/../..' . '/includes/class-aips-admin-menu-helper.php',
         'AIPS_Admin_Page_Context' => __DIR__ . '/../..' . '/includes/class-aips-admin-page-context.php',
         'AIPS_Admin_UI_Primitives' => __DIR__ . '/../..' . '/includes/class-aips-admin-ui-primitives.php',
+        'AIPS_Ads_Txt_Controller' => __DIR__ . '/../..' . '/includes/class-aips-ads-txt-controller.php',
+        'AIPS_Ads_Txt_Service' => __DIR__ . '/../..' . '/includes/class-aips-ads-txt-service.php',
         'AIPS_Affiliate_Link_Inserter_Service' => __DIR__ . '/../..' . '/includes/class-aips-affiliate-link-inserter-service.php',
         'AIPS_Affiliate_Link_Suggestions_Repository' => __DIR__ . '/../..' . '/includes/class-aips-affiliate-link-suggestions-repository.php',
         'AIPS_Affiliate_Links_Controller' => __DIR__ . '/../..' . '/includes/class-aips-affiliate-links-controller.php',
