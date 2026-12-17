@@ -97,8 +97,10 @@ aips_init_port_probe() {
     local own_project
     own_project="$(get_env_var COMPOSE_PROJECT_NAME)"
     if [ -n "$own_project" ]; then
+        OWN_PUBLISHED_PORTS="$(docker ps --filter "label=com.docker.compose.project=${own_project}" --format '{{.Ports}}' 2>/dev/null || true)"
         DOCKER_PUBLISHED_PORTS="$(docker ps --filter "label=com.docker.compose.project!=${own_project}" --format '{{.Ports}}' 2>/dev/null || true)"
     else
+        OWN_PUBLISHED_PORTS=""
         DOCKER_PUBLISHED_PORTS="$(docker ps --format '{{.Ports}}' 2>/dev/null || true)"
     fi
     PY_BIN=""
@@ -127,6 +129,12 @@ port_is_free() {
 
     if printf '%s\n' "$DOCKER_PUBLISHED_PORTS" | grep -qE "[:-]${port}(-[0-9]+)?->"; then
         return 1
+    fi
+
+    # A running stack already owns its published ports. The TCP/bind probes
+    # below would otherwise mistake those listeners for another clone.
+    if printf '%s\n' "$OWN_PUBLISHED_PORTS" | grep -qE "[:-]${port}(-[0-9]+)?->"; then
+        return 0
     fi
 
     if $TIMEOUT_BIN bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then

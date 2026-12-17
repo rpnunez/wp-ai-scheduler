@@ -34,4 +34,19 @@ expect "--fresh is consumed" "" "--fail-on-empty-test-suite --no-coverage" -- --
 expect "explicit coverage disables --no-coverage" "tests/A.php tests/B.php" "--fail-on-empty-test-suite --coverage-text" -- tests/A.php tests/B.php --coverage-text
 expect "--list-tests passes through" "" "--fail-on-empty-test-suite --list-tests --no-coverage" -- --list-tests
 
+# A running stack's published port must survive preflight even when a TCP
+# probe sees its listener; another project's published port must not.
+source "$(dirname "$SCRIPT")/lib/env-provision.sh"
+ALLOCATED_PORTS=()
+OWN_PUBLISHED_PORTS='0.0.0.0:8199->80/tcp'
+DOCKER_PUBLISHED_PORTS='0.0.0.0:8299->80/tcp'
+TIMEOUT_BIN=true
+PY_BIN=""
+if port_is_free 8199 && ! port_is_free 8299; then
+  echo "ok:   keep own published port and reject another project's port"
+else
+  echo "FAIL: own and foreign published port handling"
+  FAILED=1
+fi
+
 exit "$FAILED"
