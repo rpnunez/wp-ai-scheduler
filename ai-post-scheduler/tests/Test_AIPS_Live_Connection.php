@@ -100,6 +100,8 @@ class Test_AIPS_Live_Connection extends WP_UnitTestCase {
 	}
 
 	public function test_daily_summary_counts_runs_on_the_site_date() {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_history" );
 		$history = AIPS_History_Repository::instance();
 		$history->create( array( 'status' => 'failed', 'creation_method' => 'manual', 'template_id' => 1 ) );
 		$today = AIPS_DateTime::now()->toSiteTimezone()->format( 'Y-m-d' );
@@ -132,5 +134,51 @@ class Test_AIPS_Live_Connection extends WP_UnitTestCase {
 			$this->assertWPError( $result, $method );
 			$this->assertSame( 404, $result->get_error_data()['status'], $method );
 		}
+	}
+
+	/** Run the save action and return the decoded AJAX response. */
+	private function save_webhooks( array $endpoints ) {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_POST    = array(
+			'nonce'     => wp_create_nonce( 'aips_ajax_nonce' ),
+			'endpoints' => wp_slash( wp_json_encode( $endpoints ) ),
+		);
+		$_REQUEST = $_POST;
+
+		$die = static function () {
+			return static function () {
+				throw new WPAjaxDieContinueException();
+			};
+		};
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $die );
+
+		ob_start();
+		try {
+			( new AIPS_Webhooks_Controller() )->save_webhooks();
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected.
+		}
+		$output = ob_get_clean();
+
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		remove_filter( 'wp_die_ajax_handler', $die );
+		$_POST    = array();
+		$_REQUEST = array();
+
+		return json_decode( $output, true );
+	}
+
+	public function test_save_rejects_urls_wordpress_will_not_send_to() {
+		$id = $this->create_endpoint();
+
+		foreach ( array( 'http://10.0.0.5/topic', 'http://93.184.216.34:8099/hook' ) as $url ) {
+			$response = $this->save_webhooks( array( array( 'url' => $url ) ) );
+			$this->assertFalse( $response['success'], $url );
+			$this->assertStringContainsString( $url, $response['data']['message'] );
+		}
+
+		$this->assertSame( array( $id ), wp_list_pluck( AIPS_Webhooks_Repository::instance()->get_all(), 'id' ) );
+		$this->assertTrue( $this->save_webhooks( array( array( 'url' => 'http://93.184.216.34/hook' ) ) )['success'] );
 	}
 }

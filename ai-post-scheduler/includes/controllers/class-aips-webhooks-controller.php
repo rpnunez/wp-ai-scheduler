@@ -80,6 +80,17 @@ class AIPS_Webhooks_Controller {
 				if ( ! $may_be_blank && ! preg_match( '#^https?://#i', $endpoint['url'] ) ) {
 					AIPS_Ajax_Response::error( __( 'Each webhook endpoint needs a valid http(s) URL. Nothing was changed.', 'ai-post-scheduler' ) );
 				}
+
+				// Delivery uses wp_safe_remote_post(), so refuse now what it would refuse on every attempt.
+				if ( ! $may_be_blank && ! wp_http_validate_url( $endpoint['url'] ) ) {
+					AIPS_Ajax_Response::error(
+						sprintf(
+							/* translators: %s: webhook URL */
+							__( 'WordPress will not send requests to %s. The host must resolve, private network addresses are blocked, and the port must be 80, 443 or 8080. Nothing was changed.', 'ai-post-scheduler' ),
+							$endpoint['url']
+						)
+					);
+				}
 			}
 
 			$sanitized[] = $endpoint;
