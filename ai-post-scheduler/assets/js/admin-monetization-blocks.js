@@ -68,6 +68,7 @@
 			$(document).on('click', '#aips-mblk-wc-search-btn', this.onProductSearch.bind(this));
 			$(document).on('keydown', '#aips-mblk-wc-search', this.onProductSearchKey.bind(this));
 			$(document).on('click', '.aips-mblk-wc-pick', this.onProductPick.bind(this));
+			$(document).on('change', '#aips-mblk-wc-product-id', this.onProductIdChange.bind(this));
 
 			$(document).on('click', '#aips-mblk-preview-btn', this.refreshPreview.bind(this));
 			$(document).on('input change', '#aips-mblk-modal .aips-modal-body :input:not(#aips-mblk-wc-search)', this.schedulePreview.bind(this));
@@ -587,12 +588,28 @@
 		/**
 		 * Show the saved product's name under the ID field (WooCommerce only).
 		 */
+		/**
+		 * Clear stale product name text when the product ID input is edited manually.
+		 *
+		 * @return {void}
+		 */
+		onProductIdChange: function() {
+			$('#aips-mblk-wc-product-name').text('');
+		},
+
 		lookupProductName: function() {
 			var id = parseInt($('#aips-mblk-wc-product-id').val(), 10);
 			if (!l10n.wcActive || !(id > 0)) {
 				return;
 			}
 			this.request('aips_monetization_wc_products', { include: [id] }).done(function(response) {
+				if (!$('#aips-mblk-modal').is(':visible') || parseInt($('#aips-mblk-wc-product-id').val(), 10) !== id) {
+					return;
+				}
+				if (response && response.success && response.data && response.data.available === false) {
+					$('#aips-mblk-wc-product-name').text('');
+					return;
+				}
 				var products = response && response.success && response.data && response.data.products;
 				if (products && products.length) {
 					$('#aips-mblk-wc-product-name').text(l10n.selectedProduct.replace('%s', products[0].name));
