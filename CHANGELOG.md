@@ -41,6 +41,13 @@
 ### Fixed
 - **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
 - **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
+- **Author Topic Generation Skipped Days on Provider Outages:**
+  - `AIPS_Author_Topics_Scheduler::generate_topics_for_author()` no longer advances an author's topic slot when generation fails with a system-wide error (quota exhausted, rate limit, open circuit breaker, missing connector). The due slot is retried on the next hourly `aips_generate_author_topics` tick, and the catch-up in `calculate_next_run()` keeps the time of day once a run succeeds. Author-specific failures still advance the schedule.
+  - `AIPS_Author_Post_Generator::is_systemic_generation_error()` also stops an author post batch when a plain-text provider 429, 5xx or timeout arrives as `generation_failed`, using the same message check as `AIPS_AI_Error_Classifier`.
+- **Template Code Samples Failed the Placeholder Check:**
+  - `AIPS_Generation_Component_Validator::has_unresolved_placeholders()` now ignores `{{ }}` inside `<pre>`, `<code>` and Markdown code, so Blade, Twig and Vue samples in generated posts no longer fail quality validation as `unresolved_placeholders`. A leaked template variable in prose is still flagged.
+  - `AIPS_Template_Processor` now replaces template variables written with spaces inside the braces, such as `{{ topic }}`.
+  - Code stripping applies to post content only; titles, excerpts and slugs keep the strict check. A spaced `{{ title }}` in a custom slug prompt still resolves to the article title.
 - **Affiliate Links Mapping Modal Styling:**
   - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
 

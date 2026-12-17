@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.8.6
+ * Version: 3.9.1
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.8.6');
+    define('AIPS_VERSION', '3.9.1');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -1135,6 +1135,10 @@ final class AI_Post_Scheduler {
         // Internal link click tracking (opt-in): tags content links and
         // registers the aips/v1/link-click beacon endpoint.
         AIPS_Container::get_instance()->make(AIPS_Link_Click_Tracking_Service::class)->register_frontend();
+
+        // Monetization tracking: ad impression beacon + click attribution for
+        // cloaked affiliate offers and image-ad links served via /go/.
+        (new AIPS_Monetization_Tracking_Service())->register_frontend();
     }
 }
 
