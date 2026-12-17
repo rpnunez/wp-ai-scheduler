@@ -38,7 +38,7 @@ if (!defined('ABSPATH')) {
 			</button>
 			<button type="button" id="aips-pause-indexing-btn" class="aips-btn aips-btn-secondary aips-hidden">
 				<span class="dashicons dashicons-controls-pause" aria-hidden="true"></span>
-				<?php esc_html_e('Pause', 'ai-post-scheduler'); ?>
+				<?php esc_html_e('Pause Scan', 'ai-post-scheduler'); ?>
 			</button>
 			<button type="button" id="aips-clear-index-btn" class="aips-btn aips-btn-ghost aips-btn-danger">
 				<span class="dashicons dashicons-trash" aria-hidden="true"></span>
@@ -207,10 +207,10 @@ if (!defined('ABSPATH')) {
 				<span class="dashicons dashicons-rest-api aips-stat-icon" aria-hidden="true"></span>
 			</div>
 			<div class="aips-stat-value-wrap">
-				<span class="aips-stat-value aips-stat-value-sm"><?php echo esc_html($metrics['active_model']); ?></span>
+				<span id="aips-stat-active-model" class="aips-stat-value aips-stat-value-sm"><?php echo esc_html($metrics['active_model']); ?></span>
 			</div>
 			<p class="aips-stat-subtext">
-				<strong><?php echo esc_html((string) $metrics['active_dims']); ?></strong> <?php esc_html_e('dimensions', 'ai-post-scheduler'); ?>
+				<strong id="aips-stat-active-dims"><?php echo esc_html((string) $metrics['active_dims']); ?></strong> <?php esc_html_e('dimensions', 'ai-post-scheduler'); ?>
 			</p>
 		</div>
 

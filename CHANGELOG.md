@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
+- **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.
+- **Start Scan toggles to Pause Scan** while a scan runs. The Pause button never appeared because jQuery `show()` cannot override the `aips-hidden` class.
+- **Pause keeps its place:** the scan's position is stored on the server (`AIPS_Indexer_Scan_State`), so Resume continues after a pause, a cooldown, a reload or from another tab.
+- **Every open tab follows the scan** over the Heartbeat API (counts, Pause/Resume button, cooldown banner), and only one tab drives it. New AJAX action `aips_indexer_pause_scan` pauses it from any tab.
+- **Vector Model card** shows the configured model and size instead of the first model stored in the table.
+- **Separate rate-limit windows:** embeddings and text generation each get their own window of Max Requests per Window, so a re-index cannot use up text generation's budget. The text window keeps the old transient.
+- Re-index All Content now starts only after the clear finishes, and Clear Index asks for confirmation again (the click event had been read as "skip confirmation").
+
 ### Added - Embeddings model picker and re-index warnings (issue #2493)
 - **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
 - **Where embeddings run:** under the model field, a notice says whether embeddings run on a WordPress AI connector, fall back to AI Engine while text uses WordPress AI, or cannot run at all.

@@ -876,10 +876,16 @@ class AIPS_Resilience_Service {
     /**
      * Check if rate limit allows requests.
      *
+     * Each capability has its own sliding window with the configured size, so a
+     * bulk embeddings re-index cannot use up the slots that text generation needs.
+     *
+     * @param string|null $capability Optional. Capability key; null means 'text'. Default 'text'.
      * @return bool True if requests are allowed.
      */
-    public function check_rate_limit() {
-        $rl_config = $this->config->get_rate_limit_config();
+    public function check_rate_limit(?string $capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $key        = $this->rate_limit_transient_key($capability);
+        $rl_config  = $this->config->get_rate_limit_config();
 
         if (!$rl_config['enabled']) {
             return true;
@@ -892,7 +898,7 @@ class AIPS_Resilience_Service {
         // Load rate limiter state from transient. Anything other than an array
         // (missing, or corrupted by an external writer) is treated as empty —
         // array_filter() would otherwise raise a TypeError on PHP 8.
-        $requests = get_transient('aips_rate_limiter_requests');
+        $requests = get_transient($key);
         if (!is_array($requests)) {
             $requests = array();
         }
@@ -905,16 +911,18 @@ class AIPS_Resilience_Service {
         // Check if limit exceeded
         if (count($requests) >= $max_requests) {
             $this->logger->log('Rate limit exceeded', 'warning', array(
-                'requests' => count($requests),
-                'max' => $max_requests,
-                'period' => $period,
+                'requests'   => count($requests),
+                'max'        => $max_requests,
+                'period'     => $period,
+                'capability' => $capability,
             ));
 
             do_action('aips_rate_limit_reached', array(
                 'current_requests' => count($requests),
                 'max_requests'     => $max_requests,
                 'period_seconds'   => $period,
-                'dedupe_key'       => 'rate_limit_reached',
+                'capability'       => $capability,
+                'dedupe_key'       => self::CAPABILITY_TEXT === $capability ? 'rate_limit_reached' : 'rate_limit_reached_' . $capability,
                 'dedupe_window'    => 900,
             ));
 
@@ -923,19 +931,21 @@ class AIPS_Resilience_Service {
 
         // Add current request
         $requests[] = $current_time;
-        set_transient('aips_rate_limiter_requests', $requests, $period);
+        set_transient($key, $requests, $period);
 
         return true;
     }
 
     /**
-     * Get rate limiter status.
+     * Get rate limiter status for one capability.
      *
+     * @param string|null $capability Optional. Capability key; null means 'text'. Default 'text'.
      * @return array Rate limiter status.
      */
-    public function get_rate_limiter_status() {
-        $rl_config = $this->config->get_rate_limit_config();
-        $requests = get_transient('aips_rate_limiter_requests');
+    public function get_rate_limiter_status(?string $capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $rl_config  = $this->config->get_rate_limit_config();
+        $requests   = get_transient($this->rate_limit_transient_key($capability));
 
         if (!is_array($requests)) {
             $requests = array();
@@ -955,18 +965,37 @@ class AIPS_Resilience_Service {
             'max_requests' => $rl_config['requests'],
             'period' => $period,
             'remaining' => max(0, $rl_config['requests'] - count($recent_requests)),
+            'capability' => $capability,
         );
     }
 
     /**
      * Reset rate limiter manually.
      *
+     * @param string|null $capability Optional. Capability to reset; null resets every window.
      * @return bool True on success.
      */
-    public function reset_rate_limiter() {
-        delete_transient('aips_rate_limiter_requests');
-        $this->logger->log('Rate limiter manually reset', 'info');
+    public function reset_rate_limiter(?string $capability = null) {
+        $capabilities = null === $capability ? self::get_capabilities() : array($this->normalize_capability($capability));
+
+        foreach ($capabilities as $cap) {
+            delete_transient($this->rate_limit_transient_key($cap));
+        }
+
+        $this->logger->log('Rate limiter manually reset', 'info', array('capability' => $capability ?? 'all'));
         return true;
+    }
+
+    /**
+     * Transient key holding a capability's rate-limit window.
+     *
+     * The text window keeps the legacy key so in-flight counts carry over.
+     *
+     * @param string $capability Capability key.
+     * @return string
+     */
+    private function rate_limit_transient_key($capability): string {
+        return self::CAPABILITY_TEXT === $capability ? 'aips_rate_limiter_requests' : 'aips_rate_limiter_requests_' . $capability;
     }
 
     /**
@@ -984,8 +1013,10 @@ class AIPS_Resilience_Service {
      *              further out than RATE_LIMIT_RETRY_MAX_WAIT_SECONDS.
      */
     private function wait_for_rate_limit_capacity($type) {
+        $capability = self::capability_for_request_type($type);
+
         for ($attempt = 1; $attempt <= self::RATE_LIMIT_RETRY_MAX_ATTEMPTS; $attempt++) {
-            if ($this->check_rate_limit()) {
+            if ($this->check_rate_limit($capability)) {
                 if ($attempt > 1) {
                     $this->logger->log("Rate limit capacity freed up on attempt {$attempt}", 'info', array(
                         'type' => $type,
@@ -998,7 +1029,7 @@ class AIPS_Resilience_Service {
                 break;
             }
 
-            $wait = $this->seconds_until_rate_limit_slot_frees();
+            $wait = $this->seconds_until_rate_limit_slot_frees($capability);
 
             // Sleeping longer than the budget can never succeed, so don't burn the
             // caller's request time (or PHP's max_execution_time) on a wait we
@@ -1042,14 +1073,15 @@ class AIPS_Resilience_Service {
      * tracked, more than one entry may need to expire; this returns the wait for
      * the newest of those, not merely the oldest tracked request.
      *
+     * @param string $capability Optional. Capability key. Default 'text'.
      * @return int Seconds until a slot frees (0 if none are tracked or all have expired).
      */
-    private function seconds_until_rate_limit_slot_frees() {
+    private function seconds_until_rate_limit_slot_frees($capability = self::CAPABILITY_TEXT) {
         $rl_config = $this->config->get_rate_limit_config();
         $period = (int) $rl_config['period'];
         $max_requests = (int) $rl_config['requests'];
 
-        $requests = get_transient('aips_rate_limiter_requests');
+        $requests = get_transient($this->rate_limit_transient_key($this->normalize_capability($capability)));
         if (!is_array($requests) || empty($requests) || $max_requests < 1) {
             return 0;
         }

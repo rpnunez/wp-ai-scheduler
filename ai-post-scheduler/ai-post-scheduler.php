@@ -955,6 +955,17 @@ final class AI_Post_Scheduler {
             return AIPS_Container::get_instance()->make(AIPS_Background_Processes_Controller::class)->on_heartbeat_received($response, $data);
         }, 10, 2);
 
+        // Content Intelligence: every open tab follows the scan over Heartbeat,
+        // whichever tab is running it.
+        add_filter('heartbeat_received', function ($response, $data) {
+            if (empty($data['aips_indexer']) || !current_user_can('manage_options')) {
+                return $response;
+            }
+            $post_types = (array) AIPS_Config::get_instance()->get_option('aips_indexer_post_types', array('post'));
+            $response['aips_indexer'] = AIPS_Container::get_instance()->make(AIPS_Content_Indexer_Service::class)->get_live_state($post_types);
+            return $response;
+        }, 10, 2);
+
         // Related Posts Frontend integration (content filter, shortcode, block)
         new AIPS_Related_Posts_Frontend(
             AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class)
