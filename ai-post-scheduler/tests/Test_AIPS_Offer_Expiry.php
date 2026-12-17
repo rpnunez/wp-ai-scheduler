@@ -748,4 +748,21 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$this->assertWPError( $result );
 		$this->assertSame( 'aips_fallback_expired', $result->get_error_code() );
 	}
+
+	// --- Offer form fields (#2480 follow-up on #2526) ---
+
+	public function test_offer_form_renders_expiry_and_fallback_fields() {
+		ob_start();
+		include AIPS_PLUGIN_DIR . 'templates/admin/affiliate-links.php';
+		$html = ob_get_clean();
+
+		$this->assertMatchesRegularExpression( '/<input type="datetime-local" id="aips-afl-expires-at"/', $html );
+		$this->assertStringContainsString( 'id="aips-afl-fallback-offer"', $html );
+		$this->assertStringContainsString( esc_html( wp_timezone_string() ), $html, 'The expiry help text names the site timezone the date is entered in.' );
+
+		// The modal script reads the API's site-time value and sends both fields back.
+		$this->assertStringContainsString( 'item.expires_at_site', $html );
+		$this->assertStringContainsString( 'data.expires_at = expiresAt', $html );
+		$this->assertStringContainsString( 'data.fallback_offer_id = fallbackId', $html );
+	}
 }
