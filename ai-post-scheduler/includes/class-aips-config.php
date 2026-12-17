@@ -138,7 +138,11 @@ class AIPS_Config {
      * @return array Default options array.
      */
     public function get_default_options() {
-        return AIPS_Settings_Registry::instance()->get_defaults();
+        $defaults = AIPS_Settings_Registry::instance()->get_defaults();
+        if ( ! isset( $defaults['aips_daily_summary_time'] ) ) {
+            $defaults['aips_daily_summary_time'] = '08:00';
+        }
+        return $defaults;
     }
     
     /**

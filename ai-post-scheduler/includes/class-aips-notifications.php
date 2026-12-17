@@ -627,6 +627,21 @@ class AIPS_Notifications {
 			set_transient($this->get_dedupe_transient_key($dedupe_key), 1, $dedupe_window);
 		}
 
+		// Enqueue webhook deliveries for any active endpoints subscribed to this event.
+		if ( class_exists( 'AIPS_Webhook_Sender' ) ) {
+			$webhook_sender = new AIPS_Webhook_Sender();
+			$webhook_sender->enqueue_event(
+				$type,
+				array(
+					'title'   => $title,
+					'message' => $message,
+					'url'     => $url,
+					'level'   => $level,
+					'meta'    => $meta,
+				)
+			);
+		}
+
 		return $sent;
 	}
 

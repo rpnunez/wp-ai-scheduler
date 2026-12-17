@@ -403,6 +403,12 @@ class AIPS_Settings_Registry {
 				'description' => __( 'Debug & dev tools', 'ai-post-scheduler' ),
 				'order'       => 110,
 			),
+			'settings-integrations'     => array(
+				'label'       => __( 'Integrations', 'ai-post-scheduler' ),
+				'icon'        => 'dashicons-rest-api',
+				'description' => __( 'Webhooks, ntfy & MCP', 'ai-post-scheduler' ),
+				'order'       => 120,
+			),
 		);
 
 		foreach ( $tabs as $key => $args ) {
