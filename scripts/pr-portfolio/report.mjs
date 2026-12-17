@@ -17,6 +17,7 @@ export function buildReport(inventory, generatedAt) {
       labels: source.labels,
       mergeable: source.mergeable,
       isDraft: source.isDraft,
+      threadCountTruncated: Boolean(source.threadCountTruncated),
       reviewRounds: source.reviewCount,
       latestReviewState: source.latestReviewState,
       hasApproval: source.hasApproval,

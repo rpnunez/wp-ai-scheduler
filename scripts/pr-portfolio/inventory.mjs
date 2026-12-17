@@ -39,7 +39,7 @@ query($owner: String!, $repo: String!, $cursor: String) {
 `;
 
 function parseOrigin(url) {
-  const match = String(url).match(/github\.com[:/]([^/]+)\/([^/.]+)/);
+  const match = String(url).match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/);
   if (!match) {
     throw new Error(`Cannot parse owner/repo from origin: ${url}`);
   }
