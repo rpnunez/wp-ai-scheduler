@@ -758,13 +758,25 @@ class AIPS_Notification_Senders {
 			$reason = __('failure threshold reached', 'ai-post-scheduler');
 		}
 
-		$title   = __('Circuit breaker opened', 'ai-post-scheduler');
-		$message = sprintf(
-			/* translators: 1: failure count 2: reason string */
-			__('The AI circuit breaker tripped after %1$d failure(s) (%2$s). All AI requests are temporarily blocked. Use the System Status page to reset it after resolving the underlying issue.', 'ai-post-scheduler'),
-			$failures,
-			$reason
-		);
+		$is_embedding = isset($payload['capability']) && AIPS_Resilience_Service::CAPABILITY_EMBEDDING === $payload['capability'];
+
+		if ($is_embedding) {
+			$title   = __('Embeddings circuit breaker opened', 'ai-post-scheduler');
+			$message = sprintf(
+				/* translators: 1: failure count 2: reason string */
+				__('The embeddings circuit breaker tripped after %1$d failure(s) (%2$s). Embedding requests (topic similarity, content indexing, internal links) are temporarily blocked. Text and JSON generation are not affected. Check the embeddings provider, then reset it on the System Status page.', 'ai-post-scheduler'),
+				$failures,
+				$reason
+			);
+		} else {
+			$title   = __('Circuit breaker opened', 'ai-post-scheduler');
+			$message = sprintf(
+				/* translators: 1: failure count 2: reason string */
+				__('The AI circuit breaker tripped after %1$d failure(s) (%2$s). Text, JSON, and image requests are temporarily blocked. Use the System Status page to reset it after resolving the underlying issue.', 'ai-post-scheduler'),
+				$failures,
+				$reason
+			);
+		}
 
 		$status_url = AIPS_Admin_Menu_Helper::get_page_url('system_status');
 

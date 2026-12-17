@@ -101,7 +101,13 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		 */
 		$codes = (array) apply_filters('aips_author_batch_stop_error_codes', $base_codes);
 
-		return in_array($cause, $codes, true);
+		if (in_array($cause, $codes, true)) {
+			return true;
+		}
+
+		// Plain-text provider 429s, 5xx and timeouts arrive as generation_failed;
+		// reuse the classifier's message check so they stop the batch too.
+		return 'generation_failed' === $cause && AIPS_AI_Error_Classifier::is_systemic_generation_error($error);
 	}
 
 	/**
