@@ -204,34 +204,8 @@ if "${COMPOSE[@]}" up --help 2>/dev/null | grep -q -- '--wait'; then
   UP_FLAGS+=(--wait --wait-timeout 300)
 fi
 
-# Another stack (a sibling worktree, a stray `docker run`, a parallel agent that
-# raced us to a port) can still grab a port between the preflight and `up`.
-# Recover instead of failing: a port collision moves only this stack's ports
-# (instance, project and DB volume are kept); a container-name clash gets a new
-# instance. Output is streamed (tee), so a long image build stays visible.
-UP_LOG="$(mktemp "${TMPDIR:-/tmp}/aips-compose-up.XXXXXX")"
-trap 'rm -f "$UP_LOG"' EXIT
-UP_ATTEMPTS=3
-attempt=1
-while :; do
-  up_rc=0
-  "${COMPOSE[@]}" up "${UP_FLAGS[@]}" db web 2>&1 | tee "$UP_LOG" || up_rc=$?
-  [ "$up_rc" -eq 0 ] && break
-  if [ "$attempt" -ge "$UP_ATTEMPTS" ]; then
-    echo "[test] docker compose up failed after ${attempt} attempts." >&2
-    exit 1
-  fi
-  if grep -qiE 'port is already allocated|address already in use|ports are not available' "$UP_LOG"; then
-    echo "[test] Host port collision; picking new free ports in .env and retrying (${attempt}/${UP_ATTEMPTS})..." >&2
-    aips_ensure_free_ports 1
-  elif grep -qiE 'is already in use by container|Conflict\.' "$UP_LOG"; then
-    echo "[test] Container name collision; provisioning a new instance in .env and retrying (${attempt}/${UP_ATTEMPTS})..." >&2
-    aips_ensure_test_env 1
-  else
-    exit 1
-  fi
-  attempt=$((attempt + 1))
-done
+# Retries port / container-name collisions (see aips_compose_up).
+aips_compose_up "${UP_FLAGS[@]}" db web || exit 1
 
 "${COMPOSE[@]}" exec -T \
   -e AIPS_TEST_FRESH="$FRESH" \

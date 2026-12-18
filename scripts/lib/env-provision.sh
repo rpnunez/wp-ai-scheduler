@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-# Shared .env, instance ID, container name, and free-port provisioning helpers.
-# Sourced by scripts/test-session.sh and scripts/run-docker-test.sh (start-dev.sh
-# still carries its own copy of the port/instance logic).
+# The ONE implementation of .env provisioning for the dev/test stack: per-checkout
+# instance identity (container names), host-port allocation and `compose up`
+# collision recovery. Sourced by start-dev.sh, scripts/test-session.sh and
+# scripts/run-docker-test.sh. Do not copy these functions into callers; extend
+# them here so provisioning and testing can never disagree about a checkout.
+#
+# Every function works on ./.env, so callers must cd to the repository root.
+# Compose commands use the caller's COMPOSE array when set, else `docker compose`.
+
+# ---------------------------------------------------------------------------
+# .env access
+# ---------------------------------------------------------------------------
 
 # Upsert KEY=VALUE in .env: replace an existing line, otherwise append.
 set_env_var() {
     local key="$1" value="$2"
+    # Escape characters that are special in the sed replacement string.
     value="$(printf '%s' "$value" | sed -e 's/[\\&|]/\\&/g')"
     if grep -q "^${key}=" .env 2>/dev/null; then
         sed "s|^${key}=.*|${key}=${value}|" .env > .env.tmp && mv .env.tmp .env
@@ -21,86 +31,120 @@ get_env_var() {
         | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/" || true
 }
 
-generate_unique_instance_id() {
-    local slug="${1:-aips}"
-    local suffix
-    suffix="$(od -An -N2 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
-    if [ -z "$suffix" ]; then
-        suffix="$(printf '%04x' $(( RANDOM % 65536 )))"
+_aips_compose() {
+    if [ -n "${COMPOSE[*]+x}" ]; then
+        "${COMPOSE[@]}" "$@"
+    else
+        docker compose "$@"
     fi
-    printf '%s-%s' "$slug" "$suffix"
 }
 
-# Ensure .env exists (from .env.example) and has a non-colliding
-# AIPS_INSTANCE_ID, COMPOSE_PROJECT_NAME, and container names.
-# Sets AIPS_ENV_CREATED=1 if .env was newly created, and AIPS_INSTANCE_ID_VAL.
+# ---------------------------------------------------------------------------
+# Instance identity
+# ---------------------------------------------------------------------------
+
+# Slug of the checkout directory that prefixes AIPS_INSTANCE_ID: last 12 of its
+# lowercase alphanumerics (wp-ai-scheduler -> paischeduler). Changing this
+# re-provisions every existing checkout, so do not.
+aips_dir_slug() {
+    local slug
+    slug="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | tail -c 12)"
+    printf '%s' "${slug:-dev}"
+}
+
+# The compose project this checkout runs under: COMPOSE_PROJECT_NAME from the
+# environment or .env, else Compose's default (the directory name, normalized).
+aips_compose_project() {
+    local p="${COMPOSE_PROJECT_NAME:-}"
+    [ -z "$p" ] && p="$(get_env_var COMPOSE_PROJECT_NAME)"
+    [ -z "$p" ] && p="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+    printf '%s' "$p"
+}
+
+# Same path for comparison whatever form Docker or the shell reports it in
+# (Docker Desktop labels hold C:\..., Git Bash has /c/...).
+_aips_norm_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1" | tr '[:upper:]' '[:lower:]'
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# A new "<slug>-<4 hex>" ID whose container names are not taken.
+generate_unique_instance_id() {
+    local slug="$1" candidate attempt=0 names
+    names="$(docker ps -a --format '{{.Names}}' 2>/dev/null || true)"
+    while [ "$attempt" -lt 100 ]; do
+        candidate="${slug}-$(printf '%04x' $((RANDOM % 65536)))"
+        if ! printf '%s\n' "$names" | grep -qE "^wp-ai-scheduler-(web|db|phpmyadmin)-${candidate}$"; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+        attempt=$((attempt + 1))
+    done
+    printf '%s' "${slug}-$(date +%s | tail -c 5)"
+}
+
+# Ensure .env exists (copied from .env.example) and holds an AIPS_INSTANCE_ID
+# and container names that belong to THIS checkout. A new identity is made when
+# $1 is 1, when none exists or names are the shared defaults, when the ID was
+# copied from another checkout's .env, or when a container with our web name
+# belongs to another project/directory. The compose project is never changed,
+# so the stack's DB volume is kept.
+# Sets AIPS_ENV_CREATED (1 if .env was created) and AIPS_INSTANCE_ID_VAL.
 aips_ensure_instance_env() {
     local force_new="${1:-0}"
     AIPS_ENV_CREATED=0
-
     if [ ! -f ".env" ]; then
         if [ -f ".env.example" ]; then
             cp .env.example .env
-            AIPS_ENV_CREATED=1
         else
             touch .env
-            AIPS_ENV_CREATED=1
         fi
+        AIPS_ENV_CREATED=1
     fi
 
-    local dir_slug
-    dir_slug="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]/-/g' -e 's/-\+/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-12)"
-    dir_slug="${dir_slug:-aips}"
+    local dir_slug cur_id cur_web need_new=0
+    dir_slug="$(aips_dir_slug)"
+    cur_id="$(get_env_var AIPS_INSTANCE_ID)"
+    cur_web="$(get_env_var AIPS_WEB_CONTAINER)"
 
-    local cur_instance_id cur_web_container cur_compose_project
-    cur_instance_id="$(get_env_var AIPS_INSTANCE_ID)"
-    cur_web_container="$(get_env_var AIPS_WEB_CONTAINER)"
-    cur_compose_project="$(get_env_var COMPOSE_PROJECT_NAME)"
-
-    # A missing COMPOSE_PROJECT_NAME is NOT a reason to regenerate: stacks made
-    # by start-dev.sh run under the default project (the directory name), and
-    # switching projects would orphan their containers and DB volume.
-    local need_new_instance=0
-    if [ "$force_new" = "1" ] || [ -z "$cur_instance_id" ] || [ -z "$cur_web_container" ] || [ "$cur_web_container" = "wp-ai-scheduler-web" ]; then
-        need_new_instance=1
+    if [ "$force_new" = "1" ] || [ -z "$cur_id" ] || [ -z "$cur_web" ] || [ "$cur_web" = "wp-ai-scheduler-web" ]; then
+        need_new=1
     else
-        case "$cur_instance_id" in
+        case "$cur_id" in
             "${dir_slug}-"*) ;;
-            *) need_new_instance=1 ;;
+            *) need_new=1 ;;   # .env copied from another worktree
         esac
 
-        if [ "$need_new_instance" = "0" ] && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q "^${cur_web_container}$"; then
+        if [ "$need_new" = "0" ] && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$cur_web"; then
             local existing_project existing_dir
-            existing_project="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$cur_web_container" 2>/dev/null || true)"
-            if [ -n "$cur_compose_project" ] && [ -n "$existing_project" ] && [ "$existing_project" != "$cur_compose_project" ]; then
-                need_new_instance=1
-            else
-                existing_dir="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$cur_web_container" 2>/dev/null || true)"
-                local current_dir="$PWD"
-                if [ -n "$existing_dir" ] && command -v cygpath >/dev/null 2>&1; then
-                    # Docker Desktop labels use Windows paths; Git Bash uses /c/ paths.
-                    existing_dir="$(cygpath -m "$existing_dir")"
-                    current_dir="$(cygpath -m "$current_dir")"
-                fi
-                if [ -n "$existing_dir" ] && [ "$existing_dir" != "$current_dir" ]; then
-                    need_new_instance=1
-                fi
+            existing_project="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$cur_web" 2>/dev/null || true)"
+            existing_dir="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$cur_web" 2>/dev/null || true)"
+            if [ -n "$existing_project" ] && [ "$existing_project" != "$(aips_compose_project)" ]; then
+                need_new=1
+            elif [ -n "$existing_dir" ] && [ "$(_aips_norm_path "$existing_dir")" != "$(_aips_norm_path "$PWD")" ]; then
+                need_new=1
             fi
         fi
     fi
 
-    if [ "$need_new_instance" = "1" ]; then
+    if [ "$need_new" = "1" ]; then
         AIPS_INSTANCE_ID_VAL="$(generate_unique_instance_id "$dir_slug")"
-        set_env_var AIPS_INSTANCE_ID     "${AIPS_INSTANCE_ID_VAL}"
-        set_env_var COMPOSE_PROJECT_NAME "wp-ai-scheduler-${AIPS_INSTANCE_ID_VAL}"
-        set_env_var AIPS_WEB_CONTAINER   "wp-ai-scheduler-web-${AIPS_INSTANCE_ID_VAL}"
-        set_env_var AIPS_DB_CONTAINER    "wp-ai-scheduler-db-${AIPS_INSTANCE_ID_VAL}"
-        set_env_var AIPS_PMA_CONTAINER   "wp-ai-scheduler-phpmyadmin-${AIPS_INSTANCE_ID_VAL}"
+        set_env_var AIPS_INSTANCE_ID   "${AIPS_INSTANCE_ID_VAL}"
+        set_env_var AIPS_WEB_CONTAINER "wp-ai-scheduler-web-${AIPS_INSTANCE_ID_VAL}"
+        set_env_var AIPS_DB_CONTAINER  "wp-ai-scheduler-db-${AIPS_INSTANCE_ID_VAL}"
+        set_env_var AIPS_PMA_CONTAINER "wp-ai-scheduler-phpmyadmin-${AIPS_INSTANCE_ID_VAL}"
     else
-        AIPS_INSTANCE_ID_VAL="$cur_instance_id"
+        AIPS_INSTANCE_ID_VAL="$cur_id"
     fi
     AIPS_INSTANCE_ID_VAL="${AIPS_INSTANCE_ID_VAL:-default}"
 }
+
+# ---------------------------------------------------------------------------
+# Host ports
+# ---------------------------------------------------------------------------
 
 # Split `docker ps --no-trunc --format '{{.ID}} {{.Ports}}'` lines ($2) into
 # OWN_PUBLISHED_PORTS (containers whose full ID is listed in $1, one per line)
@@ -126,22 +170,22 @@ aips_init_port_probe() {
     # published by a container can refuse host TCP connects and still let
     # Python bind() it, so the socket probes below miss it. Never filter with
     # `label=com.docker.compose.project!=X`; that drops unlabeled containers.
-    local own_ids all_lines compose_cmd
-    if [ -n "${COMPOSE[*]+x}" ]; then
-        compose_cmd=("${COMPOSE[@]}")
-    else
-        compose_cmd=(docker compose)
-    fi
-    own_ids="$("${compose_cmd[@]}" ps -q 2>/dev/null | tr -d '\r' || true)"
+    local own_ids all_lines
+    own_ids="$(_aips_compose ps -q 2>/dev/null | tr -d '\r' || true)"
     all_lines="$(docker ps --no-trunc --format '{{.ID}} {{.Ports}}' 2>/dev/null | tr -d '\r' || true)"
     aips_classify_published_ports "$own_ids" "$all_lines"
+
+    # A python that really runs (skips the Microsoft Store stub, which exits 49
+    # on every call and would make every port look busy); empty if none.
     PY_BIN=""
+    local candidate_py
     for candidate_py in python3 python; do
         if command -v "$candidate_py" >/dev/null 2>&1 && "$candidate_py" -c 'import socket' >/dev/null 2>&1; then
             PY_BIN="$candidate_py"
             break
         fi
     done
+    # Bound the /dev/tcp connect probe: it can take seconds per port on Windows.
     TIMEOUT_BIN=""
     command -v timeout >/dev/null 2>&1 && TIMEOUT_BIN="timeout 1"
 }
@@ -159,20 +203,25 @@ port_is_free() {
     [ -z "$port" ] && return 1
     port_in_allocated_list "$port" && return 1
 
+    # Published by another container (also matches ranges such as 8100-8102->80).
     if printf '%s\n' "$DOCKER_PUBLISHED_PORTS" | grep -qE "[:-]${port}(-[0-9]+)?->"; then
         return 1
     fi
 
-    # A running stack already owns its published ports. The TCP/bind probes
-    # below would otherwise mistake those listeners for another clone.
+    # Our own running stack owns its published ports; the probes below would
+    # otherwise mistake those listeners for someone else's.
     if printf '%s\n' "$OWN_PUBLISHED_PORTS" | grep -qE "[:-]${port}(-[0-9]+)?->"; then
         return 0
     fi
 
+    # Something accepts connections on localhost (only exit 0 counts; a
+    # timeout or refusal means nothing is listening).
     if $TIMEOUT_BIN bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
         return 1
     fi
 
+    # Socket bind check. Only the explicit exit 99 means "in use"; any other
+    # failure is an unusable interpreter, not a busy port.
     if [ -n "$PY_BIN" ]; then
         local rc=0
         "$PY_BIN" -c "import socket, sys
@@ -189,6 +238,8 @@ finally:
     return 0
 }
 
+# Results come back in PICKED_PORT (not stdout) so ALLOCATED_PORTS updates are
+# not lost in a $(...) subshell.
 find_random_free_port() {
     local min="$1" max="$2"
     local span=$(( max - min + 1 ))
@@ -229,37 +280,70 @@ pick_or_keep_port() {
     fi
 }
 
-# Validate or allocate free ports in .env. Pass force_random=1 to force new ports.
+# Keep each host port in .env that is free (or already ours), move the others to
+# a free port in their range. $1=1 moves all of them.
 aips_ensure_free_ports() {
     local force_random="${1:-0}"
     aips_init_port_probe
 
-    local cur_wp cur_pma cur_mysql cur_xdebug
-    cur_wp="$(get_env_var WP_PORT)"
-    cur_pma="$(get_env_var PHPMYADMIN_PORT)"
-    cur_mysql="$(get_env_var MYSQL_PORT)"
-    cur_xdebug="$(get_env_var XDEBUG_PORT)"
-
-    local wp_pick pma_pick mysql_pick xdebug_pick
-    pick_or_keep_port "$cur_wp"     8100 8899 "$force_random"; wp_pick="$PICKED_PORT"
-    pick_or_keep_port "$cur_pma"    8900 9699 "$force_random"; pma_pick="$PICKED_PORT"
-    pick_or_keep_port "$cur_mysql"  3310 3999 "$force_random"; mysql_pick="$PICKED_PORT"
-    pick_or_keep_port "$cur_xdebug" 9700 9999 "$force_random"; xdebug_pick="$PICKED_PORT"
-
-    set_env_var WP_PORT         "${wp_pick}"
-    set_env_var PHPMYADMIN_PORT "${pma_pick}"
-    set_env_var MYSQL_PORT      "${mysql_pick}"
-    set_env_var XDEBUG_PORT     "${xdebug_pick}"
+    local key range min max
+    for spec in WP_PORT:8100-8899 PHPMYADMIN_PORT:8900-9699 MYSQL_PORT:3310-3999 XDEBUG_PORT:9700-9999; do
+        key="${spec%%:*}"; range="${spec#*:}"; min="${range%-*}"; max="${range#*-}"
+        pick_or_keep_port "$(get_env_var "$key")" "$min" "$max" "$force_random" || return 1
+        if ! [[ "$PICKED_PORT" =~ ^[0-9]+$ ]] || [ "$PICKED_PORT" -le 0 ] || [ "$PICKED_PORT" -gt 65535 ]; then
+            echo "Error: Invalid port allocated for ${key}: '${PICKED_PORT}'." >&2
+            return 1
+        fi
+        set_env_var "$key" "$PICKED_PORT"
+    done
 }
 
-# Full preflight for test runners: ensure .env, unique instance/project, free ports,
-# and AIPS_SKIP_API_KEY_CHECK=1 when .env was newly created.
+# Full preflight for the test runners: identity + free ports, and
+# AIPS_SKIP_API_KEY_CHECK=1 when .env was just created (tests need no AI key).
 aips_ensure_test_env() {
     local force_new="${1:-0}"
     aips_ensure_instance_env "$force_new"
     if [ "$AIPS_ENV_CREATED" = "1" ]; then
         set_env_var AIPS_SKIP_API_KEY_CHECK "1"
-        echo "[test-env] Created .env from .env.example (instance: ${AIPS_INSTANCE_ID_VAL})."
+        echo "[env] Created .env from .env.example (instance: ${AIPS_INSTANCE_ID_VAL})."
     fi
     aips_ensure_free_ports "$force_new"
+}
+
+# ---------------------------------------------------------------------------
+# compose up with collision recovery
+# ---------------------------------------------------------------------------
+
+# Run `compose up <args...>`, streaming its output. Another stack (a sibling
+# worktree, a stray `docker run`, a parallel agent that raced us to a port) can
+# still take a port between the preflight and `up`, so recover instead of
+# failing: a port collision moves only this stack's ports (identity, project
+# and DB volume are kept); a container-name clash gets a new identity. Up to
+# AIPS_UP_ATTEMPTS (default 3) attempts. Returns compose's exit code.
+aips_compose_up() {
+    local attempts="${AIPS_UP_ATTEMPTS:-3}" attempt=1 rc log
+    log="$(mktemp "${TMPDIR:-/tmp}/aips-compose-up.XXXXXX")"
+    while :; do
+        # compose's own status, with or without pipefail; `|| true` keeps a
+        # caller's `set -e` from exiting before we can retry.
+        rc=0
+        { _aips_compose up "$@" 2>&1 | tee "$log"; rc="${PIPESTATUS[0]}"; } || true
+        [ "$rc" -eq 0 ] && break
+        if [ "$attempt" -ge "$attempts" ]; then
+            echo "[env] docker compose up failed after ${attempt} attempts." >&2
+            break
+        fi
+        if grep -qiE 'port is already allocated|address already in use|ports are not available' "$log"; then
+            echo "[env] Host port collision; picking new free ports in .env and retrying (${attempt}/${attempts})..." >&2
+            aips_ensure_free_ports 1 || break
+        elif grep -qiE 'is already in use by container|Conflict\.' "$log"; then
+            echo "[env] Container name collision; new instance identity in .env, retrying (${attempt}/${attempts})..." >&2
+            aips_ensure_instance_env 1
+        else
+            break
+        fi
+        attempt=$((attempt + 1))
+    done
+    rm -f "$log"
+    return "$rc"
 }
