@@ -115,16 +115,16 @@ class Test_AIPS_Generation_Run_Pending_Review extends WP_UnitTestCase {
 		$this->assertSame(
 			array(),
 			array_values(array_intersect(
-				AIPS_History_Repository::generation_run_creation_methods(),
-				AIPS_History_Repository::event_only_creation_methods()
+				AIPS_History_Record_Kind::generation_run_creation_methods(),
+				AIPS_History_Record_Kind::event_only_creation_methods()
 			))
 		);
 	}
 
 	public function test_generation_run_condition_filters_on_the_stored_kind() {
-		$this->assertSame("h.record_kind = 'generation'", AIPS_History_Repository::generation_run_condition('h'));
-		$this->assertSame("record_kind = 'generation'", AIPS_History_Repository::generation_run_condition());
-		$this->assertSame("r.record_kind = 'job'", AIPS_History_Repository::background_job_condition('r'));
+		$this->assertSame("h.record_kind = 'generation'", AIPS_History_Sql::generation_run_condition('h'));
+		$this->assertSame("record_kind = 'generation'", AIPS_History_Sql::generation_run_condition());
+		$this->assertSame("r.record_kind = 'job'", AIPS_History_Sql::background_job_condition('r'));
 	}
 
 	/**
@@ -138,7 +138,7 @@ class Test_AIPS_Generation_Run_Pending_Review extends WP_UnitTestCase {
 	 */
 	public function test_every_creation_method_literal_is_classified() {
 		$explicit = array_merge(
-			AIPS_History_Repository::generation_run_creation_methods(),
+			AIPS_History_Record_Kind::generation_run_creation_methods(),
 			AIPS_History_Record_Kind::event_creation_methods(),
 			AIPS_History_Record_Kind::job_creation_methods()
 		);
@@ -163,7 +163,7 @@ class Test_AIPS_Generation_Run_Pending_Review extends WP_UnitTestCase {
 		$unclassified = array();
 		foreach (array_unique($found) as $method) {
 			// 'post_generation' is the run container's own type, classified through the allowlist.
-			if (!in_array($method, $explicit, true) && !AIPS_History_Repository::is_chain_method($method)) {
+			if (!in_array($method, $explicit, true) && !AIPS_History_Record_Kind::is_chain_method($method)) {
 				$unclassified[] = $method;
 			}
 		}
@@ -171,7 +171,7 @@ class Test_AIPS_Generation_Run_Pending_Review extends WP_UnitTestCase {
 		$this->assertSame(
 			array(),
 			$unclassified,
-			'New history creation_method values must be added to AIPS_History_Record_Kind (job_creation_methods() or event_creation_methods()) or AIPS_History_Repository::generation_run_creation_methods(): ' . implode(', ', $unclassified)
+			'New history creation_method values must be added to AIPS_History_Record_Kind (job_creation_methods() or event_creation_methods()) or AIPS_History_Record_Kind::generation_run_creation_methods(): ' . implode(', ', $unclassified)
 		);
 	}
 
@@ -282,8 +282,8 @@ class Test_AIPS_Generation_Run_Pending_Review extends WP_UnitTestCase {
 		$this->post_ids[] = $published_id;
 		$this->insert_history($published_id, 'scheduled');
 
-		$all   = $wpdb->get_col('SELECT post_id FROM ' . AIPS_History_Repository::latest_generation_run_subquery() . ' latest');
-		$draft_only = $wpdb->get_col('SELECT post_id FROM ' . AIPS_History_Repository::latest_generation_run_subquery(array('post_status' => 'draft')) . ' latest');
+		$all   = $wpdb->get_col('SELECT post_id FROM ' . AIPS_History_Sql::latest_generation_run_subquery() . ' latest');
+		$draft_only = $wpdb->get_col('SELECT post_id FROM ' . AIPS_History_Sql::latest_generation_run_subquery(array('post_status' => 'draft')) . ' latest');
 
 		$this->assertContains((string) $published_id, $all);
 		$this->assertNotContains((string) $published_id, $draft_only);

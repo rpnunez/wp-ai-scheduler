@@ -1453,4 +1453,160 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			'Retry after transient SQL failure must add status_attempts_id index.'
 		);
 	}
+
+	// --- 3.9.0: Monetization roadmap (Affiliate Links v2 columns, Ad Configuration,
+	// Unified Monetization Blocks, Attribution). See AIPS Monetization test plan F02/F03. ---
+
+	/**
+	 * migrate_to_3_9_0() must add the new Affiliate Links v2 columns to an
+	 * existing aips_affiliate_links table, and be safe to run twice.
+	 */
+	public function test_migrate_to_3_9_0_adds_affiliate_v2_columns_and_is_idempotent() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_affiliate_links';
+
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $column ) {
+			if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `{$column}`" );
+			}
+		}
+
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $column ) {
+			$this->assertNull(
+				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ),
+				"Pre-condition: {$column} should be absent before the 3.9.0 migration."
+			);
+		}
+
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_9_0' ) );
+
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $column ) {
+			$this->assertNotEmpty(
+				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ),
+				"3.9.0 migration must add the {$column} column."
+			);
+		}
+
+		$default = $wpdb->get_row( "SHOW COLUMNS FROM `{$table}` LIKE 'injection_mode'" );
+		$this->assertSame( 'hybrid', $default->Default, 'injection_mode must default existing rows to hybrid.' );
+
+		// Idempotent re-run: no fatal, columns remain intact.
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_9_0' ) );
+		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'cloak_slug' ) ) );
+	}
+
+	/**
+	 * migrate_to_3_9_0() must add ad_slot_profile_id to both aips_templates
+	 * and aips_schedule, defaulting existing rows to 0 (no profile), and be
+	 * safe to run twice.
+	 */
+	public function test_migrate_to_3_9_0_adds_ad_slot_profile_id_to_templates_and_schedule() {
+		global $wpdb;
+
+		AIPS_DB_Manager::install_tables();
+
+		foreach ( array( 'aips_templates', 'aips_schedule' ) as $table_slug ) {
+			$table = $wpdb->prefix . $table_slug;
+			if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'ad_slot_profile_id' ) ) ) {
+				$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `ad_slot_profile_id`" );
+			}
+			$this->assertNull(
+				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'ad_slot_profile_id' ) ),
+				"Pre-condition: ad_slot_profile_id should be absent from {$table_slug} before the 3.9.0 migration."
+			);
+		}
+
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_9_0' ) );
+
+		foreach ( array( 'aips_templates', 'aips_schedule' ) as $table_slug ) {
+			$table  = $wpdb->prefix . $table_slug;
+			$column = $wpdb->get_row( "SHOW COLUMNS FROM `{$table}` LIKE 'ad_slot_profile_id'" );
+			$this->assertNotEmpty( $column, "3.9.0 migration must add ad_slot_profile_id to {$table_slug}." );
+			$this->assertSame( '0', $column->Default, "ad_slot_profile_id on {$table_slug} must default existing rows to no profile." );
+		}
+
+		// Idempotent re-run.
+		$this->assertTrue( $this->run_migration_step( 'migrate_to_3_9_0' ) );
+	}
+
+	/**
+	 * An upgrade from a pre-3.9.0 stored version must run migrate_to_3_9_0()
+	 * for the column adds and reach AIPS_VERSION, and install_tables()'s
+	 * dbDelta pass (run after structural migrations, per run_upgrade()'s call
+	 * order) must create the new monetization tables that 3.9.0 introduced
+	 * (aips_ad_slot_profiles, aips_ad_sets, aips_monetization_blocks,
+	 * aips_affiliate_clicks), not just alter existing ones.
+	 */
+	public function test_check_and_run_from_pre_3_9_0_creates_new_monetization_tables_and_columns() {
+		global $wpdb;
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.8.6' );
+
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+
+		foreach ( array( 'aips_ad_slot_profiles', 'aips_ad_sets', 'aips_monetization_blocks', 'aips_affiliate_clicks' ) as $table_slug ) {
+			$table = $wpdb->prefix . $table_slug;
+			$this->assertSame(
+				$table,
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ),
+				"Upgrading from 3.8.6 must create the {$table_slug} table."
+			);
+		}
+
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $column ) {
+			$this->assertNotEmpty(
+				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$wpdb->prefix}aips_affiliate_links` LIKE %s", $wpdb->esc_like( $column ) ) ),
+				"Upgrading from 3.8.6 must add the {$column} column to aips_affiliate_links."
+			);
+		}
+
+		foreach ( array( 'aips_templates', 'aips_schedule' ) as $table_slug ) {
+			$this->assertNotEmpty(
+				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$wpdb->prefix}{$table_slug}` LIKE %s", 'ad_slot_profile_id' ) ),
+				"Upgrading from 3.8.6 must add ad_slot_profile_id to {$table_slug}."
+			);
+		}
+
+		// Re-running check_and_run() at the current version must be a safe no-op
+		// (covers interrupted-then-resumed upgrades landing exactly on AIPS_VERSION).
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+	}
+
+	/**
+	 * A fresh install (no stored aips_db_version at all) must receive the
+	 * monetization schema directly from get_schema() / install_tables(),
+	 * without depending on migrate_to_3_9_0() ever running.
+	 */
+	public function test_fresh_install_receives_monetization_schema_without_migration() {
+		global $wpdb;
+
+		// No aips_db_version option at all: simulates a brand-new site.
+		delete_option( 'aips_db_version' );
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', null );
+
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+
+		foreach ( array( 'aips_ad_slot_profiles', 'aips_ad_sets', 'aips_monetization_blocks', 'aips_affiliate_clicks' ) as $table_slug ) {
+			$table = $wpdb->prefix . $table_slug;
+			$this->assertSame(
+				$table,
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ),
+				"Fresh install must create the {$table_slug} table."
+			);
+		}
+
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $column ) {
+			$this->assertNotEmpty(
+				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$wpdb->prefix}aips_affiliate_links` LIKE %s", $wpdb->esc_like( $column ) ) ),
+				"Fresh install must include the {$column} column on aips_affiliate_links."
+			);
+		}
+	}
 }

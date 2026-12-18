@@ -11,6 +11,9 @@
  */
 
 class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
+	/** @var AIPS_History_Maintenance_Repository */
+	private $history_maintenance;
+
 
 	/** @var AIPS_History_Repository */
 	private $history;
@@ -24,6 +27,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->history = new AIPS_History_Repository();
+		$this->history_maintenance = new AIPS_History_Maintenance_Repository();
 	}
 
 	public function tearDown(): void {
@@ -82,7 +86,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$run      = $this->insert($post_id, 'scheduled', 'completed');
 		$indexing = $this->insert($post_id, 'content_indexing', 'completed');
 
-		$this->assertTrue($this->history->sync_generation_status_for_post($post_id, true));
+		$this->assertTrue($this->history_maintenance->sync_generation_status_for_post($post_id, true));
 
 		$this->assertSame('partial', $this->status($run));
 		$this->assertSame('completed', $this->status($indexing), 'Indexing never ends partial.');
@@ -93,7 +97,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$run      = $this->insert($post_id, 'manual', 'partial');
 		$indexing = $this->insert($post_id, 'content_indexing', 'completed');
 
-		$this->assertTrue($this->history->sync_generation_status_for_post($post_id, false));
+		$this->assertTrue($this->history_maintenance->sync_generation_status_for_post($post_id, false));
 
 		$this->assertSame('completed', $this->status($run));
 		$this->assertSame('completed', $this->status($indexing));
@@ -104,7 +108,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$run     = $this->insert($post_id, 'scheduled', 'completed');
 		$failed  = $this->insert($post_id, 'content_indexing', 'failed');
 
-		$this->assertTrue($this->history->sync_generation_status_for_post($post_id, true));
+		$this->assertTrue($this->history_maintenance->sync_generation_status_for_post($post_id, true));
 
 		$this->assertSame('partial', $this->status($run));
 		$this->assertSame('failed', $this->status($failed));
@@ -119,7 +123,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 			$this->insert($post_id, 'notification_sent', 'completed'),
 		);
 
-		$this->history->sync_generation_status_for_post($post_id, true);
+		$this->history_maintenance->sync_generation_status_for_post($post_id, true);
 
 		$this->assertSame('partial', $this->status($run));
 		foreach ($events as $event_id) {
@@ -132,7 +136,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$good    = $this->insert($post_id, 'scheduled', 'completed');
 		$failed  = $this->insert($post_id, 'regenerate', 'failed');
 
-		$this->history->sync_generation_status_for_post($post_id, true);
+		$this->history_maintenance->sync_generation_status_for_post($post_id, true);
 
 		$this->assertSame('partial', $this->status($good), 'The failed regeneration did not change the post, so the last good run carries its state.');
 		$this->assertSame('failed', $this->status($failed));
@@ -144,7 +148,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$first_run  = $this->insert($first, 'scheduled', 'completed');
 		$second_run = $this->insert($second, 'scheduled', 'completed');
 
-		$this->history->sync_generation_status_for_post($first, true);
+		$this->history_maintenance->sync_generation_status_for_post($first, true);
 
 		$this->assertSame('partial', $this->status($first_run));
 		$this->assertSame('completed', $this->status($second_run));
@@ -154,8 +158,8 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$post_id = $this->make_post();
 		$this->insert($post_id, 'scheduled', 'completed');
 
-		$this->assertFalse($this->history->sync_generation_status_for_post($post_id, false));
-		$this->assertFalse($this->history->sync_generation_status_for_post(0, true));
+		$this->assertFalse($this->history_maintenance->sync_generation_status_for_post($post_id, false));
+		$this->assertFalse($this->history_maintenance->sync_generation_status_for_post(0, true));
 	}
 
 	// ------------------------------------------------------------ backfill
@@ -165,7 +169,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$run      = $this->insert($post_id, 'scheduled', 'completed');
 		$indexing = $this->insert($post_id, 'content_indexing', 'completed');
 
-		$this->history->backfill_partial_generation_status();
+		$this->history_maintenance->backfill_partial_generation_status();
 
 		$this->assertSame('partial', $this->status($run));
 		$this->assertSame('completed', $this->status($indexing));
@@ -179,7 +183,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$run      = $this->insert($post_id, 'scheduled', 'completed');
 		$indexing = $this->insert($post_id, 'content_indexing', 'partial');
 
-		$repaired = $this->history->repair_generation_statuses();
+		$repaired = $this->history_maintenance->repair_generation_statuses();
 
 		$this->assertGreaterThanOrEqual(1, $repaired['jobs_reset']);
 		$this->assertGreaterThanOrEqual(1, $repaired['marked_partial']);
@@ -192,7 +196,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$run     = $this->insert($post_id, 'scheduled', 'partial');
 		$summary = $this->insert($post_id, 'post_review_action', 'partial');
 
-		$this->history->repair_generation_statuses();
+		$this->history_maintenance->repair_generation_statuses();
 
 		$this->assertSame('partial', $this->status($run));
 		$this->assertSame('partial', $this->status($summary), 'Event rows are not background jobs and are not reset.');
@@ -204,7 +208,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$custom    = $this->insert($post_id, 'extension_generation', 'partial');
 		$bulk_slice = $this->insert($post_id, 'bulk_batch_slice', 'partial');
 
-		$repaired = $this->history->repair_generation_statuses();
+		$repaired = $this->history_maintenance->repair_generation_statuses();
 
 		$this->assertSame('partial', $this->status($custom), 'A legitimately partial run under an unlisted method must survive.');
 		$this->assertSame('partial', $this->status($bulk_slice));
@@ -218,7 +222,7 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$unflagged     = $this->make_post();
 		$unflagged_run = $this->insert($unflagged, 'scheduled', 'partial');
 
-		$this->history->repair_generation_statuses();
+		$this->history_maintenance->repair_generation_statuses();
 
 		$this->assertSame('completed', $this->status($repaired_run));
 		$this->assertSame('partial', $this->status($unflagged_run), 'Without the incomplete flag there is nothing to reconcile against.');
@@ -229,8 +233,8 @@ class Test_AIPS_History_Status_Sync extends WP_UnitTestCase {
 		$this->insert($post_id, 'scheduled', 'completed');
 		$this->insert($post_id, 'content_indexing', 'partial');
 
-		$this->history->repair_generation_statuses();
-		$second = $this->history->repair_generation_statuses();
+		$this->history_maintenance->repair_generation_statuses();
+		$second = $this->history_maintenance->repair_generation_statuses();
 
 		$this->assertSame(array('jobs_reset' => 0, 'marked_partial' => 0, 'marked_completed' => 0, 'errors' => 0), $second);
 	}

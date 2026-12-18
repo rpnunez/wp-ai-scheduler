@@ -144,7 +144,8 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
                 // Select t.* first, then s.* to let schedule fields override template fields where they overlap,
                 // but alias s.id as schedule_id to avoid confusion with template id.
                 return $this->wpdb->get_results( $this->wpdb->prepare( "
-                    SELECT t.*, s.*, s.id AS schedule_id
+                    SELECT t.*, s.*, s.id AS schedule_id,
+                           COALESCE(NULLIF(s.ad_slot_profile_id, 0), t.ad_slot_profile_id, 0) AS ad_slot_profile_id
                     FROM {$this->schedule_table} s
                     INNER JOIN {$this->templates_table} t ON s.template_id = t.id
                     WHERE s.is_active = 1
@@ -174,7 +175,8 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         return $this->wpdb->get_row( $this->wpdb->prepare( "
-            SELECT t.*, s.*, s.id AS schedule_id
+            SELECT t.*, s.*, s.id AS schedule_id,
+                           COALESCE(NULLIF(s.ad_slot_profile_id, 0), t.ad_slot_profile_id, 0) AS ad_slot_profile_id
             FROM {$this->schedule_table} s
             INNER JOIN {$this->templates_table} t ON s.template_id = t.id
             WHERE s.id = %d
@@ -278,6 +280,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         if (isset($data['rotation_pattern'])) {
             $insert_data['rotation_pattern'] = !empty($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null;
             $format[] = '%s';
+        }
+
+        if (isset($data['ad_slot_profile_id'])) {
+            $insert_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+            $format[] = '%d';
         }
 
         if (isset($data['author_id'])) {
@@ -414,6 +421,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         if (isset($data['rotation_pattern'])) {
             $update_data['rotation_pattern'] = !empty($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null;
             $format[] = '%s';
+        }
+
+        if (isset($data['ad_slot_profile_id'])) {
+            $update_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+            $format[] = '%d';
         }
 
         if (isset($data['author_id'])) {

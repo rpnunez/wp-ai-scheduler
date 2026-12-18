@@ -10,8 +10,7 @@ $authors = get_users(array(
 ));
 ?>
 
-<div class="wrap aips-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open(); ?>
 		<div class="aips-page-header">
 			<div class="aips-page-header-top" style="align-items:center; justify-content:space-between;">
 				<div>
@@ -24,6 +23,7 @@ $authors = get_users(array(
 				</a>
 			</div>
 		</div>
+		<?php AIPS_Admin_Flyout_Navigation::render_compact_nav('aips-campaign-wizard'); ?>
 
 		<div id="aips-campaign-wizard-notice" style="margin:16px 0;"></div>
 		<div id="aips-ai-strategy-preview" class="aips-content-panel" style="display:none; margin:16px 0;">
@@ -330,7 +330,6 @@ $authors = get_users(array(
 				</p>
 			</div>
 		</form>
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <script type="application/json" id="aips-campaign-summary-json"><?php echo wp_json_encode($default_summary); ?></script>
