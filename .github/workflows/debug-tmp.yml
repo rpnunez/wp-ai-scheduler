@@ -1,0 +1,26 @@
+name: debug-tmp
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dbg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --wait --wait-timeout 420 db web
+      - run: make composer-install
+      - name: trace
+        run: |
+          cat > ai-post-scheduler/dbg-prepend.php <<'PHP'
+          <?php
+          spl_autoload_register(function ($c) {
+            if (strpos($c, 'Meow_AI_Provider') !== false || strpos($c, 'Meow_Core_Stub') !== false || strpos($c, 'Meow_Engine_Stub') !== false) {
+              $e = new Exception('AUTOLOAD ' . $c);
+              fwrite(STDERR, $e->getTraceAsString() . "\n" . $e->getMessage() . "\n");
+            }
+          }, true, true);
+          PHP
+          docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && export WP_TESTS_DIR=$PWD/vendor/wp-phpunit/wp-phpunit && ls tests/*Meow* && php -d auto_prepend_file=$PWD/dbg-prepend.php vendor/bin/phpunit --no-coverage --list-tests 2>&1 | head -60' || true
+          docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && php -v | head -1; git --version >/dev/null 2>&1; ls -la tests | grep -i meow'
