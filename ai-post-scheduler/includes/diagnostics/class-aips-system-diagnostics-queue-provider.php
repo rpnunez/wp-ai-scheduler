@@ -346,7 +346,6 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 		}
 
 		$resilience = new AIPS_Resilience_Service();
-		$rl         = $resilience->get_rate_limiter_status();
 
 		$checks = array();
 
@@ -396,30 +395,37 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 			);
 		}
 
-		// Rate limiter
-		if ( $rl['enabled'] ) {
+		// Rate limiters: text and embeddings each have their own window.
+		$rl_labels = array(
+			AIPS_Resilience_Service::CAPABILITY_TEXT      => array( 'rate_limiter', __( 'Rate Limiter (text & JSON)', 'ai-post-scheduler' ) ),
+			AIPS_Resilience_Service::CAPABILITY_EMBEDDING => array( 'rate_limiter_embedding', __( 'Rate Limiter (embeddings)', 'ai-post-scheduler' ) ),
+		);
+
+		foreach ( $rl_labels as $capability => $rl_label ) {
+			list( $check_key, $check_label ) = $rl_label;
+			$rl = $resilience->get_rate_limiter_status( $capability );
+
+			if ( ! $rl['enabled'] ) {
+				$checks[ $check_key ] = array(
+					'label'  => $check_label,
+					'value'  => __( 'Disabled', 'ai-post-scheduler' ),
+					'status' => 'info',
+				);
+				continue;
+			}
+
 			$rl_remaining = (int) $rl['remaining'];
-			$rl_current   = (int) $rl['current_requests'];
-			$rl_max       = (int) $rl['max_requests'];
 
-			$rl_health = $rl_remaining > 0 ? 'ok' : 'error';
-
-			$checks['rate_limiter'] = array(
-				'label'  => __( 'Rate Limiter', 'ai-post-scheduler' ),
+			$checks[ $check_key ] = array(
+				'label'  => $check_label,
 				'value'  => sprintf(
 					/* translators: 1: current 2: max 3: remaining */
 					__( '%1$d/%2$d requests used (%3$d remaining)', 'ai-post-scheduler' ),
-					$rl_current,
-					$rl_max,
+					(int) $rl['current_requests'],
+					(int) $rl['max_requests'],
 					$rl_remaining
 				),
-				'status' => $rl_health,
-			);
-		} else {
-			$checks['rate_limiter'] = array(
-				'label'  => __( 'Rate Limiter', 'ai-post-scheduler' ),
-				'value'  => __( 'Disabled', 'ai-post-scheduler' ),
-				'status' => 'info',
+				'status' => $rl_remaining > 0 ? 'ok' : 'error',
 			);
 		}
 

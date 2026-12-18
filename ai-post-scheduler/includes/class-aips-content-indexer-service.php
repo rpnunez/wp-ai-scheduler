@@ -637,17 +637,51 @@ class AIPS_Content_Indexer_Service {
 			return $result;
 		}
 
+		$result['cooldown'] = $this->format_cooldown($cooldown);
+
+		return $result;
+	}
+
+	/**
+	 * Shape a rate-limiter cooldown status the way admin-content-indexer.js reads it.
+	 *
+	 * @param array $cooldown AIPS_Embeddings_Rate_Limiter::get_cooldown_status().
+	 * @return array{active:bool,until:int,remaining_seconds:int,reason:string}
+	 */
+	private function format_cooldown(array $cooldown): array {
 		$paused_until = isset($cooldown['paused_until']) ? (int) $cooldown['paused_until'] : 0;
 		$now          = AIPS_DateTime::now()->timestamp();
 
-		$result['cooldown'] = array(
-			'active'            => true,
+		return array(
+			'active'            => !empty($cooldown['is_paused']) && $paused_until > $now,
 			'until'             => $paused_until,
 			'remaining_seconds' => max(0, $paused_until - $now),
 			'reason'            => isset($cooldown['reason']) ? (string) $cooldown['reason'] : '',
 		);
+	}
 
-		return $result;
+	/**
+	 * Live scan state for every open Content Intelligence tab (sent over Heartbeat).
+	 *
+	 * @param array $post_types Post types the scan covers.
+	 * @return array
+	 */
+	public function get_live_state(array $post_types): array {
+		$stored_models = array_values(array_filter(array_map('strval', (array) $this->embeddings_repo->get_stored_models())));
+		$active_model  = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_dims   = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
+		$stored_dims   = array_map('intval', (array) $this->embeddings_repo->get_stored_dimensions());
+
+		return array(
+			'status'         => $this->get_indexing_status($post_types),
+			'scan'           => (new AIPS_Indexer_Scan_State())->get(),
+			'cooldown'       => $this->format_cooldown($this->embeddings_service->get_rate_limiter()->get_cooldown_status()),
+			'active_model'   => $active_model,
+			'active_dims'    => $active_dims,
+			'model_mismatch' => !empty($stored_models) && (count($stored_models) > 1 || !in_array($active_model, $stored_models, true)),
+			// Same rule as the Content Intelligence banner, so Heartbeat never hides a real mismatch.
+			'dimension_mismatch' => !empty($stored_dims) && (count($stored_dims) > 1 || !in_array($active_dims, $stored_dims, true)),
+		);
 	}
 
 	/**
