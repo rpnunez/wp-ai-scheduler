@@ -69,8 +69,8 @@ class AIPS_Prompt_Builder_Post_Metadata {
 			if ($voice_obj && !empty($voice_obj->excerpt_instructions)) {
 				$excerpt_instructions .= "\n" . $this->template_processor->process($voice_obj->excerpt_instructions, $topic_str);
 			}
-		} elseif ($context instanceof AIPS_Topic_Context) {
-			$author_obj = $context->get_author();
+		} elseif (AIPS_Campaign_Context::unwrap($context) instanceof AIPS_Topic_Context) {
+			$author_obj = AIPS_Campaign_Context::unwrap($context)->get_author();
 			if ($author_obj) {
 				$author_style = array();
 				if (!empty($author_obj->voice_tone)) {
@@ -228,17 +228,22 @@ class AIPS_Prompt_Builder_Post_Metadata {
 	 * @return string
 	 */
 	public function resolve_title_instructions($context, $topic_str = null) {
+		$instructions = '';
 		if ($context->get_type() === 'template' && $context->get_voice_id()) {
 			$voice_obj = $context->get_voice();
 
 			if ($voice_obj && !empty($voice_obj->title_prompt)) {
-				return $this->template_processor->process($voice_obj->title_prompt, $topic_str);
+				$instructions = $this->template_processor->process($voice_obj->title_prompt, $topic_str);
 			}
 		}
 
-		$title_prompt = $context->get_title_prompt();
+		if ($instructions === '') {
+			$title_prompt = $context->get_title_prompt();
+			$instructions = !empty($title_prompt) ? $this->template_processor->process($title_prompt, $topic_str) : '';
+		}
 
-		return !empty($title_prompt) ? $this->template_processor->process($title_prompt, $topic_str) : '';
+		// Campaign runs carry their goal and directives into the combined turn too.
+		return AIPS_Campaign_Context::prepend_title_directives($context, $instructions);
 	}
 
 	/**

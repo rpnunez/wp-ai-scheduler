@@ -241,12 +241,14 @@ class AIPS_Templates_Controller {
 
         $template = $this->templates->get($id);
 
-        if ($template && !empty($template->campaign_id)) {
-            AIPS_Ajax_Response::error(__('This template cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler'));
-        }
-
         if ($this->templates->delete($id)) {
             (new AIPS_Post_Images_Repository())->delete_for_entity('template', $id);
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                foreach ($campaigns_repo->get_campaign_ids_by_template($id) as $cid) {
+                    $campaigns_repo->unlink_template((int) $cid, $id);
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_DELETED, $id, ($template && !empty($template->name)) ? (string) $template->name : '', true);
 
@@ -353,6 +355,22 @@ class AIPS_Templates_Controller {
 
             $post_images_repo = new AIPS_Post_Images_Repository();
             $post_images_repo->clone_for_entity('template', $id, 'template', $new_id);
+
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                $campaign_links = $campaigns_repo->get_campaign_links_by_template($id);
+                if (!empty($campaign_links)) {
+                    foreach ($campaign_links as $link) {
+                        $overrides = !empty($link->overrides) ? json_decode($link->overrides, true) : array();
+                        $campaigns_repo->link_template(
+                            (int) $link->campaign_id,
+                            (int) $new_id,
+                            is_array($overrides) ? $overrides : array(),
+                            isset($link->sort_order) ? (int) $link->sort_order : 0
+                        );
+                    }
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_CLONED, absint($new_id), $new_data['name'], true, array('cloned_from' => $id));
 

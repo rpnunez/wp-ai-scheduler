@@ -298,7 +298,7 @@ class AIPS_History_Controller {
 			'timeline_html'   => $this->renderer->render_timeline_html($history['items']),
 			'pagination_html' => $pagination_html,
 			'paged'           => $filters->page,
-			'stats'           => $this->analytics->get_stats(),
+			'stats'           => $this->analytics->get_stats($filters->stats_filters()),
 		));
 	}
 

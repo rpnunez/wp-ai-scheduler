@@ -300,6 +300,50 @@ class AIPS_Post_Insights_Repository {
 	}
 
 	/**
+	 * Check whether an exact title already exists for a post type.
+	 *
+	 * @param string $title     Exact title to check.
+	 * @param string $post_type Post type.
+	 * @return bool True when a matching title exists.
+	 */
+	public function post_title_exists(string $title, string $post_type = 'post'): bool {
+		$existing_id = $this->wpdb->get_var($this->wpdb->prepare(
+			"SELECT ID FROM {$this->wpdb->posts}
+			WHERE post_type = %s
+			AND post_title = %s
+			AND post_status NOT IN ('trash', 'auto-draft', 'inherit')
+			LIMIT 1",
+			$post_type,
+			$title
+		));
+
+		return !empty($existing_id);
+	}
+
+	/**
+	 * Retrieve the post ID matching a given postmeta key/value, or 0 if none exists.
+	 *
+	 * @param string $meta_key   Postmeta key.
+	 * @param string $meta_value Postmeta value.
+	 * @return int Post ID or 0.
+	 */
+	public function get_post_id_by_meta_value(string $meta_key, string $meta_value): int {
+		$existing_id = $this->wpdb->get_var($this->wpdb->prepare(
+			"SELECT p.ID
+			FROM {$this->wpdb->postmeta} pm
+			INNER JOIN {$this->wpdb->posts} p ON p.ID = pm.post_id
+			WHERE pm.meta_key = %s
+			AND pm.meta_value = %s
+			AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
+			LIMIT 1",
+			$meta_key,
+			$meta_value
+		));
+
+		return !empty($existing_id) ? (int) $existing_id : 0;
+  }
+  
+  /*
 	 * Get distinct post IDs that have a 'similar' relationship within a similarity range.
 	 *
 	 * @param float      $min_similarity Inclusive lower bound.

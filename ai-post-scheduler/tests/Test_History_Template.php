@@ -196,7 +196,7 @@ class Test_History_Template extends WP_UnitTestCase {
         };
 
         $analytics = new class extends AIPS_History_Analytics_Repository {
-            public function get_stats() {
+            public function get_stats($filters = array()) {
                 return array(
                     'total' => 0,
                     'completed' => 0,

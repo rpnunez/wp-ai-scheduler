@@ -76,6 +76,23 @@ class Test_AIPS_History_Filters extends WP_UnitTestCase {
 		$this->assertSame(1, $filters->to_query_args(array('page' => 1))['page']);
 	}
 
+	public function test_campaign_id_is_read_and_added_only_when_set() {
+		$filters = AIPS_History_Filters::from_request(array('campaign_id' => '12'));
+
+		$this->assertSame(12, $filters->campaign_id);
+		$this->assertSame(12, $filters->to_query_args()['campaign_id']);
+		$this->assertSame(array('campaign_id' => 12), $filters->stats_filters());
+	}
+
+	public function test_no_campaign_means_no_campaign_scope() {
+		$filters = AIPS_History_Filters::from_request(array('campaign_id' => '0'));
+
+		$this->assertSame(0, $filters->campaign_id);
+		$this->assertArrayNotHasKey('campaign_id', $filters->to_query_args());
+		$this->assertSame(array(), $filters->stats_filters());
+		$this->assertSame(0, AIPS_History_Filters::from_request(array('campaign_id' => array('5')))->campaign_id);
+	}
+
 	public function test_per_page_uses_user_option_and_caps_it() {
 		$user_id = self::factory()->user->create(array('role' => 'administrator'));
 		wp_set_current_user($user_id);
