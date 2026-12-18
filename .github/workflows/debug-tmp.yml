@@ -25,5 +25,5 @@ jobs:
           }, true, true);
           PHP
           docker compose cp /tmp/dbg-prepend.php web:/tmp/dbg-prepend.php
-          docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && export WP_TESTS_DIR=$PWD/vendor/wp-phpunit/wp-phpunit && ls tests/*Meow* && php -d auto_prepend_file=/tmp/dbg-prepend.php vendor/bin/phpunit --no-coverage --list-tests 2>&1 | head -60' || true
-          docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && php -v | head -1; git --version >/dev/null 2>&1; ls -la tests | grep -i meow'
+          docker compose exec -T web bash -c 'echo "auto_prepend_file=/tmp/dbg-prepend.php" > /usr/local/etc/php/conf.d/zz-dbg.ini'
+          make test ARGS="--list-tests" 2>&1 | grep -v "^ - " | head -60 || true
