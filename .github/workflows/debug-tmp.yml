@@ -15,7 +15,7 @@ jobs:
       - run: make composer-install
       - name: trace
         run: |
-          cat > ai-post-scheduler/dbg-prepend.php <<'PHP'
+          cat > /tmp/dbg-prepend.php <<'PHP'
           <?php
           spl_autoload_register(function ($c) {
             if (strpos($c, 'Meow_AI_Provider') !== false || strpos($c, 'Meow_Core_Stub') !== false || strpos($c, 'Meow_Engine_Stub') !== false) {
@@ -24,5 +24,6 @@ jobs:
             }
           }, true, true);
           PHP
-          docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && export WP_TESTS_DIR=$PWD/vendor/wp-phpunit/wp-phpunit && ls tests/*Meow* && php -d auto_prepend_file=$PWD/dbg-prepend.php vendor/bin/phpunit --no-coverage --list-tests 2>&1 | head -60' || true
+          docker compose cp /tmp/dbg-prepend.php web:/tmp/dbg-prepend.php
+          docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && export WP_TESTS_DIR=$PWD/vendor/wp-phpunit/wp-phpunit && ls tests/*Meow* && php -d auto_prepend_file=/tmp/dbg-prepend.php vendor/bin/phpunit --no-coverage --list-tests 2>&1 | head -60' || true
           docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler && php -v | head -1; git --version >/dev/null 2>&1; ls -la tests | grep -i meow'
