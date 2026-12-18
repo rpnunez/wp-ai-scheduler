@@ -49,4 +49,18 @@ else
   FAILED=1
 fi
 
+# Classification is by container ID: a container with no compose label (a stray
+# `docker run` holding 3307) must count as foreign, and our own stack's ports
+# must stay ours.
+aips_classify_published_ports "ownid1" "ownid1 0.0.0.0:3350->3306/tcp
+strayid 0.0.0.0:3307->3306/tcp, [::]:3307->3306/tcp
+idleid 8082/tcp"
+ALLOCATED_PORTS=()
+if ! port_is_free 3307 && port_is_free 3350; then
+  echo "ok:   unlabeled foreign container's port is busy, own port is kept"
+else
+  echo "FAIL: classification by container ID"
+  FAILED=1
+fi
+
 exit "$FAILED"

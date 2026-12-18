@@ -23,7 +23,8 @@ Rules:
 2. **One invocation per batch.** Pass every file (and any flags) in a single `ARGS`. Do not loop over files, and do not chain runs with `&&` / `;`: each run re-checks the stack and recreates the DB, and a failure in one hides the rest.
 3. **Do not filter output.** No piping to `grep`, `head` or `tail`; it hides failure detail and forces a rerun. If output is long, redirect it to a file in your scratch directory and read that.
 4. **Never run `./start-dev.sh` just to test.** It is first-time provisioning (image build, `.env`, API-key prompt). The test runner starts `db` and `web` itself. Use `start-dev.sh` only when the checkout has never been provisioned, with `AIPS_SKIP_API_KEY_CHECK=1` when no key is available.
-5. **Scope.** Run the tests that cover the touched code. Run the full suite (`make test-session`) only before opening a PR or when asked. Install dev dependencies once with `make composer-install` if `vendor/bin/phpunit` is missing.
+5. **Port and container-name collisions are handled by the runner.** Several worktrees and agents share one Docker host. The runner moves this checkout's ports in its own `.env` and retries, so do not stop, remove or edit another stack's containers to free a port, and do not hand-edit ports. If `make test-session` still fails after its retries, report the error output; do not work around it.
+6. **Scope.** Run the tests that cover the touched code. Run the full suite (`make test-session`) only before opening a PR or when asked. Install dev dependencies once with `make composer-install` if `vendor/bin/phpunit` is missing.
 
 **Clean up after yourself.** Leave the machine the way you found it:
 
@@ -62,8 +63,8 @@ bash scripts/run-docker-test.sh tests/Test_AIPS_DB_Migrations.php
 
 What the script does:
 
-1. Ensures `.env` exists (creating it from `.env.example` with a unique `COMPOSE_PROJECT_NAME`, unique container names, `AIPS_SKIP_API_KEY_CHECK=1`, and free host ports if missing) and automatically reallocates colliding ports/container names on conflict.
-2. Makes sure the `db` and `web` services are up and healthy (`docker compose up -d --wait`).
+1. Ensures `.env` exists (creating it from `.env.example` with a unique `COMPOSE_PROJECT_NAME`, unique container names, and `AIPS_SKIP_API_KEY_CHECK=1` if missing), and moves any host port (`WP_PORT`, `MYSQL_PORT`, `PHPMYADMIN_PORT`, `XDEBUG_PORT`) that another running container already publishes. The check asks Docker (`docker ps`), because on Docker Desktop for Windows host socket probes do not see container-published ports.
+2. Makes sure the `db` and `web` services are up and healthy (`docker compose up -d --wait`). If that still fails with `port is already allocated` (for example when a parallel agent took the port first), it picks new ports and retries, up to 3 attempts, keeping the instance and its DB volume. A container-name clash gets a new instance instead.
 3. Creates the `wp_tests` database (root credentials come from the container's `MYSQL_ROOT_PASSWORD`). `--fresh` drops and recreates it first.
 4. Writes `/tmp/wp-tests-config.php` in the container and exports `WP_TESTS_DIR`, `WP_CORE_DIR`, `WP_PHPUNIT__TESTS_CONFIG`.
 5. Auto-runs `composer install` inside `web` if `vendor/bin/phpunit` is missing, then runs `php vendor/bin/phpunit` in the plugin directory. It adds `--no-coverage` by default so PHPUnit does not try to start a coverage driver while Xdebug is off; any explicit `--coverage*`/`--no-coverage` argument is honored instead.

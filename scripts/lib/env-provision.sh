@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared .env, instance ID, container name, and free-port provisioning helpers.
-# Sourced by start-dev.sh, scripts/test-session.sh, and scripts/run-docker-test.sh.
+# Sourced by scripts/test-session.sh and scripts/run-docker-test.sh (start-dev.sh
+# still carries its own copy of the port/instance logic).
 
 # Upsert KEY=VALUE in .env: replace an existing line, otherwise append.
 set_env_var() {
@@ -56,8 +57,11 @@ aips_ensure_instance_env() {
     cur_web_container="$(get_env_var AIPS_WEB_CONTAINER)"
     cur_compose_project="$(get_env_var COMPOSE_PROJECT_NAME)"
 
+    # A missing COMPOSE_PROJECT_NAME is NOT a reason to regenerate: stacks made
+    # by start-dev.sh run under the default project (the directory name), and
+    # switching projects would orphan their containers and DB volume.
     local need_new_instance=0
-    if [ "$force_new" = "1" ] || [ -z "$cur_instance_id" ] || [ -z "$cur_web_container" ] || [ "$cur_web_container" = "wp-ai-scheduler-web" ] || [ -z "$cur_compose_project" ]; then
+    if [ "$force_new" = "1" ] || [ -z "$cur_instance_id" ] || [ -z "$cur_web_container" ] || [ "$cur_web_container" = "wp-ai-scheduler-web" ]; then
         need_new_instance=1
     else
         case "$cur_instance_id" in
@@ -68,7 +72,7 @@ aips_ensure_instance_env() {
         if [ "$need_new_instance" = "0" ] && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q "^${cur_web_container}$"; then
             local existing_project existing_dir
             existing_project="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$cur_web_container" 2>/dev/null || true)"
-            if [ -n "$existing_project" ] && [ "$existing_project" != "$cur_compose_project" ]; then
+            if [ -n "$cur_compose_project" ] && [ -n "$existing_project" ] && [ "$existing_project" != "$cur_compose_project" ]; then
                 need_new_instance=1
             else
                 existing_dir="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$cur_web_container" 2>/dev/null || true)"
@@ -98,17 +102,39 @@ aips_ensure_instance_env() {
     AIPS_INSTANCE_ID_VAL="${AIPS_INSTANCE_ID_VAL:-default}"
 }
 
+# Split `docker ps --no-trunc --format '{{.ID}} {{.Ports}}'` lines ($2) into
+# OWN_PUBLISHED_PORTS (containers whose full ID is listed in $1, one per line)
+# and DOCKER_PUBLISHED_PORTS (every other running container, compose-managed or
+# not, e.g. a stray `docker run` that holds 3307).
+aips_classify_published_ports() {
+    local own_ids="$1" all_lines="$2" id ports
+    OWN_PUBLISHED_PORTS=""
+    DOCKER_PUBLISHED_PORTS=""
+    while IFS=' ' read -r id ports; do
+        [ -z "$id" ] && continue
+        if [ -n "$own_ids" ] && printf '%s\n' "$own_ids" | grep -qx "$id"; then
+            OWN_PUBLISHED_PORTS+="${ports}"$'\n'
+        else
+            DOCKER_PUBLISHED_PORTS+="${ports}"$'\n'
+        fi
+    done <<< "$all_lines"
+}
+
 aips_init_port_probe() {
     ALLOCATED_PORTS=()
-    local own_project
-    own_project="$(get_env_var COMPOSE_PROJECT_NAME)"
-    if [ -n "$own_project" ]; then
-        OWN_PUBLISHED_PORTS="$(docker ps --filter "label=com.docker.compose.project=${own_project}" --format '{{.Ports}}' 2>/dev/null || true)"
-        DOCKER_PUBLISHED_PORTS="$(docker ps --filter "label=com.docker.compose.project!=${own_project}" --format '{{.Ports}}' 2>/dev/null || true)"
+    # Docker is the only reliable source: on Docker Desktop for Windows a port
+    # published by a container can refuse host TCP connects and still let
+    # Python bind() it, so the socket probes below miss it. Never filter with
+    # `label=com.docker.compose.project!=X`; that drops unlabeled containers.
+    local own_ids all_lines compose_cmd
+    if [ -n "${COMPOSE[*]+x}" ]; then
+        compose_cmd=("${COMPOSE[@]}")
     else
-        OWN_PUBLISHED_PORTS=""
-        DOCKER_PUBLISHED_PORTS="$(docker ps --format '{{.Ports}}' 2>/dev/null || true)"
+        compose_cmd=(docker compose)
     fi
+    own_ids="$("${compose_cmd[@]}" ps -q 2>/dev/null | tr -d '\r' || true)"
+    all_lines="$(docker ps --no-trunc --format '{{.ID}} {{.Ports}}' 2>/dev/null | tr -d '\r' || true)"
+    aips_classify_published_ports "$own_ids" "$all_lines"
     PY_BIN=""
     for candidate_py in python3 python; do
         if command -v "$candidate_py" >/dev/null 2>&1 && "$candidate_py" -c 'import socket' >/dev/null 2>&1; then
