@@ -100,7 +100,7 @@ $placement_field_name = "{$image_field_name_prefix}[placement]";
 			<div class="notice notice-warning inline aips-unsplash-missing-key-notice">
 				<p>
 					<?php esc_html_e('Unsplash Access Key is not configured. Generations will skip image fetching until an access key is provided in', 'ai-post-scheduler'); ?>
-					<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings#aips_api_keys_section')); ?>" target="_blank">
+					<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-api-keys#aips_api_keys_section_card')); ?>" target="_blank">
 						<?php esc_html_e('Settings &rarr; API Keys', 'ai-post-scheduler'); ?>
 					</a>.
 				</p>
