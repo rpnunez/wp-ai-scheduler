@@ -766,6 +766,11 @@ class AIPS_Schedule_Generation_Service {
 			);
 
 			$this->repository->clear_batch_progress( $schedule_id );
+
+			// A campaign_rotate run moves to its next template only once every
+			// slice has finished, so a failed or deferred run retries the same one.
+			$this->advance_campaign_cursor( $schedule_id, $campaign_plan );
+
 			$this->repository->update_run_state( $schedule_id, array_merge( array(
 				'status'         => 'success',
 				'completed'      => $total_quantity,
@@ -1353,7 +1358,7 @@ class AIPS_Schedule_Generation_Service {
 	 * @return void
 	 */
 	private function advance_campaign_cursor( int $schedule_id, $plan ): void {
-		if ( ! is_array( $plan ) || AIPS_Campaign_Schedule_Plan::ROTATE !== $plan['mode'] || null === $plan['next_cursor'] ) {
+		if ( ! is_array( $plan ) || ! isset( $plan['mode'], $plan['next_cursor'] ) || AIPS_Campaign_Schedule_Plan::ROTATE !== $plan['mode'] ) {
 			return;
 		}
 

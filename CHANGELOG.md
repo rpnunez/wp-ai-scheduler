@@ -13,6 +13,8 @@
 - Linking a template that is already linked returns `already_linked` instead of replacing the link and its overrides.
 - Saving a schedule from the schedules page keeps its campaign, blackout dates, time window, day preferences and season end date unless the form sends them.
 - AI Assistance history reads apply the retention period themselves, so expired suggestions stay hidden while the hourly cleanup has not run.
+- A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
+- The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
 
 ### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
 - **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.

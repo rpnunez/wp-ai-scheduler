@@ -135,6 +135,22 @@ class Test_AIPS_Campaigns_Repository extends WP_UnitTestCase {
 		$this->assertNotContains('COMMIT', $this->wpdb_stub->queries);
 	}
 
+	public function test_create_campaign_bundle_with_missing_existing_template_rolls_back_without_copying() {
+		$this->template_repository->expects($this->never())->method('create');
+
+		$payload                  = $this->get_campaign_payload();
+		$payload['template_mode'] = 'existing';
+		$payload['template_id']   = 404;
+
+		$repository = $this->new_repository();
+		$result     = $repository->create_campaign_bundle($payload);
+
+		$this->assertInstanceOf('WP_Error', $result);
+		$this->assertSame('campaign_template_not_found', $result->get_error_code());
+		$this->assertContains('ROLLBACK', $this->wpdb_stub->queries);
+		$this->assertNotContains('COMMIT', $this->wpdb_stub->queries);
+	}
+
 	public function test_delete_campaign_returns_delete_blocked_wp_error_when_history_exists() {
 		$this->wpdb_stub->var_to_return = '2';
 

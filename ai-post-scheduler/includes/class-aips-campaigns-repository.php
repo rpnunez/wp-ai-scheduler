@@ -411,11 +411,21 @@ class AIPS_Campaigns_Repository {
 			);
 		}
 
-		$template_mode = isset($payload['template_mode']) ? sanitize_key($payload['template_mode']) : 'custom';
-		$existing_id   = isset($payload['existing_template_id']) ? absint($payload['existing_template_id']) : 0;
-		$template_id   = ('existing' === $template_mode && $existing_id > 0)
-			? $existing_id
-			: $this->create_campaign_template($campaign_id, $payload);
+		// "Use existing template" links that template as it is, with the wizard's
+		// post settings kept as campaign overrides, instead of copying it.
+		$link_overrides = array();
+		if (isset($payload['template_mode']) && 'existing' === $payload['template_mode']) {
+			$template_id = isset($payload['template_id']) ? absint($payload['template_id']) : 0;
+			if (!$template_id || !$this->template_repository->get_by_id($template_id)) {
+				return $this->rollback_with_error(
+					$started_transaction,
+					$this->build_campaign_error('campaign_template_not_found', __('The selected template no longer exists.', 'ai-post-scheduler'))
+				);
+			}
+			$link_overrides = $this->wizard_post_overrides($payload);
+		} else {
+			$template_id = $this->create_campaign_template($campaign_id, $payload);
+		}
 		if (is_wp_error($template_id)) {
 			return $this->rollback_with_error($started_transaction, $template_id);
 		}
@@ -427,7 +437,7 @@ class AIPS_Campaigns_Repository {
 			);
 		}
 
-		$link_result = $this->link_template($campaign_id, $template_id);
+		$link_result = $this->link_template($campaign_id, $template_id, $link_overrides);
 		if (is_wp_error($link_result)) {
 			return $this->rollback_with_error($started_transaction, $link_result);
 		}
@@ -1377,6 +1387,27 @@ class AIPS_Campaigns_Repository {
 		}
 
 		return $this->template_repository->create($template_data);
+	}
+
+	/**
+	 * Post settings chosen in the wizard, as campaign template overrides.
+	 *
+	 * AIPS_Campaign_Context applies these keys when the campaign generates from
+	 * a template it links rather than owns. Empty values are left out so the
+	 * template's own setting applies.
+	 *
+	 * @param array $payload Wizard payload.
+	 * @return array
+	 */
+	private function wizard_post_overrides($payload) {
+		$overrides = array();
+		foreach (array('post_status', 'post_type', 'post_category', 'post_tags', 'post_author') as $key) {
+			if (!empty($payload[$key])) {
+				$overrides[$key] = $payload[$key];
+			}
+		}
+
+		return $overrides;
 	}
 
 	/**
