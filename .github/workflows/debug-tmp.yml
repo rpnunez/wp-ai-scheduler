@@ -1,5 +1,7 @@
 name: debug-tmp
 on:
+  push:
+    branches: [friendly-bassoon]
   workflow_dispatch:
 permissions:
   contents: read
