@@ -1588,7 +1588,7 @@ class AIPS_Generator {
                     'request_type'   => 'featured_image_unsplash',
                     'dedupe_key'     => 'integration_error_unsplash_key_missing',
                     'dedupe_window'  => 1800,
-                    'url'            => admin_url('admin.php?page=aips-settings#aips_api_keys_section'),
+                    'url'            => admin_url('admin.php?page=aips-settings&tab=settings-api-keys#aips_api_keys_section_card'),
                 ));
 
                 return null;

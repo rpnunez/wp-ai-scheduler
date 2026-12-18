@@ -4,6 +4,8 @@ The admin UI has two kinds of navigation. Hub sections and Settings rail items a
 
 An in-page tab that represents a hub section must set `data-route-tab` to the canonical server tab. An in-page tab without that attribute leaves the `tab` query parameter alone. Tabs inside modals do not write a page hash. Feature modules may listen for `aips:tabSwitch` to load content, but must check the group and must not independently toggle `.aips-tab-content` or rewrite the URL.
 
+Links to Settings or Content sections must include the server `tab` query parameter. The shared startup handler recognizes older hash-only links on those two pages and replaces them with canonical query routes, so existing bookmarks and sent notifications still reach their sections.
+
 The shared handler owns the Authors, Internal Links, Structures, and Taxonomy in-page tabs. Settings, Automations, Diagnostics, Studio, and Content hub sections use server routes. Content Indexer loads its graph for the rendered page. History and Content Auditor have specialized controls within their own content and do not use the shared hub tab event.
 
 When adding a tab, decide whether it needs a server page load. For a server route, use an absolute admin URL and let the browser navigate. For an in-page tab, add a unique group, a `data-tab` ID, a matching panel where applicable, and `data-route-tab` only when the URL should point to a different hub section. Test a direct URL, a hub landing URL, refresh, and back/forward navigation.
