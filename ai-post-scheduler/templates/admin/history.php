@@ -45,6 +45,7 @@ if ($total_items > 0) {
 	$summary_items[] = array('label' => __('Logged Sessions', 'ai-post-scheduler'), 'value' => $total_items, 'type' => 'neutral', 'icon' => 'dashicons-backup');
 }
 
+$is_embedded = !empty($is_embedded) || !empty($is_campaign_detail);
 $page_context = AIPS_Admin_Page_Context::resolve(
 	'aips-history',
 	null,
@@ -52,9 +53,18 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	array('summary_items' => $summary_items)
 );
 ?>
+<?php if ($is_embedded) : ?>
+<div class="aips-history-page aips-history-embedded"><div class="aips-page-container">
+<?php else : ?>
 <?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-history-page'); ?>
+<?php endif; ?>
+    <?php if (!empty($campaign_id)) : ?>
+        <input type="hidden" id="aips-history-campaign-id" value="<?php echo esc_attr((int) $campaign_id); ?>">
+    <?php endif; ?>
+        <?php if (!$is_embedded): ?>
         <!-- Page Header -->
         <?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
+        <?php endif; ?>
 
         <?php
         $has_active_filter = !empty($status_filter) || !empty($search_query) || !empty($domain_filter) || !empty($actor_filter) || !empty($post_type_filter) || !empty($correlation_filter) || !empty($date_from) || !empty($date_to);
@@ -278,7 +288,11 @@ $page_context = AIPS_Admin_Page_Context::resolve(
         </div>
         <?php endif; ?>
 
+    <?php if ($is_embedded) : ?>
+    </div></div>
+    <?php else : ?>
     <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
+    <?php endif; ?>
 
 <!-- History Logs Modal -->
 <div id="aips-history-logs-modal" class="aips-modal aips-history-drawer" style="display: none;">

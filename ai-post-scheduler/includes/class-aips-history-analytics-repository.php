@@ -299,17 +299,28 @@ class AIPS_History_Analytics_Repository {
 	}
 
 	/**
-	 * Get stats.
-	 * @return mixed
+	 * Aggregate generation-run and background-job figures for the History screens.
+	 *
+	 * @param array $filters {
+	 *     Optional filters.
+	 *
+	 *     @type int $campaign_id Restrict every figure to rows attributed to this campaign.
+	 * }
+	 * @return array
 	 */
-	public function get_stats() {
+	public function get_stats($filters = array()) {
+		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
+		// absint() makes the ID safe to inline, the same way AIPS_History_Sql scopes campaigns.
+		$campaign_sql   = $campaign_id ? " AND campaign_id = {$campaign_id}" : '';
+		$campaign_sql_h = $campaign_id ? " AND h.campaign_id = {$campaign_id}" : '';
+
 		$stats = $this->cache_read(
 			'history.get_stats',
-			array(),
-			function() {
+			$campaign_id ? array('campaign_id' => $campaign_id) : array(),
+			function() use ($campaign_sql) {
 				// Generation runs only: event containers, indexing and other background
 				// jobs would otherwise inflate the totals and the success rate.
-				$run_condition = AIPS_History_Sql::generation_run_condition();
+				$run_condition = AIPS_History_Sql::generation_run_condition() . $campaign_sql;
 				$results = $this->wpdb->get_row(
 					"SELECT
 						COUNT(*) as total,
@@ -329,7 +340,7 @@ class AIPS_History_Analytics_Repository {
 						SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
 						SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processing
 					 FROM {$this->table_name}
-					 WHERE " . AIPS_History_Sql::background_job_condition()
+					 WHERE " . AIPS_History_Sql::background_job_condition() . $campaign_sql
 				);
 
 				$stats = array(
@@ -403,14 +414,14 @@ class AIPS_History_Analytics_Repository {
 		// Whether an in-progress run is Stalled depends on the current time and no write
 		// marks the moment it goes idle, so the split is computed live, outside the cache.
 		if ($stats['processing'] > 0) {
-			$stalled = $this->count_stalled_rows(AIPS_History_Sql::generation_run_condition('h'));
+			$stalled = $this->count_stalled_rows(AIPS_History_Sql::generation_run_condition('h') . $campaign_sql_h);
 
 			$stats['stalled']     = min($stalled, $stats['processing']);
 			$stats['processing'] -= $stats['stalled'];
 		}
 
 		if ($stats['jobs']['processing'] > 0) {
-			$job_stalled = $this->count_stalled_rows(AIPS_History_Sql::background_job_condition('h'));
+			$job_stalled = $this->count_stalled_rows(AIPS_History_Sql::background_job_condition('h') . $campaign_sql_h);
 
 			$stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
 			$stats['jobs']['processing'] -= $stats['jobs']['stalled'];

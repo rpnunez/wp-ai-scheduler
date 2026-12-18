@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+### Added - Campaigns as containers (PR #2308)
+- **Campaigns hold templates and schedules.** Templates link to campaigns through the new `aips_campaign_templates` pivot (one template can serve several campaigns), each link can override post status, type, author, categories, tags and article structure, and campaigns carry a content goal, prompt directives and defaults that generation applies after template overrides.
+- **Campaign workspace:** the campaign page has Overview, Templates, Schedules, Directives & Defaults, Generated Posts and History tabs, with pause, resume, duplicate, archive, restore and delete. Duplicating a campaign also copies its templates' integration mappings and images.
+- **Campaign schedules:** a schedule can belong to a campaign and either rotate through the campaign's active templates (`campaign_rotate`, one template per run, tracked in `aips_schedule.campaign_template_cursor`) or run all of them (`campaign_all`). Both work for inline runs and large background batches.
+- **Run All Templates Now** generates one post per active campaign template, one template per request, with a per-campaign lock (`aips_run_campaign_all_templates`; error `campaign_run_locked` while a run is in progress).
+- **Topic silos per campaign:** campaigns can name a pillar post; newly published campaign posts queue an inbound link suggestion from it, and the Silos page filters by campaign.
+- **Migration 3.11.0** moves `aips_templates.campaign_id` into the pivot, drops that column, and adds the campaign silo and schedule cursor columns. See `docs/MIGRATIONS.md`.
+
+### Changed - Campaigns
+- Deleting a campaign keeps its history records, so generated posts stay attributed; campaigns with generated posts can only be archived.
+- Linking a template that is already linked returns `already_linked` instead of replacing the link and its overrides.
+- Saving a schedule from the schedules page keeps its campaign, blackout dates, time window, day preferences and season end date unless the form sends them.
+- AI Assistance history reads apply the retention period themselves, so expired suggestions stay hidden while the hourly cleanup has not run.
+- A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
+- The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
+
 ### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
 - **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.
 - **Start Scan toggles to Pause Scan** while a scan runs. The Pause button never appeared because jQuery `show()` cannot override the `aips-hidden` class.

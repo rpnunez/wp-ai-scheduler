@@ -81,10 +81,6 @@ class AIPS_Templates {
             $template_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
         }
 
-        if (array_key_exists('campaign_id', $data)) {
-            $template_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
-        }
-
         // post_type is write-once: only forwarded when the caller supplied it
         // (the controller only does so when creating a new template).
         if (isset($data['post_type'])) {

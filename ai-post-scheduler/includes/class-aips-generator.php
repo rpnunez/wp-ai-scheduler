@@ -1496,13 +1496,15 @@ class AIPS_Generator {
         $resource_label = __('Manual generation', 'ai-post-scheduler');
         $dedupe_parts = array('generation_failed', $context->get_type(), $context->get_id(), $error->get_error_code());
 
-        if ($context instanceof AIPS_Template_Context) {
-            $template = $context->get_template();
+        $effective_context = AIPS_Campaign_Context::unwrap($context);
+
+        if ($effective_context instanceof AIPS_Template_Context) {
+            $template = $effective_context->get_template();
             if ($template && !empty($template->name)) {
                 $resource_label = sprintf(__('template "%s"', 'ai-post-scheduler'), $template->name);
             }
-        } elseif ($context instanceof AIPS_Topic_Context && !empty($context->get_topic())) {
-            $resource_label = sprintf(__('author topic "%s"', 'ai-post-scheduler'), $context->get_topic());
+        } elseif ($effective_context instanceof AIPS_Topic_Context && !empty($effective_context->get_topic())) {
+            $resource_label = sprintf(__('author topic "%s"', 'ai-post-scheduler'), $effective_context->get_topic());
         }
 
         do_action('aips_generation_failed', array(

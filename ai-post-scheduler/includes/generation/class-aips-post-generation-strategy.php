@@ -197,18 +197,21 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		// Initialize history container for this run.
 		$history_metadata = array();
-		if ($context instanceof AIPS_Template_Context) {
-			$history_metadata['template_id'] = $context->get_id();
-			$template = $context->get_template();
-			if ($template && !empty($template->campaign_id)) {
-				$history_metadata['campaign_id'] = absint($template->campaign_id);
-			}
-		} elseif ($context instanceof AIPS_Topic_Context) {
-			$history_metadata['topic_id'] = $context->get_id();
-			$author = $context->get_author();
+		$source_context   = AIPS_Campaign_Context::unwrap($context);
+		if ($source_context instanceof AIPS_Template_Context) {
+			$history_metadata['template_id'] = $source_context->get_id();
+		} elseif ($source_context instanceof AIPS_Topic_Context) {
+			$history_metadata['topic_id'] = $source_context->get_id();
+			$author = $source_context->get_author();
 			if ($author && isset($author->id)) {
 				$history_metadata['author_id'] = $author->id;
 			}
+		}
+
+		// Campaign attribution comes only from the campaign context decorator:
+		// templates can belong to several campaigns, so they carry no campaign_id.
+		if ($context instanceof AIPS_Campaign_Context && $context->get_campaign_id()) {
+			$history_metadata['campaign_id'] = $context->get_campaign_id();
 		}
 
 		$creation_method = $context->get_creation_method() ?: 'manual';
@@ -537,12 +540,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			$history->complete_success($completion_data);
 		}
 
-		if ($context instanceof AIPS_Template_Context) {
-			$template = $context->get_template();
-			if ($template && !empty($template->campaign_id) && class_exists('AIPS_Campaigns_Repository')) {
-				$campaigns_repo = AIPS_Campaigns_Repository::instance();
-				$campaigns_repo->flush_campaign_cache((int) $template->campaign_id);
-			}
+		if ($context instanceof AIPS_Campaign_Context && $context->get_campaign_id()) {
+			$this->finalize_campaign_post($context, $post_id, $history);
 		}
 
 		$elapsed             = microtime(true) - $generation_start;
@@ -603,8 +602,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			));
 		}
 
-		if ($context instanceof AIPS_Template_Context) {
-			$template_obj = $context->get_template();
+		if ($source_context instanceof AIPS_Template_Context) {
+			$template_obj = $source_context->get_template();
 			do_action('aips_post_generated', $post_id, $template_obj, $history->get_id(), $context);
 		} else {
 			do_action('aips_post_generated', $post_id, $context, $history->get_id(), $context);
@@ -747,6 +746,43 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$this->generator->close_conversation_session();
 
 		return $result;
+	}
+
+	/**
+	 * Attribute a generated post to its campaign and, for silo campaigns,
+	 * claim it as the pillar when it came from the pillar template.
+	 *
+	 * The pillar is claimed whatever the post status: campaigns usually
+	 * generate drafts, and silo linking checks the pillar is published before
+	 * it links to it. The repository writes pillar_post_id only while it is
+	 * unset (or points to a post that no longer exists), so the first committed
+	 * claim wins even when two runs see an empty pillar.
+	 *
+	 * @param AIPS_Campaign_Context        $context Campaign generation context.
+	 * @param int                          $post_id Created post ID.
+	 * @param AIPS_History_Container|mixed $history History container for this run.
+	 * @return void
+	 */
+	private function finalize_campaign_post(AIPS_Campaign_Context $context, $post_id, $history): void {
+		$campaign_id = $context->get_campaign_id();
+		update_post_meta($post_id, '_aips_campaign_id', $campaign_id);
+
+		$campaigns_repo = AIPS_Campaigns_Repository::instance();
+
+		$pillar_template_id = (int) $context->get_pillar_template_id();
+		if ($context->is_silo_enabled() && $pillar_template_id > 0 && $pillar_template_id === (int) $context->get_id()) {
+			if ($campaigns_repo->claim_pillar_post_if_unset($campaign_id, (int) $post_id) && $history) {
+				$history->record(
+					'activity',
+					sprintf('Post #%d set as the pillar post of campaign #%d', (int) $post_id, $campaign_id),
+					null,
+					null,
+					array('post_id' => (int) $post_id, 'campaign_id' => $campaign_id)
+				);
+			}
+		}
+
+		$campaigns_repo->flush_campaign_cache($campaign_id);
 	}
 
 	/**

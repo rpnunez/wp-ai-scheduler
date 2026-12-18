@@ -196,8 +196,14 @@ class AIPS_Admin_Assets {
 			$this->enqueue_silos_assets();
 		}
 
-        if (self::PAGE_HISTORY === $page || $this->hook_contains($hook, self::PAGE_HISTORY)) {
+        if (
+            self::PAGE_HISTORY === $page
+            || $this->hook_contains($hook, self::PAGE_HISTORY)
+            || AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG === $page
+            || $this->hook_contains($hook, AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG)
+        ) {
 			$this->enqueue_history_assets();
+			$this->enqueue_silos_assets();
 		}
 
         if (self::PAGE_ONBOARDING === $page || $this->hook_contains($hook, self::PAGE_ONBOARDING)) {
@@ -813,9 +819,12 @@ class AIPS_Admin_Assets {
             // aipsScheduleL10n.noneOption to keep schedule-page strings self-contained)
             'noneOption'          => __('None', 'ai-post-scheduler'),
             // Table filter persistence
-            'persistTableFilters' => (bool) AIPS_Config::get_instance()->get_option('aips_persist_table_filters'),
-            'restoreTableFilters' => __('Restore saved filters', 'ai-post-scheduler'),
-            'hasUnsplashAccessKey' => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
+            'persistTableFilters'   => (bool) AIPS_Config::get_instance()->get_option('aips_persist_table_filters'),
+            'restoreTableFilters'   => __('Restore saved filters', 'ai-post-scheduler'),
+            'hasUnsplashAccessKey'  => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
+            // Campaign batch execution strings
+            'processing'            => __('Processing...', 'ai-post-scheduler'),
+            'networkError'          => __('Network error. Please try again.', 'ai-post-scheduler'),
         ));
     }
 
@@ -1499,6 +1508,7 @@ class AIPS_Admin_Assets {
                 'addNewSchedule'                 => __('Add New Schedule', 'ai-post-scheduler'),
                 'editSchedule'                   => __('Edit Schedule', 'ai-post-scheduler'),
                 'cloneSchedule'                  => __('Clone Schedule', 'ai-post-scheduler'),
+                'scheduleNotFound'               => __('That schedule is not in this list. Clear the filters and try again.', 'ai-post-scheduler'),
                 'saveSchedule'                   => __('Save Schedule', 'ai-post-scheduler'),
                 'scheduleSavedSuccess'           => __('Schedule saved successfully.', 'ai-post-scheduler'),
                 // Schedule wizard summary display
@@ -1993,6 +2003,13 @@ class AIPS_Admin_Assets {
      * Enqueue assets for the campaign wizard page.
      */
     private function enqueue_campaign_wizard_assets() {
+            wp_enqueue_style(
+                'aips-campaigns-style',
+                AIPS_PLUGIN_URL . 'assets/css/campaigns.css',
+                array('aips-admin-style'),
+                AIPS_VERSION
+            );
+
             wp_enqueue_script(
                 'aips-admin-campaign-wizard',
                 AIPS_PLUGIN_URL . 'assets/js/campaign-wizard.js',
@@ -2004,6 +2021,16 @@ class AIPS_Admin_Assets {
             wp_localize_script('aips-admin-campaign-wizard', 'aipsCampaignWizardL10n', array(
                 'confirmFinalize'        => __('Create this campaign and schedule it now?', 'ai-post-scheduler'),
                 'created'                => __('Campaign created.', 'ai-post-scheduler'),
+                'confirmTitle'           => __('Confirm', 'ai-post-scheduler'),
+                'createCampaignButton'   => __('Create Campaign', 'ai-post-scheduler'),
+                'summaryCampaign'        => __('Campaign', 'ai-post-scheduler'),
+                'summaryGoal'            => __('Goal', 'ai-post-scheduler'),
+                'summaryPostType'        => __('Post type', 'ai-post-scheduler'),
+                'summaryTemplate'        => __('Template', 'ai-post-scheduler'),
+                'summaryCadence'         => __('Cadence', 'ai-post-scheduler'),
+                'summaryFirstRun'        => __('First run', 'ai-post-scheduler'),
+                'summaryReviewPolicy'    => __('Review policy', 'ai-post-scheduler'),
+                'summaryPostStatus'      => __('Post status', 'ai-post-scheduler'),
                 'campaignWizardAIGenerateNonce' => wp_create_nonce('aips_campaign_wizard_ai_generate'),
                 'nonceAiGenerate'              => wp_create_nonce('aips_campaign_wizard_ai_generate'),
                 'aiModeTitle'            => __('Choose Campaign Setup Mode', 'ai-post-scheduler'),
@@ -2035,6 +2062,11 @@ class AIPS_Admin_Assets {
                 'strategyPreviewMessage' => __('Review the proposed plan before applying it to your wizard fields.', 'ai-post-scheduler'),
                 'previewCampaignName'    => __('Campaign Name', 'ai-post-scheduler'),
                 'previewAudience'        => __('Who this campaign is for', 'ai-post-scheduler'),
+                'postTypeLabel'          => __('Post Type', 'ai-post-scheduler'),
+                'promptOverrideLabel'    => __('Prompt Override (Optional)', 'ai-post-scheduler'),
+                'promptOverridePlaceholder' => __('Leave empty to use main template', 'ai-post-scheduler'),
+                'quantityLabel'          => __('Quantity', 'ai-post-scheduler'),
+                'removeRuleTitle'        => __('Remove', 'ai-post-scheduler'),
                 'previewContentAngle'    => __('Content angle', 'ai-post-scheduler'),
                 'previewCadence'         => __('Posting cadence', 'ai-post-scheduler'),
                 'previewTone'            => __('Recommended tone', 'ai-post-scheduler'),
@@ -2083,15 +2115,59 @@ class AIPS_Admin_Assets {
             );
 
             wp_localize_script('aips-admin-campaigns', 'aipsCampaignsL10n', array(
-                'confirmDuplicate' => __('Duplicate this campaign? The copy will be created in a paused state.', 'ai-post-scheduler'),
-                'confirmArchive'   => __('Archive this campaign? It will be hidden from the active campaigns list.', 'ai-post-scheduler'),
-                'confirmDelete'    => __('Delete this campaign? This removes the campaign and its owned template/schedule rows.', 'ai-post-scheduler'),
-                'errorToggle'      => __('Failed to update campaign.', 'ai-post-scheduler'),
-                'errorDuplicate'   => __('Failed to duplicate campaign.', 'ai-post-scheduler'),
-                'errorArchive'     => __('Failed to archive campaign.', 'ai-post-scheduler'),
-                'errorRestore'     => __('Failed to restore campaign.', 'ai-post-scheduler'),
-                'errorDelete'      => __('Failed to delete campaign.', 'ai-post-scheduler'),
-                'errorNetwork'     => __('Network error. Please try again.', 'ai-post-scheduler'),
+                'confirmDuplicate'       => __('Duplicate this campaign? The copy will be created in a paused state.', 'ai-post-scheduler'),
+                'confirmArchive'         => __('Archive this campaign? It will be hidden from the active campaigns list.', 'ai-post-scheduler'),
+                'confirmDelete'          => __('Delete this campaign? Its schedules are deleted and its templates are unlinked. Campaigns that have generated posts can only be archived.', 'ai-post-scheduler'),
+                'errorToggle'            => __('Failed to update campaign.', 'ai-post-scheduler'),
+                'errorDuplicate'         => __('Failed to duplicate campaign.', 'ai-post-scheduler'),
+                'errorArchive'           => __('Failed to archive campaign.', 'ai-post-scheduler'),
+                'errorRestore'           => __('Failed to restore campaign.', 'ai-post-scheduler'),
+                'errorDelete'            => __('Failed to delete campaign.', 'ai-post-scheduler'),
+                'errorNetwork'           => __('Network error. Please try again.', 'ai-post-scheduler'),
+                'selectTemplateRequired' => __('Please select a template to link.', 'ai-post-scheduler'),
+                'confirmUnlinkTemplate'  => __('Unlink this template from the campaign? The template itself will not be deleted.', 'ai-post-scheduler'),
+                'unlinkTemplateTitle'    => __('Unlink Template', 'ai-post-scheduler'),
+                'unlinkAction'           => __('Unlink', 'ai-post-scheduler'),
+                'cancelAction'           => __('Cancel', 'ai-post-scheduler'),
+                'errorLinkTemplate'      => __('Failed to link template to campaign.', 'ai-post-scheduler'),
+                'errorUnlinkTemplate'    => __('Failed to unlink template from campaign.', 'ai-post-scheduler'),
+                'errorUpdateOverrides'   => __('Failed to update template overrides.', 'ai-post-scheduler'),
+                'confirmRunAll'          => __('Run all active templates linked to this campaign now?', 'ai-post-scheduler'),
+                'runAllTitle'            => __('Run All Templates', 'ai-post-scheduler'),
+                'runAllSuccess'          => __('Campaign execution complete.', 'ai-post-scheduler'),
+                'runAllError'            => __('Failed to execute campaign templates.', 'ai-post-scheduler'),
+                'running'                => __('Running...', 'ai-post-scheduler'),
+                'archiving'              => __('Archiving...', 'ai-post-scheduler'),
+                'restoring'              => __('Restoring...', 'ai-post-scheduler'),
+                'deleting'               => __('Deleting...', 'ai-post-scheduler'),
+                'processing'             => __('Processing...', 'ai-post-scheduler'),
+                'campaignsUrl'           => admin_url('admin.php?page=aips-campaigns'),
+                'errorRefresh'           => __('The page could not be refreshed. Please reload it to see the latest changes.', 'ai-post-scheduler'),
+                'errorCreate'            => __('Failed to create campaign.', 'ai-post-scheduler'),
+                'errorRunNow'            => __('Failed to run campaign schedule.', 'ai-post-scheduler'),
+                'nameRequired'           => __('Please enter a campaign name.', 'ai-post-scheduler'),
+                'confirmRunNow'          => __('Run this campaign schedule now? This will immediately generate content.', 'ai-post-scheduler'),
+                'runNowTitle'            => __('Run Now', 'ai-post-scheduler'),
+                'runNowAction'           => __('Run Now', 'ai-post-scheduler'),
+                'runNowSuccess'          => __('Campaign schedule completed.', 'ai-post-scheduler'),
+                /* translators: {current} and {total} are replaced in JavaScript with numbers. */
+                'runAllProgress'         => __('Generating {current} of {total}...', 'ai-post-scheduler'),
+                /* translators: {generated} and {total} are replaced in JavaScript with numbers. */
+                'runAllSummary'          => __('Generated {generated} of {total} posts.', 'ai-post-scheduler'),
+                'duplicateTitle'         => __('Duplicate Campaign', 'ai-post-scheduler'),
+                'duplicateAction'        => __('Duplicate', 'ai-post-scheduler'),
+                'duplicateSuccess'       => __('Campaign duplicated.', 'ai-post-scheduler'),
+                'archiveTitle'           => __('Archive Campaign', 'ai-post-scheduler'),
+                'archiveAction'          => __('Archive', 'ai-post-scheduler'),
+                'archiveSuccess'         => __('Campaign archived.', 'ai-post-scheduler'),
+                'restoreSuccess'         => __('Campaign restored.', 'ai-post-scheduler'),
+                'deleteTitle'            => __('Delete Campaign', 'ai-post-scheduler'),
+                'deleteAction'           => __('Delete', 'ai-post-scheduler'),
+                'deleteSuccess'          => __('Campaign deleted.', 'ai-post-scheduler'),
+                'toggleSuccess'          => __('Campaign updated.', 'ai-post-scheduler'),
+                'linkTemplateSuccess'    => __('Template linked to campaign.', 'ai-post-scheduler'),
+                'unlinkTemplateSuccess'  => __('Template unlinked from campaign.', 'ai-post-scheduler'),
+                'overridesSaved'         => __('Template overrides updated.', 'ai-post-scheduler'),
             ));
     }
 
