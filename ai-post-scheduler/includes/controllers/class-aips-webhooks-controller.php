@@ -33,7 +33,9 @@ class AIPS_Webhooks_Controller {
 	 * @return void
 	 */
 	public function save_webhooks() {
-		check_ajax_referer( 'aips_ajax_nonce', 'nonce' );
+		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
+			AIPS_Ajax_Response::error( __( 'Invalid nonce.', 'ai-post-scheduler' ) );
+		}
 
 		if ( ! current_user_can( 'manage_options' ) ) {
 			AIPS_Ajax_Response::permission_denied();
@@ -67,7 +69,14 @@ class AIPS_Webhooks_Controller {
 				$endpoint['type'] = sanitize_key( (string) $item['type'] );
 			}
 			if ( isset( $item['events'] ) ) {
-				$endpoint['events'] = is_array( $item['events'] ) ? array_map( 'sanitize_key', $item['events'] ) : array();
+				$endpoint['events'] = is_array( $item['events'] )
+					? array_map(
+						static function ( $event ) {
+							return '*' === trim( (string) $event ) ? '*' : sanitize_key( (string) $event );
+						},
+						$item['events']
+					)
+					: array();
 			}
 			if ( isset( $item['is_active'] ) || $is_new ) {
 				$endpoint['is_active'] = filter_var( $item['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN );
@@ -113,7 +122,9 @@ class AIPS_Webhooks_Controller {
 	 * @return void
 	 */
 	public function test_webhook() {
-		check_ajax_referer( 'aips_ajax_nonce', 'nonce' );
+		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
+			AIPS_Ajax_Response::error( __( 'Invalid nonce.', 'ai-post-scheduler' ) );
+		}
 
 		if ( ! current_user_can( 'manage_options' ) ) {
 			AIPS_Ajax_Response::permission_denied();
@@ -132,6 +143,8 @@ class AIPS_Webhooks_Controller {
 		} else {
 			AIPS_Ajax_Response::error(
 				! empty( $result['error'] ) ? $result['error'] : __( 'Webhook test failed.', 'ai-post-scheduler' ),
+				'webhook_test_failed',
+				200,
 				$result
 			);
 		}
@@ -143,7 +156,9 @@ class AIPS_Webhooks_Controller {
 	 * @return void
 	 */
 	public function get_webhook_deliveries() {
-		check_ajax_referer( 'aips_ajax_nonce', 'nonce' );
+		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
+			AIPS_Ajax_Response::error( __( 'Invalid nonce.', 'ai-post-scheduler' ) );
+		}
 
 		if ( ! current_user_can( 'manage_options' ) ) {
 			AIPS_Ajax_Response::permission_denied();

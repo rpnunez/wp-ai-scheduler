@@ -86,7 +86,12 @@ class AIPS_Daily_Summary_Service {
 	 * @return array<string, mixed>
 	 */
 	public function get_summary( $date = '' ) {
-		if ( '' === $date || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+		$valid_date = false;
+		if ( is_string( $date ) && preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m ) ) {
+			$valid_date = checkdate( (int) $m[2], (int) $m[3], (int) $m[1] );
+		}
+
+		if ( ! $valid_date ) {
 			$date = AIPS_DateTime::now()->toSiteTimezone()->format( 'Y-m-d' );
 		}
 
@@ -116,6 +121,9 @@ class AIPS_Daily_Summary_Service {
 			$items = isset( $history_result['items'] ) && is_array( $history_result['items'] ) ? $history_result['items'] : array();
 			foreach ( $items as $item ) {
 				$status = isset( $item->status ) ? (string) $item->status : '';
+				if ( 'indexed' === $status ) {
+					$status = 'completed';
+				}
 				if ( isset( $counts[ $status ] ) ) {
 					$counts[ $status ]++;
 				}

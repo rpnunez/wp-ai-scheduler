@@ -55,6 +55,8 @@
 				tabId = 'settings-linking';
 			} else if (tabId === 'monetization' || tabId === 'affiliate') {
 				tabId = 'settings-monetization';
+			} else if (tabId === 'integrations') {
+				tabId = 'settings-integrations';
 			}
 
 			if (!tabId) {

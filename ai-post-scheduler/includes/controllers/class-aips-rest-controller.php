@@ -204,7 +204,9 @@ class AIPS_Rest_Controller {
 		return rest_ensure_response(
 			array(
 				'version'             => defined( 'AIPS_VERSION' ) ? AIPS_VERSION : 'unknown',
-				'ai_engine_available' => class_exists( 'Meow_MWAI_Core' ) || function_exists( 'mwai' ),
+				'ai_engine_available' => class_exists( 'AIPS_AI_Provider_Factory' )
+					? AIPS_AI_Provider_Factory::has_available_provider()
+					: ( class_exists( 'Meow_MWAI_Core' ) || function_exists( 'mwai' ) ),
 				'cron_disabled'       => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
 				'webhook_queue_depth' => $this->deliveries_repo->count_pending(),
 				'timestamp'           => AIPS_DateTime::now()->toIso8601(),
@@ -319,7 +321,12 @@ class AIPS_Rest_Controller {
 		$result  = $service->retry( $row );
 
 		if ( is_wp_error( $result ) ) {
-			$result->add_data( array( 'status' => 422 ) );
+			$data = $result->get_error_data();
+			$data = is_array( $data ) ? $data : array();
+			if ( isset( $data['status'] ) && ! is_int( $data['status'] ) ) {
+				$data['repair_status'] = $data['status'];
+			}
+			$result->add_data( array_merge( $data, array( 'status' => 422 ) ) );
 			return $result;
 		}
 
@@ -378,7 +385,9 @@ class AIPS_Rest_Controller {
 		$result    = $scheduler->run_schedule_now( $id );
 
 		if ( is_wp_error( $result ) ) {
-			$result->add_data( array( 'status' => 422 ) );
+			$data = $result->get_error_data();
+			$data = is_array( $data ) ? $data : array();
+			$result->add_data( array_merge( $data, array( 'status' => 422 ) ) );
 			return $result;
 		}
 
@@ -447,7 +456,9 @@ class AIPS_Rest_Controller {
 			return $schedule;
 		}
 
-		if ( false === $this->schedule_repo->set_active( $schedule->id, $active ) ) {
+		$scheduler = $this->scheduler ?: new AIPS_Scheduler();
+		$scheduler->set_repository( $this->schedule_repo );
+		if ( false === $scheduler->toggle_active( $schedule->id, $active ) ) {
 			return new WP_Error( 'aips_update_failed', __( 'The schedule could not be updated.', 'ai-post-scheduler' ), array( 'status' => 500 ) );
 		}
 

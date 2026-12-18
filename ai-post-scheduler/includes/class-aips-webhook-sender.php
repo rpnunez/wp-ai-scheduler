@@ -95,6 +95,9 @@ class AIPS_Webhook_Sender {
 		}
 
 		$payload_json = wp_json_encode( $this->build_payload( $event, $data ) );
+		if ( false === $payload_json ) {
+			return 0;
+		}
 		$enqueued     = 0;
 
 		foreach ( $endpoints as $endpoint ) {
@@ -242,6 +245,7 @@ class AIPS_Webhook_Sender {
 			$decoded = json_decode( $payload_json, true );
 			$data    = is_array( $decoded ) && isset( $decoded['data'] ) && is_array( $decoded['data'] ) ? $decoded['data'] : array();
 			$title   = ! empty( $data['title'] ) ? (string) $data['title'] : sprintf( 'AIPS: %s', $event );
+			$title   = trim( preg_replace( '/[\r\n]+/', ' ', $title ) );
 			$message = ! empty( $data['message'] ) ? (string) $data['message'] : wp_json_encode( $data );
 
 			$is_high_priority = in_array(

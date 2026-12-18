@@ -147,7 +147,12 @@ class AIPS_Webhooks_Repository {
 
 			$events = array();
 			if ( isset( $item['events'] ) && is_array( $item['events'] ) ) {
-				$events = array_values( array_filter( array_map( 'sanitize_key', $item['events'] ) ) );
+				$events = array_values( array_filter( array_map(
+					static function ( $ev ) {
+						return '*' === trim( (string) $ev ) ? '*' : sanitize_key( (string) $ev );
+					},
+					$item['events']
+				) ) );
 			}
 
 			$secret = isset( $item['secret'] ) ? sanitize_text_field( (string) $item['secret'] ) : '';

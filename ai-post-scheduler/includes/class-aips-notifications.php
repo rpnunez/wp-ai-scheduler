@@ -623,14 +623,11 @@ class AIPS_Notifications {
 			}
 		}
 
-		if ($sent && '' !== $dedupe_key && $dedupe_window > 0) {
-			set_transient($this->get_dedupe_transient_key($dedupe_key), 1, $dedupe_window);
-		}
-
 		// Enqueue webhook deliveries for any active endpoints subscribed to this event.
+		$webhook_enqueued = 0;
 		if ( class_exists( 'AIPS_Webhook_Sender' ) ) {
 			$webhook_sender = new AIPS_Webhook_Sender();
-			$webhook_sender->enqueue_event(
+			$webhook_enqueued = $webhook_sender->enqueue_event(
 				$type,
 				array(
 					'title'   => $title,
@@ -640,6 +637,10 @@ class AIPS_Notifications {
 					'meta'    => $meta,
 				)
 			);
+		}
+
+		if ( ($sent || $webhook_enqueued > 0) && '' !== $dedupe_key && $dedupe_window > 0 ) {
+			set_transient($this->get_dedupe_transient_key($dedupe_key), 1, $dedupe_window);
 		}
 
 		return $sent;
