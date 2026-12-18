@@ -429,7 +429,7 @@ class AIPS_Config {
     public function get_logging_config() {
         return array(
             'enabled' => (bool) $this->get_option('aips_enable_logging'),
-            'retention_days' => (int) $this->get_option('aips_log_retention_days'),
+            'retention_days' => (int) $this->get_option('aips_log_retention_days', 30),
             'level' => $this->is_debug_mode() ? 'debug' : 'info',
         );
     }

@@ -123,9 +123,9 @@
 			$('#aips-settings-form').on('submit.aipsSettings', this.onFormSubmit.bind(this));
 			$('#aips-settings-form').on('input.aipsDirty change.aipsDirty', ':input:not([type="file"]):not([type="button"]):not([type="submit"])', this.onFieldModified.bind(this));
 			$(document).on('aips:tabSwitch.aipsSettings', this.onTabSwitch.bind(this));
-			$(document).on(
+			$('#aips-settings-tab-nav').on(
 				'click.aipsSettingsTab',
-				'#aips-settings-tab-nav .aips-rail-item, #aips-settings-tab-nav .aips-tab-link',
+				'.aips-rail-item, .aips-tab-link',
 				this.onRailTabClick.bind(this)
 			);
 			$(window).on('beforeunload.aipsSettings', this.onBeforeUnload.bind(this));
@@ -300,6 +300,7 @@
 				var ok = window.confirm(l10n.unsavedTabSwitch || 'You have unsaved changes in this tab. Switch tabs and discard them?');
 				if (!ok) {
 					e.preventDefault();
+					e.stopPropagation();
 					e.stopImmediatePropagation();
 					return false;
 				}
