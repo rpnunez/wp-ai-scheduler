@@ -40,12 +40,18 @@ class AIPS_History_Page {
 	}
 
 	/**
-	 * Render the History admin page.
+	 * Render the History admin page, or the History tab embedded in another page.
 	 *
+	 * @param array $extra_args Optional. 'campaign_id' scopes the list and stats to
+	 *                          one campaign (it wins over the request's campaign_id);
+	 *                          'is_embedded' renders without the page wrapper and header.
 	 * @return void
 	 */
-	public function render() {
+	public function render(array $extra_args = array()) {
 		$filters = AIPS_History_Filters::from_request($_GET, 's');
+		if (isset($extra_args['campaign_id'])) {
+			$filters->campaign_id = absint($extra_args['campaign_id']);
+		}
 
 		$history = $this->repository->get_history($filters->to_query_args(array(
 			'fields'   => 'list',
@@ -54,7 +60,7 @@ class AIPS_History_Page {
 		)));
 
 		$this->renderer->prepare_items_for_display($history['items']);
-		$stats = $this->analytics->get_stats();
+		$stats = $this->analytics->get_stats($filters->stats_filters());
 
 		// Variables read by templates/admin/history.php.
 		$history_renderer      = $this->renderer;
@@ -67,6 +73,8 @@ class AIPS_History_Page {
 		$correlation_id        = $filters->correlation_id;
 		$date_from             = $filters->date_from;
 		$date_to               = $filters->date_to;
+		$campaign_id           = $filters->campaign_id;
+		$is_embedded           = !empty($extra_args['is_embedded']);
 		$selectable_post_types = AIPS_Utilities::get_selectable_post_types();
 
 		include AIPS_PLUGIN_DIR . 'templates/admin/history.php';

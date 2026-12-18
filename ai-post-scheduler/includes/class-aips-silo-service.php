@@ -161,15 +161,53 @@ class AIPS_Silo_Service {
 	 *
 	 * @return array{silos:array[], candidates:array[], has_clusters:bool}
 	 */
-	public function get_overview(): array {
+	public function get_overview(?int $campaign_id = null): array {
 		$silos      = array();
 		$candidates = array();
 
+		$campaign_post_ids = array();
+		$campaign          = null;
+		if ($campaign_id && $campaign_id > 0 && class_exists('AIPS_Campaigns_Repository')) {
+			$campaigns_repository = AIPS_Campaigns_Repository::instance();
+			$campaign             = $campaigns_repository->get_campaign_by_id($campaign_id);
+			$campaign_post_ids    = $campaigns_repository->get_generated_post_ids($campaign_id);
+			if ($campaign && !empty($campaign->pillar_post_id)) {
+				$campaign_post_ids[] = (int) $campaign->pillar_post_id;
+			}
+			$campaign_post_ids = array_unique($campaign_post_ids);
+		}
+
 		foreach ($this->get_clusters() as $cluster) {
+			if ($campaign_id && $campaign_id > 0) {
+				$members         = $this->member_ids($cluster);
+				$pillar          = isset($cluster['pillar_id']) ? (int) $cluster['pillar_id'] : 0;
+				$matches_pillar  = $campaign && !empty($campaign->pillar_post_id) && ((int) $campaign->pillar_post_id === $pillar);
+				$matches_members = !empty(array_intersect($members, $campaign_post_ids));
+
+				if (!$matches_pillar && !$matches_members) {
+					continue;
+				}
+			}
+
 			if (!empty($cluster['pillar_confirmed']) && get_post_status((int) $cluster['pillar_id']) === 'publish') {
 				$silos[] = $this->build_silo($cluster);
 			} else {
 				$candidates[] = $this->build_candidate($cluster);
+			}
+		}
+
+		// If filtering by campaign with a designated pillar post, but no vector cluster exists yet:
+		if ($campaign_id && $campaign_id > 0 && empty($silos) && $campaign && !empty($campaign->pillar_post_id)) {
+			$pillar_id = (int) $campaign->pillar_post_id;
+			if (get_post_status($pillar_id) === 'publish') {
+				$synthetic_cluster = array(
+					'id'               => 'campaign_' . $campaign_id,
+					'name'             => (string) $campaign->name,
+					'pillar_id'        => $pillar_id,
+					'pillar_confirmed' => true,
+					'member_ids'       => array_values(array_unique(array_merge(array($pillar_id), $campaign_post_ids))),
+				);
+				$silos[] = $this->build_silo($synthetic_cluster);
 			}
 		}
 
@@ -231,11 +269,25 @@ class AIPS_Silo_Service {
 	 */
 	public function fix_silo(string $cluster_id) {
 		$clusters = $this->get_clusters();
-		if (!isset($clusters[$cluster_id]) || empty($clusters[$cluster_id]['pillar_confirmed'])) {
+		if (isset($clusters[$cluster_id]) && !empty($clusters[$cluster_id]['pillar_confirmed'])) {
+			$cluster = $clusters[$cluster_id];
+		} elseif (0 === strpos($cluster_id, 'campaign_') && class_exists('AIPS_Campaigns_Repository')) {
+			$campaign_id = (int) substr($cluster_id, 9);
+			$campaigns   = AIPS_Campaigns_Repository::instance();
+			$campaign    = $campaign_id > 0 ? $campaigns->get_campaign_by_id($campaign_id) : null;
+			$pillar_id   = ($campaign && !empty($campaign->pillar_post_id)) ? (int) $campaign->pillar_post_id : 0;
+			if (!$campaign || $pillar_id <= 0) {
+				return new WP_Error('aips_silo_not_found', __('Confirm this cluster\'s pillar first.', 'ai-post-scheduler'));
+			}
+			$cluster = array(
+				'pillar_id'        => $pillar_id,
+				'pillar_confirmed' => true,
+				'member_ids'       => array_values(array_unique(array_merge(array($pillar_id), $campaigns->get_generated_post_ids($campaign_id)))),
+			);
+		} else {
 			return new WP_Error('aips_silo_not_found', __('Confirm this cluster\'s pillar first.', 'ai-post-scheduler'));
 		}
 
-		$cluster   = $clusters[$cluster_id];
 		$pillar_id = (int) $cluster['pillar_id'];
 		if (get_post_status($pillar_id) !== 'publish') {
 			return new WP_Error('aips_silo_pillar_unpublished', __('The pillar is not published.', 'ai-post-scheduler'));

@@ -3,7 +3,7 @@
  * History Filters
  *
  * The History list filters (status, search, domain, actor, post type,
- * correlation ID, date range and page), read once from a request and turned
+ * correlation ID, date range, campaign and page), read once from a request and turned
  * into AIPS_History_Repository::get_history() arguments. The History page,
  * the reload endpoint and the CSV export all read their filters through this
  * class, so the three cannot drift apart.
@@ -57,6 +57,9 @@ class AIPS_History_Filters {
 	/** @var string */
 	public $date_to = '';
 
+	/** @var int Campaign to scope the list to; 0 means all campaigns. */
+	public $campaign_id = 0;
+
 	/** @var int */
 	public $page = 1;
 
@@ -81,6 +84,7 @@ class AIPS_History_Filters {
 		$filters->correlation_id = self::text($source, 'correlation_id');
 		$filters->date_from      = self::text($source, 'date_from');
 		$filters->date_to        = self::text($source, 'date_to');
+		$filters->campaign_id    = isset($source['campaign_id']) && is_scalar($source['campaign_id']) ? absint(wp_unslash($source['campaign_id'])) : 0;
 		$filters->page           = isset($source['paged']) && is_scalar($source['paged']) ? max(1, (int) $source['paged']) : 1;
 
 		return $filters;
@@ -93,7 +97,7 @@ class AIPS_History_Filters {
 	 * @return array
 	 */
 	public function to_query_args(array $extra = array()): array {
-		return array_merge(array(
+		$args = array(
 			'page'           => $this->page,
 			'status'         => $this->status,
 			'search'         => $this->search,
@@ -103,7 +107,23 @@ class AIPS_History_Filters {
 			'correlation_id' => $this->correlation_id,
 			'date_from'      => $this->date_from,
 			'date_to'        => $this->date_to,
-		), $extra);
+		);
+
+		if ($this->campaign_id > 0) {
+			$args['campaign_id'] = $this->campaign_id;
+		}
+
+		return array_merge($args, $extra);
+	}
+
+	/**
+	 * Filters for AIPS_History_Analytics_Repository::get_stats(), so the stats
+	 * cards follow the same campaign scope as the list.
+	 *
+	 * @return array
+	 */
+	public function stats_filters(): array {
+		return $this->campaign_id > 0 ? array('campaign_id' => $this->campaign_id) : array();
 	}
 
 	/**

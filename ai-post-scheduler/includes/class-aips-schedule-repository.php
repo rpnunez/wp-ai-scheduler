@@ -423,6 +423,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             $format[] = '%s';
         }
 
+        if (isset($data['campaign_template_cursor'])) {
+            $update_data['campaign_template_cursor'] = absint($data['campaign_template_cursor']);
+            $format[] = '%d';
+        }
+
         if (isset($data['ad_slot_profile_id'])) {
             $update_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
             $format[] = '%d';

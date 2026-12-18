@@ -580,4 +580,63 @@ class Test_AIPS_Schedule_Batch_Slice_Regression extends WP_UnitTestCase {
 		delete_option( 'aips_generation_delay_seconds' );
 		AIPS_Config::get_instance()->flush_option_cache();
 	}
+
+	/**
+	 * A large campaign_rotate run moves the schedule's template cursor on only
+	 * when its last slice finishes, not when the run is dispatched.
+	 */
+	public function test_final_campaign_rotate_slice_advances_the_template_cursor() {
+		$repo = $this->getMockBuilder( 'AIPS_Schedule_Repository' )
+			->onlyMethods( array( 'get_by_id', 'update_run_state', 'update_batch_progress', 'clear_batch_progress', 'update' ) )
+			->getMock();
+		$result_handler = $this->make_result_handler();
+		$generator      = $this->make_generator();
+
+		$plan = array(
+			'mode'         => 'campaign_rotate',
+			'campaign_id'  => 77,
+			'template_ids' => array( 654 ),
+			'per_template' => 2,
+			'total'        => 2,
+			'next_cursor'  => 2,
+		);
+
+		$row            = $this->schedule_row( 'daily' );
+		$row->run_state = wp_json_encode( array( 'status' => 'batch_queued', 'campaign_plan' => $plan ) );
+
+		$repo->method( 'get_by_id' )->willReturn( $row );
+		$repo->method( 'update_run_state' )->willReturn( true );
+		$repo->method( 'update_batch_progress' )->willReturn( true );
+		$repo->method( 'clear_batch_progress' )->willReturn( true );
+		$result_handler->method( 'get_or_create_schedule_history' )->willReturn( null );
+		$result_handler->method( 'handle_post_execution_cleanup' )->willReturn( null );
+		$generator->method( 'generate_post' )->willReturnOnConsecutiveCalls( 201, 202 );
+
+		$cursor_updates = array();
+		$repo->method( 'update' )->willReturnCallback(
+			function ( $id, $data ) use ( &$cursor_updates ) {
+				if ( array_key_exists( 'campaign_template_cursor', $data ) ) {
+					$cursor_updates[] = array( $id, $data['campaign_template_cursor'] );
+				}
+				return true;
+			}
+		);
+
+		$campaigns = $this->getMockBuilder( 'AIPS_Campaigns_Repository' )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'get_templates_by_campaign' ) )
+			->getMock();
+		$campaigns->method( 'get_templates_by_campaign' )->willReturn( array( $this->template_row() ) );
+
+		$service = $this->build_service( $repo, $this->make_template_repo( $this->template_row() ), $generator, $result_handler );
+		$service->set_campaign_plan( new AIPS_Campaign_Schedule_Plan( $campaigns ) );
+
+		$first = $service->process_batch_slice( 321, 0, 1, 2 );
+		$this->assertNotWPError( $first );
+		$this->assertSame( array(), $cursor_updates, 'The cursor must not move before the last slice finishes.' );
+
+		$last = $service->process_batch_slice( 321, 1, 1, 2 );
+		$this->assertNotWPError( $last );
+		$this->assertSame( array( array( 321, 2 ) ), $cursor_updates );
+	}
 }
