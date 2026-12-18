@@ -17,11 +17,13 @@ jobs:
         run: |
           cat > /tmp/dbg-prepend.php <<'PHP'
           <?php
-          register_shutdown_function(function () {
-            $r = class_exists('Test_AIPS_Meow_AI_Provider', false) ? (new ReflectionClass('Test_AIPS_Meow_AI_Provider'))->getFileName() . ':' . (new ReflectionClass('Test_AIPS_Meow_AI_Provider'))->getStartLine() : 'none';
-            fwrite(STDERR, "DBG existing class declared at: $r\n");
-            foreach (get_included_files() as $f) { if (stripos($f, 'meow') !== false) fwrite(STDERR, "DBG included: $f\n"); }
-          });
+          require_once '/var/www/html/wp-content/plugins/ai-post-scheduler/vendor/autoload.php';
+          spl_autoload_register(function ($c) {
+            if (strpos($c, 'Meow') !== false && strpos($c, 'Test') !== false) {
+              $e = new Exception('AUTOLOAD ' . $c);
+              fwrite(STDERR, "DBG " . $e->getMessage() . "\n" . $e->getTraceAsString() . "\n");
+            }
+          }, true, true);
           PHP
           docker compose cp /tmp/dbg-prepend.php web:/tmp/dbg-prepend.php
           docker compose exec -T web bash -c 'echo "auto_prepend_file=/tmp/dbg-prepend.php" > /usr/local/etc/php/conf.d/zz-dbg.ini'
