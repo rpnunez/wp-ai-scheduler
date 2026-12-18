@@ -13,6 +13,15 @@
 - Templates receive `$history_renderer` (an `AIPS_History_Renderer`) instead of `$history_handler`. The Templates page reads template stats from `AIPS_History_Analytics_Repository`.
 - A History page request with `paged=0` now shows page 1.
 
+### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
+- **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.
+- **Start Scan toggles to Pause Scan** while a scan runs. The Pause button never appeared because jQuery `show()` cannot override the `aips-hidden` class.
+- **Pause keeps its place:** the scan's position is stored on the server (`AIPS_Indexer_Scan_State`), so Resume continues after a pause, a cooldown, a reload or from another tab.
+- **Every open tab follows the scan** over the Heartbeat API (counts, Pause/Resume button, cooldown banner), and only one tab drives it. New AJAX action `aips_indexer_pause_scan` pauses it from any tab.
+- **Vector Model card** shows the configured model and size instead of the first model stored in the table.
+- **Separate rate-limit windows:** embeddings and text generation each get their own window of Max Requests per Window, so a re-index cannot use up text generation's budget. The text window keeps the old transient.
+- Re-index All Content now starts only after the clear finishes, and Clear Index asks for confirmation again (the click event had been read as "skip confirmation").
+
 ### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
 - **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.
 - **Statistics modals:** `AIPS.MonetizationAnalytics.openAdSetStats(id, name)` and `openOfferStats(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.

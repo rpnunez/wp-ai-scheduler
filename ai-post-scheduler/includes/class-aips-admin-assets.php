@@ -2515,7 +2515,7 @@ class AIPS_Admin_Assets {
         wp_enqueue_script(
             'aips-content-indexer-script',
             AIPS_PLUGIN_URL . 'assets/js/admin-content-indexer.js',
-            array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+            array('jquery', 'heartbeat', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
             AIPS_VERSION,
             true
         );
@@ -2528,6 +2528,7 @@ class AIPS_Admin_Assets {
                 'startScan'             => __('Start Scan', 'ai-post-scheduler'),
                 'resumeScan'            => __('Resume Scan', 'ai-post-scheduler'),
                 'indexingPaused'        => __('Indexing Paused', 'ai-post-scheduler'),
+                'indexingInProgress'    => __('Indexing Content in Progress…', 'ai-post-scheduler'),
                 'indexingComplete'      => __('Content indexing complete!', 'ai-post-scheduler'),
                 'confirmClear'          => __('Are you sure you want to clear all semantic embeddings and relationships? This will reset indexing coverage.', 'ai-post-scheduler'),
                 'indexed'               => __('Indexed', 'ai-post-scheduler'),
