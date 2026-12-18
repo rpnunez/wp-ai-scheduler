@@ -81,6 +81,10 @@ class AIPS_Settings_Form_Renderer {
 					$control_html = $this->render_action( $definition, $value );
 					break;
 
+				case AIPS_Setting_Definition::CONTROL_DURATION:
+					$control_html = $this->render_duration( $definition, $value );
+					break;
+
 				case AIPS_Setting_Definition::CONTROL_TEXT:
 				default:
 					$control_html = $this->render_text( $definition, $value );
@@ -413,6 +417,61 @@ class AIPS_Settings_Form_Renderer {
 			esc_attr( (string) $step ),
 			esc_attr( (string) $val )
 		);
+	}
+
+	/**
+	 * Render a compound duration / retention control: a number input paired inline with a unit select.
+	 *
+	 * @param AIPS_Setting_Definition $def   Setting definition.
+	 * @param mixed                   $value Current numeric value.
+	 * @return string HTML.
+	 */
+	public function render_duration( AIPS_Setting_Definition $def, $value ) {
+		$key          = $def->get_key();
+		$opts         = $def->get_control_options();
+		$min          = array_key_exists( 'min', $opts ) ? ' min="' . esc_attr( (string) $opts['min'] ) . '"' : ' min="1"';
+		$max          = array_key_exists( 'max', $opts ) ? ' max="' . esc_attr( (string) $opts['max'] ) . '"' : '';
+		$step         = array_key_exists( 'step', $opts ) ? ' step="' . esc_attr( (string) $opts['step'] ) . '"' : ' step="1"';
+		$class        = ! empty( $opts['class'] ) ? $opts['class'] : 'small-text';
+		$unit_key     = ! empty( $opts['unit_key'] ) ? (string) $opts['unit_key'] : '';
+		$unit_default = isset( $opts['unit_default'] ) ? (string) $opts['unit_default'] : 'days';
+		$unit_choices = isset( $opts['unit_options'] ) && is_array( $opts['unit_options'] ) ? $opts['unit_options'] : array(
+			'days'   => __( 'Days', 'ai-post-scheduler' ),
+			'weeks'  => __( 'Weeks', 'ai-post-scheduler' ),
+			'months' => __( 'Months', 'ai-post-scheduler' ),
+		);
+
+		$number_html = sprintf(
+			'<input type="number" name="%1$s" id="%1$s" value="%2$s"%3$s%4$s%5$s class="%6$s">',
+			esc_attr( $key ),
+			esc_attr( (string) $value ),
+			$min,
+			$max,
+			$step,
+			esc_attr( $class )
+		);
+
+		$unit_html = '';
+		if ( '' !== $unit_key ) {
+			$unit_val     = (string) AIPS_Config::get_instance()->get_option( $unit_key, $unit_default );
+			$options_html = '';
+			foreach ( $unit_choices as $opt_key => $opt_label ) {
+				$options_html .= sprintf(
+					'<option value="%1$s" %2$s>%3$s</option>',
+					esc_attr( (string) $opt_key ),
+					selected( (string) $opt_key, $unit_val, false ),
+					esc_html( (string) $opt_label )
+				);
+			}
+			$unit_html = sprintf(
+				' <select name="%1$s" id="%1$s" class="aips-duration-unit" aria-label="%2$s">%3$s</select>',
+				esc_attr( $unit_key ),
+				esc_attr( sprintf( __( '%s unit', 'ai-post-scheduler' ), $def->get_label() ) ),
+				$options_html
+			);
+		}
+
+		return '<div class="aips-duration-field">' . $number_html . $unit_html . '</div>';
 	}
 
 	/**

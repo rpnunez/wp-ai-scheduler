@@ -29,12 +29,13 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$expected_tabs = array(
 			'settings-general',
 			'settings-ai',
+			'settings-embeddings',
 			'settings-ai-assistance',
+			'settings-content-strategy',
 			'settings-linking',
 			'settings-feedback',
 			'settings-notifications',
 			'settings-resilience',
-			'settings-content-strategy',
 			'settings-cache',
 			'settings-api-keys',
 			'settings-developers',
@@ -201,5 +202,88 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$approval_def = $registry->get_definition( 'aips_author_topic_auto_approval_mode' );
 		$this->assertNotNull( $approval_def );
 		$this->assertTrue( is_callable( $approval_def->get_render_callback() ) );
+	}
+
+	public function test_dead_settings_removed_and_gsc_registered() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$removed = array(
+			'aips_log_retention_days',
+			'aips_cache_monitor_metrics_enabled',
+			'aips_cache_monitor_full_value_debug_only',
+			'aips_cache_monitor_live_refresh_enabled',
+			'aips_cache_monitor_live_refresh_interval',
+		);
+		foreach ( $removed as $key ) {
+			$this->assertFalse( $registry->has_definition( $key ), "Expected dead setting {$key} to be removed" );
+		}
+
+		$sections = $registry->get_sections();
+		$this->assertArrayHasKey( 'aips_gsc_section', $sections );
+		$this->assertSame( 'settings-api-keys', $sections['aips_gsc_section']['tab'] );
+
+		$gsc_sa = $registry->get_definition( 'aips_gsc_service_account' );
+		$this->assertSame( array( 'AIPS_GSC_Client', 'sanitize_credentials' ), $gsc_sa->get_sanitize_callback() );
+	}
+
+	public function test_all_ui_sections_and_select_options_are_valid() {
+		$registry = AIPS_Settings_Registry::instance();
+		$sections = $registry->get_sections();
+
+		foreach ( $sections as $section_id => $section ) {
+			$this->assertNotEmpty( $section['description'], "Expected section {$section_id} to have a description" );
+		}
+
+		foreach ( $registry->get_all_definitions() as $key => $def ) {
+			$section = $def->get_section();
+			if ( empty( $section ) ) {
+				continue;
+			}
+
+			$this->assertArrayHasKey( $section, $sections, "Setting {$key} references unregistered section {$section}" );
+			$this->assertSame(
+				$sections[ $section ]['tab'],
+				$def->get_tab(),
+				"Setting {$key} tab ({$def->get_tab()}) does not match section {$section} tab ({$sections[ $section ]['tab']})"
+			);
+
+			// Skip visual children, virtual actions, and notification sub-keys for select/description checks.
+			if ( ! empty( $def->get_control_option( 'visual_parent' ) ) || ! empty( $def->get_control_option( 'sub_key' ) ) ) {
+				continue;
+			}
+
+			$control_type = $def->get_control_type();
+			if ( in_array( $control_type, array( AIPS_Setting_Definition::CONTROL_SELECT, AIPS_Setting_Definition::CONTROL_MULTISELECT ), true ) ) {
+				$has_options  = null !== $def->get_control_option( 'options' );
+				$has_callback = is_callable( $def->get_render_callback() ) || is_callable( $def->get_control_option( 'render_callback' ) );
+				$this->assertTrue( $has_options || $has_callback, "Select/multiselect setting {$key} must define options or a render_callback" );
+			}
+
+			if ( ! $def->is_action() ) {
+				$this->assertNotEmpty( $def->get_description(), "UI setting {$key} must have a non-empty description" );
+			}
+		}
+	}
+
+	public function test_duration_control_renders_inline_number_and_unit() {
+		$registry = AIPS_Settings_Registry::instance();
+		$def      = $registry->get_definition( 'aips_history_log_retention_value' );
+		$renderer = new AIPS_Settings_Form_Renderer();
+		$html     = $renderer->get_field_html( $def, 60 );
+
+		$this->assertStringContainsString( 'aips-duration-field', $html );
+		$this->assertStringContainsString( 'name="aips_history_log_retention_value"', $html );
+		$this->assertStringContainsString( 'name="aips_history_log_retention_unit"', $html );
+	}
+
+	public function test_cache_default_ttl_is_wired_to_aips_cache() {
+		update_option( 'aips_cache_default_ttl', 1200 );
+		$this->assertSame( 1200, AIPS_Cache::get_default_ttl() );
+
+		update_option( 'aips_cache_default_ttl', 10 );
+		$this->assertSame( 60, AIPS_Cache::get_default_ttl() );
+
+		delete_option( 'aips_cache_default_ttl' );
+		$this->assertSame( 3600, AIPS_Cache::get_default_ttl() );
 	}
 }

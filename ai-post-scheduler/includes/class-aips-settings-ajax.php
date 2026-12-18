@@ -39,6 +39,9 @@ class AIPS_Settings_AJAX {
 		add_action('wp_ajax_aips_save_settings', array($this, 'ajax_save_settings'));
 		add_action('wp_ajax_aips_test_connection', array($this, 'ajax_test_connection'));
 		add_action('wp_ajax_aips_flush_notification_digest', array($this, 'ajax_flush_notification_digest'));
+		add_action('wp_ajax_aips_reset_settings_tab', array($this, 'ajax_reset_settings_tab'));
+		add_action('wp_ajax_aips_export_settings', array($this, 'ajax_export_settings'));
+		add_action('wp_ajax_aips_import_settings', array($this, 'ajax_import_settings'));
 	}
 
 	/**
@@ -71,8 +74,9 @@ class AIPS_Settings_AJAX {
 				continue;
 			}
 
-			$sanitized_value = $definition->sanitize($raw_value);
-			$sanitized_value = sanitize_option($option_name, $sanitized_value);
+			$sanitized_value = has_filter("sanitize_option_{$option_name}")
+				? sanitize_option($option_name, $raw_value)
+				: $definition->sanitize($raw_value);
 			AIPS_Config::get_instance()->set_option($option_name, $sanitized_value);
 			$updated[] = $option_name;
 		}
@@ -182,6 +186,159 @@ class AIPS_Settings_AJAX {
 				$flushed
 			),
 			'queue_count' => 0,
+		));
+	}
+
+	/**
+	 * Reset all persisted, non-secret settings on the active tab back to their registry defaults.
+	 *
+	 * @return void
+	 */
+	public function ajax_reset_settings_tab() {
+		$this->verify_request();
+
+		$tab = isset($_POST['tab']) ? sanitize_key(wp_unslash($_POST['tab'])) : '';
+		$registry = AIPS_Settings_Registry::instance();
+
+		if (empty($tab) || !$registry->get_tab($tab)) {
+			AIPS_Ajax_Response::invalid_request(__('Invalid settings tab.', 'ai-post-scheduler'));
+		}
+
+		$definitions = $registry->get_persisted_definitions_by_tab($tab);
+		if (empty($definitions)) {
+			AIPS_Ajax_Response::invalid_request(__('No resettable settings found for this tab.', 'ai-post-scheduler'));
+		}
+
+		$config   = AIPS_Config::get_instance();
+		$reset    = array();
+		$defaults = array();
+
+		foreach ($definitions as $key => $definition) {
+			$default = $definition->get_default();
+			$config->set_option($key, $default);
+			$reset[]          = $key;
+			$defaults[$key]   = $default;
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'message'  => sprintf(
+				/* translators: %d: number of reset settings */
+				_n('Reset %d setting to its default value.', 'Reset %d settings to their default values.', count($reset), 'ai-post-scheduler'),
+				count($reset)
+			),
+			'reset'    => $reset,
+			'defaults' => $defaults,
+		));
+	}
+
+	/**
+	 * Export all persisted, non-secret AIPS settings as a versioned JSON payload.
+	 *
+	 * @return void
+	 */
+	public function ajax_export_settings() {
+		$this->verify_request();
+
+		$registry = AIPS_Settings_Registry::instance();
+		$config   = AIPS_Config::get_instance();
+		$secrets  = $registry->get_secret_keys();
+		$exported = array();
+
+		foreach ($registry->get_all_definitions() as $key => $definition) {
+			if (null === $definition->get_type() || $definition->is_action()) {
+				continue;
+			}
+			if (!empty($definition->get_control_option('sub_key')) || '_action_virtual' === $definition->get_control_option('parent_key')) {
+				continue;
+			}
+			if (in_array($key, $secrets, true)) {
+				continue;
+			}
+			// Only export user-configurable settings (skip internal state markers with no tab/section unless notification preferences).
+			if (empty($definition->get_tab()) && 'aips_notification_preferences' !== $key) {
+				continue;
+			}
+
+			$exported[$key] = $config->get_option($key, $definition->get_default());
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'filename' => 'aips-settings-' . gmdate('Y-m-d') . '.json',
+			'payload'  => array(
+				'plugin'      => 'ai-post-scheduler',
+				'version'     => defined('AIPS_VERSION') ? AIPS_VERSION : '1.0.0',
+				'exported_at' => gmdate('c'),
+				'settings'    => $exported,
+			),
+		));
+	}
+
+	/**
+	 * Import AIPS settings from a JSON payload, ignoring unknown and secret keys.
+	 *
+	 * @return void
+	 */
+	public function ajax_import_settings() {
+		$this->verify_request();
+
+		$raw_payload = isset($_POST['payload']) ? wp_unslash($_POST['payload']) : '';
+		if (is_string($raw_payload)) {
+			$decoded = json_decode($raw_payload, true);
+		} elseif (is_array($raw_payload)) {
+			$decoded = $raw_payload;
+		} else {
+			$decoded = null;
+		}
+
+		if (!is_array($decoded) || empty($decoded['settings']) || !is_array($decoded['settings'])) {
+			AIPS_Ajax_Response::invalid_request(__('Invalid settings JSON file. Expected an object with a "settings" map.', 'ai-post-scheduler'));
+		}
+
+		AIPS_Settings::register_setting_schema(new AIPS_Settings_UI());
+		$registry = AIPS_Settings_Registry::instance();
+		$config   = AIPS_Config::get_instance();
+		$secrets  = $registry->get_secret_keys();
+		$imported = array();
+		$skipped  = array();
+
+		foreach ($decoded['settings'] as $option_name => $raw_value) {
+			$option_name = is_string($option_name) ? sanitize_key($option_name) : '';
+
+			if (empty($option_name) || !$registry->has_definition($option_name) || in_array($option_name, $secrets, true)) {
+				$skipped[] = $option_name;
+				continue;
+			}
+
+			$definition = $registry->get_definition($option_name);
+			if (null === $definition->get_type() || $definition->is_action()) {
+				$skipped[] = $option_name;
+				continue;
+			}
+			if (is_array($raw_value) && $definition->get_type() !== AIPS_Setting_Definition::TYPE_ARRAY) {
+				$skipped[] = $option_name;
+				continue;
+			}
+
+			$sanitized_value = has_filter("sanitize_option_{$option_name}")
+				? sanitize_option($option_name, $raw_value)
+				: $definition->sanitize($raw_value);
+			$config->set_option($option_name, $sanitized_value);
+			$imported[] = $option_name;
+		}
+
+		if (empty($imported)) {
+			AIPS_Ajax_Response::invalid_request(__('No valid settings were found in the imported file.', 'ai-post-scheduler'));
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'message'        => sprintf(
+				/* translators: %d: number of imported settings */
+				_n('Imported %d setting successfully. Reloading page…', 'Imported %d settings successfully. Reloading page…', count($imported), 'ai-post-scheduler'),
+				count($imported)
+			),
+			'imported_count' => count($imported),
+			'skipped_count'  => count($skipped),
+			'imported'       => $imported,
 		));
 	}
 

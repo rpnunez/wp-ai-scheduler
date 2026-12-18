@@ -1232,7 +1232,11 @@ class AIPS_Similarity_Evaluator {
 		$min_size = max(2, $min_size);
 
 		if ($threshold === null) {
-			$threshold = (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65);
+			$threshold = $this->config->has_option('aips_indexer_similarity_threshold')
+				? (float) $this->config->get_option('aips_indexer_similarity_threshold', 0.65)
+				: ($this->config->has_option('aips_indexer_post_cluster_threshold')
+					? (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65)
+					: (float) $this->config->get_option('aips_indexer_similarity_threshold', 0.65));
 		}
 
 		$post_types = (array) $this->config->get_option('aips_indexer_post_types', array('post'));
@@ -1468,7 +1472,11 @@ class AIPS_Similarity_Evaluator {
 	 */
 	public function get_orphan_posts(?float $threshold = null, string $sensitivity = 'hybrid', ?array $clustered_ids = null): array {
 		if ($threshold === null) {
-			$threshold = (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65);
+			$threshold = $this->config->has_option('aips_indexer_similarity_threshold')
+				? (float) $this->config->get_option('aips_indexer_similarity_threshold', 0.65)
+				: ($this->config->has_option('aips_indexer_post_cluster_threshold')
+					? (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65)
+					: (float) $this->config->get_option('aips_indexer_similarity_threshold', 0.65));
 		}
 
 		$post_types = (array) $this->config->get_option('aips_indexer_post_types', array('post'));

@@ -230,7 +230,10 @@ class AIPS_Ajax_Registry {
 		// Settings Ajax
 		'aips_save_settings'              => 'AIPS_Settings_Ajax',
 		'aips_test_connection'            => 'AIPS_Settings_Ajax',
-		'aips_flush_notification_digest' => 'AIPS_Settings_Ajax',
+		'aips_flush_notification_digest'  => 'AIPS_Settings_Ajax',
+		'aips_reset_settings_tab'         => 'AIPS_Settings_Ajax',
+		'aips_export_settings'            => 'AIPS_Settings_Ajax',
+		'aips_import_settings'            => 'AIPS_Settings_Ajax',
 
 		// Sources Controller
 		'aips_get_sources'                => 'AIPS_Sources_Controller',

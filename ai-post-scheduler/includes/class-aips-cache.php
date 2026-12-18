@@ -435,19 +435,41 @@ class AIPS_Cache {
 	}
 
 	/**
+	 * Resolve the configured default TTL (in seconds) from plugin settings.
+	 *
+	 * Uses direct get_option() to avoid circular bootstrapping with AIPS_Config.
+	 *
+	 * @return int Default TTL in seconds (clamped to 60–86400; default 3600).
+	 */
+	public static function get_default_ttl(): int {
+		$raw = get_option( 'aips_cache_default_ttl', 3600 );
+		if ( ! is_numeric( $raw ) ) {
+			return 3600;
+		}
+		$ttl = (int) $raw;
+		return min( 86400, max( 60, $ttl ) );
+	}
+
+	/**
 	 * Store a value in the cache.
 	 *
 	 * Returns true immediately (no-op) when the cache system is disabled.
+	 * When $ttl is null, uses the configured `aips_cache_default_ttl` setting.
+	 * Passing 0 explicitly stores with no expiration.
 	 *
-	 * @param string $key   Cache key.
-	 * @param mixed  $value Value to store.
-	 * @param int    $ttl   Time-to-live in seconds. 0 = no expiration. Default 0.
-	 * @param string $group Cache group. Default 'default'.
+	 * @param string   $key   Cache key.
+	 * @param mixed    $value Value to store.
+	 * @param int|null $ttl   Time-to-live in seconds. Null = configured default TTL; 0 = no expiration.
+	 * @param string   $group Cache group. Default 'default'.
 	 * @return bool True on success.
 	 */
-	public function set( $key, $value, $ttl = 0, $group = 'default' ) {
+	public function set( $key, $value, $ttl = null, $group = 'default' ) {
 		if (!self::is_system_enabled()) {
 			return true;
+		}
+
+		if ( null === $ttl ) {
+			$ttl = self::get_default_ttl();
 		}
 
 		$composite = $group . ':' . $key;

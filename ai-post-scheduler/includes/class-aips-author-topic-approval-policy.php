@@ -79,12 +79,17 @@ class AIPS_Author_Topic_Approval_Policy {
 
 		if ($author_mode === 'inherit') {
 			$config = AIPS_Config::get_instance();
+			$max_similarity = $config->has_option('aips_topic_similarity_threshold')
+				? $config->get_option('aips_topic_similarity_threshold', self::DEFAULT_MAX_SIMILARITY)
+				: ($config->has_option('aips_author_topic_auto_approval_max_similarity')
+					? $config->get_option('aips_author_topic_auto_approval_max_similarity', self::DEFAULT_MAX_SIMILARITY)
+					: $config->get_option('aips_topic_similarity_threshold', self::DEFAULT_MAX_SIMILARITY));
 
 			return self::build(
 				self::normalize_mode($config->get_option('aips_author_topic_auto_approval_mode', 'manual')),
 				$config->get_option('aips_author_topic_auto_approval_min_score', self::DEFAULT_MIN_SCORE),
 				$config->get_option('aips_author_topic_auto_approval_min_relevance', self::DEFAULT_MIN_RELEVANCE),
-				$config->get_option('aips_author_topic_auto_approval_max_similarity', self::DEFAULT_MAX_SIMILARITY),
+				$max_similarity,
 				$config->get_option('aips_author_topic_auto_approval_fallback', 'smart_split'),
 				'global'
 			);
