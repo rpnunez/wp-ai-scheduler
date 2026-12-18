@@ -946,4 +946,141 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 
         return AIPS_Resilience_Service::extract_error_code_from_message($message);
     }
+
+    /**
+     * Transient key for caching discovered WP AI Client models.
+     */
+    private const MODELS_CACHE_TRANSIENT = 'aips_wp_ai_available_models';
+
+    /**
+     * Clear the cached WP AI Client model catalog.
+     *
+     * @return void
+     */
+    public static function clear_available_models_cache(): void {
+        delete_transient(self::MODELS_CACHE_TRANSIENT);
+    }
+
+    /**
+     * Return available models grouped by active/allowed connector.
+     *
+     * @param bool $force_refresh Whether to bypass the transient cache.
+     * @return array<string,array{label:string,models:array<string,string>}>
+     */
+    public function get_available_models_by_connector(bool $force_refresh = false): array {
+        if (!$force_refresh) {
+            $cached = get_transient(self::MODELS_CACHE_TRANSIENT);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
+
+        $connectors = $this->get_active_ai_connectors();
+        if (empty($connectors)) {
+            return array();
+        }
+
+        $config   = AIPS_Config::get_instance();
+        $mode     = (string) $config->get_option('aips_wp_ai_connector_mode', 'all');
+        $selected = (array) $config->get_option('aips_wp_ai_connector_ids', array());
+
+        $grouped = array();
+
+        foreach ($connectors as $connector_id => $connector) {
+            if ($mode === 'selected' && !in_array($connector_id, $selected, true)) {
+                continue;
+            }
+
+            $label  = isset($connector['name']) && is_string($connector['name']) && $connector['name'] !== ''
+                ? $connector['name']
+                : ucfirst((string) $connector_id);
+            $models = $this->discover_models_for_connector((string) $connector_id);
+
+            if (!empty($models)) {
+                $grouped[(string) $connector_id] = array(
+                    'label'  => $label,
+                    'models' => $models,
+                );
+            }
+        }
+
+        set_transient(self::MODELS_CACHE_TRANSIENT, $grouped, 12 * HOUR_IN_SECONDS);
+
+        return $grouped;
+    }
+
+    /**
+     * Discover models for a single WP AI Client connector, with curated fallback.
+     *
+     * @param string $connector_id Connector identifier (e.g. 'openai', 'anthropic', 'google').
+     * @return array<string,string> Map of model_id => display_label.
+     */
+    private function discover_models_for_connector(string $connector_id): array {
+        $models = array();
+
+        if (class_exists('WordPress\AiClient\AiClient') && method_exists('WordPress\AiClient\AiClient', 'defaultRegistry')) {
+            try {
+                $registry = \WordPress\AiClient\AiClient::defaultRegistry();
+                if (is_object($registry) && method_exists($registry, 'getProviderModels')) {
+                    $provider_models = $registry->getProviderModels($connector_id);
+                    if (is_array($provider_models)) {
+                        foreach ($provider_models as $model_id => $model_meta) {
+                            if (is_string($model_id) && $model_id !== '') {
+                                $models[$model_id] = is_string($model_meta) && $model_meta !== '' ? $model_meta : $model_id;
+                            } elseif (is_object($model_meta) && method_exists($model_meta, 'getId')) {
+                                $id             = (string) $model_meta->getId();
+                                $name           = method_exists($model_meta, 'getName') ? (string) $model_meta->getName() : $id;
+                                $models[$id]    = $name !== '' ? $name : $id;
+                            }
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Fall back to curated defaults below if remote catalog lookup fails.
+            }
+        }
+
+        if (empty($models)) {
+            $models = $this->get_fallback_models_for_connector($connector_id);
+        }
+
+        return $models;
+    }
+
+    /**
+     * Curated fallback models when a connector does not expose a live catalog.
+     *
+     * @param string $connector_id Connector identifier.
+     * @return array<string,string>
+     */
+    private function get_fallback_models_for_connector(string $connector_id): array {
+        $catalog = array(
+            'openai' => array(
+                'gpt-4o'                 => 'GPT-4o',
+                'gpt-4o-mini'            => 'GPT-4o mini',
+                'gpt-4.1'                => 'GPT-4.1',
+                'gpt-4.1-mini'           => 'GPT-4.1 mini',
+                'o3-mini'                => 'o3-mini',
+                'gpt-image-1'            => 'GPT Image 1',
+                'dall-e-3'               => 'DALL-E 3',
+                'text-embedding-3-small' => 'text-embedding-3-small',
+                'text-embedding-3-large' => 'text-embedding-3-large',
+            ),
+            'anthropic' => array(
+                'claude-sonnet-4-20250514'   => 'Claude Sonnet 4',
+                'claude-3-7-sonnet-latest'   => 'Claude 3.7 Sonnet',
+                'claude-3-5-sonnet-latest'   => 'Claude 3.5 Sonnet',
+                'claude-3-5-haiku-latest'    => 'Claude 3.5 Haiku',
+            ),
+            'google' => array(
+                'gemini-2.5-pro'         => 'Gemini 2.5 Pro',
+                'gemini-2.5-flash'       => 'Gemini 2.5 Flash',
+                'gemini-2.0-flash'       => 'Gemini 2.0 Flash',
+                'imagen-3.0-generate-002' => 'Imagen 3',
+                'text-embedding-004'     => 'text-embedding-004',
+            ),
+        );
+
+        return isset($catalog[$connector_id]) ? $catalog[$connector_id] : array();
+    }
 }
