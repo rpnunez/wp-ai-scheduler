@@ -878,16 +878,17 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      *
      * @return array Rate limiter status.
      */
-    public function get_rate_limiter_status() {
-        return $this->resilience_service->get_rate_limiter_status();
+    public function get_rate_limiter_status($capability = AIPS_Resilience_Service::CAPABILITY_TEXT) {
+        return $this->resilience_service->get_rate_limiter_status($capability);
     }
     
     /**
      * Reset rate limiter manually.
      *
+     * @param string|null $capability Optional. Capability to reset; null resets every window.
      * @return bool True on success.
      */
-    public function reset_rate_limiter() {
-        return $this->resilience_service->reset_rate_limiter();
+    public function reset_rate_limiter($capability = null) {
+        return $this->resilience_service->reset_rate_limiter($capability);
     }
 }

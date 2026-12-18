@@ -29,7 +29,7 @@ $default_title_prompt = __('Create a concise, SEO-friendly title for this articl
 						<span class="dashicons dashicons-dismiss"></span>
 						<?php esc_html_e('Skip Onboarding', 'ai-post-scheduler'); ?>
 					</button>
-					<a class="aips-btn aips-btn-secondary" href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('settings') . '#content-strategy'); ?>">
+					<a class="aips-btn aips-btn-secondary" href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('settings', array('tab' => 'settings-content-strategy'))); ?>">
 						<span class="dashicons dashicons-admin-settings"></span>
 						<?php esc_html_e('Open Settings', 'ai-post-scheduler'); ?>
 					</a>

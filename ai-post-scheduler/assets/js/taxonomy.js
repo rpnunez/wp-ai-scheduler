@@ -38,7 +38,7 @@
 			$(document).on('keyup', '#base_posts', this.searchPosts.bind(this));
 			$(document).on('click', '.aips-remove-post', this.removeSelectedPost.bind(this));
 			$(document).on('click', '.aips-search-result', this.selectSearchResult.bind(this));
-			$(document).on('click', '.aips-tab-link', this.switchTab.bind(this));
+			$(document).on('aips:tabSwitch.aipsTaxonomy', this.switchTab.bind(this));
 			$(document).on('click', '.aips-switch-to-taxonomy-tab', this.onSwitchToTabClick.bind(this));
 			$(document).on('click', '.aips-select-all-taxonomy', this.toggleSelectAll.bind(this));
 			$(document).on('change', '.aips-taxonomy-checkbox', this.syncSelectAllState.bind(this));
@@ -242,13 +242,10 @@
 		 *
 		 * @param {Event} e Click event.
 		 */
-		switchTab: function(e) {
-			e.preventDefault();
-			var tab = $(e.currentTarget).data('tab');
-
-			$('.aips-tab-link').removeClass('active');
-			$(e.currentTarget).addClass('active');
-
+		switchTab: function(e, tab, context) {
+			if (!context || context.group !== 'taxonomy') {
+				return;
+			}
 			this.currentTab = tab;
 			this.loadTaxonomyItems(tab);
 		},

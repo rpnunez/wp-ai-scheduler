@@ -385,6 +385,7 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-topic'                => $item['topic'] ?? '',
 			'data-article-structure-id' => $item['article_structure_id'] ?? '',
 			'data-rotation-pattern'     => $item['rotation_pattern'] ?? '',
+			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
 		);
 
@@ -686,6 +687,7 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-topic'                => $item['topic'] ?? '',
 			'data-article-structure-id' => $item['article_structure_id'] ?? '',
 			'data-rotation-pattern'     => $item['rotation_pattern'] ?? '',
+			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
 			'data-is-active'            => !empty($item['is_active']) ? '1' : '0',
 		);

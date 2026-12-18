@@ -69,12 +69,30 @@ test('flyout listeners use separate jQuery bindings', function() {
 
 test('hub landing pages do not restore a remembered tab from localStorage', function() {
 	assert.doesNotMatch(adminSource, /localStorage\.getItem\('aips_active_tab_' \+ page\)/);
+	assert.doesNotMatch(adminSource, /window\.location\.search = newParams\.toString\(\)/);
+	assert.match(adminSource, /on\('click', '\.aips-restore-table-filters'/);
 	const settingsSource = fs.readFileSync(path.resolve(__dirname, '../../assets/js/admin-settings.js'), 'utf8');
 	assert.doesNotMatch(settingsSource, /localStorage\.getItem\('aips_active_tab_aips-settings'\)/);
+	assert.doesNotMatch(settingsSource, /activateTabFromHash|aips:tabSwitch\.aipsSettings/);
+});
+
+test('server routes and local tab groups have separate switch paths', function() {
+	const indexerSource = fs.readFileSync(path.resolve(__dirname, '../../assets/js/admin-content-indexer.js'), 'utf8');
+	const internalLinksSource = fs.readFileSync(path.resolve(__dirname, '../../assets/js/admin-internal-links.js'), 'utf8');
+	const taxonomySource = fs.readFileSync(path.resolve(__dirname, '../../assets/js/taxonomy.js'), 'utf8');
+	assert.match(adminSource, /if \(isRegularUrl\) \{\s*return;/);
+	assert.match(adminSource, /aips:tabSwitch', \[tabId, \{ group: tabGroup, routeTab: routeTab \}\]/);
+	assert.match(adminSource, /if \(routeTab\) \{\s*currentUrl\.searchParams\.set\('tab', routeTab\)/);
+	assert.match(adminSource, /isModalTab = !!\$tabLink\.closest\('\.aips-modal'\)\.length/);
+	assert.doesNotMatch(indexerSource, /on\('click', '\.aips-tab-link'/);
+	assert.doesNotMatch(internalLinksSource, /on\('click', '\.aips-tab-link'/);
+	assert.doesNotMatch(taxonomySource, /on\('click', '\.aips-tab-link'/);
+	assert.match(taxonomySource, /aips:tabSwitch\.aipsTaxonomy/);
+	assert.match(readTemplate('authors.php'), /data-aips-tab-group="authors"/);
 });
 
 test('Structure sub-tabs preserve canonical Studio route keys', function() {
-	assert.match(adminSource, /data\('route-tab'\) \|\| tabId/);
+	assert.match(adminSource, /attr\('data-route-tab'\) \|\| ''/);
 	assert.match(adminSource, /searchParams\.set\('tab', routeTab\)/);
 	assert.match(adminSource, /syncPageHeaderFromRail/);
 	assert.match(adminSource, /findTabLink: function\(tabId\)/);

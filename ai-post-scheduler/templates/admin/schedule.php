@@ -10,6 +10,7 @@ $structure_manager      = new AIPS_Article_Structure_Manager();
 $article_structures     = $structure_manager->get_active_structures();
 $template_type_selector = new AIPS_Template_Type_Selector();
 $rotation_patterns      = $template_type_selector->get_rotation_patterns();
+$ad_slot_profiles       = ( new AIPS_Ad_Slot_Profile_Repository() )->get_all( false );
 
 $preselect_template_id  = isset($_GET['schedule_template']) ? absint($_GET['schedule_template']) : 0;
 $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['schedule_structure']) : 0;
@@ -340,6 +341,25 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 						<option value="<?php echo esc_attr($key); ?>"><?php echo esc_html($label); ?></option>
 						<?php endforeach; ?>
 					</select>
+				</div>
+				<div class="aips-form-row">
+					<label for="schedule_ad_slot_profile_id"><?php esc_html_e('Ad-slot profile', 'ai-post-scheduler'); ?></label>
+					<select id="schedule_ad_slot_profile_id" name="ad_slot_profile_id">
+						<option value="0"><?php esc_html_e("Use template's profile", 'ai-post-scheduler'); ?></option>
+						<?php foreach ($ad_slot_profiles as $ad_slot_profile): ?>
+						<option value="<?php echo esc_attr($ad_slot_profile->id); ?>">
+							<?php
+							echo esc_html(
+								empty($ad_slot_profile->is_active)
+									/* translators: %s: ad-slot profile name */
+									? sprintf(__('%s (inactive)', 'ai-post-scheduler'), $ad_slot_profile->name)
+									: $ad_slot_profile->name
+							);
+							?>
+						</option>
+						<?php endforeach; ?>
+					</select>
+					<p class="description"><?php esc_html_e("A profile chosen here overrides the template's ad-slot profile for posts from this schedule; leave it on \"Use template's profile\" to keep the template's.", 'ai-post-scheduler'); ?></p>
 				</div>
 				<div class="aips-form-row">
 					<label class="aips-checkbox-label">

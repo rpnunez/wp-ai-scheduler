@@ -12,6 +12,9 @@
  */
 
 class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	/** @var AIPS_History_Repository */
 	private $history_repo;
@@ -26,6 +29,7 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		parent::setUp();
 
 		$this->history_repo = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->admin_id     = $this->factory->user->create(array('role' => 'administrator'));
 		wp_set_current_user($this->admin_id);
 
@@ -178,7 +182,7 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		// Not a post-producing event: must be ignored.
 		$this->insert_log($history_id, 'schedule_enabled', $now, array());
 
-		$logs = $this->history_repo->get_recent_schedule_post_logs($history_id, 2);
+		$logs = $this->history_analytics->get_recent_schedule_post_logs($history_id, 2);
 
 		$this->assertCount(2, $logs);
 		$this->assertSame($now - 100, (int) $logs[0]->timestamp);
@@ -186,8 +190,8 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 	}
 
 	public function test_recent_schedule_post_logs_rejects_invalid_input() {
-		$this->assertSame(array(), $this->history_repo->get_recent_schedule_post_logs(0, 10));
-		$this->assertSame(array(), $this->history_repo->get_recent_schedule_post_logs(5, 0));
+		$this->assertSame(array(), $this->history_analytics->get_recent_schedule_post_logs(0, 10));
+		$this->assertSame(array(), $this->history_analytics->get_recent_schedule_post_logs(5, 0));
 	}
 
 	public function test_recent_generated_posts_by_author_filters_and_orders() {

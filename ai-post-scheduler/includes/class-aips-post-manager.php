@@ -284,19 +284,7 @@ class AIPS_Post_Manager {
      * @return bool True when a matching title exists.
      */
     private function post_title_exists($title, $post_type = 'post') {
-        global $wpdb;
-
-        $existing_id = $wpdb->get_var($wpdb->prepare(
-            "SELECT ID FROM {$wpdb->posts}
-            WHERE post_type = %s
-            AND post_title = %s
-            AND post_status NOT IN ('trash', 'auto-draft', 'inherit')
-            LIMIT 1",
-            $post_type,
-            $title
-        ));
-
-        return !empty($existing_id);
+        return $this->get_insights_repo()->post_title_exists((string) $title, (string) $post_type);
     }
 
     /**
@@ -637,20 +625,18 @@ class AIPS_Post_Manager {
             return 0;
         }
 
-        global $wpdb;
+        return $this->get_insights_repo()->get_post_id_by_meta_value(self::META_SCHEDULE_SLOT, $slot_key);
+    }
 
-        $existing_id = $wpdb->get_var($wpdb->prepare(
-            "SELECT p.ID
-            FROM {$wpdb->postmeta} pm
-            INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-            WHERE pm.meta_key = %s
-            AND pm.meta_value = %s
-            AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
-            LIMIT 1",
-            self::META_SCHEDULE_SLOT,
-            $slot_key
-        ));
-
-        return !empty($existing_id) ? (int) $existing_id : 0;
+    /**
+     * Resolve the post insights repository lazily.
+     *
+     * @return AIPS_Post_Insights_Repository
+     */
+    private function get_insights_repo(): AIPS_Post_Insights_Repository {
+        $container = AIPS_Container::get_instance();
+        return $container->has(AIPS_Post_Insights_Repository::class)
+            ? $container->make(AIPS_Post_Insights_Repository::class)
+            : new AIPS_Post_Insights_Repository();
     }
 }

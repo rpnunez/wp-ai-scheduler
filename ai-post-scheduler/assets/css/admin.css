@@ -1935,6 +1935,32 @@ button.aips-btn-secondary:active {
     margin-top: var(--aips-space-1);
 }
 
+.aips-input-row {
+    display: flex;
+    gap: var(--aips-space-2);
+    align-items: stretch;
+}
+
+.aips-input-row .aips-form-input {
+    flex: 1 1 auto;
+}
+
+.aips-cta-preview {
+    margin-top: var(--aips-space-2);
+    padding: var(--aips-space-3);
+    border: 1px solid var(--aips-border);
+    border-radius: var(--aips-control-radius);
+    background: #fff;
+}
+
+.aips-ftc-disclosure-preview {
+    padding: var(--aips-space-2) var(--aips-space-3);
+    background: var(--aips-info-bg);
+    border: 1px solid var(--aips-info-border);
+    border-radius: var(--aips-control-radius);
+    font-size: var(--aips-text-sm);
+}
+
 .aips-form-section {
     margin-bottom: var(--aips-space-8);
 }

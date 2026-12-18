@@ -76,18 +76,27 @@ class Test_AIPS_Monetization_Roadmap extends WP_UnitTestCase {
 
 	public function test_attribution_service_computes_epc_and_rpm() {
 		$repo = $this->createMock( AIPS_Attribution_Repository::class );
-		$repo->method( 'get_summary' )->willReturn( (object) array(
+		$repo->method( 'get_totals_between' )->willReturn( (object) array(
 			'total_clicks'      => 100,
+			'ad_clicks'         => 40,
+			'offer_clicks'      => 60,
 			'total_impressions' => 5000,
 			'total_conversions' => 5,
+			'ad_conversions'    => 2,
+			'offer_conversions' => 3,
 			'total_revenue'     => 50.0,
+			'ad_revenue'        => 20.0,
+			'offer_revenue'     => 30.0,
 		) );
 
 		$service = new AIPS_Attribution_Service( $repo );
 		$metrics = $service->get_dashboard_metrics( 30 );
 
+		// EPC uses offer revenue over offer clicks only; ad RPM uses ad revenue over ad impressions only.
 		$this->assertSame( 0.5, $metrics['epc'] );
-		$this->assertSame( 10.0, $metrics['rpm'] );
+		$this->assertSame( 4.0, $metrics['rpm'] );
+		$this->assertSame( 0.8, $metrics['ctr'] );
+		$this->assertSame( 50.0, $metrics['total_revenue'] );
 	}
 
 	public function test_affiliate_links_service_formats_v2_prompt_instructions() {

@@ -79,7 +79,7 @@ class AIPS_Post_Review_Repository {
 		$where_args = array();
 		
 		// One row per post: the newest completed/partial generation run (see
-		// AIPS_History_Repository::latest_generation_run_subquery()). Event and
+		// AIPS_History_Sql::latest_generation_run_subquery()). Event and
 		// indexing rows that also carry the post_id are never listed. The template
 		// and search filters below therefore match that newest run, not older ones.
 		// Join with wp_posts to check post_status
@@ -120,7 +120,7 @@ class AIPS_Post_Review_Repository {
 		
 		$templates_table = $this->wpdb->prefix . 'aips_templates';
 		$posts_table = $this->wpdb->posts;
-		$latest_run = AIPS_History_Repository::latest_generation_run_subquery(array('post_status' => 'draft'));
+		$latest_run = AIPS_History_Sql::latest_generation_run_subquery(array('post_status' => 'draft'));
 		
 		// Query for items
 		$query_args = $where_args;
@@ -268,7 +268,7 @@ class AIPS_Post_Review_Repository {
 	 */
 	public function get_draft_count() {
 		$posts_table = $this->wpdb->posts;
-		$latest_run  = AIPS_History_Repository::latest_generation_run_subquery(array('post_status' => 'draft'));
+		$latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('post_status' => 'draft'));
 		
 		$count = $this->wpdb->get_var("
 			SELECT COUNT(*) 

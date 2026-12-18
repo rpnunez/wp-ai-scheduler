@@ -139,7 +139,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 		$log_type = !empty($options['log_type']) ? (string) $options['log_type'] : 'content';
 		$ai_options['request_type'] = $log_type === 'content_preview' ? 'content_preview' : 'content';
 
-		$raw = $generator->generate_content($prompt, $ai_options, $log_type);
+		$raw = $generator->generate_content($generator->prepare_content_prompt($prompt, $context), $ai_options, $log_type);
 		if (is_wp_error($raw)) {
 			return $raw;
 		}
@@ -174,6 +174,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 		if ($directive !== '') {
 			$prompt .= "\n\n" . sprintf(__('Follow this directive for the content: %s', 'ai-post-scheduler'), $directive);
 		}
+		$prompt = $generator->prepare_content_prompt($prompt, $context);
 
 		$ai_options = $this->extract_provider_options($options);
 		unset($ai_options['custom_directive']);
