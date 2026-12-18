@@ -20,7 +20,7 @@ $site_ctx = AIPS_Site_Context::get();
         <!-- Unified Panel with Sub-Tabs -->
         <div class="aips-content-panel aips-panel-with-tabs">
             <!-- Add tabs for Authors List and Generation Queue -->
-            <div class="aips-tab-nav aips-panel-tab-nav">
+            <div class="aips-tab-nav aips-panel-tab-nav" data-aips-tab-group="authors">
                 <a href="#authors-list" class="aips-tab-link active" data-tab="authors-list" data-route-tab="authors"><?php esc_html_e('Authors List', 'ai-post-scheduler'); ?></a>
                 <a href="#generation-queue" class="aips-tab-link" data-tab="generation-queue" data-route-tab="authors"><?php esc_html_e('Generation Queue', 'ai-post-scheduler'); ?></a>
             </div>

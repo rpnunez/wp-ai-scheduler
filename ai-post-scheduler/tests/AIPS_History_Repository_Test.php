@@ -6,6 +6,9 @@
  */
 
 class AIPS_History_Repository_Test extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	private $repository;
 	private $template_repository;
@@ -16,6 +19,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->template_repository = new AIPS_Template_Repository();
 		
 		// Create test template
@@ -310,7 +314,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 			$old_val = clone $wpdb;
 		}
 
-		$estimate = $this->repository->get_estimated_generation_time(3);
+		$estimate = $this->history_analytics->get_estimated_generation_time(3);
 
 		$this->assertIsArray($estimate);
 		$this->assertArrayHasKey('per_post_seconds', $estimate);
@@ -386,7 +390,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		);
 		$extra_ids[] = $wpdb->insert_id;
 
-		$result = $this->repository->get_daily_generation_counts(14);
+		$result = $this->history_analytics->get_daily_generation_counts(14);
 
 		// Today's bucket must contain the correct values.
 		$this->assertArrayHasKey($today, $result, 'Today should have a bucket in the result.' );
@@ -421,7 +425,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		// Request counts for a narrow window where we know no extra records exist
 		// (14 days), but verify the return value is an array (possibly empty for
 		// dates with no activity).
-		$result = $this->repository->get_daily_generation_counts(1);
+		$result = $this->history_analytics->get_daily_generation_counts(1);
 
 		$this->assertIsArray($result);
 
@@ -483,7 +487,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 
 		$wpdb->last_error = '';
 
-		$rows = $this->repository->get_average_duration_by_flow(30);
+		$rows = $this->history_analytics->get_average_duration_by_flow(30);
 
 		$this->assertSame('', $wpdb->last_error, 'Incomplete rows must not trigger an unsigned-underflow error.');
 		$this->assertIsArray($rows);

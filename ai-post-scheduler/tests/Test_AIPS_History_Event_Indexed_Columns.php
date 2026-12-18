@@ -7,6 +7,9 @@
  */
 
 class Test_AIPS_History_Event_Indexed_Columns extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	/**
 	 * @var AIPS_History_Repository
@@ -16,6 +19,7 @@ class Test_AIPS_History_Event_Indexed_Columns extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 	}
 
 	/**
@@ -106,7 +110,7 @@ class Test_AIPS_History_Event_Indexed_Columns extends WP_UnitTestCase {
 		);
 
 		// Querying by the canonical name must return BOTH rows.
-		$logs = $this->repository->get_author_schedule_logs_by_event_types(
+		$logs = $this->history_analytics->get_author_schedule_logs_by_event_types(
 			$author_id,
 			array( AIPS_History_Event_Type::AUTHOR_POST_GENERATION ),
 			50
@@ -137,10 +141,10 @@ class Test_AIPS_History_Event_Indexed_Columns extends WP_UnitTestCase {
 			AIPS_History_Type::ACTIVITY
 		);
 
-		$approved = $this->filter_by_history( $this->repository->get_activity_feed( 50, 0, array( 'event_type' => 'topic_approved' ) ), $history_id );
+		$approved = $this->filter_by_history( $this->history_analytics->get_activity_feed( 50, 0, array( 'event_type' => 'topic_approved' ) ), $history_id );
 		$this->assertCount( 1, $approved );
 
-		$failed = $this->filter_by_history( $this->repository->get_activity_feed( 50, 0, array( 'event_status' => 'failed' ) ), $history_id );
+		$failed = $this->filter_by_history( $this->history_analytics->get_activity_feed( 50, 0, array( 'event_status' => 'failed' ) ), $history_id );
 		$this->assertCount( 1, $failed );
 	}
 
@@ -159,7 +163,7 @@ class Test_AIPS_History_Event_Indexed_Columns extends WP_UnitTestCase {
 		);
 
 		// Filtering by the canonical status must find the synonym row.
-		$results = $this->filter_by_history( $this->repository->get_activity_feed( 50, 0, array( 'event_status' => 'success' ) ), $history_id );
+		$results = $this->filter_by_history( $this->history_analytics->get_activity_feed( 50, 0, array( 'event_status' => 'success' ) ), $history_id );
 		$this->assertCount( 1, $results );
 	}
 

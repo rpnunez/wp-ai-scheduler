@@ -23,21 +23,21 @@ class AIPS_Diagnostics_Controller {
 	private const DEFAULT_TAB = 'system-info';
 
 	/**
-	 * @var AIPS_History_Repository_Interface
+	 * @var AIPS_History_Error_Repository
 	 */
-	private $history_repository;
+	private $error_repository;
 
 	/**
 	 * Constructor.
 	 *
 	 * Registers AJAX hooks for Diagnostics page.
 	 *
-	 * @param AIPS_History_Repository_Interface|null $history_repository Optional history repository.
+	 * @param AIPS_History_Error_Repository|null $error_repository Optional AI error repository.
 	 */
-	public function __construct( $history_repository = null ) {
-		$this->history_repository = $history_repository instanceof AIPS_History_Repository_Interface
-			? $history_repository
-			: new AIPS_History_Repository();
+	public function __construct( $error_repository = null ) {
+		$this->error_repository = $error_repository instanceof AIPS_History_Error_Repository
+			? $error_repository
+			: AIPS_History_Error_Repository::instance();
 
 		add_action( 'wp_ajax_aips_get_ai_errors', array( $this, 'ajax_get_ai_errors' ) );
 		add_action( 'wp_ajax_aips_get_ai_error_details', array( $this, 'ajax_get_ai_error_details' ) );
@@ -348,7 +348,6 @@ class AIPS_Diagnostics_Controller {
 	 * @return void
 	 */
 	private function render_ai_errors_tab() {
-		$history_repository = $this->history_repository;
 		include AIPS_PLUGIN_DIR . 'templates/admin/tab-ai-errors.php';
 	}
 
@@ -401,7 +400,7 @@ class AIPS_Diagnostics_Controller {
 			}
 		}
 
-		$results = $this->history_repository->get_ai_errors( array(
+		$results = $this->error_repository->get_ai_errors( array(
 			'date_from'   => $from_ts,
 			'date_to'     => $to_ts,
 			'component'   => $component,
@@ -460,7 +459,7 @@ class AIPS_Diagnostics_Controller {
 			}
 		}
 
-		$stats = $this->history_repository->get_ai_error_summary_stats( array(
+		$stats = $this->error_repository->get_ai_error_summary_stats( array(
 			'date_from'   => $from_ts,
 			'date_to'     => $to_ts,
 			'error_scope' => $error_scope,
@@ -481,11 +480,11 @@ class AIPS_Diagnostics_Controller {
 	 * @return array{items:array,total_count:int,exported_count:int,truncated:bool,export_limit:int}
 	 */
 	public function prepare_ai_error_export( array $args = array(), $limit = null ) {
-		$max_limit    = AIPS_History_Repository::AI_ERROR_EXPORT_MAX_ROWS;
+		$max_limit    = AIPS_History_Error_Repository::AI_ERROR_EXPORT_MAX_ROWS;
 		$export_limit = null === $limit ? $max_limit : max( 1, (int) $limit );
 		$export_limit = min( $max_limit, $export_limit );
 
-		$results = $this->history_repository->get_ai_errors( array_merge( $args, array(
+		$results = $this->error_repository->get_ai_errors( array_merge( $args, array(
 			'page'       => 1,
 			'per_page'   => $export_limit,
 			'for_export' => true,
@@ -695,7 +694,7 @@ class AIPS_Diagnostics_Controller {
 			AIPS_Ajax_Response::error( __( 'Invalid error log ID.', 'ai-post-scheduler' ) );
 		}
 
-		$error_details = $this->history_repository->get_ai_error_by_id( $log_id );
+		$error_details = $this->error_repository->get_ai_error_by_id( $log_id );
 		if ( ! $error_details ) {
 			AIPS_Ajax_Response::error( __( 'Error log record not found.', 'ai-post-scheduler' ) );
 		}

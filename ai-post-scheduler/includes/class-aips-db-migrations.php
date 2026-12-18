@@ -222,8 +222,9 @@ class AIPS_DB_Migrations {
 		// migrate_to_3_7_12() closes History rows that one-shot event containers
 		// left in 'processing'. It reads the indexed event_status log column, so it
 		// runs after the Layer-1 schema apply.
-		if ( version_compare( $from_version, '3.7.12', '<' ) ) {
-			$this->migrate_to_3_7_12();
+		if ( version_compare( $from_version, '3.7.12', '<' ) && ! $this->migrate_to_3_7_12() ) {
+			// Return without stamping the version so the next request retries the close.
+			return;
 		}
 
 		// migrate_to_3_7_13() reads post meta, so it also runs after the schema apply.
@@ -367,6 +368,16 @@ class AIPS_DB_Migrations {
 		if ( version_compare( $from_version, '3.9.0', '<' ) && ! $this->migrate_to_3_9_0() ) {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Monetization roadmap 3.9.0 schema migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		// migrate_to_3_10_0() adds offer-level expiry (expires_at, fallback_offer_id,
+		// expiry_swept_sig and the expires_at index) to aips_affiliate_links and syncs recurring
+		// cron schedules so existing installs get aips_process_offer_expirations
+		// (issue #2480). The ALTERs are no-ops once dbDelta has added the schema.
+		if ( version_compare( $from_version, '3.10.0', '<' ) && ! $this->migrate_to_3_10_0() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Offer expiry schema migration failed; database upgrade will retry.', 'error' );
 			return;
 		}
 
@@ -1541,10 +1552,10 @@ class AIPS_DB_Migrations {
 	 * then close any other row that has had no activity for a day. Persistent
 	 * lifecycle containers are never touched.
 	 *
-	 * @return void
+	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_12() {
-		$repository = AIPS_History_Repository::instance();
+		$repository = AIPS_History_Maintenance_Repository::instance();
 
 		$orphans = $repository->close_orphaned_event_rows(
 			array( 'post_review_action', 'topic_post_generation', 'notification_sent' )
@@ -1557,10 +1568,18 @@ class AIPS_DB_Migrations {
 			array_diff( AIPS_History_Event_Recorder::lifecycle_creation_methods(), array( 'post_review_action' ) )
 		);
 
+		if ( false === $orphans || false === $stale ) {
+			$this->logger->log( 'Migration 3.7.12: a History close statement failed; will retry on the next request.', 'error' );
+
+			return false;
+		}
+
 		$this->logger->log(
 			sprintf( 'Migration 3.7.12: Closed %d orphaned event rows and %d abandoned in-progress rows in History.', $orphans, $stale ),
 			'info'
 		);
+
+		return true;
 	}
 
 	/**
@@ -1573,7 +1592,7 @@ class AIPS_DB_Migrations {
 	 * @return void
 	 */
 	private function migrate_to_3_7_13() {
-		$changed = AIPS_History_Repository::instance()->backfill_partial_generation_status();
+		$changed = AIPS_History_Maintenance_Repository::instance()->backfill_partial_generation_status();
 
 		$this->logger->log(
 			sprintf( 'Migration 3.7.13: Marked %d incomplete generations as partial in History.', $changed ),
@@ -1638,7 +1657,7 @@ class AIPS_DB_Migrations {
 	 * @return void
 	 */
 	private function migrate_to_3_7_15() {
-		$changed = AIPS_History_Repository::instance()->backfill_post_type();
+		$changed = AIPS_History_Maintenance_Repository::instance()->backfill_post_type();
 
 		$this->logger->log(
 			sprintf( 'Migration 3.7.15: Backfilled post_type on %d History rows.', $changed ),
@@ -1657,7 +1676,7 @@ class AIPS_DB_Migrations {
 	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_16() {
-		$repaired = AIPS_History_Repository::instance()->repair_generation_statuses();
+		$repaired = AIPS_History_Maintenance_Repository::instance()->repair_generation_statuses();
 
 		if ( $repaired['errors'] > 0 ) {
 			$this->logger->log(
@@ -1694,13 +1713,13 @@ class AIPS_DB_Migrations {
 	 * @return bool True when every statement succeeded; false leaves the version unstamped.
 	 */
 	private function migrate_to_3_7_17() {
-		$history = AIPS_History_Repository::instance();
+		$history = AIPS_History_Maintenance_Repository::instance();
 
 		$classified = $history->backfill_record_kind();
 		$post_types = $history->backfill_post_type();
 		$repaired   = $history->repair_generation_statuses();
 
-		$errors = (int) $classified['errors'] + (int) $repaired['errors'];
+		$errors = (int) $classified['errors'] + (int) $repaired['errors'] + ( false === $post_types ? 1 : 0 );
 		if ( $errors > 0 ) {
 			$this->logger->log(
 				sprintf( 'Migration 3.7.17: %d History statement(s) failed; will retry on the next request.', $errors ),
@@ -1729,7 +1748,7 @@ class AIPS_DB_Migrations {
 
 			$this->logger->log(
 				sprintf(
-					'Migration 3.7.17: History rows that carry a post were left as events because their creation_method is not a known run, job or event type: %s. If any are generation runs, add them with the aips_generation_run_creation_methods filter and run AIPS_History_Repository::backfill_record_kind().',
+					'Migration 3.7.17: History rows that carry a post were left as events because their creation_method is not a known run, job or event type: %s. If any are generation runs, add them with the aips_generation_run_creation_methods filter and run AIPS_History_Maintenance_Repository::backfill_record_kind().',
 					implode( ', ', $listed )
 				),
 				'warning'
@@ -2153,6 +2172,71 @@ class AIPS_DB_Migrations {
 					$wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `ad_slot_profile_id` bigint(20) unsigned NOT NULL DEFAULT 0" );
 				}
 			}
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Migration for version 3.10.0 (issue #2480).
+	 *
+	 * Adds offer-level expiry to `aips_affiliate_links`: nullable `expires_at`
+	 * (DATETIME, stored in UTC), nullable `fallback_offer_id`, nullable
+	 * `expiry_swept_sig` (the offer_expiration job's record of a finished
+	 * sweep) and an index on `expires_at`, removes the pre-release
+	 * `aips_offer_expiration_cursor` / `aips_offer_expiry_state` options, then
+	 * syncs recurring cron schedules so existing installs
+	 * register the hourly `aips_process_offer_expirations` hook (activation,
+	 * which normally schedules it, is skipped by in-place updates).
+	 *
+	 * Idempotent: every ALTER is guarded by SHOW COLUMNS / SHOW INDEX and
+	 * verified afterwards. Existing rows keep NULL in the new columns, so no offer
+	 * expires because of the upgrade.
+	 *
+	 * @return bool False when a structural change could not be applied, so the
+	 *              caller restores the previous version gate and retries.
+	 */
+	private function migrate_to_3_10_0(): bool {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_affiliate_links';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return false;
+		}
+
+		$columns = array(
+			'expires_at'        => 'ADD COLUMN `expires_at` datetime NULL DEFAULT NULL AFTER `cloak_slug`',
+			'fallback_offer_id' => 'ADD COLUMN `fallback_offer_id` bigint(20) unsigned NULL DEFAULT NULL AFTER `expires_at`',
+			'expiry_swept_sig'  => 'ADD COLUMN `expiry_swept_sig` varchar(32) NULL DEFAULT NULL AFTER `fallback_offer_id`',
+		);
+		foreach ( $columns as $column => $add_clause ) {
+			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` {$add_clause}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		$has_idx = $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'expires_at'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $has_idx ) {
+			if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD KEY expires_at (expires_at)" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( ! $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'expires_at'" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		// Pre-release builds kept the expiry sweep's progress in options; the
+		// offer_expiration job and the expiry_swept_sig column replace them.
+		delete_option( 'aips_offer_expiration_cursor' );
+		delete_option( 'aips_offer_expiry_state' );
+
+		if ( class_exists( 'AIPS_Cron_Manager' ) ) {
+			( new AIPS_Cron_Manager() )->sync_recurring_schedules();
 		}
 
 		return true;

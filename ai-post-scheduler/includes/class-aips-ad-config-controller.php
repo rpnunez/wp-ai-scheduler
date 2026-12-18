@@ -36,7 +36,7 @@ class AIPS_Ad_Config_Controller {
 
 	private function verify_request() {
 		if ( ! check_ajax_referer( 'aips_ajax_nonce', 'nonce', false ) ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'Security check failed.', 'ai-post-scheduler' ) ), 403 );
+			AIPS_Ajax_Response::error( __( 'Security check failed.', 'ai-post-scheduler' ), 'invalid_nonce', 403 );
 		}
 		if ( ! current_user_can( 'manage_options' ) ) {
 			AIPS_Ajax_Response::permission_denied();
@@ -93,8 +93,12 @@ class AIPS_Ad_Config_Controller {
 		if ( ! $id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid profile ID.', 'ai-post-scheduler' ) ) );
 		}
+		// Clean up each child ad set the same way ajax_ad_set_delete() does, so
+		// deleting a profile leaves no redirects or attribution rows behind.
+		$attribution = new AIPS_Attribution_Repository();
 		foreach ( $this->ad_set_repo->get_by_profile( $id ) as $child ) {
 			$this->cloak->remove_ad_set( (int) $child->id );
+			$attribution->delete_for_ad_set( (int) $child->id );
 		}
 		$this->profile_repo->delete( $id );
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Ad-slot profile deleted.', 'ai-post-scheduler' ) ) );
@@ -106,7 +110,13 @@ class AIPS_Ad_Config_Controller {
 		if ( ! $profile_id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Profile ID is required.', 'ai-post-scheduler' ) ) );
 		}
-		AIPS_Ajax_Response::success( array( 'ad_sets' => $this->ad_set_repo->get_by_profile( $profile_id ) ) );
+		$ad_sets = (array) $this->ad_set_repo->get_by_profile( $profile_id );
+		foreach ( $ad_sets as $ad_set ) {
+			// The live /go/ad-<id> link, or '' when none is provisioned (HTML ads,
+			// inactive sets, image ads without a destination, or a failed sync).
+			$ad_set->tracked_url = 'image' === $ad_set->ad_type ? $this->cloak->get_ad_set_url( (int) $ad_set->id ) : '';
+		}
+		AIPS_Ajax_Response::success( array( 'ad_sets' => $ad_sets ) );
 	}
 
 	public function ajax_ad_set_save() {

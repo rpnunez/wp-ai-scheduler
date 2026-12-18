@@ -19,6 +19,9 @@
 		 */
 		init: function () {
 			this.bindEvents();
+			if ($('#generation-queue-tab').hasClass('active')) {
+				this.loadQueueTopics();
+			}
 		},
 
 		/**
@@ -1254,7 +1257,7 @@
 		 */
 		onTabSwitch: function (e, status) {
 			// Only handle authors-page-specific behaviour
-			if (!$('#aips-topics-content').length) {
+			if (!$('#aips-topics-content').length || ['pending', 'approved', 'rejected', 'posts_generated', 'feedback'].indexOf(status) === -1) {
 				return;
 			}
 
@@ -2761,6 +2764,9 @@
 		 */
 		init: function () {
 			this.bindEvents();
+			if ($('#generation-queue-tab').hasClass('active')) {
+				this.loadQueueTopics();
+			}
 		},
 
 		/**
@@ -2789,8 +2795,8 @@
 		 * @param {jQuery.Event} e     - Custom event object.
 		 * @param {string}       tabId - The activated tab ID.
 		 */
-		handleSharedTabSwitch: function (e, tabId) {
-			if (!$('#generation-queue-tab').length) {
+		handleSharedTabSwitch: function (e, tabId, context) {
+			if (!context || context.group !== 'authors' || !$('#generation-queue-tab').length) {
 				return;
 			}
 
