@@ -6,6 +6,7 @@ if (!defined('ABSPATH')) {
 $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 ?>
 <div class="wrap aips-wrap">
+	<hr class="wp-header-end" />
 	<?php if (empty($ai_provider_available)): ?>
 	<div class="notice notice-error">
 		<p><?php esc_html_e('No AI provider is available. Install the Meow Apps AI Engine plugin or configure a WordPress AI Client connector (WordPress 7.0+).', 'ai-post-scheduler'); ?></p>
@@ -523,8 +524,7 @@ $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 			</div>
 		</div>
 
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <script type="text/html" id="aips-tmpl-dashboard-posts-row">
 	<tr>

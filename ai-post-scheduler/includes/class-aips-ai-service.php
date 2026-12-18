@@ -669,8 +669,12 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * 'embeddings_not_supported' error.
      *
      * Callers may pass 'embeddings_env_id' to target a specific Meow embeddings
-     * environment; there is no plugin setting for it, so by default embeddings
-     * run against the provider's default environment.
+     * environment. AIPS_Embeddings_Service fills it from the aips_embeddings_env_id
+     * setting; when empty, Meow uses its own default embeddings environment.
+     *
+     * Embedding calls run behind their own circuit breaker (the 'embedding'
+     * capability in AIPS_Resilience_Service), so embedding failures do not block
+     * text or JSON generation.
      *
      * @param string $text    The text to embed.
      * @param array  $options Optional. Canonical options (e.g. embeddings_env_id).
@@ -711,7 +715,8 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 $this->log_call('embedding', $text, $options, null, wp_json_encode($embedding), $provider);
                 return $embedding;
             } catch (Exception $e) {
-                $provider_code = $this->provider->extract_error_code($e->getMessage());
+                // Parse with the provider that served the call: it may differ from the text provider.
+                $provider_code = $provider->extract_error_code($e->getMessage());
                 $error = new WP_Error($provider_code ?: 'embedding_failed', $e->getMessage());
                 $this->log_call('embedding', $text, $options, $error, null, $provider);
                 return $error;
@@ -722,7 +727,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             $code = $result->get_error_code();
 
             if (in_array($code, array('circuit_breaker_open', 'rate_limit_exceeded'), true)) {
-                $this->log_call('embedding', $text, $options, $result);
+                $this->log_call('embedding', $text, $options, $result, null, $provider);
                 $this->emit_quota_alert_notification('embedding', $result, $options);
             }
         }
@@ -851,19 +856,21 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     /**
      * Reset circuit breaker manually.
      *
+     * @param string|null $capability Optional. Capability to reset ('text' or 'embedding'). Null resets all.
      * @return bool True on success.
      */
-    public function reset_circuit_breaker() {
-        return $this->resilience_service->reset_circuit_breaker();
+    public function reset_circuit_breaker($capability = null) {
+        return $this->resilience_service->reset_circuit_breaker($capability);
     }
     
     /**
      * Get circuit breaker status.
      *
+     * @param string $capability Optional. Capability ('text' or 'embedding'). Default 'text'.
      * @return array Circuit breaker status.
      */
-    public function get_circuit_breaker_status() {
-        return $this->resilience_service->get_circuit_breaker_status();
+    public function get_circuit_breaker_status($capability = AIPS_Resilience_Service::CAPABILITY_TEXT) {
+        return $this->resilience_service->get_circuit_breaker_status($capability);
     }
     
     /**
@@ -871,16 +878,17 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      *
      * @return array Rate limiter status.
      */
-    public function get_rate_limiter_status() {
-        return $this->resilience_service->get_rate_limiter_status();
+    public function get_rate_limiter_status($capability = AIPS_Resilience_Service::CAPABILITY_TEXT) {
+        return $this->resilience_service->get_rate_limiter_status($capability);
     }
     
     /**
      * Reset rate limiter manually.
      *
+     * @param string|null $capability Optional. Capability to reset; null resets every window.
      * @return bool True on success.
      */
-    public function reset_rate_limiter() {
-        return $this->resilience_service->reset_rate_limiter();
+    public function reset_rate_limiter($capability = null) {
+        return $this->resilience_service->reset_rate_limiter($capability);
     }
 }

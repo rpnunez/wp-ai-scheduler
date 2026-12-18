@@ -12,6 +12,9 @@
  */
 
 class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	/** @var AIPS_History_Repository */
 	private $history;
@@ -34,6 +37,7 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->history   = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->metrics   = new AIPS_Metrics_Repository();
 		$this->dashboard = new AIPS_Dashboard_Repository();
 	}
@@ -137,9 +141,9 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 	// ------------------------------------------------------------ History stats
 
 	public function test_history_stats_count_generation_runs_only() {
-		$before = $this->history->get_stats();
+		$before = $this->history_analytics->get_stats();
 		$this->seed_mixed_rows();
-		$after = $this->history->get_stats();
+		$after = $this->history_analytics->get_stats();
 
 		$this->assertSame($before['completed'] + 1, $after['completed']);
 		$this->assertSame($before['failed'] + 1, $after['failed'], 'A failure must count once, not once for the run and once for its wrapper.');
@@ -151,12 +155,12 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 
 	public function test_history_daily_counts_count_generation_runs_only() {
 		$today  = AIPS_DateTime::now()->format('Y-m-d');
-		$before = $this->history->get_daily_generation_counts(1);
+		$before = $this->history_analytics->get_daily_generation_counts(1);
 		$before = isset($before[$today]) ? $before[$today] : array('completed' => 0, 'failed' => 0, 'total' => 0);
 
 		$this->seed_mixed_rows();
 
-		$after = $this->history->get_daily_generation_counts(1);
+		$after = $this->history_analytics->get_daily_generation_counts(1);
 		$after = $after[$today];
 
 		$this->assertSame($before['completed'] + 1, $after['completed']);
@@ -297,7 +301,7 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 		$previous_suppression = $wpdb->suppress_errors(false);
 		$wpdb->last_error     = '';
 		try {
-			$summary = $this->history->get_stalled_summary();
+			$summary = $this->history_analytics->get_stalled_summary();
 
 			$this->assertSame('', $wpdb->last_error, 'The stalled summary query must be valid SQL.');
 		} finally {
@@ -322,7 +326,7 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 		$wpdb->update($wpdb->prefix . 'aips_history', array('created_at' => $past_run), array('id' => $run));
 		$wpdb->update($wpdb->prefix . 'aips_history', array('created_at' => $past_job), array('id' => $job));
 
-		$summary = $this->history->get_stalled_summary();
+		$summary = $this->history_analytics->get_stalled_summary();
 
 		$this->assertSame(1, $summary['count'], 'Stalled summary must count generation runs only.');
 	}
@@ -341,7 +345,7 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 		}
 
 		$metrics = $this->metrics->get_generation_metrics(30);
-		$stats   = $this->history->get_stats();
+		$stats   = $this->history_analytics->get_stats();
 
 		$this->assertSame(300, $metrics['avg_duration_seconds']);
 		$this->assertSame(200, $metrics['p50_duration_seconds']);
@@ -387,7 +391,7 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 	public function test_history_stats_report_background_jobs_separately_from_runs() {
 		global $wpdb;
 
-		$before = $this->history->get_stats();
+		$before = $this->history_analytics->get_stats();
 
 		$this->seed('content_indexing', 'completed');
 		$this->seed('content_indexing', 'failed');
@@ -404,7 +408,7 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 		$this->seed('notification_sent', 'completed');
 		$this->seed('schedule_lifecycle', 'processing');
 
-		$after = $this->history->get_stats();
+		$after = $this->history_analytics->get_stats();
 
 		$this->assertSame($before['jobs']['total'] + 5, $after['jobs']['total']);
 		$this->assertSame($before['jobs']['failed'] + 2, $after['jobs']['failed']);
@@ -463,8 +467,8 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 			$this->seed('post_review_action', 'completed', array('template_id' => $template_id));
 			$this->seed('content_indexing', 'completed', array('template_id' => $template_id));
 
-			$this->assertSame(2, $this->history->get_template_stats($template_id));
-			$all_stats = $this->history->get_all_template_stats();
+			$this->assertSame(2, $this->history_analytics->get_template_stats($template_id));
+			$all_stats = $this->history_analytics->get_all_template_stats();
 			$this->assertSame(2, $all_stats[$template_id]);
 			$this->assertSame(1, $this->history->count_completed_for_schedule($schedule_id));
 		} finally {
@@ -485,19 +489,19 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 		$this->set_duration($event_fail, 5);
 		$this->set_duration($job_ok, 10);
 
-		$trends = $this->history->get_daily_success_failure_trend(1);
+		$trends = $this->history_analytics->get_daily_success_failure_trend(1);
 		$this->assertNotEmpty($trends);
 		$today_trend = end($trends);
 		$this->assertSame(1, (int) $today_trend['success_count']);
 		$this->assertSame(1, (int) $today_trend['failure_count']);
 
-		$flows = $this->history->get_average_duration_by_flow(1);
+		$flows = $this->history_analytics->get_average_duration_by_flow(1);
 		$flow_types = wp_list_pluck($flows, 'flow_type');
 		$this->assertContains('scheduled', $flow_types);
 		$this->assertNotContains('topic_post_generation', $flow_types);
 		$this->assertNotContains('content_indexing', $flow_types);
 
-		$reasons = $this->history->get_top_failure_reasons(1, 8);
+		$reasons = $this->history_analytics->get_top_failure_reasons(1, 8);
 		$reason_labels = wp_list_pluck($reasons, 'reason');
 		$this->assertContains('AI provider timeout', $reason_labels);
 		$this->assertNotContains('Wrapper failure', $reason_labels);

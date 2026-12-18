@@ -392,6 +392,35 @@ class Test_History_Template extends WP_UnitTestCase {
         $this->assertStringNotContainsString('aips-history-log-type-code', $html);
     }
 
+    public function test_history_timeline_warning_matches_numeric_type_ids() {
+        $history_item = (object) array(
+            'id'              => 7001,
+            'post_id'         => 0,
+            'status'          => 'completed',
+            'generated_title' => 'Warning run',
+            'creation_method' => 'scheduled',
+            'created_at'      => '2026-11-24 11:11:00',
+            'completed_at'    => '2026-11-24 11:12:00',
+            'log'             => array(
+                (object) array(
+                    'id'              => 1,
+                    'history_type_id' => AIPS_History_Type::WARNING,
+                    'timestamp'       => '2026-11-24 11:11:30',
+                    'details'         => wp_json_encode(array(
+                        'message' => 'Model returned a truncated excerpt',
+                    )),
+                ),
+            ),
+        );
+
+        $method = new ReflectionMethod(AIPS_History::class, 'prepare_history_modal_view_data');
+        $method->setAccessible(true);
+        $modal_view = $method->invoke($this->history_instance, $history_item, true);
+
+        $this->assertSame('Model returned a truncated excerpt', $modal_view['timeline_data']['warning_text']);
+        $this->assertContains((string) AIPS_History_Type::WARNING, $modal_view['display_logs'][0]['type_ids']);
+    }
+
     public function test_history_row_shows_retry_button_for_partial_and_author_topic_rows() {
         $now = AIPS_DateTime::now()->timestamp();
         $base = array(

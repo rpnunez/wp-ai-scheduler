@@ -9,6 +9,9 @@
  */
 
 class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	/** @var AIPS_History_Repository */
 	private $repository;
@@ -19,6 +22,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->service    = new AIPS_History_Service($this->repository);
 	}
 
@@ -55,22 +59,22 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 	public function test_resolve_effective_status_only_changes_processing() {
 		$now = 10000;
 
-		$this->assertSame('processing', AIPS_History_Repository::resolve_effective_status('processing', 'post_generation', $now - 60, $now));
-		$this->assertSame('stalled', AIPS_History_Repository::resolve_effective_status('processing', 'post_generation', $now - 901, $now));
-		$this->assertSame('completed', AIPS_History_Repository::resolve_effective_status('completed', 'post_generation', 0, $now));
-		$this->assertSame('failed', AIPS_History_Repository::resolve_effective_status('failed', 'post_generation', 0, $now));
+		$this->assertSame('processing', AIPS_History_Stalled_Policy::resolve_effective_status('processing', 'post_generation', $now - 60, $now));
+		$this->assertSame('stalled', AIPS_History_Stalled_Policy::resolve_effective_status('processing', 'post_generation', $now - 901, $now));
+		$this->assertSame('completed', AIPS_History_Stalled_Policy::resolve_effective_status('completed', 'post_generation', 0, $now));
+		$this->assertSame('failed', AIPS_History_Stalled_Policy::resolve_effective_status('failed', 'post_generation', 0, $now));
 	}
 
 	public function test_chained_jobs_get_a_longer_stalled_threshold() {
 		$now = 100000;
 
 		foreach (array('content_indexing', 'author_embeddings', 'bulk_generation', 'planner_batch') as $method) {
-			$this->assertTrue(AIPS_History_Repository::is_chain_method($method), $method);
-			$this->assertSame('processing', AIPS_History_Repository::resolve_effective_status('processing', $method, $now - HOUR_IN_SECONDS, $now), $method);
-			$this->assertSame('stalled', AIPS_History_Repository::resolve_effective_status('processing', $method, $now - 7 * HOUR_IN_SECONDS, $now), $method);
+			$this->assertTrue(AIPS_History_Record_Kind::is_chain_method($method), $method);
+			$this->assertSame('processing', AIPS_History_Stalled_Policy::resolve_effective_status('processing', $method, $now - HOUR_IN_SECONDS, $now), $method);
+			$this->assertSame('stalled', AIPS_History_Stalled_Policy::resolve_effective_status('processing', $method, $now - 7 * HOUR_IN_SECONDS, $now), $method);
 		}
 
-		$this->assertFalse(AIPS_History_Repository::is_chain_method('post_generation'));
+		$this->assertFalse(AIPS_History_Record_Kind::is_chain_method('post_generation'));
 	}
 
 	public function test_stalled_threshold_is_filterable_and_clamped() {
@@ -78,7 +82,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 			return 5;
 		});
 
-		$this->assertSame(60, AIPS_History_Repository::stalled_threshold_seconds('post_generation'));
+		$this->assertSame(60, AIPS_History_Stalled_Policy::threshold_seconds('post_generation'));
 	}
 
 	// -- Repository queries -------------------------------------------------------
@@ -133,7 +137,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 		$this->open_run('post_generation', 2 * HOUR_IN_SECONDS);
 		$this->open_run('post_generation', 3 * HOUR_IN_SECONDS);
 
-		$stats = $this->repository->get_stats();
+		$stats = $this->history_analytics->get_stats();
 
 		$this->assertSame(1, $stats['processing']);
 		$this->assertSame(2, $stats['stalled']);
@@ -154,8 +158,8 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 
 		$this->assertContains($id, $this->listed_ids('processing'));
 		$this->assertNotContains($id, $this->listed_ids('stalled'));
-		$this->assertSame(1, $this->repository->get_stats()['processing']);
-		$this->assertSame(0, $this->repository->get_stats()['stalled']);
+		$this->assertSame(1, $this->history_analytics->get_stats()['processing']);
+		$this->assertSame(0, $this->history_analytics->get_stats()['stalled']);
 		$this->assertSame('processing', $this->repository->get_by_id($id)->effective_status);
 	}
 
@@ -163,14 +167,14 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 		global $wpdb;
 
 		$id = $this->open_run('post_generation', 0);
-		$this->assertSame(1, $this->repository->get_stats()['processing']);
+		$this->assertSame(1, $this->history_analytics->get_stats()['processing']);
 
 		// Time passes with no History write, so nothing invalidates the stats cache.
 		$then = AIPS_DateTime::now()->timestamp() - 2 * HOUR_IN_SECONDS;
 		$wpdb->update($wpdb->prefix . 'aips_history', array('created_at' => $then), array('id' => $id));
 		$wpdb->update($wpdb->prefix . 'aips_history_log', array('timestamp' => $then), array('history_id' => $id));
 
-		$stats = $this->repository->get_stats();
+		$stats = $this->history_analytics->get_stats();
 		$this->assertSame(0, $stats['processing']);
 		$this->assertSame(1, $stats['stalled']);
 	}

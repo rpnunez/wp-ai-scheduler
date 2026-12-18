@@ -174,18 +174,30 @@ class AIPS_Resilience_Service {
     private $config;
 
     /**
-     * @var array Circuit breaker state
+     * Circuit-breaker capability for text, JSON, and image requests.
+     *
+     * Stored under the legacy transient keys so existing state survives upgrade.
      */
-    private $circuit_breaker_state = array(
-        'failures' => 0,
-        'last_failure_time' => 0,
-        'state' => 'closed', // closed, open, half_open
-    );
+    const CAPABILITY_TEXT = 'text';
 
     /**
-     * @var bool Whether this instance currently holds the half-open probe lock.
+     * Circuit-breaker capability for embedding requests.
+     *
+     * Embeddings often run on a different backend than text (for example text on
+     * Gemini through the WP AI Client while embeddings still go through AI Engine
+     * to OpenAI), so their failures must not block text generation.
      */
-    private $owns_half_open_probe = false;
+    const CAPABILITY_EMBEDDING = 'embedding';
+
+    /**
+     * @var array<string,array> Circuit breaker state, keyed by capability.
+     */
+    private $circuit_breaker_states = array();
+
+    /**
+     * @var array<string,bool> Whether this instance holds the half-open probe lock, keyed by capability.
+     */
+    private $owns_half_open_probe = array();
 
     /**
      * Initialize the Resilience Service.
@@ -197,7 +209,9 @@ class AIPS_Resilience_Service {
         $container = AIPS_Container::get_instance();
         $this->logger = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
         $this->config = $config ?: AIPS_Config::get_instance();
-        $this->load_circuit_breaker_state();
+        foreach (self::get_capabilities() as $capability) {
+            $this->load_circuit_breaker_state($capability);
+        }
     }
 
     // ========================================
@@ -290,7 +304,9 @@ class AIPS_Resilience_Service {
      * Execute a function with full resilience (Circuit Breaker, Rate Limiter, Retry).
      *
      * Circuit-breaker state is mutated exactly once per execute_safely() call,
-     * regardless of how many retry attempts were made internally.  Callers must
+     * regardless of how many retry attempts were made internally. Only the
+     * breaker for the request's capability (see capability_for_request_type())
+     * is checked and mutated.  Callers must
      * NOT call record_failure() / record_success() inside the $function closure;
      * those side-effects are handled here after the retry loop completes.
      *
@@ -303,9 +319,15 @@ class AIPS_Resilience_Service {
      * @return mixed Function result or WP_Error.
      */
     public function execute_safely($function, $type, $prompt, $options) {
+        // Each capability has its own breaker, so embedding failures cannot block text.
+        $capability = self::capability_for_request_type($type);
+
         // Check circuit breaker
-        if (!$this->check_circuit_breaker()) {
-            return new WP_Error('circuit_breaker_open', __('Circuit breaker is open. Too many recent failures.', 'ai-post-scheduler'));
+        if (!$this->check_circuit_breaker($capability)) {
+            $message = self::CAPABILITY_EMBEDDING === $capability
+                ? __('Embeddings circuit breaker is open. Too many recent embedding failures.', 'ai-post-scheduler')
+                : __('Circuit breaker is open. Too many recent failures.', 'ai-post-scheduler');
+            return new WP_Error('circuit_breaker_open', $message, array('capability' => $capability));
         }
 
         // Check rate limiting, waiting (bounded) for capacity to free up rather than
@@ -327,10 +349,10 @@ class AIPS_Resilience_Service {
             $code = $result->get_error_code();
 
             if (!in_array($code, self::NON_FAULT_CODES, true) && !in_array($code, self::PERMANENT_CAPABILITY_CODES, true)) {
-                $this->record_failure($code);
+                $this->record_failure($code, $capability);
             }
         } else {
-            $this->record_success();
+            $this->record_success($capability);
         }
 
         return $result;
@@ -404,87 +426,168 @@ class AIPS_Resilience_Service {
     // ========================================
 
     /**
-     * Load circuit breaker state from transient.
+     * List the circuit-breaker capabilities, each with its own independent state.
+     *
+     * @return string[]
      */
-    private function load_circuit_breaker_state() {
-        $state = get_transient('aips_circuit_breaker_state');
-        if (is_array($state)) {
-            $this->circuit_breaker_state = array_merge(
-                array(
-                    'failures' => 0,
-                    'last_failure_time' => 0,
-                    'state' => 'closed',
-                ),
-                $state
-            );
-        } else {
-            $this->circuit_breaker_state = array(
-                'failures' => 0,
-                'last_failure_time' => 0,
-                'state' => 'closed',
-            );
-        }
+    public static function get_capabilities(): array {
+        return array(self::CAPABILITY_TEXT, self::CAPABILITY_EMBEDDING);
     }
 
     /**
-     * Save circuit breaker state to transient.
+     * Map an execute_safely() request type onto a circuit-breaker capability.
+     *
+     * Only embedding requests get their own breaker. Text, JSON, image, and any
+     * other request type share the text breaker.
+     *
+     * @param string $type Request type (e.g. 'text', 'json', 'image', 'embedding').
+     * @return string Capability key.
+     */
+    public static function capability_for_request_type($type): string {
+        $type = is_string($type) ? strtolower($type) : '';
+        return in_array($type, array('embedding', 'embeddings'), true) ? self::CAPABILITY_EMBEDDING : self::CAPABILITY_TEXT;
+    }
+
+    /**
+     * Normalize a capability argument, falling back to the text breaker for unknown values.
+     *
+     * @param mixed $capability Capability key.
+     * @return string
+     */
+    private function normalize_capability($capability): string {
+        return in_array($capability, self::get_capabilities(), true) ? $capability : self::CAPABILITY_TEXT;
+    }
+
+    /**
+     * Transient key holding a capability's breaker state.
+     *
+     * The text breaker keeps the legacy key so state persists across upgrade.
+     *
+     * @param string $capability Capability key.
+     * @return string
+     */
+    private function state_transient_key($capability): string {
+        return self::CAPABILITY_TEXT === $capability ? 'aips_circuit_breaker_state' : 'aips_circuit_breaker_state_' . $capability;
+    }
+
+    /**
+     * Transient key holding a capability's half-open probe lock.
+     *
+     * @param string $capability Capability key.
+     * @return string
+     */
+    private function probe_lock_key($capability): string {
+        return self::CAPABILITY_TEXT === $capability ? 'aips_cb_half_open_probe_lock' : 'aips_cb_half_open_probe_lock_' . $capability;
+    }
+
+    /**
+     * Default (closed) breaker state.
+     *
+     * @return array
+     */
+    private function default_circuit_breaker_state(): array {
+        return array(
+            'failures' => 0,
+            'last_failure_time' => 0,
+            'state' => 'closed', // closed, open, half_open
+        );
+    }
+
+    /**
+     * Load a capability's circuit breaker state from its transient.
+     *
+     * @param string $capability Capability key.
+     */
+    private function load_circuit_breaker_state($capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $state      = get_transient($this->state_transient_key($capability));
+
+        $this->circuit_breaker_states[$capability] = is_array($state)
+            ? array_merge($this->default_circuit_breaker_state(), $state)
+            : $this->default_circuit_breaker_state();
+    }
+
+    /**
+     * Save a capability's circuit breaker state to its transient.
      *
      * Uses a TTL longer than the open timeout (at least 7 days) so state
      * cannot silently evaporate mid-outage.
+     *
+     * @param string $capability Capability key.
      */
-    private function save_circuit_breaker_state() {
-        $cb_config = $this->config->get_circuit_breaker_config();
-        $timeout   = isset($cb_config['timeout']) ? (int) $cb_config['timeout'] : 300;
-        $ttl       = max(WEEK_IN_SECONDS, $timeout * 4);
-        set_transient('aips_circuit_breaker_state', $this->circuit_breaker_state, $ttl);
+    private function save_circuit_breaker_state($capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $cb_config  = $this->config->get_circuit_breaker_config();
+        $timeout    = isset($cb_config['timeout']) ? (int) $cb_config['timeout'] : 300;
+        $ttl        = max(WEEK_IN_SECONDS, $timeout * 4);
+        set_transient($this->state_transient_key($capability), $this->circuit_breaker_states[$capability], $ttl);
     }
 
     /**
-     * Non-mutating check for whether the circuit breaker is currently blocking requests.
+     * Whether this instance holds a capability's half-open probe lock.
+     *
+     * @param string $capability Capability key.
+     * @return bool
+     */
+    private function owns_probe($capability): bool {
+        return !empty($this->owns_half_open_probe[$capability]);
+    }
+
+    /**
+     * Non-mutating check for whether a capability's circuit breaker is currently blocking requests.
      *
      * Returns true only when the breaker is enabled, in 'open' state, and the
      * open timeout has not yet elapsed. Does not transition state or write transients.
      *
+     * Scheduling gates should use the default text capability: an open
+     * embeddings breaker must not stop posts from being generated.
+     *
+     * @param string|null $capability Optional. Capability key; null means 'text'. Default 'text'.
      * @return bool True if requests are currently blocked.
      */
-    public function is_blocking(): bool {
-        $this->load_circuit_breaker_state();
+    public function is_blocking(?string $capability = self::CAPABILITY_TEXT): bool {
+        $capability = $this->normalize_capability($capability);
+        $this->load_circuit_breaker_state($capability);
         $cb_config = $this->config->get_circuit_breaker_config();
 
         if (!$cb_config['enabled']) {
             return false;
         }
 
-        $state = $this->circuit_breaker_state['state'];
+        $cb_state = $this->circuit_breaker_states[$capability];
+        $state    = $cb_state['state'];
         if ($state === 'half_open') {
-            return !$this->owns_half_open_probe && (bool) get_transient('aips_cb_half_open_probe_lock');
+            return !$this->owns_probe($capability) && (bool) get_transient($this->probe_lock_key($capability));
         }
 
         if ($state !== 'open') {
             return false;
         }
 
-        $time_since_failure = time() - (int) $this->circuit_breaker_state['last_failure_time'];
+        $time_since_failure = time() - (int) $cb_state['last_failure_time'];
         return $time_since_failure < (int) $cb_config['timeout'];
     }
 
     /**
-     * Check if circuit breaker allows requests.
+     * Check if a capability's circuit breaker allows requests.
      *
+     * @param string $capability Optional. Capability key. Default 'text'.
      * @return bool True if requests are allowed.
      */
-    public function check_circuit_breaker() {
-        $this->load_circuit_breaker_state();
+    public function check_circuit_breaker($capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $this->load_circuit_breaker_state($capability);
         $cb_config = $this->config->get_circuit_breaker_config();
 
         if (!$cb_config['enabled']) {
             return true;
         }
 
-        $state = $this->circuit_breaker_state['state'];
-        $failures = $this->circuit_breaker_state['failures'];
-        $last_failure = $this->circuit_breaker_state['last_failure_time'];
-        $timeout = $cb_config['timeout'];
+        $state        = $this->circuit_breaker_states[$capability]['state'];
+        $last_failure = $this->circuit_breaker_states[$capability]['last_failure_time'];
+        $timeout      = $cb_config['timeout'];
+        $lock_key     = $this->probe_lock_key($capability);
+        $log_context  = array('capability' => $capability);
 
         // Circuit is open (blocking requests)
         if ($state === 'open') {
@@ -492,34 +595,34 @@ class AIPS_Resilience_Service {
 
             // Check if timeout has passed
             if ($time_since_failure >= $timeout) {
-                if (get_transient('aips_cb_half_open_probe_lock')) {
-                    $this->logger->log('Circuit breaker half-open probe already in progress, blocking concurrent request', 'warning');
+                if (get_transient($lock_key)) {
+                    $this->logger->log('Circuit breaker half-open probe already in progress, blocking concurrent request', 'warning', $log_context);
                     return false;
                 }
 
                 // Try half-open state
-                set_transient('aips_cb_half_open_probe_lock', 1, 30);
-                $this->owns_half_open_probe = true;
-                $this->circuit_breaker_state['state'] = 'half_open';
-                $this->save_circuit_breaker_state();
-                $this->logger->log('Circuit breaker entering half-open state', 'info');
+                set_transient($lock_key, 1, 30);
+                $this->owns_half_open_probe[$capability] = true;
+                $this->circuit_breaker_states[$capability]['state'] = 'half_open';
+                $this->save_circuit_breaker_state($capability);
+                $this->logger->log('Circuit breaker entering half-open state', 'info', $log_context);
                 return true;
             }
 
-            $this->logger->log('Circuit breaker is open, blocking request', 'warning');
+            $this->logger->log('Circuit breaker is open, blocking request', 'warning', $log_context);
             return false;
         }
 
         if ($state === 'half_open') {
-            if ($this->owns_half_open_probe) {
+            if ($this->owns_probe($capability)) {
                 return true;
             }
-            if (get_transient('aips_cb_half_open_probe_lock')) {
-                $this->logger->log('Circuit breaker half-open probe already in progress, blocking concurrent request', 'warning');
+            if (get_transient($lock_key)) {
+                $this->logger->log('Circuit breaker half-open probe already in progress, blocking concurrent request', 'warning', $log_context);
                 return false;
             }
-            set_transient('aips_cb_half_open_probe_lock', 1, 30);
-            $this->owns_half_open_probe = true;
+            set_transient($lock_key, 1, 30);
+            $this->owns_half_open_probe[$capability] = true;
             return true;
         }
 
@@ -528,52 +631,58 @@ class AIPS_Resilience_Service {
     }
 
     /**
-     * Record a successful request for circuit breaker.
+     * Record a successful request for a capability's circuit breaker.
+     *
+     * @param string $capability Optional. Capability key. Default 'text'.
      */
-    public function record_success() {
-        $this->load_circuit_breaker_state();
+    public function record_success($capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $this->load_circuit_breaker_state($capability);
         $cb_config = $this->config->get_circuit_breaker_config();
 
         if (!$cb_config['enabled']) {
             return;
         }
 
-        $state = $this->circuit_breaker_state['state'];
+        $state = $this->circuit_breaker_states[$capability]['state'];
 
         // If half-open, close the circuit
         if ($state === 'half_open') {
-            $previous_failures = (int) $this->circuit_breaker_state['failures'];
-            $last_failure_time = (int) $this->circuit_breaker_state['last_failure_time'];
-            $this->circuit_breaker_state['state'] = 'closed';
-            $this->circuit_breaker_state['failures'] = 0;
-            $this->owns_half_open_probe = false;
-            delete_transient('aips_cb_half_open_probe_lock');
-            $this->save_circuit_breaker_state();
-            $this->logger->log('Circuit breaker closed after successful request', 'info');
+            $previous_failures = (int) $this->circuit_breaker_states[$capability]['failures'];
+            $last_failure_time = (int) $this->circuit_breaker_states[$capability]['last_failure_time'];
+            $this->circuit_breaker_states[$capability]['state'] = 'closed';
+            $this->circuit_breaker_states[$capability]['failures'] = 0;
+            $this->owns_half_open_probe[$capability] = false;
+            delete_transient($this->probe_lock_key($capability));
+            $this->save_circuit_breaker_state($capability);
+            $this->logger->log('Circuit breaker closed after successful request', 'info', array('capability' => $capability));
 
             do_action('aips_circuit_breaker_closed', array(
+                'capability'        => $capability,
                 'previous_failures' => $previous_failures,
                 'last_failure_time' => $last_failure_time,
-                'dedupe_key'        => 'circuit_breaker_closed',
+                'dedupe_key'        => $this->event_dedupe_key('circuit_breaker_closed', $capability),
                 'dedupe_window'     => 1800,
             ));
         } elseif ($state === 'closed') {
             // Reset failure count on success
-            $this->owns_half_open_probe = false;
-            $this->circuit_breaker_state['failures'] = 0;
-            $this->save_circuit_breaker_state();
+            $this->owns_half_open_probe[$capability] = false;
+            $this->circuit_breaker_states[$capability]['failures'] = 0;
+            $this->save_circuit_breaker_state($capability);
         }
     }
 
     /**
-     * Record a failed request for circuit breaker.
+     * Record a failed request for a capability's circuit breaker.
      *
      * @param string $error_code Optional. Provider error code.  If this matches one of the
      *                           IMMEDIATE_OPEN_CODES (e.g. 'insufficient_quota'), the circuit
      *                           is opened right away without waiting for the failure threshold.
+     * @param string $capability Optional. Capability key. Default 'text'.
      */
-    public function record_failure($error_code = '') {
-        $this->load_circuit_breaker_state();
+    public function record_failure($error_code = '', $capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $this->load_circuit_breaker_state($capability);
         $cb_config = $this->config->get_circuit_breaker_config();
 
         if (!$cb_config['enabled']) {
@@ -581,27 +690,29 @@ class AIPS_Resilience_Service {
         }
 
         $threshold = $cb_config['failure_threshold'];
+        $cb_state  = &$this->circuit_breaker_states[$capability];
 
-        $this->circuit_breaker_state['failures']++;
-        $this->circuit_breaker_state['last_failure_time'] = time();
+        $cb_state['failures']++;
+        $cb_state['last_failure_time'] = time();
 
         // Determine whether to open the circuit
-        $was_half_open = $this->circuit_breaker_state['state'] === 'half_open';
+        $was_half_open = $cb_state['state'] === 'half_open';
         $immediate_open = !empty($error_code) && in_array($error_code, self::IMMEDIATE_OPEN_CODES, true);
-        $threshold_reached = $this->circuit_breaker_state['failures'] >= $threshold;
+        $threshold_reached = $cb_state['failures'] >= $threshold;
 
         if ($was_half_open || $immediate_open || $threshold_reached) {
-            $was_already_open = $this->circuit_breaker_state['state'] === 'open';
-            $this->circuit_breaker_state['state'] = 'open';
+            $was_already_open = $cb_state['state'] === 'open';
+            $cb_state['state'] = 'open';
 
             $reason = $immediate_open
                 ? sprintf('immediate open due to error code: %s', $error_code)
                 : ($was_half_open
                     ? 'half-open probe failed'
-                    : sprintf('failure threshold reached (%d/%d)', $this->circuit_breaker_state['failures'], $threshold));
+                    : sprintf('failure threshold reached (%d/%d)', $cb_state['failures'], $threshold));
 
             $this->logger->log('Circuit breaker opened — ' . $reason, 'error', array(
-                'failures'   => $this->circuit_breaker_state['failures'],
+                'capability' => $capability,
+                'failures'   => $cb_state['failures'],
                 'threshold'  => $threshold,
                 'error_code' => $error_code,
             ));
@@ -609,47 +720,83 @@ class AIPS_Resilience_Service {
             // Fire notification action once per transition to open
             if (!$was_already_open) {
                 do_action('aips_circuit_breaker_opened', array(
-                    'failures'    => $this->circuit_breaker_state['failures'],
+                    'capability'  => $capability,
+                    'failures'    => $cb_state['failures'],
                     'threshold'   => $threshold,
                     'error_code'  => $error_code,
                     'reason_code' => $immediate_open ? 'immediate_open' : ($was_half_open ? 'half_open_probe_failed' : 'threshold_reached'),
-                    'dedupe_key'    => 'circuit_breaker_opened',
+                    'dedupe_key'    => $this->event_dedupe_key('circuit_breaker_opened', $capability),
                     'dedupe_window' => 1800,
                 ));
             }
         }
+        unset($cb_state);
 
-        $this->owns_half_open_probe = false;
-        delete_transient('aips_cb_half_open_probe_lock');
-        $this->save_circuit_breaker_state();
+        $this->owns_half_open_probe[$capability] = false;
+        delete_transient($this->probe_lock_key($capability));
+        $this->save_circuit_breaker_state($capability);
     }
 
     /**
-     * Reset circuit breaker manually.
+     * Notification dedupe key for a breaker event.
      *
+     * The text breaker keeps the legacy key; other capabilities get a suffix so an
+     * embeddings alert cannot suppress (or be suppressed by) a text alert.
+     *
+     * @param string $event      Event slug.
+     * @param string $capability Capability key.
+     * @return string
+     */
+    private function event_dedupe_key($event, $capability): string {
+        return self::CAPABILITY_TEXT === $capability ? $event : $event . '_' . $capability;
+    }
+
+    /**
+     * Reset circuit breaker(s) manually.
+     *
+     * @param string|null $capability Optional. Capability to reset. Null (default) resets every capability.
      * @return bool True on success.
      */
-    public function reset_circuit_breaker() {
-        $this->circuit_breaker_state = array(
-            'failures' => 0,
-            'last_failure_time' => 0,
-            'state' => 'closed',
-        );
-        $this->owns_half_open_probe = false;
-        delete_transient('aips_cb_half_open_probe_lock');
-        $this->save_circuit_breaker_state();
-        $this->logger->log('Circuit breaker manually reset', 'info');
+    public function reset_circuit_breaker($capability = null) {
+        $capabilities = null === $capability ? self::get_capabilities() : array($this->normalize_capability($capability));
+
+        foreach ($capabilities as $cap) {
+            $this->circuit_breaker_states[$cap] = $this->default_circuit_breaker_state();
+            $this->owns_half_open_probe[$cap]   = false;
+            delete_transient($this->probe_lock_key($cap));
+            $this->save_circuit_breaker_state($cap);
+        }
+
+        $this->logger->log('Circuit breaker manually reset', 'info', array('capabilities' => $capabilities));
         return true;
     }
 
     /**
-     * Get circuit breaker status.
+     * Get a capability's circuit breaker status.
      *
+     * The returned shape (state, failures, last_failure_time) is unchanged from
+     * the single-breaker era, plus a 'capability' key.
+     *
+     * @param string $capability Optional. Capability key. Default 'text'.
      * @return array Circuit breaker status.
      */
-    public function get_circuit_breaker_status() {
-        $this->load_circuit_breaker_state();
-        return $this->circuit_breaker_state;
+    public function get_circuit_breaker_status($capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $this->load_circuit_breaker_state($capability);
+        return array_merge($this->circuit_breaker_states[$capability], array('capability' => $capability));
+    }
+
+    /**
+     * Get every capability's circuit breaker status.
+     *
+     * @return array<string,array> Status arrays keyed by capability.
+     */
+    public function get_all_circuit_breaker_statuses(): array {
+        $statuses = array();
+        foreach (self::get_capabilities() as $capability) {
+            $statuses[$capability] = $this->get_circuit_breaker_status($capability);
+        }
+        return $statuses;
     }
 
     // ========================================
@@ -729,10 +876,16 @@ class AIPS_Resilience_Service {
     /**
      * Check if rate limit allows requests.
      *
+     * Each capability has its own sliding window with the configured size, so a
+     * bulk embeddings re-index cannot use up the slots that text generation needs.
+     *
+     * @param string|null $capability Optional. Capability key; null means 'text'. Default 'text'.
      * @return bool True if requests are allowed.
      */
-    public function check_rate_limit() {
-        $rl_config = $this->config->get_rate_limit_config();
+    public function check_rate_limit(?string $capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $key        = $this->rate_limit_transient_key($capability);
+        $rl_config  = $this->config->get_rate_limit_config();
 
         if (!$rl_config['enabled']) {
             return true;
@@ -745,7 +898,7 @@ class AIPS_Resilience_Service {
         // Load rate limiter state from transient. Anything other than an array
         // (missing, or corrupted by an external writer) is treated as empty —
         // array_filter() would otherwise raise a TypeError on PHP 8.
-        $requests = get_transient('aips_rate_limiter_requests');
+        $requests = get_transient($key);
         if (!is_array($requests)) {
             $requests = array();
         }
@@ -758,16 +911,18 @@ class AIPS_Resilience_Service {
         // Check if limit exceeded
         if (count($requests) >= $max_requests) {
             $this->logger->log('Rate limit exceeded', 'warning', array(
-                'requests' => count($requests),
-                'max' => $max_requests,
-                'period' => $period,
+                'requests'   => count($requests),
+                'max'        => $max_requests,
+                'period'     => $period,
+                'capability' => $capability,
             ));
 
             do_action('aips_rate_limit_reached', array(
                 'current_requests' => count($requests),
                 'max_requests'     => $max_requests,
                 'period_seconds'   => $period,
-                'dedupe_key'       => 'rate_limit_reached',
+                'capability'       => $capability,
+                'dedupe_key'       => self::CAPABILITY_TEXT === $capability ? 'rate_limit_reached' : 'rate_limit_reached_' . $capability,
                 'dedupe_window'    => 900,
             ));
 
@@ -776,19 +931,21 @@ class AIPS_Resilience_Service {
 
         // Add current request
         $requests[] = $current_time;
-        set_transient('aips_rate_limiter_requests', $requests, $period);
+        set_transient($key, $requests, $period);
 
         return true;
     }
 
     /**
-     * Get rate limiter status.
+     * Get rate limiter status for one capability.
      *
+     * @param string|null $capability Optional. Capability key; null means 'text'. Default 'text'.
      * @return array Rate limiter status.
      */
-    public function get_rate_limiter_status() {
-        $rl_config = $this->config->get_rate_limit_config();
-        $requests = get_transient('aips_rate_limiter_requests');
+    public function get_rate_limiter_status(?string $capability = self::CAPABILITY_TEXT) {
+        $capability = $this->normalize_capability($capability);
+        $rl_config  = $this->config->get_rate_limit_config();
+        $requests   = get_transient($this->rate_limit_transient_key($capability));
 
         if (!is_array($requests)) {
             $requests = array();
@@ -808,18 +965,37 @@ class AIPS_Resilience_Service {
             'max_requests' => $rl_config['requests'],
             'period' => $period,
             'remaining' => max(0, $rl_config['requests'] - count($recent_requests)),
+            'capability' => $capability,
         );
     }
 
     /**
      * Reset rate limiter manually.
      *
+     * @param string|null $capability Optional. Capability to reset; null resets every window.
      * @return bool True on success.
      */
-    public function reset_rate_limiter() {
-        delete_transient('aips_rate_limiter_requests');
-        $this->logger->log('Rate limiter manually reset', 'info');
+    public function reset_rate_limiter(?string $capability = null) {
+        $capabilities = null === $capability ? self::get_capabilities() : array($this->normalize_capability($capability));
+
+        foreach ($capabilities as $cap) {
+            delete_transient($this->rate_limit_transient_key($cap));
+        }
+
+        $this->logger->log('Rate limiter manually reset', 'info', array('capability' => $capability ?? 'all'));
         return true;
+    }
+
+    /**
+     * Transient key holding a capability's rate-limit window.
+     *
+     * The text window keeps the legacy key so in-flight counts carry over.
+     *
+     * @param string $capability Capability key.
+     * @return string
+     */
+    private function rate_limit_transient_key($capability): string {
+        return self::CAPABILITY_TEXT === $capability ? 'aips_rate_limiter_requests' : 'aips_rate_limiter_requests_' . $capability;
     }
 
     /**
@@ -837,8 +1013,10 @@ class AIPS_Resilience_Service {
      *              further out than RATE_LIMIT_RETRY_MAX_WAIT_SECONDS.
      */
     private function wait_for_rate_limit_capacity($type) {
+        $capability = self::capability_for_request_type($type);
+
         for ($attempt = 1; $attempt <= self::RATE_LIMIT_RETRY_MAX_ATTEMPTS; $attempt++) {
-            if ($this->check_rate_limit()) {
+            if ($this->check_rate_limit($capability)) {
                 if ($attempt > 1) {
                     $this->logger->log("Rate limit capacity freed up on attempt {$attempt}", 'info', array(
                         'type' => $type,
@@ -851,7 +1029,7 @@ class AIPS_Resilience_Service {
                 break;
             }
 
-            $wait = $this->seconds_until_rate_limit_slot_frees();
+            $wait = $this->seconds_until_rate_limit_slot_frees($capability);
 
             // Sleeping longer than the budget can never succeed, so don't burn the
             // caller's request time (or PHP's max_execution_time) on a wait we
@@ -895,14 +1073,15 @@ class AIPS_Resilience_Service {
      * tracked, more than one entry may need to expire; this returns the wait for
      * the newest of those, not merely the oldest tracked request.
      *
+     * @param string $capability Optional. Capability key. Default 'text'.
      * @return int Seconds until a slot frees (0 if none are tracked or all have expired).
      */
-    private function seconds_until_rate_limit_slot_frees() {
+    private function seconds_until_rate_limit_slot_frees($capability = self::CAPABILITY_TEXT) {
         $rl_config = $this->config->get_rate_limit_config();
         $period = (int) $rl_config['period'];
         $max_requests = (int) $rl_config['requests'];
 
-        $requests = get_transient('aips_rate_limiter_requests');
+        $requests = get_transient($this->rate_limit_transient_key($this->normalize_capability($capability)));
         if (!is_array($requests) || empty($requests) || $max_requests < 1) {
             return 0;
         }

@@ -105,6 +105,28 @@ class Test_AIPS_Catchup_And_Partials_Controllers extends WP_UnitTestCase {
 		$this->assertSame( 'pending', $row->status );
 	}
 
+	public function test_resetting_only_the_embedding_breaker_skips_the_catchup_preview() {
+		$slot_id = $this->missed_repo->record_missed_slot( 16, time() - 3600, 'failed_run', 2 );
+		$this->missed_repo->defer_slot( $slot_id, time() + 1800, false, 2, array() );
+
+		$resilience = $this->createMock( AIPS_Resilience_Service::class );
+		$resilience->expects( $this->once() )->method( 'reset_circuit_breaker' )->with( AIPS_Resilience_Service::CAPABILITY_EMBEDDING )->willReturn( true );
+
+		$controller = new AIPS_System_Status_Controller( null, $resilience );
+
+		$nonce               = wp_create_nonce( 'aips_reset_circuit_breaker' );
+		$_POST['nonce']      = $nonce;
+		$_REQUEST['nonce']   = $nonce;
+		$_POST['capability'] = 'embedding';
+
+		$response = $this->capture_ajax_response( array( $controller, 'ajax_reset_circuit_breaker' ) );
+		unset( $_POST['capability'] );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 0, $response['data']['catchup_pending'], 'Embeddings never gate scheduled posts, so no catch-up notice.' );
+		$this->assertSame( 0, $response['data']['catchup_posts'] );
+	}
+
 	public function test_schedule_controller_catchup_ajax_preview_run_and_skip() {
 		$slot_id = $this->missed_repo->record_missed_slot( 22, time() - 3600, 'failed_run', 3 );
 		$this->missed_repo->defer_slot( $slot_id, time() + 900, false, 3, array() );

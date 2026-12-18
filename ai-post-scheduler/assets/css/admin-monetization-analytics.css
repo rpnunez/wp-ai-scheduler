@@ -1,0 +1,150 @@
+/**
+ * Monetization > Analytics view and statistics modal.
+ *
+ * @package AI_Post_Scheduler
+ * @since 3.9.1
+ */
+
+.aips-mon-filter-bar .aips-filter-left {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.aips-mon-range-label {
+	font-weight: 600;
+}
+
+.aips-mon-custom-range {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.aips-mon-custom-range.aips-is-hidden {
+	display: none !important;
+}
+
+.aips-mon-range-text {
+	font-size: 12px;
+}
+
+.aips-mon-loading {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 16px 0;
+	color: var(--aips-text-muted, #64748b);
+}
+
+#aips-mon-error,
+#aips-mon-stats-error {
+	border-left: 4px solid #d63638;
+	background: #fcf0f1;
+	padding: 4px 12px;
+	margin: 0 0 16px;
+}
+
+#aips-mon-error p,
+#aips-mon-stats-error p {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.aips-mon-kpis {
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.aips-mon-kpi-help {
+	font-size: 11px;
+	margin: 4px 0 0;
+	line-height: 1.3;
+}
+
+.aips-mon-kpi .aips-stat-value[title] {
+	cursor: help;
+}
+
+.aips-mon-card {
+	background: #fff;
+	border: 1px solid var(--aips-border, #dcdcde);
+	border-radius: 6px;
+	padding: 12px 16px 16px;
+	margin-bottom: 20px;
+}
+
+.aips-mon-card-title {
+	margin: 0 0 12px;
+	font-size: 14px;
+}
+
+.aips-mon-chart-wrap {
+	position: relative;
+	height: 280px;
+}
+
+.aips-mon-chart-wrap-sm {
+	height: 220px;
+	margin-top: 12px;
+}
+
+.aips-mon-table .aips-mon-num,
+.aips-mon-table th[data-key]:not([data-key="name"]):not([data-key="label"]) {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.aips-mon-table td[title]:not([title=""]) {
+	cursor: help;
+}
+
+.aips-mon-sort {
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	font-weight: 600;
+	color: inherit;
+	cursor: pointer;
+}
+
+.aips-mon-sort:hover,
+.aips-mon-sort:focus-visible {
+	color: #2271b1;
+	text-decoration: underline;
+}
+
+.aips-mon-table th[aria-sort="ascending"] .aips-mon-sort::after {
+	content: " \25B2";
+	font-size: 10px;
+}
+
+.aips-mon-table th[aria-sort="descending"] .aips-mon-sort::after {
+	content: " \25BC";
+	font-size: 10px;
+}
+
+.aips-mon-method {
+	margin-top: 8px;
+	font-size: 13px;
+	color: var(--aips-text-muted, #64748b);
+}
+
+.aips-mon-method summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: var(--aips-text, #1d2327);
+}
+
+.aips-mon-method ul {
+	list-style: disc;
+	margin: 8px 0 0 20px;
+}
+
+#aips-mon-stats-modal .aips-mon-kpis {
+	margin-bottom: 8px;
+}

@@ -31,16 +31,6 @@ interface AIPS_History_Repository_Interface {
 	public function get_partial_generations($args = array());
 
 	/**
-	 * Fetch paginated activity-feed entries.
-	 *
-	 * @param int   $limit Number of rows to return.
-	 * @param int   $offset Offset for pagination.
-	 * @param array $filters Optional feed filters.
-	 * @return array
-	 */
-	public function get_activity_feed($limit = 50, $offset = 0, $filters = array());
-
-	/**
 	 * Fetch one history record by ID.
 	 *
 	 * @param int $id History row ID.
@@ -110,14 +100,6 @@ interface AIPS_History_Repository_Interface {
 	public function get_logs_by_history_id($history_id, $type_filter = array(), $limit = 0);
 
 	/**
-	 * Return estimated generation timing stats.
-	 *
-	 * @param int $limit Number of rows to sample.
-	 * @return array
-	 */
-	public function get_estimated_generation_time($limit = 20);
-
-	/**
 	 * Return component revisions for AI edit history.
 	 *
 	 * @param int    $post_id Post ID.
@@ -134,33 +116,6 @@ interface AIPS_History_Repository_Interface {
 	 * @return bool
 	 */
 	public function post_has_history_and_completed($post_id);
-
-	/**
-	 * Retrieve AI error records and associated history metadata.
-	 *
-	 * per_page is capped at 100 unless for_export is true, which raises the cap
-	 * to 2,000. Category filters use the AI error classifier.
-	 *
-	 * @param array $args Filter and pagination arguments.
-	 * @return array{items:array,total:int,total_pages:int,page:int,per_page:int}
-	 */
-	public function get_ai_errors($args = array());
-
-	/**
-	 * Retrieve aggregate statistics and category breakdown for AI errors.
-	 *
-	 * @param array $args Filter arguments (date_from, date_to, error_scope, search).
-	 * @return array
-	 */
-	public function get_ai_error_summary_stats($args = array());
-
-	/**
-	 * Retrieve a single AI error record with full details by history log ID.
-	 *
-	 * @param int $log_id History log row ID.
-	 * @return array|null
-	 */
-	public function get_ai_error_by_id($log_id);
 
 	/**
 	 * Retrieve the persisted conversation transcript for a given post.
@@ -180,4 +135,11 @@ interface AIPS_History_Repository_Interface {
 	 * @return int|false Number of history container records deleted, or false on failure.
 	 */
 	public function delete_by_post_id($post_id);
+
+	/**
+	 * Get distinct non-zero post IDs recorded in history.
+	 *
+	 * @return int[]
+	 */
+	public function get_distinct_generated_post_ids();
 }

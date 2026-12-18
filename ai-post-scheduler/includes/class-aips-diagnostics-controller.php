@@ -23,21 +23,21 @@ class AIPS_Diagnostics_Controller {
 	private const DEFAULT_TAB = 'system-info';
 
 	/**
-	 * @var AIPS_History_Repository_Interface
+	 * @var AIPS_History_Error_Repository
 	 */
-	private $history_repository;
+	private $error_repository;
 
 	/**
 	 * Constructor.
 	 *
 	 * Registers AJAX hooks for Diagnostics page.
 	 *
-	 * @param AIPS_History_Repository_Interface|null $history_repository Optional history repository.
+	 * @param AIPS_History_Error_Repository|null $error_repository Optional AI error repository.
 	 */
-	public function __construct( $history_repository = null ) {
-		$this->history_repository = $history_repository instanceof AIPS_History_Repository_Interface
-			? $history_repository
-			: new AIPS_History_Repository();
+	public function __construct( $error_repository = null ) {
+		$this->error_repository = $error_repository instanceof AIPS_History_Error_Repository
+			? $error_repository
+			: AIPS_History_Error_Repository::instance();
 
 		add_action( 'wp_ajax_aips_get_ai_errors', array( $this, 'ajax_get_ai_errors' ) );
 		add_action( 'wp_ajax_aips_get_ai_error_details', array( $this, 'ajax_get_ai_error_details' ) );
@@ -59,7 +59,6 @@ class AIPS_Diagnostics_Controller {
 			wp_die(esc_html__('You do not have permission to access this page.', 'ai-post-scheduler'));
 		}
 
-		$tabs                   = $this->get_tabs();
 		$active_tab             = self::get_active_tab_key();
 		$page_context           = $this->get_page_context($active_tab);
 		$diagnostics_controller = $this;
@@ -121,66 +120,16 @@ class AIPS_Diagnostics_Controller {
 	}
 
 	/**
-	 * Get available Diagnostics tabs.
+	 * Get available Diagnostics tabs, derived from the canonical hub registry.
 	 *
 	 * @return array<string, array{label:string, icon:string, description:string}>
 	 */
 	public function get_tabs() {
-		$tabs = array(
-			'system-info' => array(
-				'label'       => __('System Info', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-info',
-				'description' => __('Environment & server specifications', 'ai-post-scheduler'),
-			),
-			'health' => array(
-				'label'       => __('System Health & Tools', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-tools',
-				'description' => __('Maintenance, recovery & cache rebuild', 'ai-post-scheduler'),
-			),
-			'operations' => array(
-				'label'       => __('Operational Status', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-dashboard',
-				'description' => __('Scheduler, queue & pipeline metrics', 'ai-post-scheduler'),
-			),
-			'ai-errors' => array(
-				'label'       => __('AI Errors', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-warning',
-				'description' => __('AI call failures & generation error log', 'ai-post-scheduler'),
-			),
-		);
-
-		$tabs['background-processes'] = array(
-			'label'       => __('Background Processes', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-update',
-			'description' => __('Processes and the jobs they run', 'ai-post-scheduler'),
-		);
-
-		$tabs['stress-test'] = array(
-			'label'       => __('Stress Test', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-superhero',
-			'description' => __('AI provider load & reliability', 'ai-post-scheduler'),
-		);
-
-		$tabs['insights'] = array(
-			'label'       => __('Insights', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-lightbulb',
-			'description' => __('Generation analytics & trends', 'ai-post-scheduler'),
-		);
-
-		$tabs['logs'] = array(
-			'label'       => __('Logs', 'ai-post-scheduler'),
-			'icon'        => 'dashicons-media-text',
-			'description' => __('View, search, tail, and manage plugin log files', 'ai-post-scheduler'),
-		);
-
-		// The Seeder UI has been moved into the Dev Tools tab. Dev Tools is still
-		// gated by developer mode.
-		if (self::is_tab_available('dev-tools')) {
-			$tabs['dev-tools'] = array(
-				'label'       => __('Dev Tools', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-tools',
-				'description' => __('Seeder & developer utilities', 'ai-post-scheduler'),
-			);
+		$tabs = array();
+		foreach (AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_DIAGNOSTICS) as $tab_key => $tab) {
+			if (self::is_tab_available($tab_key)) {
+				$tabs[$tab_key] = $tab;
+			}
 		}
 
 		return $tabs;
@@ -218,7 +167,7 @@ class AIPS_Diagnostics_Controller {
 	public static function is_tab_available($tab) {
 		static $memo = array();
 
-		// Keep in step with get_tabs(): a tab listed there but missing here is
+		// Keep in step with the Diagnostics hub sections in AIPS_Admin_Page_Context: a tab listed there but missing here is
 		// rejected by get_active_tab_key() and silently falls back to the default.
 		if (in_array($tab, array('system-info', 'health', 'operations', 'status', 'insights', 'stress-test', 'background-processes', 'ai-errors', 'logs'), true)) {
 			return true;
@@ -399,7 +348,6 @@ class AIPS_Diagnostics_Controller {
 	 * @return void
 	 */
 	private function render_ai_errors_tab() {
-		$history_repository = $this->history_repository;
 		include AIPS_PLUGIN_DIR . 'templates/admin/tab-ai-errors.php';
 	}
 
@@ -452,7 +400,7 @@ class AIPS_Diagnostics_Controller {
 			}
 		}
 
-		$results = $this->history_repository->get_ai_errors( array(
+		$results = $this->error_repository->get_ai_errors( array(
 			'date_from'   => $from_ts,
 			'date_to'     => $to_ts,
 			'component'   => $component,
@@ -511,7 +459,7 @@ class AIPS_Diagnostics_Controller {
 			}
 		}
 
-		$stats = $this->history_repository->get_ai_error_summary_stats( array(
+		$stats = $this->error_repository->get_ai_error_summary_stats( array(
 			'date_from'   => $from_ts,
 			'date_to'     => $to_ts,
 			'error_scope' => $error_scope,
@@ -532,11 +480,11 @@ class AIPS_Diagnostics_Controller {
 	 * @return array{items:array,total_count:int,exported_count:int,truncated:bool,export_limit:int}
 	 */
 	public function prepare_ai_error_export( array $args = array(), $limit = null ) {
-		$max_limit    = AIPS_History_Repository::AI_ERROR_EXPORT_MAX_ROWS;
+		$max_limit    = AIPS_History_Error_Repository::AI_ERROR_EXPORT_MAX_ROWS;
 		$export_limit = null === $limit ? $max_limit : max( 1, (int) $limit );
 		$export_limit = min( $max_limit, $export_limit );
 
-		$results = $this->history_repository->get_ai_errors( array_merge( $args, array(
+		$results = $this->error_repository->get_ai_errors( array_merge( $args, array(
 			'page'       => 1,
 			'per_page'   => $export_limit,
 			'for_export' => true,
@@ -746,7 +694,7 @@ class AIPS_Diagnostics_Controller {
 			AIPS_Ajax_Response::error( __( 'Invalid error log ID.', 'ai-post-scheduler' ) );
 		}
 
-		$error_details = $this->history_repository->get_ai_error_by_id( $log_id );
+		$error_details = $this->error_repository->get_ai_error_by_id( $log_id );
 		if ( ! $error_details ) {
 			AIPS_Ajax_Response::error( __( 'Error log record not found.', 'ai-post-scheduler' ) );
 		}
