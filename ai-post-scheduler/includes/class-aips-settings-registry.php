@@ -448,6 +448,7 @@ class AIPS_Settings_Registry {
 			// Monetization Tab
 			array( 'aips_monetization_rules_section', __( 'Affiliate Linking Rules & Caps', 'ai-post-scheduler' ), 'settings-monetization', 10 ),
 			array( 'aips_monetization_disclosure_section', __( 'FTC Affiliate Disclosure Notice', 'ai-post-scheduler' ), 'settings-monetization', 20 ),
+			array( 'aips_monetization_lifecycle_section', __( 'Deal Expiration', 'ai-post-scheduler' ), 'settings-monetization', 30 ),
 
 			// Feedback & Topics Tab
 			array( 'aips_authors_section', __( 'Author Persona Management & Topic Approval', 'ai-post-scheduler' ), 'settings-feedback', 10 ),
@@ -2058,6 +2059,17 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Disclosure Notice Text', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
 				'sanitize_callback' => 'wp_kses_post',
+			),
+			array(
+				'key'          => 'aips_offer_expiry_unpublish',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_lifecycle_section',
+				'label'        => __( 'Move expired deals without a fallback offer to Draft', 'ai-post-scheduler' ),
+				'description'  => __( 'Off by default: when a post\'s offer_expires_at passes and it has no valid fallback_offer_id, or an affiliate offer injected into a published post expires with no usable fallback offer, the post is only marked expired and stays published with its content unchanged. Turn this on to unpublish such posts instead.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
 			),
 
 			// -----------------------------------------------------------------

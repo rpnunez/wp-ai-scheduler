@@ -506,7 +506,7 @@ class AIPS_Dashboard_Controller {
 		);
 
 		// Keep global counts for template header status counters (optional dashboard stats widgets)
-		$history_stats_all      = $history_repo->get_stats();
+		$history_stats_all      = AIPS_History_Analytics_Repository::instance()->get_stats();
 		$schedule_counts        = $schedule_repo->count_by_status();
 		$template_counts        = $template_repo->count_by_status();
 		$topic_counts           = $author_topics_repo->get_global_status_counts();

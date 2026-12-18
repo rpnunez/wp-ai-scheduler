@@ -7,6 +7,9 @@
  */
 
 class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
+	/** @var AIPS_History_Maintenance_Repository */
+	private $history_maintenance;
+
 
 	/** @var AIPS_History_Repository */
 	private $history;
@@ -17,6 +20,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->history = new AIPS_History_Repository();
+		$this->history_maintenance = new AIPS_History_Maintenance_Repository();
 	}
 
 	public function tearDown(): void {
@@ -172,7 +176,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 		$unknown    = $this->insert_unclassified('mystery_method');
 		$bulk_delete = $this->insert_unclassified('bulk_delete');
 
-		$result = $this->history->backfill_record_kind();
+		$result = $this->history_maintenance->backfill_record_kind();
 
 		$this->assertSame(0, $result['errors']);
 		$this->assertGreaterThanOrEqual(4, $result['generation']);
@@ -194,7 +198,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 		$failed_run = $this->insert_unclassified('bulk_generate', 'failed');
 		$summary    = $this->insert_unclassified('bulk_generate', 'completed');
 
-		$this->history->backfill_record_kind();
+		$this->history_maintenance->backfill_record_kind();
 
 		$this->assertSame('generation', $this->kind_of($with_post));
 		$this->assertSame('generation', $this->kind_of($failed_run), 'A failed Planner run has no post but is still a run.');
@@ -208,7 +212,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 			$ids[$status] = $this->insert_unclassified('bulk_generate', $status);
 		}
 
-		$this->history->backfill_record_kind();
+		$this->history_maintenance->backfill_record_kind();
 
 		foreach ($ids as $status => $id) {
 			$this->assertSame('generation', $this->kind_of($id), $status);
@@ -220,7 +224,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 		$wrapper = $this->insert_unclassified('topic_post_generation', 'completed', array('post_id' => 31));
 		$no_post = $this->insert_unclassified('another_mystery');
 
-		$result = $this->history->backfill_record_kind();
+		$result = $this->history_maintenance->backfill_record_kind();
 
 		$this->assertSame('event', $this->kind_of($mystery));
 		$this->assertArrayHasKey('mystery_run', $result['unclassified']);
@@ -237,7 +241,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 	 */
 	public function test_backfill_agrees_with_the_classifier_for_every_known_method() {
 		$methods = array_unique(array_merge(
-			array_diff(AIPS_History_Repository::generation_run_creation_methods(), array('bulk_generate')),
+			array_diff(AIPS_History_Record_Kind::generation_run_creation_methods(), array('bulk_generate')),
 			AIPS_History_Record_Kind::event_creation_methods(),
 			AIPS_History_Record_Kind::job_creation_methods(),
 			array('content_index_scan', 'internal_link_rebuild', 'embedding_sync', 'batch_probe', 'bulk_regenerate', 'mystery_method')
@@ -250,7 +254,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 		$legacy_linked = $this->insert_unclassified(null, 'completed', array('template_id' => 3));
 		$legacy_shell  = $this->insert_unclassified(null);
 
-		$result = $this->history->backfill_record_kind();
+		$result = $this->history_maintenance->backfill_record_kind();
 		$this->assertSame(0, $result['errors']);
 
 		foreach ($ids as $method => $id) {
@@ -264,7 +268,7 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 		$tagged_job = $this->insert_unclassified('scheduled', 'completed', array('record_kind' => 'job'));
 		$extension  = $this->insert_unclassified('extension_run', 'completed', array('record_kind' => 'generation'));
 
-		$this->history->backfill_record_kind();
+		$this->history_maintenance->backfill_record_kind();
 
 		$this->assertSame('job', $this->kind_of($tagged_job));
 		$this->assertSame('generation', $this->kind_of($extension));
@@ -276,8 +280,8 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 			$ids[] = $this->insert_unclassified('scheduled');
 		}
 
-		$first  = $this->history->backfill_record_kind(2);
-		$second = $this->history->backfill_record_kind(2);
+		$first  = $this->history_maintenance->backfill_record_kind(2);
+		$second = $this->history_maintenance->backfill_record_kind(2);
 
 		$this->assertGreaterThanOrEqual(5, $first['generation']);
 		$this->assertSame(0, $second['generation']);
@@ -291,11 +295,11 @@ class Test_AIPS_History_Record_Kind extends WP_UnitTestCase {
 	// ------------------------------------------------------------ kind_condition & query visibility
 
 	public function test_kind_condition_builds_expected_sql() {
-		$this->assertSame("record_kind = 'generation'", AIPS_History_Repository::kind_condition('generation'));
-		$this->assertSame("h.record_kind = 'generation'", AIPS_History_Repository::kind_condition('generation', 'h'));
-		$this->assertSame("record_kind IN ('generation', 'job')", AIPS_History_Repository::kind_condition(array('generation', 'job')));
-		$this->assertSame("h.record_kind IN ('generation', 'job')", AIPS_History_Repository::kind_condition(array('generation', 'job'), 'h'));
-		$this->assertSame("1=0", AIPS_History_Repository::kind_condition('invalid_kind'));
+		$this->assertSame("record_kind = 'generation'", AIPS_History_Sql::kind_condition('generation'));
+		$this->assertSame("h.record_kind = 'generation'", AIPS_History_Sql::kind_condition('generation', 'h'));
+		$this->assertSame("record_kind IN ('generation', 'job')", AIPS_History_Sql::kind_condition(array('generation', 'job')));
+		$this->assertSame("h.record_kind IN ('generation', 'job')", AIPS_History_Sql::kind_condition(array('generation', 'job'), 'h'));
+		$this->assertSame("1=0", AIPS_History_Sql::kind_condition('invalid_kind'));
 	}
 
 	public function test_default_history_list_excludes_all_event_kinds() {

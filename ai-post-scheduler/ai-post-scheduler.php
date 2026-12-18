@@ -327,6 +327,18 @@ final class AI_Post_Scheduler {
 			return $container->make(AIPS_History_Repository::class);
 		});
 
+		$container->singleton(AIPS_History_Analytics_Repository::class, function( $container ) {
+			return AIPS_History_Analytics_Repository::instance();
+		});
+
+		$container->singleton(AIPS_History_Error_Repository::class, function( $container ) {
+			return AIPS_History_Error_Repository::instance();
+		});
+
+		$container->singleton(AIPS_History_Maintenance_Repository::class, function( $container ) {
+			return AIPS_History_Maintenance_Repository::instance();
+		});
+
         // Register AIPS_History_Service
         $container->singleton(AIPS_History_Service::class, function( $container ) {
             return AIPS_History_Service::instance();
@@ -1139,6 +1151,15 @@ final class AI_Post_Scheduler {
         // Monetization tracking: ad impression beacon + click attribution for
         // cloaked affiliate offers and image-ad links served via /go/.
         (new AIPS_Monetization_Tracking_Service())->register_frontend();
+
+        // ads.txt (opt-in): answers an exact GET/HEAD /ads.txt on parse_request,
+        // before WordPress queries posts, sends 404 headers or runs canonical
+        // redirects. Does nothing until the admin turns serving on.
+        (new AIPS_Ads_Txt_Service())->register_frontend();
+
+        // Product/Offer JSON-LD for deal and review posts with product custom
+        // fields (issue #2480). Suppressible via `aips_output_product_jsonld`.
+        (new AIPS_Schema_Jsonld_Service())->register_frontend();
     }
 }
 

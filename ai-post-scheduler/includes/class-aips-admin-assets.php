@@ -225,8 +225,18 @@ class AIPS_Admin_Assets {
 			$this->enqueue_sources_assets();
 		}
 
+		if ($this->is_automations_tab($page, 'monetization')) {
+			$this->enqueue_monetization_blocks_assets();
+		}
+
         if (self::PAGE_SETTINGS === $page || $this->hook_contains($hook, self::PAGE_SETTINGS)) {
 			$this->enqueue_settings_assets();
+		}
+
+        if ($this->is_automations_tab($page, 'monetization')) {
+			wp_enqueue_media();
+			$this->enqueue_ad_config_assets();
+			$this->enqueue_monetization_analytics_assets();
 		}
 
         if (self::PAGE_INTERNAL_LINKS === $page || $this->hook_contains($hook, self::PAGE_INTERNAL_LINKS) || $this->is_automations_tab($page, 'internal-links')) {
@@ -261,6 +271,127 @@ class AIPS_Admin_Assets {
 			$this->enqueue_logs_tab_assets();
 		}
 
+	}
+
+	/**
+	 * Enqueue the Monetization tab's "Ads" view (Ad-Slot Profiles and Ad Sets).
+	 *
+	 * Markup: templates/admin/partials/monetization-ad-config.php.
+	 *
+	 * @return void
+	 */
+	private function enqueue_ad_config_assets() {
+		wp_enqueue_style(
+			'aips-admin-ad-config',
+			AIPS_PLUGIN_URL . 'assets/css/admin-ad-config.css',
+			array('aips-admin-style'),
+			AIPS_VERSION
+		);
+
+		wp_enqueue_script(
+			'aips-admin-ad-config',
+			AIPS_PLUGIN_URL . 'assets/js/admin-ad-config.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script('aips-admin-ad-config', 'aipsAdConfigL10n', array(
+			'ajaxUrl'                   => admin_url('admin-ajax.php'),
+			'nonce'                     => wp_create_nonce('aips_ajax_nonce'),
+			'placements'                => array(
+				'after_paragraphs' => __('Every few paragraphs', 'ai-post-scheduler'),
+				'mid_post'         => __('Middle of the post', 'ai-post-scheduler'),
+				'end_of_post'      => __('End of the post', 'ai-post-scheduler'),
+			),
+			'active'                    => __('Active', 'ai-post-scheduler'),
+			'inactive'                  => __('Inactive', 'ai-post-scheduler'),
+			'adSets'                    => __('Ad Sets', 'ai-post-scheduler'),
+			'stats'                     => __('Stats', 'ai-post-scheduler'),
+			'cancel'                    => __('Cancel', 'ai-post-scheduler'),
+			'saving'                    => __('Saving...', 'ai-post-scheduler'),
+			'requestFailed'             => __('The request failed. Please try again.', 'ai-post-scheduler'),
+			'saveFailed'                => __('Could not save. Please try again.', 'ai-post-scheduler'),
+			'deleteFailed'              => __('Could not delete. Please try again.', 'ai-post-scheduler'),
+			'loadProfilesFailed'        => __('Ad-slot profiles could not be loaded.', 'ai-post-scheduler'),
+			'loadSetsFailed'            => __('Ad sets could not be loaded.', 'ai-post-scheduler'),
+			/* translators: 1: paragraph interval, 2: maximum number of ads per post */
+			'ruleInterval'              => __('Every %1$d paragraphs, up to %2$d ads', 'ai-post-scheduler'),
+			/* translators: %d: minimum number of characters */
+			'ruleMinChars'              => __('Posts of %d+ characters', 'ai-post-scheduler'),
+			/* translators: %s: comma-separated days of the month */
+			'ruleDays'                  => __('Days %s', 'ai-post-scheduler'),
+			'ruleAnyDay'                => __('Any day', 'ai-post-scheduler'),
+			/* translators: 1: max uses of one ad set per post (a number or "no limit"), 2: other ads required between repeats */
+			'ruleRotation'              => __('Same ad set: %1$s per post, %2$d apart', 'ai-post-scheduler'),
+			'unlimited'                 => __('no limit', 'ai-post-scheduler'),
+			'addProfile'                => __('Add Ad-Slot Profile', 'ai-post-scheduler'),
+			'editProfile'               => __('Edit Ad-Slot Profile', 'ai-post-scheduler'),
+			/* translators: %s: profile name */
+			'editProfileLabel'          => __('Edit profile %s', 'ai-post-scheduler'),
+			/* translators: %s: profile name */
+			'deleteProfileLabel'        => __('Delete profile %s', 'ai-post-scheduler'),
+			'profileNameRequired'       => __('Profile name is required.', 'ai-post-scheduler'),
+			/* translators: 1: field label, 2: minimum, 3: maximum */
+			'numberOutOfRange'          => __('%1$s must be a whole number from %2$s to %3$s.', 'ai-post-scheduler'),
+			'profileSaved'              => __('Ad-slot profile saved.', 'ai-post-scheduler'),
+			'profileDeleted'            => __('Ad-slot profile deleted.', 'ai-post-scheduler'),
+			'confirmDeleteProfileTitle' => __('Delete ad-slot profile', 'ai-post-scheduler'),
+			/* translators: %s: profile name */
+			'confirmDeleteProfile'      => __('Delete the profile "%s"? All of its ad sets are deleted too, and the tracked /go/ad-… links of its image ads stop working. Templates and schedules that use this profile will place no ads. This cannot be undone.', 'ai-post-scheduler'),
+			'deleteProfile'             => __('Delete profile', 'ai-post-scheduler'),
+			'addSet'                    => __('Add Ad Set', 'ai-post-scheduler'),
+			'editSet'                   => __('Edit Ad Set', 'ai-post-scheduler'),
+			/* translators: %s: ad set name */
+			'editSetLabel'              => __('Edit ad set %s', 'ai-post-scheduler'),
+			/* translators: %s: ad set name */
+			'deleteSetLabel'            => __('Delete ad set %s', 'ai-post-scheduler'),
+			'typeHtml'                  => __('HTML', 'ai-post-scheduler'),
+			'typeImage'                 => __('Image', 'ai-post-scheduler'),
+			/* translators: %d: number of characters of ad HTML */
+			'htmlChars'                 => __('%d characters of HTML', 'ai-post-scheduler'),
+			'noDestination'             => __('No destination URL', 'ai-post-scheduler'),
+			'trackedNotApplicable'      => __('Not used for HTML ads', 'ai-post-scheduler'),
+			'trackedNoDestination'      => __('None: add a destination URL', 'ai-post-scheduler'),
+			'trackedInactive'           => __('Off while the ad set is inactive', 'ai-post-scheduler'),
+			'trackedMissing'            => __('Missing: save the ad set again', 'ai-post-scheduler'),
+			'copyLink'                  => __('Copy tracked link', 'ai-post-scheduler'),
+			'copied'                    => __('Link copied.', 'ai-post-scheduler'),
+			'copyFailed'                => __('Could not copy the link.', 'ai-post-scheduler'),
+			'setNameRequired'           => __('Ad set name is required.', 'ai-post-scheduler'),
+			'htmlRequired'              => __('Enter the ad HTML.', 'ai-post-scheduler'),
+			'imageRequired'             => __('Choose a banner image.', 'ai-post-scheduler'),
+			'targetUrlInvalid'          => __('The destination URL must start with http:// or https://.', 'ai-post-scheduler'),
+			'setSaved'                  => __('Ad set saved.', 'ai-post-scheduler'),
+			'setDeleted'                => __('Ad set deleted.', 'ai-post-scheduler'),
+			/* translators: %s: error message from the redirect service */
+			'redirectWarning'           => __('The ad set was saved, but its tracked link could not be updated: %s', 'ai-post-scheduler'),
+			'confirmDeleteSetTitle'     => __('Delete ad set', 'ai-post-scheduler'),
+			/* translators: %s: ad set name */
+			'confirmDeleteSet'          => __('Delete the ad set "%s"? Its click and impression stats are deleted too. Posts that already contain it keep their copy. This cannot be undone.', 'ai-post-scheduler'),
+			/* translators: 1: ad set name, 2: ad set ID */
+			'confirmDeleteImageSet'     => __('Delete the ad set "%1$s"? Its tracked link /go/ad-%2$d stops redirecting, so the banner in posts that already contain it will lead nowhere, and its click and impression stats are deleted. This cannot be undone.', 'ai-post-scheduler'),
+			'deleteSet'                 => __('Delete ad set', 'ai-post-scheduler'),
+			'mediaUnavailable'          => __('The Media Library is not available on this page.', 'ai-post-scheduler'),
+			'chooseImage'               => __('Choose banner image', 'ai-post-scheduler'),
+			'useImage'                  => __('Use this image', 'ai-post-scheduler'),
+			'adsTxtLoadFailed'          => __('ads.txt could not be loaded.', 'ai-post-scheduler'),
+			'adsTxtSaved'               => __('ads.txt saved.', 'ai-post-scheduler'),
+			'adsTxtServing'             => __('Served', 'ai-post-scheduler'),
+			'adsTxtNotServing'          => __('On, not served', 'ai-post-scheduler'),
+			'adsTxtOff'                 => __('Off', 'ai-post-scheduler'),
+			'adsTxtError'               => __('Error', 'ai-post-scheduler'),
+			'adsTxtWarning'             => __('Warning', 'ai-post-scheduler'),
+			/* translators: %d: line number */
+			'adsTxtLine'                => __('Line %d', 'ai-post-scheduler'),
+			'adsTxtWholeFile'           => __('Whole file', 'ai-post-scheduler'),
+			/* translators: %d: number of seller records */
+			'adsTxtSummaryValid'        => __('No problems found. %d seller records.', 'ai-post-scheduler'),
+			/* translators: 1: number of seller records, 2: number of warnings */
+			'adsTxtSummaryWarnings'     => __('%1$d seller records, %2$d warnings. It can be saved; check the warnings below.', 'ai-post-scheduler'),
+			/* translators: 1: number of errors, 2: number of warnings */
+			'adsTxtSummaryErrors'       => __('%1$d errors, %2$d warnings. Fix the errors before saving.', 'ai-post-scheduler'),
+		));
 	}
 
 	/**
@@ -2217,6 +2348,81 @@ class AIPS_Admin_Assets {
 		));
 	}
 
+	/**
+	 * Enqueue the Monetization > Analytics view and the reusable statistics
+	 * modals (both in AIPS.MonetizationAnalytics) for the Monetization tab.
+	 *
+	 * @return void
+	 */
+	private function enqueue_monetization_analytics_assets() {
+		wp_enqueue_style(
+			'aips-monetization-analytics',
+			AIPS_PLUGIN_URL . 'assets/css/admin-monetization-analytics.css',
+			array( 'aips-admin-style' ),
+			AIPS_VERSION
+		);
+
+		wp_enqueue_script(
+			'aips-chartjs',
+			apply_filters(
+				'aips_chartjs_src',
+				AIPS_PLUGIN_URL . 'assets/js/vendor/chart.umd.min.js'
+			),
+			array(),
+			'4.4.2',
+			true
+		);
+
+		wp_enqueue_script(
+			'aips-monetization-analytics',
+			AIPS_PLUGIN_URL . 'assets/js/admin-monetization-analytics.js',
+			array( 'jquery', 'aips-utilities-script', 'aips-templates-script', 'aips-admin-script', 'aips-chartjs' ),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script( 'aips-monetization-analytics', 'aipsMonetizationAnalyticsL10n', array(
+			'ajaxUrl'              => admin_url( 'admin-ajax.php' ),
+			'nonce'                => wp_create_nonce( 'aips_ajax_nonce' ),
+			'loadFailed'           => __( 'Could not load analytics. Please try again.', 'ai-post-scheduler' ),
+			'statsLoadFailed'      => __( 'Could not load statistics. Please try again.', 'ai-post-scheduler' ),
+			'exportFailed'         => __( 'The CSV export failed. Please try again.', 'ai-post-scheduler' ),
+			'exportStarted'        => __( 'CSV download started.', 'ai-post-scheduler' ),
+			'invalidRange'         => __( 'Choose a start and end date, with the start on or before the end.', 'ai-post-scheduler' ),
+			'unavailable'          => __( 'Unavailable', 'ai-post-scheduler' ),
+			'unavailableCtr'       => __( 'No ad impressions recorded in this range.', 'ai-post-scheduler' ),
+			'unavailableRevenue'   => __( 'No conversions with revenue were recorded in this range.', 'ai-post-scheduler' ),
+			'unavailableEpc'       => __( 'Needs affiliate clicks and recorded offer conversions.', 'ai-post-scheduler' ),
+			'unavailableRpm'       => __( 'Needs ad impressions and recorded ad-set conversions.', 'ai-post-scheduler' ),
+			/* translators: 1: ad clicks, 2: affiliate clicks */
+			'clicksBreakdown'      => __( '%1$s ad · %2$s affiliate', 'ai-post-scheduler' ),
+			/* translators: 1: range start date, 2: range end date */
+			'rangeLabel'           => __( '%1$s to %2$s (UTC)', 'ai-post-scheduler' ),
+			'chartImpressions'     => __( 'Ad impressions', 'ai-post-scheduler' ),
+			'chartAdClicks'        => __( 'Ad clicks', 'ai-post-scheduler' ),
+			'chartOfferClicks'     => __( 'Affiliate clicks', 'ai-post-scheduler' ),
+			'chartClicks'          => __( 'Clicks', 'ai-post-scheduler' ),
+			'chartConversions'     => __( 'Conversions', 'ai-post-scheduler' ),
+			'chartUnavailable'     => __( 'Chart library failed to load.', 'ai-post-scheduler' ),
+			/* translators: %s: ad set name */
+			'adSetStatsTitle'      => __( 'Ad set statistics: %s', 'ai-post-scheduler' ),
+			/* translators: %s: affiliate offer name */
+			'offerStatsTitle'      => __( 'Offer statistics: %s', 'ai-post-scheduler' ),
+			'noAdSets'             => __( 'No ad set impressions or clicks were recorded in this range.', 'ai-post-scheduler' ),
+			'noOffers'             => __( 'No affiliate offer clicks or conversions were recorded in this range.', 'ai-post-scheduler' ),
+			'noAdSetEvents'        => __( 'No impressions or clicks were recorded for this ad set in this range.', 'ai-post-scheduler' ),
+			'noOfferEvents'        => __( 'No clicks or conversions were recorded for this offer in this range.', 'ai-post-scheduler' ),
+			'labelImpressions'     => __( 'Impressions', 'ai-post-scheduler' ),
+			'labelClicks'          => __( 'Clicks', 'ai-post-scheduler' ),
+			'labelCtr'             => __( 'CTR', 'ai-post-scheduler' ),
+			'labelConversions'     => __( 'Conversions', 'ai-post-scheduler' ),
+			'labelRevenue'         => __( 'Revenue', 'ai-post-scheduler' ),
+			'labelEpc'             => __( 'EPC', 'ai-post-scheduler' ),
+			/* translators: %d: numeric ID */
+			'unnamed'              => __( '(unnamed #%d)', 'ai-post-scheduler' ),
+		) );
+	}
+
     /**
      * Enqueue assets for the internal-links page.
      */
@@ -2484,6 +2690,103 @@ class AIPS_Admin_Assets {
             )
         );
     }
+
+	/**
+	 * Enqueue assets for the Blocks view of the Automations > Monetization tab
+	 * (templates/admin/partials/monetization-blocks.php).
+	 *
+	 * @return void
+	 */
+	private function enqueue_monetization_blocks_assets() {
+		wp_enqueue_style(
+			'aips-admin-monetization-blocks',
+			AIPS_PLUGIN_URL . 'assets/css/admin-monetization-blocks.css',
+			array('aips-admin-style'),
+			AIPS_VERSION
+		);
+
+		wp_enqueue_script(
+			'aips-admin-monetization-blocks',
+			AIPS_PLUGIN_URL . 'assets/js/admin-monetization-blocks.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+			AIPS_VERSION,
+			true
+		);
+
+		$categories = array();
+		foreach (get_categories(array('hide_empty' => false)) as $category) {
+			$categories[(int) $category->term_id] = $category->name;
+		}
+
+		wp_localize_script(
+			'aips-admin-monetization-blocks',
+			'aipsMonetizationBlocksL10n',
+			array(
+				'ajaxUrl'            => admin_url('admin-ajax.php'),
+				'nonce'              => wp_create_nonce('aips_ajax_nonce'),
+				'wcActive'           => class_exists('WooCommerce'),
+				'categories'         => (object) $categories,
+				'types'              => array(
+					'comparison_table' => __('Comparison Table', 'ai-post-scheduler'),
+					'lead_gen'         => __('Lead Capture / CTA', 'ai-post-scheduler'),
+					'woocommerce'      => __('WooCommerce Cross-Sell', 'ai-post-scheduler'),
+					'paywall'          => __('Paywall Teaser', 'ai-post-scheduler'),
+				),
+				'placements'         => array(
+					'append'       => __('End of post', 'ai-post-scheduler'),
+					'prepend'      => __('Start of post', 'ai-post-scheduler'),
+					'after_intro'  => __('After the first paragraph', 'ai-post-scheduler'),
+					'mid_post'     => __('Middle of post', 'ai-post-scheduler'),
+					'wrap_paywall' => __('After the intro, wrapping the rest (paywall)', 'ai-post-scheduler'),
+				),
+				'loading'            => __('Loading…', 'ai-post-scheduler'),
+				'requestFailed'      => __('The request failed. Please try again.', 'ai-post-scheduler'),
+				'active'             => __('Active', 'ai-post-scheduler'),
+				'inactive'           => __('Inactive', 'ai-post-scheduler'),
+				'edit'               => __('Edit', 'ai-post-scheduler'),
+				'enable'             => __('Enable', 'ai-post-scheduler'),
+				'disable'            => __('Disable', 'ai-post-scheduler'),
+				'deleteLabel'        => __('Delete', 'ai-post-scheduler'),
+				'enabled'            => __('Block enabled.', 'ai-post-scheduler'),
+				'disabled'           => __('Block disabled.', 'ai-post-scheduler'),
+				'categoriesPrefix'   => __('Categories:', 'ai-post-scheduler'),
+				'keywordsPrefix'     => __('Keywords:', 'ai-post-scheduler'),
+				'anyCategory'        => __('any', 'ai-post-scheduler'),
+				'anyKeyword'         => __('none required', 'ai-post-scheduler'),
+				'cancel'             => __('Cancel', 'ai-post-scheduler'),
+				'deleteBlock'        => __('Delete block', 'ai-post-scheduler'),
+				'confirmDeleteTitle' => __('Delete monetization block', 'ai-post-scheduler'),
+				/* translators: %s: block name */
+				'confirmDelete'      => __('Delete "%s"? Posts generated from now on will no longer get this block. Posts that already have it keep it.', 'ai-post-scheduler'),
+				'deleted'            => __('Monetization block deleted.', 'ai-post-scheduler'),
+				'addTitle'           => __('Add Monetization Block', 'ai-post-scheduler'),
+				'editTitle'          => __('Edit Monetization Block', 'ai-post-scheduler'),
+				'nameRequired'       => __('Enter a name for the block.', 'ai-post-scheduler'),
+				'rowsRequired'       => __('Add at least one comparison row.', 'ai-post-scheduler'),
+				'rowTitleRequired'   => __('Every comparison row needs a product name.', 'ai-post-scheduler'),
+				'saving'             => __('Saving…', 'ai-post-scheduler'),
+				'saveBlock'          => __('Save Block', 'ai-post-scheduler'),
+				'saved'              => __('Monetization block saved.', 'ai-post-scheduler'),
+				'rowTitle'           => __('Product', 'ai-post-scheduler'),
+				'rowPrice'           => __('Price', 'ai-post-scheduler'),
+				'rowCta'             => __('Button label', 'ai-post-scheduler'),
+				'rowCtaPlaceholder'  => __('View Offer', 'ai-post-scheduler'),
+				'rowUrl'             => __('Button URL', 'ai-post-scheduler'),
+				'moveUp'             => __('Move row up', 'ai-post-scheduler'),
+				'moveDown'           => __('Move row down', 'ai-post-scheduler'),
+				'removeRow'          => __('Remove row', 'ai-post-scheduler'),
+				'searching'          => __('Searching…', 'ai-post-scheduler'),
+				'noProducts'         => __('No products found.', 'ai-post-scheduler'),
+				'wcInactive'         => __('WooCommerce is not active.', 'ai-post-scheduler'),
+				/* translators: %s: product name */
+				'selectedProduct'    => __('Selected: %s', 'ai-post-scheduler'),
+				'productNotFound'    => __('No published product has this ID; the fallback will be shown.', 'ai-post-scheduler'),
+				'previewIntro'       => __('Shows the block as the generator renders it, without your theme styles. Nothing is saved.', 'ai-post-scheduler'),
+				'previewLoading'     => __('Rendering preview…', 'ai-post-scheduler'),
+				'previewEmpty'       => __('This block renders nothing yet (a comparison table needs at least one row), so it would not be inserted.', 'ai-post-scheduler'),
+			)
+		);
+	}
 
     /**
      * Enqueue assets for the Redirects tab of the Content hub.
