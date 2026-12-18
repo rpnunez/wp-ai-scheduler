@@ -15,16 +15,6 @@ jobs:
       - run: make composer-install
       - name: trace
         run: |
-          cat > /tmp/dbg-prepend.php <<'PHP'
-          <?php
-          require_once '/var/www/html/wp-content/plugins/ai-post-scheduler/vendor/autoload.php';
-          spl_autoload_register(function ($c) {
-            if (strpos($c, 'Meow') !== false && strpos($c, 'Test') !== false) {
-              $e = new Exception('AUTOLOAD ' . $c);
-              fwrite(STDERR, "DBG " . $e->getMessage() . "\n" . $e->getTraceAsString() . "\n");
-            }
-          }, true, true);
-          PHP
-          docker compose cp /tmp/dbg-prepend.php web:/tmp/dbg-prepend.php
-          docker compose exec -T web bash -c 'echo "auto_prepend_file=/tmp/dbg-prepend.php" > /usr/local/etc/php/conf.d/zz-dbg.ini'
-          make test ARGS="--list-tests" 2>&1 | grep -v "^ - " | head -60 || true
+          echo "=== single file"; make test ARGS="tests/Test_AIPS_Meow_AI_Provider.php" 2>&1 | tail -15 || true
+          echo "=== opcode"; docker compose exec -T web php -i | grep -iE "^opcache.enable|^opcache.file_cache" || true
+          echo "=== include_path/dup"; docker compose exec -T web bash -c 'cd /var/www/html/wp-content/plugins/ai-post-scheduler; grep -c "class Test_AIPS_Meow_AI_Provider" tests/Test_AIPS_Meow_AI_Provider.php; grep -n "^class \|^final class \|^abstract class " tests/Test_AIPS_Meow_AI_Provider.php; git -C . status 2>&1 | head -2; find / -name "Test_AIPS_Meow_AI_Provider.php" -not -path "/proc/*" 2>/dev/null'
