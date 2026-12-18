@@ -147,6 +147,10 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Bulk Batch Job Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => 'daily',
 			),
+			AIPS_Deal_Expiration_Service::CRON_HOOK => array(
+				'label'      => __( 'Affiliate Deal Expiration', 'ai-post-scheduler' ),
+				'recurrence' => 'hourly',
+			),
 			'aips_database_prune_cleanup' => array(
 				'label'      => __( 'Database Prune & Retention Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => array( $this, 'resolve_prune_recurrence' ),
@@ -604,6 +608,12 @@ class AIPS_Cron_Registry {
 			),
 			'aips_cleanup_export_files' => array(
 				'callback'      => array( 'AIPS_Session_To_JSON', 'handle_export_cleanup' ),
+				'accepted_args' => 1,
+			),
+			AIPS_Deal_Expiration_Service::CRON_HOOK => array(
+				'callback'      => static function () {
+					( new AIPS_Deal_Expiration_Service() )->run_scheduled();
+				},
 				'accepted_args' => 1,
 			),
 		);

@@ -104,6 +104,16 @@ class AIPS_Content_Indexer_Controller {
 		add_action('wp_ajax_aips_indexer_generate_gap_ideas', array($this, 'ajax_generate_gap_ideas'));
 		add_action('wp_ajax_aips_indexer_commit_gap_topics', array($this, 'ajax_commit_gap_topics'));
 		add_action('wp_ajax_aips_indexer_resume_cooldown', array($this, 'ajax_resume_cooldown'));
+		add_action('wp_ajax_aips_indexer_pause_scan', array($this, 'ajax_pause_scan'));
+	}
+
+	/**
+	 * Scan state shared by every open Content Intelligence tab.
+	 *
+	 * @return AIPS_Indexer_Scan_State
+	 */
+	private function scan_state(): AIPS_Indexer_Scan_State {
+		return new AIPS_Indexer_Scan_State();
 	}
 
 	/**
@@ -303,10 +313,7 @@ class AIPS_Content_Indexer_Controller {
 			$stored_models = array();
 		}
 
-		$active_model = trim((string) $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small'));
-		if ($active_model === '') {
-			$active_model = 'text-embedding-3-small';
-		}
+		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
 
 		return array(
 			'stored_models' => $stored_models,
@@ -373,8 +380,10 @@ class AIPS_Content_Indexer_Controller {
 		$topics_percent     = isset($status['topics_percent']) ? (int) $status['topics_percent'] : 0;
 		$combined_unindexed = $unindexed + $unindexed_topics;
 
-		$active_model = !empty($stats['models']) ? $stats['models'][0]->model : 'Default (AI Engine)';
-		$active_dims  = !empty($stats['models']) ? (int) $stats['models'][0]->dimensions : $active_dims;
+		// The card shows the configured model and size (what new embeddings use),
+		// not whichever model happens to be stored first in the table.
+		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_dims  = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
 
 		$metrics = array(
 			'total_posts'               => $total_posts,
@@ -530,6 +539,7 @@ class AIPS_Content_Indexer_Controller {
 			'dimension_mismatch' => $dimension_mismatch,
 			'cooldown'           => $this->rate_limiter->get_cooldown_status(),
 			'queue_status'       => $this->indexer_service->get_queue_status(),
+			'scan'               => $this->scan_state()->get(),
 		));
 	}
 
@@ -547,10 +557,44 @@ class AIPS_Content_Indexer_Controller {
 		$last_post_id = isset($_POST['last_post_id']) ? absint($_POST['last_post_id']) : 0;
 		$entity_scope = isset($_POST['entity_scope']) ? sanitize_key($_POST['entity_scope']) : (string) $this->config->get_option('aips_indexer_scan_entity_scope', 'all');
 		$post_types   = (array) $this->config->get_option('aips_indexer_post_types', array('post'));
+		$owner        = isset($_POST['scan_owner']) ? sanitize_key(wp_unslash($_POST['scan_owner'])) : '';
+		$is_start     = !empty($_POST['scan_start']);
+
+		$scan_state = $this->scan_state();
+
+		if ($owner !== '') {
+			$claim = $scan_state->claim($owner, $entity_scope, $last_post_id, $is_start);
+			if (!$claim['allowed']) {
+				// Paused from another tab, or another tab is running the scan.
+				AIPS_Ajax_Response::success(array(
+					'scan_stopped' => true,
+					'stop_reason'  => $claim['reason'],
+					'last_post_id' => $claim['last_post_id'],
+					'scan'         => $scan_state->get(),
+				));
+			}
+			$last_post_id = $claim['last_post_id'];
+		}
 
 		$result = $this->indexer_service->process_indexing_batch($batch_size, $last_post_id, $post_types, 'publish', $entity_scope);
 
+		if ($owner !== '') {
+			$scan_state->record_batch($owner, $result);
+			$result['scan'] = $scan_state->get();
+		}
+
 		AIPS_Ajax_Response::success($result);
+	}
+
+	/**
+	 * AJAX: Pause the scan from any tab, keeping its position.
+	 */
+	public function ajax_pause_scan() {
+		$this->verify_request();
+
+		AIPS_Ajax_Response::success(array(
+			'scan' => $this->scan_state()->pause(),
+		));
 	}
 
 	/**
@@ -560,6 +604,7 @@ class AIPS_Content_Indexer_Controller {
 		$this->verify_request();
 
 		$this->indexer_service->clear_index();
+		$this->scan_state()->reset();
 
 		AIPS_History_Event_Recorder::instance()->record_simple(
 			AIPS_History_Event_Type::CONTENT_INDEX_CLEARED,

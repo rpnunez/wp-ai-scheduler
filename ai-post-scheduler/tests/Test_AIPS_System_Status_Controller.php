@@ -54,15 +54,15 @@ class Test_AIPS_System_Status_Controller extends WP_UnitTestCase {
 	}
 
 	public function test_ajax_repair_campaign_data_runs_history_repair_and_returns_success() {
-		$history_repository = $this->getMockBuilder('AIPS_History_Repository')
+		$history_maintenance = $this->getMockBuilder('AIPS_History_Maintenance_Repository')
 			->disableOriginalConstructor()
 			->onlyMethods(array('repair_missing_campaign_ids'))
 			->getMock();
 
-		$history_repository->expects($this->once())
+		$history_maintenance->expects($this->once())
 			->method('repair_missing_campaign_ids');
 
-		$diagnostics_service = new AIPS_System_Diagnostics_Service($history_repository);
+		$diagnostics_service = new AIPS_System_Diagnostics_Service(null, null, null, null, null, null, $history_maintenance);
 
 		$controller = $this->make_controller($diagnostics_service);
 

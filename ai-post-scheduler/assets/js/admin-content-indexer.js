@@ -81,6 +81,28 @@
 		cooldownTimer: null,
 
 		/**
+		 * Random token identifying this tab to the server-side scan state, so
+		 * only one tab drives the scan and every tab can follow or pause it.
+		 *
+		 * @type {string}
+		 */
+		scanOwner: Math.random().toString(36).slice(2, 12),
+
+		/**
+		 * Whether the next batch is the first one after a Start/Resume click.
+		 *
+		 * @type {boolean}
+		 */
+		scanStarting: false,
+
+		/**
+		 * Resume the scan automatically when the current cooldown ends.
+		 *
+		 * @type {boolean}
+		 */
+		resumeAfterCooldown: false,
+
+		/**
 		 * Cached payload of post clusters and orphan posts.
 		 *
 		 * @type {Object|null}
@@ -171,6 +193,12 @@
 
 			// Initialize Cooldown timer if active
 			this.initCooldownTimer();
+
+			// Follow the scan from any tab: initial state now, then over Heartbeat.
+			if ($('#aips-start-indexing-btn').length) {
+				this.bindScanHeartbeat();
+				this.fetchScanStatus();
+			}
 
 			// Load the default graph for the first indexed post
 			if ($('#aips-graph-svg').length) {
@@ -643,11 +671,12 @@
 						label: 'Proceed',
 						className: 'aips-btn aips-btn-primary',
 						action: function () {
-							self.handleClearIndex(true);
 							$('.aips-tab-link[data-tab="scanner"]').trigger('click');
-							setTimeout(function () {
+							// Start only after the clear has finished, so the scan
+							// cannot begin against the old index.
+							self.handleClearIndex(true, function () {
 								self.handleStartIndexing();
-							}, 600);
+							});
 						}
 					}
 				]
@@ -1000,24 +1029,240 @@
 
 			this.isIndexing = true;
 			this.isPaused = false;
+			this.scanStarting = true;
+			this.resumeAfterCooldown = false;
 
-			$('#aips-start-indexing-btn').hide();
-			$('#aips-pause-indexing-btn').show();
-			$('#aips-indexer-live-banner').slideDown(200);
-
+			this.setScanControls('running');
 			this.processNextBatch();
 		},
 
 		/**
-		 * Pause indexing.
+		 * Pause the scan, in this tab or in whichever tab is running it.
+		 *
+		 * The server keeps the scan's position, so Start Scan resumes from there.
 		 */
 		handlePauseIndexing: function () {
-			this.isPaused = true;
-			this.isIndexing = false;
+			var self = this;
+			this.stopLocalScan('paused');
 
-			$('#aips-pause-indexing-btn').hide();
-			$('#aips-start-indexing-btn').show().find('.btn-text').text(aipsContentIndexerL10n.resumeScan || 'Resume Scan');
-			$('#aips-indexer-banner-title').text(aipsContentIndexerL10n.indexingPaused || 'Indexing Paused');
+			$.ajax({
+				url: ajaxurl,
+				type: 'POST',
+				dataType: 'json',
+				data: {
+					action: 'aips_indexer_pause_scan',
+					nonce: aipsContentIndexerL10n.nonce
+				},
+				success: function (res) {
+					// The server may have had nothing to pause (idle): show its real state.
+					if (res && res.success) {
+						self.applyLiveState(res.data);
+					}
+				}
+			});
+		},
+
+		/**
+		 * Stop this tab's batch loop and show the matching controls.
+		 *
+		 * @param {string} state 'paused' or 'idle'.
+		 * @return {void}
+		 */
+		stopLocalScan: function (state) {
+			this.isIndexing = false;
+			this.isPaused = state === 'paused';
+			this.scanStarting = false;
+			this.setScanControls(state);
+		},
+
+		/**
+		 * Show Start Scan, Resume Scan or Pause Scan, and the live progress banner.
+		 *
+		 * Uses the aips-hidden class (display: none !important), which jQuery's
+		 * show()/hide() cannot override.
+		 *
+		 * @param {string} state 'running', 'paused', 'cooldown' or 'idle'.
+		 * @return {void}
+		 */
+		setScanControls: function (state) {
+			var $start = $('#aips-start-indexing-btn');
+			var $pause = $('#aips-pause-indexing-btn');
+			var $banner = $('#aips-indexer-live-banner');
+			var L10n = window.aipsContentIndexerL10n || {};
+
+			if (state === 'running') {
+				$start.addClass('aips-hidden');
+				$pause.removeClass('aips-hidden');
+				$banner.removeClass('aips-hidden');
+				$('#aips-indexer-banner-title').text(L10n.indexingInProgress || 'Indexing Content in Progress…');
+				return;
+			}
+
+			$pause.addClass('aips-hidden');
+			$start.removeClass('aips-hidden').find('.btn-text').text(
+				state === 'paused' || state === 'cooldown' ? (L10n.resumeScan || 'Resume Scan') : (L10n.startScan || 'Start Scan')
+			);
+
+			if (state === 'paused') {
+				$banner.removeClass('aips-hidden');
+				$('#aips-indexer-banner-title').text(L10n.indexingPaused || 'Indexing Paused');
+			} else {
+				$banner.addClass('aips-hidden');
+			}
+		},
+
+		/**
+		 * Update the stat cards and the live banner counter.
+		 *
+		 * @param {Object} st          Indexing status from the server.
+		 * @param {string} entityScope Scan scope (all, posts, topics).
+		 * @return {void}
+		 */
+		renderIndexingStatus: function (st, entityScope) {
+			if (!st) {
+				return;
+			}
+
+			$('#aips-stat-indexed').text(st.indexed);
+			$('#aips-stat-total').text(st.total_posts);
+			$('#aips-stat-percent').text(st.percent + '%');
+			$('#aips-index-progress-bar').css('width', st.percent + '%');
+
+			$('#aips-stat-topics-indexed').text(st.indexed_topics || 0);
+			$('#aips-stat-topics-total').text(st.total_topics || 0);
+			$('#aips-stat-topics-percent').text((st.topics_percent || 0) + '%');
+			$('#aips-topics-progress-bar').css('width', (st.topics_percent || 0) + '%');
+
+			var totalUnindexed = (st.unindexed || 0) + (st.unindexed_topics || 0);
+			$('#aips-stat-unindexed').text(totalUnindexed);
+			$('#aips-stat-unindexed-breakdown').text((st.unindexed || 0) + ' posts, ' + (st.unindexed_topics || 0) + ' topics pending');
+
+			var done, total;
+			if (entityScope === 'topics') {
+				done = st.indexed_topics || 0;
+				total = st.total_topics || 0;
+			} else if (entityScope === 'posts') {
+				done = st.indexed || 0;
+				total = st.total_posts || 0;
+			} else {
+				done = (st.indexed || 0) + (st.indexed_topics || 0);
+				total = (st.total_posts || 0) + (st.total_topics || 0);
+			}
+
+			$('#aips-indexer-slice-count').text(done + ' / ' + total);
+		},
+
+		/**
+		 * Load the current scan state once, so a newly opened tab shows a running scan.
+		 *
+		 * @return {void}
+		 */
+		fetchScanStatus: function () {
+			var self = this;
+
+			$.ajax({
+				url: ajaxurl,
+				type: 'POST',
+				dataType: 'json',
+				data: {
+					action: 'aips_indexer_get_status',
+					nonce: aipsContentIndexerL10n.nonce
+				},
+				success: function (res) {
+					if (res && res.success) {
+						self.applyLiveState(res.data);
+					}
+				}
+			});
+		},
+
+		/**
+		 * Follow the scan over the WordPress Heartbeat API.
+		 *
+		 * @return {void}
+		 */
+		bindScanHeartbeat: function () {
+			var self = this;
+
+			$(document).on('heartbeat-send.aipsIndexer', function (e, data) {
+				data.aips_indexer = 1;
+			});
+
+			$(document).on('heartbeat-tick.aipsIndexer', function (e, data) {
+				if (data && data.aips_indexer) {
+					self.applyLiveState(data.aips_indexer);
+				}
+			});
+
+			if (window.wp && wp.heartbeat && typeof wp.heartbeat.interval === 'function') {
+				wp.heartbeat.interval(15);
+			}
+		},
+
+		/**
+		 * Apply server state (scan, counts, cooldown, model) to this tab.
+		 *
+		 * The tab running the scan updates itself after each batch, so only the
+		 * counts and banners are refreshed there.
+		 *
+		 * @param {Object} live Live state from Heartbeat or aips_indexer_get_status.
+		 * @return {void}
+		 */
+		applyLiveState: function (live) {
+			if (!live) {
+				return;
+			}
+
+			var scan = live.scan || {};
+			var scope = scan.entity_scope || $('#aips-scan-entity-scope').val() || 'all';
+
+			if (live.status) {
+				this.renderIndexingStatus(live.status, scope);
+			}
+
+			if (!this.isIndexing) {
+				// Follow the server's position and scope, so Resume here continues
+				// the same scan instead of restarting or skipping posts.
+				this.lastPostId = scan.last_post_id || 0;
+				if (scan.entity_scope && (scan.running || scan.status === 'paused' || scan.status === 'cooldown')) {
+					$('#aips-scan-entity-scope').val(scan.entity_scope);
+				}
+
+				if (scan.running) {
+					this.setScanControls('running');
+				} else if (scan.status === 'paused' || scan.status === 'cooldown') {
+					this.setScanControls(scan.status);
+					if (scan.status === 'cooldown') {
+						this.resumeAfterCooldown = true;
+					}
+				} else {
+					this.setScanControls('idle');
+				}
+			}
+
+			if (live.cooldown) {
+				if (live.cooldown.active) {
+					this.showCooldownBanner(live.cooldown);
+				} else {
+					if (!$('#aips-cooldown-banner').hasClass('aips-hidden')) {
+						this.hideCooldownBanner();
+					}
+					var limited = live.status && live.status.rate_limits && live.status.rate_limits.is_rate_limited;
+					if (!limited) {
+						$('#aips-rate-limit-warning-banner').addClass('aips-hidden');
+					}
+				}
+			}
+
+			if (typeof live.model_mismatch !== 'undefined' && typeof live.dimension_mismatch !== 'undefined' && !live.model_mismatch && !live.dimension_mismatch) {
+				$('.aips-dimension-mismatch-banner').addClass('aips-hidden');
+			}
+			if (live.active_model) {
+				$('#aips-stat-active-model').text(live.active_model);
+			}
+			if (live.active_dims || live.active_dimensions) {
+				$('#aips-stat-active-dims').text(live.active_dims || live.active_dimensions);
+			}
 		},
 
 		/**
@@ -1031,6 +1276,8 @@
 			}
 
 			var entityScope = $('#aips-scan-entity-scope').val() || 'all';
+			var isStart = this.scanStarting;
+			this.scanStarting = false;
 
 			$.ajax({
 				url: ajaxurl,
@@ -1041,7 +1288,9 @@
 					nonce: aipsContentIndexerL10n.nonce,
 					batch_size: self.batchSize,
 					last_post_id: self.lastPostId,
-					entity_scope: entityScope
+					entity_scope: entityScope,
+					scan_owner: self.scanOwner,
+					scan_start: isStart ? 1 : 0
 				},
 				success: function (res) {
 					if (!res.success) {
@@ -1051,30 +1300,19 @@
 					}
 
 					var data = res.data;
-					self.lastPostId = data.last_post_id;
+					self.lastPostId = data.last_post_id || 0;
+
+					if (data.scan_stopped) {
+						// Paused from another tab, or another tab is running the scan.
+						self.isIndexing = false;
+						self.isPaused = data.stop_reason === 'paused';
+						self.applyLiveState({ scan: data.scan });
+						return;
+					}
 
 					// Update DOM metrics
 					if (data.status) {
-						var st = data.status;
-						$('#aips-stat-indexed').text(st.indexed);
-						$('#aips-stat-total').text(st.total_posts);
-						$('#aips-stat-percent').text(st.percent + '%');
-						$('#aips-index-progress-bar').css('width', st.percent + '%');
-
-						$('#aips-stat-topics-indexed').text(st.indexed_topics || 0);
-						$('#aips-stat-topics-total').text(st.total_topics || 0);
-						$('#aips-stat-topics-percent').text((st.topics_percent || 0) + '%');
-						$('#aips-topics-progress-bar').css('width', (st.topics_percent || 0) + '%');
-
-						var totalUnindexed = (st.unindexed || 0) + (st.unindexed_topics || 0);
-						$('#aips-stat-unindexed').text(totalUnindexed);
-						$('#aips-stat-unindexed-breakdown').text(st.unindexed + ' posts, ' + st.unindexed_topics + ' topics pending');
-
-						if (entityScope === 'topics') {
-							$('#aips-indexer-slice-count').text((st.indexed_topics || 0) + ' / ' + (st.total_topics || 0));
-						} else {
-							$('#aips-indexer-slice-count').text(st.indexed + ' / ' + st.total_posts);
-						}
+						self.renderIndexingStatus(data.status, entityScope);
 					} else {
 						$('#aips-stat-indexed').text(data.total_indexed);
 						$('#aips-stat-total').text(data.total_posts);
@@ -1109,23 +1347,16 @@
 					}
 
 					if (data.cooldown && data.cooldown.active) {
-						self.isIndexing = false;
-						self.isPaused = false;
-						$('#aips-pause-indexing-btn').hide();
-						$('#aips-start-indexing-btn').show().find('.btn-text').text(aipsContentIndexerL10n.startScan || 'Start Scan');
-						$('#aips-indexer-live-banner').slideUp(200);
-
+						// The scan keeps its place and resumes when the cooldown ends.
+						self.stopLocalScan('cooldown');
+						self.resumeAfterCooldown = true;
 						self.showCooldownBanner(data.cooldown);
 						AIPS.Utilities && AIPS.Utilities.showNotice(data.cooldown.reason || 'Embedding auto-cooldown activated. Indexing paused.', 'warning');
 						return;
 					}
 
 					if (data.rate_limit_exceeded) {
-						self.isIndexing = false;
-						self.isPaused = false;
-						$('#aips-pause-indexing-btn').hide();
-						$('#aips-start-indexing-btn').show().find('.btn-text').text(aipsContentIndexerL10n.startScan || 'Start Scan');
-						$('#aips-indexer-live-banner').slideUp(200);
+						self.stopLocalScan('cooldown');
 
 						var errorMsg = (data.rate_limit_error && data.rate_limit_error.message) ? data.rate_limit_error.message : 'Embedding rate limit reached. Indexing paused.';
 						$('#aips-rate-limit-warning-msg').text(errorMsg);
@@ -1135,11 +1366,13 @@
 					}
 
 					if (data.done) {
-						self.isIndexing = false;
-						$('#aips-pause-indexing-btn').hide();
-						$('#aips-start-indexing-btn').show().find('.btn-text').text(aipsContentIndexerL10n.startScan || 'Start Scan');
-						$('#aips-indexer-live-banner').slideUp(200);
+						self.lastPostId = 0;
+						self.stopLocalScan('idle');
 						AIPS.Utilities && AIPS.Utilities.showNotice(aipsContentIndexerL10n.indexingComplete || 'Content indexing complete!', 'success');
+					} else if (data.scan && !data.scan.running) {
+						// Paused from another tab while this batch ran: stop without another request.
+						self.isIndexing = false;
+						self.applyLiveState({ scan: data.scan });
 					} else if (self.isIndexing && !self.isPaused) {
 						// Continue next slice immediately
 						setTimeout(function () {
@@ -1157,9 +1390,10 @@
 		/**
 		 * Clear entire index.
 		 *
-		 * @param {boolean} [skipConfirm=false] Whether to skip the confirmation prompt.
+		 * @param {boolean}  [skipConfirm=false] Whether to skip the confirmation prompt.
+		 * @param {Function} [onCleared]         Called after the index has been cleared.
 		 */
-		handleClearIndex: function (skipConfirm) {
+		handleClearIndex: function (skipConfirm, onCleared) {
 			var self = this;
 
 			function doClear() {
@@ -1174,10 +1408,17 @@
 					success: function (res) {
 						if (res.success) {
 							self.lastPostId = 0;
+							self.stopLocalScan('idle');
+							$('.aips-dimension-mismatch-banner').addClass('aips-hidden');
+							if (typeof onCleared === 'function') {
+								onCleared();
+							}
 							$('#aips-stat-indexed').text('0');
 							$('#aips-stat-percent').text('0%');
 							$('#aips-index-progress-bar').css('width', '0%');
-							$('#aips-stat-topics').text('0');
+							$('#aips-stat-topics-indexed').text('0');
+							$('#aips-stat-topics-percent').text('0%');
+							$('#aips-topics-progress-bar').css('width', '0%');
 							AIPS.Utilities && AIPS.Utilities.showNotice(res.data.message || 'Index cleared.', 'success');
 							self.reloadGraph();
 						}
@@ -1185,7 +1426,9 @@
 				});
 			}
 
-			if (skipConfirm) {
+			// When bound as a click handler the first argument is the event, so
+			// only a literal true skips the confirmation.
+			if (skipConfirm === true) {
 				doClear();
 				return;
 			}
@@ -1977,7 +2220,10 @@
 					clearInterval(self.cooldownTimer);
 					self.cooldownTimer = null;
 					self.hideCooldownBanner();
-					if (AIPS.Utilities && AIPS.Utilities.showToast) {
+					if (self.resumeAfterCooldown && $('#aips-start-indexing-btn').length) {
+						// The countdown promised a resume: continue where the scan stopped.
+						self.handleStartIndexing();
+					} else if (AIPS.Utilities && AIPS.Utilities.showToast) {
 						AIPS.Utilities.showToast('Auto-cooldown has expired. Indexing operations are ready to resume.', 'info');
 					}
 				} else {
@@ -2057,8 +2303,13 @@
 					$btn.prop('disabled', false).removeClass('updating-message');
 					if (res.success) {
 						self.hideCooldownBanner();
+						$('#aips-rate-limit-warning-banner').addClass('aips-hidden');
 						if (AIPS.Utilities && AIPS.Utilities.showToast) {
 							AIPS.Utilities.showToast(res.data.message || 'Cooldown cleared. Operations resumed.', 'success');
+						}
+						// Resume Now resumes the scan itself, from where it stopped.
+						if ($('#aips-start-indexing-btn').length) {
+							self.handleStartIndexing();
 						}
 					} else {
 						if (AIPS.Utilities && AIPS.Utilities.showToast) {

@@ -1,25 +1,19 @@
 <?php
 
 /**
- * Class Test_AIPS_History_Query_Service
+ * Class Test_AIPS_History_Repository_Query_Methods
  *
- * Tests for the history query methods now hosted on AIPS_History_Repository.
- * The AIPS_History_Query_Service class remains as a BC shim; both entry points
- * are exercised here.
+ * Tests for the history grid query methods on AIPS_History_Repository.
  *
  * @package AI_Post_Scheduler
  */
 
-require_once dirname(__DIR__) . '/includes/class-aips-history-query-service.php';
+class Test_AIPS_History_Repository_Query_Methods extends WP_UnitTestCase {
 
-class Test_AIPS_History_Query_Service extends WP_UnitTestCase {
-
-    private $shim;
     private $repository;
 
     public function setUp(): void {
         parent::setUp();
-        $this->shim = new AIPS_History_Query_Service();
         $this->repository = AIPS_History_Repository::instance();
     }
 
@@ -37,7 +31,7 @@ class Test_AIPS_History_Query_Service extends WP_UnitTestCase {
     }
 
     public function test_get_history_returns_expected_structure() {
-        $result = $this->shim->get_history();
+        $result = $this->repository->get_history();
         $this->assertIsArray($result);
         $this->assertArrayHasKey('items', $result);
         $this->assertArrayHasKey('total', $result);
@@ -46,17 +40,11 @@ class Test_AIPS_History_Query_Service extends WP_UnitTestCase {
     }
 
     public function test_get_partial_generations_returns_expected_structure() {
-        $result = $this->shim->get_partial_generations();
+        $result = $this->repository->get_partial_generations();
         $this->assertIsArray($result);
         $this->assertArrayHasKey('items', $result);
         $this->assertArrayHasKey('total', $result);
         $this->assertArrayHasKey('pages', $result);
         $this->assertArrayHasKey('current_page', $result);
-    }
-
-    public function test_shim_delegates_to_repository() {
-        $direct = $this->repository->get_history();
-        $through_shim = $this->shim->get_history();
-        $this->assertSame(array_keys($direct), array_keys($through_shim));
     }
 }
