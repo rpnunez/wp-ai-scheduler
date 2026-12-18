@@ -92,7 +92,8 @@ class AIPS_Affiliate_Scan_Process {
 
 		$processed   = 0;
 		$new_cursor  = $cursor;
-		$all_offers  = $this->repo->get_all(true);
+		// Expired offers (issue #2480) are never suggested.
+		$all_offers  = $this->repo->get_all_active();
 
 		if (empty($all_offers)) {
 			return AIPS_Job_Slice_Result::complete(
@@ -108,6 +109,11 @@ class AIPS_Affiliate_Scan_Process {
 			$new_cursor = $post_id;
 			$content    = (string) $post->post_content;
 			$title      = (string) $post->post_title;
+
+			// Expired deal posts (issue #2480) get no new offer suggestions.
+			if (AIPS_Deal_Expiration_Service::is_expired($post_id)) {
+				continue;
+			}
 
 			// Get post tags & category
 			$tag_terms = get_the_tags($post_id);

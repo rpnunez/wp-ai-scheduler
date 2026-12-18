@@ -49,6 +49,15 @@ class AIPS_AI_Error_Classifier {
 		'billing_not_active',
 		'wpai_connector_not_approved',
 		'ai_calls_disabled',
+		'http_request_failed',
+		'too_many_requests',
+		'rate_limit_error',
+		'overloaded_error',
+		'server_error',
+		'service_unavailable',
+		'internal_server_error',
+		'authentication_error',
+		'permission_denied',
 	);
 
 	/**
@@ -92,7 +101,29 @@ class AIPS_AI_Error_Classifier {
 			array_values( array_unique( array_merge( self::SYSTEMIC_ERROR_CODES, $extra_codes ) ) )
 		);
 
-		return in_array( $cause, $codes, true );
+		if ( in_array( $cause, $codes, true ) ) {
+			return true;
+		}
+
+		// Providers that forward plain-text exceptions without a JSON error code
+		// (e.g. Meow AI Engine 429/5xx/cURL timeouts) collapse to 'generation_failed'.
+		// Restrict heuristic fallback to that generic code so filter removals of
+		// explicit codes (e.g. 'rate_limit_exceeded') continue to be honored.
+		if ( 'generation_failed' === $cause ) {
+			$classified = self::classify( $error->get_error_message() );
+			return in_array(
+				$classified['category'],
+				array(
+					self::CATEGORY_RATE_LIMIT,
+					self::CATEGORY_PROVIDER_DOWN,
+					self::CATEGORY_TIMEOUT,
+					self::CATEGORY_AUTH,
+				),
+				true
+			);
+		}
+
+		return false;
 	}
 
 	/**

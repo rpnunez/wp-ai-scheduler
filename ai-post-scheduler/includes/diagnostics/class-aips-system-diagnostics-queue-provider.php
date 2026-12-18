@@ -346,63 +346,86 @@ class AIPS_System_Diagnostics_Queue_Provider implements AIPS_System_Diagnostic_P
 		}
 
 		$resilience = new AIPS_Resilience_Service();
-		$cb         = $resilience->get_circuit_breaker_status();
-		$rl         = $resilience->get_rate_limiter_status();
 
 		$checks = array();
 
-		// Circuit breaker
-		$cb_state    = isset( $cb['state'] ) ? $cb['state'] : 'unknown';
-		$cb_failures = isset( $cb['failures'] ) ? (int) $cb['failures'] : 0;
-		$cb_last     = isset( $cb['last_failure_time'] ) ? (int) $cb['last_failure_time'] : 0;
+		// Circuit breakers: one per capability, so an embeddings outage is visible
+		// (and resettable) without implying that text generation is blocked.
+		$cb_labels = array(
+			AIPS_Resilience_Service::CAPABILITY_TEXT      => array( 'circuit_breaker_text', __( 'Circuit Breaker (text & JSON)', 'ai-post-scheduler' ) ),
+			AIPS_Resilience_Service::CAPABILITY_EMBEDDING => array( 'circuit_breaker_embedding', __( 'Circuit Breaker (embeddings)', 'ai-post-scheduler' ) ),
+		);
 
 		$cb_status_map = array(
 			'closed'    => 'ok',
 			'half_open' => 'warning',
 			'open'      => 'error',
 		);
-		$cb_health = isset( $cb_status_map[ $cb_state ] ) ? $cb_status_map[ $cb_state ] : 'info';
 
-		$cb_details = array(
-			sprintf( __( 'State: %s', 'ai-post-scheduler' ), strtoupper( $cb_state ) ),
-			sprintf( __( 'Failure count: %d', 'ai-post-scheduler' ), $cb_failures ),
-		);
-		if ( $cb_last > 0 ) {
-			$cb_details[] = sprintf( __( 'Last failure: %s', 'ai-post-scheduler' ), wp_date( 'Y-m-d H:i:s', $cb_last ) );
+		foreach ( $resilience->get_all_circuit_breaker_statuses() as $capability => $cb ) {
+			if ( ! isset( $cb_labels[ $capability ] ) ) {
+				continue;
+			}
+
+			$cb_state    = isset( $cb['state'] ) ? $cb['state'] : 'unknown';
+			$cb_failures = isset( $cb['failures'] ) ? (int) $cb['failures'] : 0;
+			$cb_last     = isset( $cb['last_failure_time'] ) ? (int) $cb['last_failure_time'] : 0;
+			$cb_health   = isset( $cb_status_map[ $cb_state ] ) ? $cb_status_map[ $cb_state ] : 'info';
+
+			$cb_details = array(
+				sprintf( __( 'State: %s', 'ai-post-scheduler' ), strtoupper( $cb_state ) ),
+				sprintf( __( 'Failure count: %d', 'ai-post-scheduler' ), $cb_failures ),
+			);
+			if ( $cb_last > 0 ) {
+				$cb_details[] = sprintf( __( 'Last failure: %s', 'ai-post-scheduler' ), wp_date( 'Y-m-d H:i:s', $cb_last ) );
+			}
+			if ( AIPS_Resilience_Service::CAPABILITY_EMBEDDING === $capability && 'closed' !== $cb_state ) {
+				$cb_details[] = __( 'Only embedding requests are blocked. Text and JSON generation continue.', 'ai-post-scheduler' );
+			}
+
+			list( $check_key, $check_label ) = $cb_labels[ $capability ];
+
+			$checks[ $check_key ] = array(
+				'label'         => $check_label,
+				'value'         => sprintf( __( 'State: %s | Failures: %d', 'ai-post-scheduler' ), strtoupper( $cb_state ), $cb_failures ),
+				'status'        => $cb_health,
+				'details'       => $cb_details,
+				'cb_open'       => $cb_state === 'open',
+				'cb_capability' => $capability,
+			);
 		}
 
-		$checks['circuit_breaker'] = array(
-			'label'   => __( 'Circuit Breaker', 'ai-post-scheduler' ),
-			'value'   => sprintf( __( 'State: %s | Failures: %d', 'ai-post-scheduler' ), strtoupper( $cb_state ), $cb_failures ),
-			'status'  => $cb_health,
-			'details' => $cb_details,
-			'cb_open' => $cb_state === 'open',
+		// Rate limiters: text and embeddings each have their own window.
+		$rl_labels = array(
+			AIPS_Resilience_Service::CAPABILITY_TEXT      => array( 'rate_limiter', __( 'Rate Limiter (text & JSON)', 'ai-post-scheduler' ) ),
+			AIPS_Resilience_Service::CAPABILITY_EMBEDDING => array( 'rate_limiter_embedding', __( 'Rate Limiter (embeddings)', 'ai-post-scheduler' ) ),
 		);
 
-		// Rate limiter
-		if ( $rl['enabled'] ) {
+		foreach ( $rl_labels as $capability => $rl_label ) {
+			list( $check_key, $check_label ) = $rl_label;
+			$rl = $resilience->get_rate_limiter_status( $capability );
+
+			if ( ! $rl['enabled'] ) {
+				$checks[ $check_key ] = array(
+					'label'  => $check_label,
+					'value'  => __( 'Disabled', 'ai-post-scheduler' ),
+					'status' => 'info',
+				);
+				continue;
+			}
+
 			$rl_remaining = (int) $rl['remaining'];
-			$rl_current   = (int) $rl['current_requests'];
-			$rl_max       = (int) $rl['max_requests'];
 
-			$rl_health = $rl_remaining > 0 ? 'ok' : 'error';
-
-			$checks['rate_limiter'] = array(
-				'label'  => __( 'Rate Limiter', 'ai-post-scheduler' ),
+			$checks[ $check_key ] = array(
+				'label'  => $check_label,
 				'value'  => sprintf(
 					/* translators: 1: current 2: max 3: remaining */
 					__( '%1$d/%2$d requests used (%3$d remaining)', 'ai-post-scheduler' ),
-					$rl_current,
-					$rl_max,
+					(int) $rl['current_requests'],
+					(int) $rl['max_requests'],
 					$rl_remaining
 				),
-				'status' => $rl_health,
-			);
-		} else {
-			$checks['rate_limiter'] = array(
-				'label'  => __( 'Rate Limiter', 'ai-post-scheduler' ),
-				'value'  => __( 'Disabled', 'ai-post-scheduler' ),
-				'status' => 'info',
+				'status' => $rl_remaining > 0 ? 'ok' : 'error',
 			);
 		}
 

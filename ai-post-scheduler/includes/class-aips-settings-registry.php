@@ -442,6 +442,7 @@ class AIPS_Settings_Registry {
 			// Monetization Tab
 			array( 'aips_monetization_rules_section', __( 'Affiliate Linking Rules & Caps', 'ai-post-scheduler' ), 'settings-monetization', 10 ),
 			array( 'aips_monetization_disclosure_section', __( 'FTC Affiliate Disclosure Notice', 'ai-post-scheduler' ), 'settings-monetization', 20 ),
+			array( 'aips_monetization_lifecycle_section', __( 'Deal Expiration', 'ai-post-scheduler' ), 'settings-monetization', 30 ),
 
 			// Feedback & Topics Tab
 			array( 'aips_authors_section', __( 'Author Persona Management & Topic Approval', 'ai-post-scheduler' ), 'settings-feedback', 10 ),
@@ -993,7 +994,11 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_ai_embeddings_section',
 				'label'        => __( 'Embeddings Model', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
-				'sanitize_callback' => 'sanitize_text_field',
+				'sanitize_callback' => array( 'AIPS_Embeddings_Model_Catalog', 'sanitize_model' ),
+				'render_callback' => function( AIPS_Setting_Definition $def, $value ) {
+					$model = AIPS_Embeddings_Model_Catalog::sanitize_model( null !== $value ? $value : AIPS_Config::get_instance()->get_option( 'aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL ) );
+					return AIPS_Embeddings_Model_Field::render_model_field( $model, new AIPS_Embeddings_Model_Catalog() );
+				},
 			),
 			array(
 				'key'          => 'aips_embeddings_env_id',
@@ -1034,6 +1039,12 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Vector Dimensions', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'sanitize_callback' => 'absint',
+				'render_callback' => function( AIPS_Setting_Definition $def, $value ) {
+					$config     = AIPS_Config::get_instance();
+					$dimensions = (int) ( null !== $value ? $value : $config->get_option( 'aips_embeddings_dimensions', 1536 ) );
+					$model      = AIPS_Embeddings_Model_Catalog::sanitize_model( $config->get_option( 'aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL ) );
+					return AIPS_Embeddings_Model_Field::render_dimensions_field( $dimensions, $model );
+				},
 			),
 			array(
 				'key'          => 'aips_embeddings_scope',
@@ -2039,6 +2050,17 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Disclosure Notice Text', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
 				'sanitize_callback' => 'wp_kses_post',
+			),
+			array(
+				'key'          => 'aips_offer_expiry_unpublish',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_lifecycle_section',
+				'label'        => __( 'Move expired deals without a fallback offer to Draft', 'ai-post-scheduler' ),
+				'description'  => __( 'Off by default: when a post\'s offer_expires_at passes and it has no valid fallback_offer_id, or an affiliate offer injected into a published post expires with no usable fallback offer, the post is only marked expired and stays published with its content unchanged. Turn this on to unpublish such posts instead.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
 			),
 
 			// -----------------------------------------------------------------

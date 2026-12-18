@@ -24,6 +24,11 @@ class AIPS_System_Diagnostics_Service {
 	private $history_repository;
 
 	/**
+	 * @var AIPS_History_Maintenance_Repository
+	 */
+	private $history_maintenance_repository;
+
+	/**
 	 * @var AIPS_Resilience_Service|null
 	 */
 	private $resilience_service;
@@ -54,13 +59,18 @@ class AIPS_System_Diagnostics_Service {
 		$notifications_repository = null,
 		$date_time_db_repair = null,
 		$db_prune_service = null,
-		$stress_test_service = null
+		$stress_test_service = null,
+		$history_maintenance_repository = null
 	) {
 		$container = AIPS_Container::get_instance();
 
 		$this->history_repository = $history_repository ?: ($container->has(AIPS_History_Repository::class)
 			? $container->make(AIPS_History_Repository::class)
 			: new AIPS_History_Repository());
+
+		$this->history_maintenance_repository = $history_maintenance_repository ?: ($container->has(AIPS_History_Maintenance_Repository::class)
+			? $container->make(AIPS_History_Maintenance_Repository::class)
+			: AIPS_History_Maintenance_Repository::instance());
 
 		$this->resilience_service = $resilience_service ?: ($container->has(AIPS_Resilience_Service::class)
 			? $container->make(AIPS_Resilience_Service::class)
@@ -380,7 +390,7 @@ class AIPS_System_Diagnostics_Service {
 	 * @return array
 	 */
 	public function repair_campaign_data() {
-		$this->history_repository->repair_missing_campaign_ids();
+		$this->history_maintenance_repository->repair_missing_campaign_ids();
 
 		return array(
 			'success' => true,

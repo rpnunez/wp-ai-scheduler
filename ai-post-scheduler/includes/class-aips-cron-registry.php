@@ -147,6 +147,10 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Bulk Batch Job Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => 'daily',
 			),
+			AIPS_Deal_Expiration_Service::CRON_HOOK => array(
+				'label'      => __( 'Affiliate Deal Expiration', 'ai-post-scheduler' ),
+				'recurrence' => 'hourly',
+			),
 			'aips_database_prune_cleanup' => array(
 				'label'      => __( 'Database Prune & Retention Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => array( $this, 'resolve_prune_recurrence' ),
@@ -414,7 +418,11 @@ class AIPS_Cron_Registry {
 				'accepted_args' => 1,
 			),
 			'aips_circuit_breaker_closed' => array(
-				'callback'      => static function () {
+				'callback'      => static function ( $payload = array() ) {
+					// Only the text breaker gates post generation; an embeddings breaker closing has no missed slots to catch up.
+					if ( is_array( $payload ) && isset( $payload['capability'] ) && AIPS_Resilience_Service::CAPABILITY_TEXT !== $payload['capability'] ) {
+						return;
+					}
 					if ( 'auto' !== AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) ) {
 						return;
 					}
@@ -600,6 +608,12 @@ class AIPS_Cron_Registry {
 			),
 			'aips_cleanup_export_files' => array(
 				'callback'      => array( 'AIPS_Session_To_JSON', 'handle_export_cleanup' ),
+				'accepted_args' => 1,
+			),
+			AIPS_Deal_Expiration_Service::CRON_HOOK => array(
+				'callback'      => static function () {
+					( new AIPS_Deal_Expiration_Service() )->run_scheduled();
+				},
 				'accepted_args' => 1,
 			),
 		);
