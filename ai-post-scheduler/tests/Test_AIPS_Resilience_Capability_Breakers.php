@@ -27,7 +27,7 @@ class Test_AIPS_Resilience_Capability_Breakers extends WP_UnitTestCase {
 		$this->clear_state();
 		remove_all_actions( 'aips_circuit_breaker_opened' );
 		remove_all_actions( 'aips_circuit_breaker_closed' );
-		foreach ( array( 'aips_enable_circuit_breaker', 'aips_circuit_breaker_threshold', 'aips_circuit_breaker_timeout', 'aips_enable_retry', 'aips_enable_rate_limiting' ) as $option ) {
+		foreach ( array( 'aips_rate_limit_requests', 'aips_rate_limit_period', 'aips_enable_circuit_breaker', 'aips_circuit_breaker_threshold', 'aips_circuit_breaker_timeout', 'aips_enable_retry', 'aips_enable_rate_limiting' ) as $option ) {
 			delete_option( $option );
 		}
 		AIPS_Config::get_instance()->flush_option_cache();
@@ -39,6 +39,8 @@ class Test_AIPS_Resilience_Capability_Breakers extends WP_UnitTestCase {
 		delete_transient( 'aips_circuit_breaker_state_embedding' );
 		delete_transient( 'aips_cb_half_open_probe_lock' );
 		delete_transient( 'aips_cb_half_open_probe_lock_embedding' );
+		delete_transient( 'aips_rate_limiter_requests' );
+		delete_transient( 'aips_rate_limiter_requests_embedding' );
 	}
 
 	/**
@@ -273,5 +275,62 @@ class Test_AIPS_Resilience_Capability_Breakers extends WP_UnitTestCase {
 			delete_option( 'aips_catchup_mode' );
 			AIPS_Config::get_instance()->flush_option_cache();
 		}
+	}
+	private function make_rate_limited_service( $max ) {
+		$service = $this->make_service( 10 );
+		update_option( 'aips_enable_rate_limiting', 1 );
+		update_option( 'aips_rate_limit_requests', $max );
+		update_option( 'aips_rate_limit_period', 60 );
+		AIPS_Config::get_instance()->flush_option_cache();
+		return $service;
+	}
+
+	public function test_embeddings_have_their_own_rate_limit_window() {
+		$service = $this->make_rate_limited_service( 2 );
+
+		$this->assertTrue( $service->check_rate_limit( 'embedding' ) );
+		$this->assertTrue( $service->check_rate_limit( 'embedding' ) );
+		$this->assertFalse( $service->check_rate_limit( 'embedding' ), 'The embeddings window is full.' );
+
+		$this->assertTrue( $service->check_rate_limit(), 'Text keeps its own budget while embeddings are limited.' );
+		$this->assertSame( 2, $service->get_rate_limiter_status( 'embedding' )['current_requests'] );
+		$this->assertSame( 1, $service->get_rate_limiter_status()['current_requests'] );
+	}
+
+	public function test_execute_safely_counts_embeddings_against_the_embedding_window() {
+		$service = $this->make_rate_limited_service( 5 );
+		$ok      = function () {
+			return array( 0.1 );
+		};
+
+		$service->execute_safely( $ok, 'embedding', 'x', array() );
+
+		$this->assertSame( 1, $service->get_rate_limiter_status( 'embedding' )['current_requests'] );
+		$this->assertSame( 0, $service->get_rate_limiter_status()['current_requests'] );
+	}
+
+	public function test_text_window_keeps_legacy_transient_and_reset_clears_both() {
+		$service = $this->make_rate_limited_service( 5 );
+		$service->check_rate_limit();
+		$service->check_rate_limit( 'embedding' );
+
+		$this->assertIsArray( get_transient( 'aips_rate_limiter_requests' ) );
+
+		$service->reset_rate_limiter( 'embedding' );
+		$this->assertFalse( get_transient( 'aips_rate_limiter_requests_embedding' ) );
+		$this->assertIsArray( get_transient( 'aips_rate_limiter_requests' ) );
+
+		$service->reset_rate_limiter();
+		$this->assertFalse( get_transient( 'aips_rate_limiter_requests' ) );
+	}
+	public function test_diagnostics_show_both_rate_limit_windows() {
+		$this->make_rate_limited_service( 5 );
+		$provider = new AIPS_System_Diagnostics_Queue_Provider();
+		$method   = new ReflectionMethod( $provider, 'check_resilience' );
+		$method->setAccessible( true );
+		$checks = $method->invoke( $provider );
+
+		$this->assertArrayHasKey( 'rate_limiter', $checks );
+		$this->assertArrayHasKey( 'rate_limiter_embedding', $checks );
 	}
 }
