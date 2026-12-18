@@ -311,12 +311,6 @@
 		// -----------------------------------------------------------------------
 
 		/**
-		 * Handle switching visible tab panels.
-		 *
-		 * @param {jQuery.Event} e Click event.
-		 * @return {void}
-		 */
-		/**
 		 * Handle clicking the history back button to step back to the previous center post.
 		 *
 		 * @return {void}
@@ -671,7 +665,6 @@
 						label: 'Proceed',
 						className: 'aips-btn aips-btn-primary',
 						action: function () {
-							$('.aips-tab-link[data-tab="scanner"]').trigger('click');
 							// Start only after the clear has finished, so the scan
 							// cannot begin against the old index.
 							self.handleClearIndex(true, function () {

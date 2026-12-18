@@ -19,6 +19,9 @@
 		 */
 		init: function () {
 			this.bindEvents();
+			if ($('#generation-queue-tab').hasClass('active')) {
+				this.loadQueueTopics();
+			}
 		},
 
 		/**
@@ -2761,6 +2764,9 @@
 		 */
 		init: function () {
 			this.bindEvents();
+			if ($('#generation-queue-tab').hasClass('active')) {
+				this.loadQueueTopics();
+			}
 		},
 
 		/**

@@ -5827,7 +5827,7 @@
                 var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status'];
 
                 for (var i = 0; i < filterParamKeys.length; i++) {
-                    if (urlParams.has(filterParamKeys[i])) {
+                    if (urlParams.get(filterParamKeys[i])) {
                         hasExplicitFilters = true;
                         break;
                     }
@@ -5837,8 +5837,9 @@
                     var currentFilters = {};
                     for (var j = 0; j < filterParamKeys.length; j++) {
                         var k = filterParamKeys[j];
-                        if (urlParams.has(k)) {
-                            currentFilters[k] = urlParams.get(k);
+                        var val = urlParams.get(k);
+                        if (val) {
+                            currentFilters[k] = val;
                         }
                     }
                     try {
@@ -5848,18 +5849,20 @@
 
                 // Saved filters are available on demand. A route with no filter
                 // parameters is an intentional view, including All Schedules.
-                try {
-                    var savedFilters = JSON.parse(localStorage.getItem(storageKey) || 'null');
-                    var validSavedFilters = savedFilters && typeof savedFilters === 'object' &&
-                        filterParamKeys.some(function(key) { return !!savedFilters[key]; });
-                    if (validSavedFilters) {
-                        var restoreButton = document.createElement('button');
-                        restoreButton.type = 'button';
-                        restoreButton.className = 'aips-btn aips-btn-sm aips-btn-secondary aips-restore-table-filters';
-                        restoreButton.textContent = aipsAdminL10n.restoreTableFilters;
-                        $wrap.prepend(restoreButton);
-                    }
-                } catch (err) {}
+                if (!hasExplicitFilters) {
+                    try {
+                        var savedFilters = JSON.parse(localStorage.getItem(storageKey) || 'null');
+                        var validSavedFilters = savedFilters && typeof savedFilters === 'object' &&
+                            filterParamKeys.some(function(key) { return !!savedFilters[key]; });
+                        if (validSavedFilters) {
+                            var restoreButton = document.createElement('button');
+                            restoreButton.type = 'button';
+                            restoreButton.className = 'aips-btn aips-btn-sm aips-btn-secondary aips-restore-table-filters';
+                            restoreButton.textContent = aipsAdminL10n.restoreTableFilters || 'Restore saved filters';
+                            $wrap.prepend(restoreButton);
+                        }
+                    } catch (err) {}
+                }
 
                 $wrap.on('click', '.aips-restore-table-filters', function() {
                     try {
@@ -5868,6 +5871,7 @@
                             return;
                         }
                         var url = new URL(window.location.href);
+                        url.searchParams.delete('paged');
                         filterParamKeys.forEach(function(key) {
                             url.searchParams.delete(key);
                             if (savedFilters[key]) {

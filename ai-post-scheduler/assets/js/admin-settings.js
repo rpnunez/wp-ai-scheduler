@@ -24,8 +24,40 @@
 		 * @return {void}
 		 */
 		init: function() {
+			this.redirectLegacyHashRoute();
 			this.bindEvents();
 			this.initConditionalFields();
+		},
+
+		/**
+		 * Redirect legacy `#<hash>` deep-links to canonical `?tab=` URLs
+		 * when no `tab` query parameter is present.
+		 *
+		 * @return {void}
+		 */
+		redirectLegacyHashRoute: function() {
+			if (!window.location.hash) {
+				return;
+			}
+			var url = new URL(window.location.href);
+			if (url.searchParams.get('tab')) {
+				return;
+			}
+			var hash = window.location.hash.replace(/^#/, '');
+			var legacyMap = {
+				'aips_api_keys_section': 'settings-api-keys',
+				'content-strategy': 'settings-content-strategy'
+			};
+			var targetTab = legacyMap[hash] || (hash.indexOf('settings-') === 0 ? hash : '');
+			if (!targetTab) {
+				return;
+			}
+			if (!$('#aips-settings-tab-nav .aips-rail-item[data-tab="' + targetTab + '"]').length) {
+				return;
+			}
+			url.searchParams.set('tab', targetTab);
+			url.hash = '';
+			window.location.replace(url.toString());
 		},
 
 		/**
