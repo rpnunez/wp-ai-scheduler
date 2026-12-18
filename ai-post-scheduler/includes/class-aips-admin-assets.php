@@ -2219,6 +2219,26 @@ class AIPS_Admin_Assets {
 				'saveError'     => __('Failed to save settings.', 'ai-post-scheduler'),
 				'payloadError'  => __('No settings were found to save.', 'ai-post-scheduler'),
 			));
+			wp_enqueue_script(
+				'aips-admin-webhooks',
+				AIPS_PLUGIN_URL . 'assets/js/admin-webhooks.js',
+				array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+				AIPS_VERSION,
+				true
+			);
+			wp_localize_script('aips-admin-webhooks', 'aipsWebhooksL10n', array(
+				'endpoints'    => AIPS_Webhooks_Repository::instance()->get_all(),
+				'saving'       => __('Saving…', 'ai-post-scheduler'),
+				'sending'      => __('Sending…', 'ai-post-scheduler'),
+				'saved'        => __('Webhook endpoints saved.', 'ai-post-scheduler'),
+				'testSent'     => __('Test delivered.', 'ai-post-scheduler'),
+				'error'        => __('The webhook request failed.', 'ai-post-scheduler'),
+				'removeTitle'  => __('Remove Endpoint', 'ai-post-scheduler'),
+				'removeText'   => __('Remove this endpoint? It is deleted when you save webhooks.', 'ai-post-scheduler'),
+				'removeButton' => __('Yes, remove', 'ai-post-scheduler'),
+				'cancel'       => __('Cancel', 'ai-post-scheduler'),
+			));
+
             wp_enqueue_script(
                 'aips-admin-gsc',
                 AIPS_PLUGIN_URL . 'assets/js/admin-gsc.js',

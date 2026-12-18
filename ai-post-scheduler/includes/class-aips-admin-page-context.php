@@ -453,6 +453,11 @@ class AIPS_Admin_Page_Context {
 						'icon'        => 'dashicons-editor-code',
 						'description' => __('Debug & dev tools', 'ai-post-scheduler'),
 					),
+					'settings-integrations' => array(
+						'label'       => __('Integrations', 'ai-post-scheduler'),
+						'icon'        => 'dashicons-rest-api',
+						'description' => __('Webhooks, ntfy & MCP', 'ai-post-scheduler'),
+					),
 				),
 				'child_pages' => array(),
 			),

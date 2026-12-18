@@ -403,6 +403,12 @@ class AIPS_Settings_Registry {
 				'description' => __( 'Debug & dev tools', 'ai-post-scheduler' ),
 				'order'       => 110,
 			),
+			'settings-integrations'     => array(
+				'label'       => __( 'Integrations', 'ai-post-scheduler' ),
+				'icon'        => 'dashicons-rest-api',
+				'description' => __( 'Webhooks, ntfy & MCP', 'ai-post-scheduler' ),
+				'order'       => 120,
+			),
 		);
 
 		foreach ( $tabs as $key => $args ) {
@@ -473,6 +479,9 @@ class AIPS_Settings_Registry {
 
 			// API Keys Tab
 			array( 'aips_api_keys_section', __( 'API Keys', 'ai-post-scheduler' ), 'settings-api-keys', 10 ),
+
+			// Integrations Tab
+			array( 'aips_integrations_summary_section', __( 'Daily Summary', 'ai-post-scheduler' ), 'settings-integrations', 10 ),
 
 			// Developers Tab
 			array( 'aips_developers_section', __( 'Developer Settings', 'ai-post-scheduler' ), 'settings-developers', 10 ),
@@ -3620,6 +3629,20 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Enable Execution Logging', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_daily_summary_time',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '08:00',
+				'tab'          => 'settings-integrations',
+				'section'      => 'aips_integrations_summary_section',
+				'label'        => __( 'Daily Summary Time', 'ai-post-scheduler' ),
+				'description'  => __( 'Site time (24-hour HH:MM) to dispatch the daily operational summary.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'sanitize_callback' => static function ( $value ) {
+					$value = trim( (string) $value );
+					return preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $value ) ? $value : '08:00';
+				},
 			),
 			array(
 				'key'          => 'aips_developer_mode',

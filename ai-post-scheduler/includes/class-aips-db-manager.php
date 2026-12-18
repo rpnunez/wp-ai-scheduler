@@ -47,6 +47,8 @@ class AIPS_DB_Manager {
         'aips_ad_sets',
         'aips_monetization_blocks',
         'aips_affiliate_clicks',
+        'aips_webhook_endpoints',
+        'aips_webhook_deliveries',
     );
 
     public function __construct() {
@@ -122,6 +124,8 @@ class AIPS_DB_Manager {
         $table_ad_sets              = $tables['aips_ad_sets'];
         $table_monetization_blocks  = $tables['aips_monetization_blocks'];
         $table_affiliate_clicks     = $tables['aips_affiliate_clicks'];
+        $table_webhook_endpoints    = $tables['aips_webhook_endpoints'];
+        $table_webhook_deliveries   = $tables['aips_webhook_deliveries'];
 
         $sql = array();
 
@@ -986,6 +990,39 @@ class AIPS_DB_Manager {
             KEY created_at (created_at)
         ) $charset_collate;";
 
+        $sql[] = "CREATE TABLE $table_webhook_endpoints (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(191) NOT NULL DEFAULT '',
+            type varchar(20) NOT NULL DEFAULT 'generic',
+            url varchar(500) NOT NULL DEFAULT '',
+            secret varchar(191) NOT NULL DEFAULT '',
+            access_token varchar(255) NOT NULL DEFAULT '',
+            events longtext DEFAULT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_webhook_deliveries (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            endpoint_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            event varchar(100) NOT NULL DEFAULT '',
+            payload longtext DEFAULT NULL,
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            attempts int(11) unsigned NOT NULL DEFAULT 0,
+            response_code int(11) NOT NULL DEFAULT 0,
+            last_error text DEFAULT NULL,
+            next_attempt_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY endpoint_id (endpoint_id),
+            KEY status_next_attempt (status, next_attempt_at),
+            KEY created_at (created_at)
+        ) $charset_collate;";
+
         return $sql;
     }
 
@@ -1107,6 +1144,15 @@ class AIPS_DB_Manager {
             'aips_notifications' => array(
                 array( 'read_at', false ),
                 array( 'created_at', false ),
+            ),
+            'aips_webhook_endpoints' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_webhook_deliveries' => array(
+                array( 'next_attempt_at', false ),
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
             ),
             'aips_sources' => array(
                 array( 'last_fetched_at', false ),

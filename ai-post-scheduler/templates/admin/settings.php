@@ -33,6 +33,8 @@ if ('engine' === $active_settings_tab || 'settings-engine' === $active_settings_
 	$active_settings_tab = 'settings-developers';
 } elseif ('monetization' === $active_settings_tab || 'affiliate' === $active_settings_tab || 'settings-monetization' === $active_settings_tab) {
 	$active_settings_tab = 'settings-monetization';
+} elseif ('integrations' === $active_settings_tab) {
+	$active_settings_tab = 'settings-integrations';
 }
 
 $settings_rail_items = array();
@@ -101,6 +103,12 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 											</table>
 										</div>
 									<?php endforeach; ?>
+
+									<?php
+									if ( 'settings-integrations' === $tab_key ) {
+										include AIPS_PLUGIN_DIR . 'templates/admin/settings-integrations.php';
+									}
+									?>
 
 									<p class="submit">
 										<input type="submit" class="button button-primary aips-btn aips-btn-primary" value="<?php esc_attr_e( 'Save Settings', 'ai-post-scheduler' ); ?>">

@@ -29,6 +29,11 @@ class AIPS_Ajax_Registry {
 	 * @var array<string, string>
 	 */
 	private static $map = array(
+		// Webhooks Controller
+		'aips_save_webhooks'              => 'AIPS_Webhooks_Controller',
+		'aips_test_webhook'               => 'AIPS_Webhooks_Controller',
+		'aips_get_webhook_deliveries'     => 'AIPS_Webhooks_Controller',
+
 		// Templates Controller
 		'aips_save_template'              => 'AIPS_Templates_Controller',
 		'aips_delete_template'            => 'AIPS_Templates_Controller',

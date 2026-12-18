@@ -618,6 +618,11 @@ Response and prompt limits default through `AIPS_Config`: `aips_source_fetch_max
 
 Injected `AIPS_AI_Service_Interface` implementations must support the internal `_aips_on_submission` option: invoke its callable immediately before the first provider attempt, after local guards, and strip it from provider parameters and logs. Preserve the same one-shot callback across retries and JSON fallbacks. The default service implements this boundary; rendering alone never invokes it.
 
+## Live Connection Hooks (3.10.0)
+- `aips_process_webhook_queue` (cron): Processes due webhook deliveries with 1m, 5m, 30m retry backoff.
+- `aips_daily_summary` (cron): Dispatches the daily operational summary.
+- `aips_daily_summary_ready`: Fired with `($summary, $title, $message)` when the daily summary is built.
+
 ### Monetization lifecycle (issue #2480)
 
 - `aips_process_offer_expirations`: hourly cron (registered in `AIPS_Cron_Registry`, cleared on deactivation). It only starts an `offer_expiration` batch job (`AIPS_Job_Registry::TYPE_OFFER_EXPIRATION`, handler `AIPS_Deal_Expiration_Service`) when expired deals or unswept expired offers are waiting and no such job is open; a paused job holds back the next run. The job processes published posts whose `offer_expires_at` custom field has passed, then each expired offer's posts, one bounded slice per tick, and keeps its position in the job payload. It is listed on Background Processes (and in the admin bar while it runs) as Offer Expiration, with Start, Pause/Resume and Stop. Processed posts get `_aips_offer_expired_at`, `_aips_offer_expiry_action` (`swapped`, `expired`, `archived`) and, after a swap, `_aips_offer_fallback_applied`, so re-runs do nothing.
