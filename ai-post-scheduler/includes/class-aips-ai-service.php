@@ -835,6 +835,10 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return void
      */
     private function emit_integration_error_notification($request_type, WP_Error $error, $options = array()) {
+        $type_map = array(
+            'embedding' => 'embeddings',
+        );
+        $resolved_type = isset($type_map[$request_type]) ? $type_map[$request_type] : $request_type;
         do_action('aips_integration_error', array(
             'request_type'   => $request_type,
             'error_code'     => $error->get_error_code(),
@@ -842,7 +846,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             'dedupe_key'     => 'integration_error_' . sanitize_key($request_type) . '_' . sanitize_key($error->get_error_code()),
             'dedupe_window'  => 1800,
             'url'            => admin_url('admin.php?page=aips-settings'),
-            'ai_model'       => isset($options['model']) ? $options['model'] : AIPS_Config::get_instance()->get_option('aips_ai_model'),
+            'ai_model'       => $this->resolve_model_for_type($resolved_type, is_array($options) ? $options : array()),
         ));
     }
 
@@ -855,6 +859,10 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return void
      */
     private function emit_quota_alert_notification($request_type, WP_Error $error, $options = array()) {
+        $type_map = array(
+            'embedding' => 'embeddings',
+        );
+        $resolved_type = isset($type_map[$request_type]) ? $type_map[$request_type] : $request_type;
         do_action('aips_quota_alert', array(
             'request_type'   => $request_type,
             'error_code'     => $error->get_error_code(),
@@ -862,7 +870,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             'dedupe_key'     => 'quota_alert_' . sanitize_key($request_type) . '_' . sanitize_key($error->get_error_code()),
             'dedupe_window'  => 1800,
             'url'            => admin_url('admin.php?page=aips-settings'),
-            'ai_model'       => isset($options['model']) ? $options['model'] : AIPS_Config::get_instance()->get_option('aips_ai_model'),
+            'ai_model'       => $this->resolve_model_for_type($resolved_type, is_array($options) ? $options : array()),
         ));
     }
     
