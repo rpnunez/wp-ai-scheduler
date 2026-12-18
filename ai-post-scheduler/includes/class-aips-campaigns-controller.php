@@ -945,8 +945,6 @@ class AIPS_Campaigns_Controller {
 			$article_structure_id = absint($overrides['article_structure_id']);
 		} elseif (!empty($campaign->default_article_structure_id)) {
 			$article_structure_id = absint($campaign->default_article_structure_id);
-		} elseif (!empty($template->article_structure_id)) {
-			$article_structure_id = absint($template->article_structure_id);
 		} else {
 			$article_structure_id = null;
 		}

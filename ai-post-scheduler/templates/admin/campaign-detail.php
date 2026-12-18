@@ -310,7 +310,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 											<td><code><?php echo esc_html($t->post_type ?? 'post'); ?></code></td>
 											<td>
 												<?php
-												$struct_id = !empty($overrides['article_structure_id']) ? $overrides['article_structure_id'] : ($campaign->default_article_structure_id ?: ($t->article_structure_id ?? null));
+												$struct_id = !empty($overrides['article_structure_id']) ? $overrides['article_structure_id'] : ($campaign->default_article_structure_id ?: null);
 												$struct_label = __('Default', 'ai-post-scheduler');
 												if (!empty($struct_id)) {
 													foreach ($article_structures as $as) {

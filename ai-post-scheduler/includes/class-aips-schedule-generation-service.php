@@ -543,7 +543,8 @@ class AIPS_Schedule_Generation_Service {
 		// Contexts are built once per template; a campaign_all run switches template
 		// as the post index crosses each template's block of posts.
 		$slice_contexts = array();
-		$context_for    = function ( $post_index ) use ( &$slice_contexts, $campaign_plan, $campaign_rows, $actual_template_model, $schedule, $total_quantity, $slot_time ) {
+		$creation_method = $is_manual_batch ? 'manual' : 'scheduled';
+		$context_for     = function ( $post_index ) use ( &$slice_contexts, $campaign_plan, $campaign_rows, $actual_template_model, $schedule, $total_quantity, $slot_time, $creation_method ) {
 			if ( $campaign_plan ) {
 				$template_id = AIPS_Campaign_Schedule_Plan::template_id_for_index( $campaign_plan, $post_index );
 				$row         = isset( $campaign_rows[ $template_id ] ) ? $campaign_rows[ $template_id ] : null;
@@ -557,7 +558,7 @@ class AIPS_Schedule_Generation_Service {
 			}
 
 			if ( ! isset( $slice_contexts[ $template_id ] ) ) {
-				$slice_contexts[ $template_id ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time );
+				$slice_contexts[ $template_id ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time, $creation_method );
 			}
 
 			return $slice_contexts[ $template_id ];
@@ -1266,7 +1267,7 @@ class AIPS_Schedule_Generation_Service {
 	 * @param int    $slot_time      Scheduled slot timestamp, or 0.
 	 * @return AIPS_Generation_Context
 	 */
-	private function build_slice_context( $template_row, $schedule, int $template_id, int $total_quantity, int $slot_time = 0 ) {
+	private function build_slice_context( $template_row, $schedule, int $template_id, int $total_quantity, int $slot_time = 0, string $creation_method = 'scheduled' ) {
 		$merged              = AIPS_Template_Entry::merge_schedule( $template_row, $schedule );
 		$merged->schedule_id = (int) $schedule->id;
 		$merged->template_id = $template_id;
@@ -1286,7 +1287,7 @@ class AIPS_Schedule_Generation_Service {
 		);
 
 		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
-		$context = new AIPS_Template_Context( $template, null, $topic, 'scheduled' );
+		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $merged ) );
 
 		return $this->wrap_in_campaign_context( $context, $schedule, $template_row, $template_id );
