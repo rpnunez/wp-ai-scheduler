@@ -24,49 +24,40 @@
 		 * @return {void}
 		 */
 		init: function() {
-			this.activateTabFromHash();
+			this.redirectLegacyHashRoute();
 			this.bindEvents();
 			this.initConditionalFields();
 		},
 
 		/**
-		 * Activate a settings tab from the current URL hash, query parameter, or localStorage if one exists.
+		 * Redirect legacy `#<hash>` deep-links to canonical `?tab=` URLs
+		 * when no `tab` query parameter is present.
 		 *
 		 * @return {void}
 		 */
-		activateTabFromHash: function() {
-			var tabId = '';
-			var hash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
-			if (hash) {
-				tabId = hash;
-			} else {
-				try {
-					var params = new URLSearchParams(window.location.search);
-					tabId = params.get('tab') || '';
-				} catch (e) {}
-			}
-
-			// Ignore localStorage here. A hub click to page=aips-settings has no
-			// tab/hash and must stay on the server-rendered default (General).
-
-			if (tabId === 'engine' || tabId === 'settings-engine' || tabId === 'ai') {
-				tabId = 'settings-ai';
-			} else if (tabId === 'linking' || tabId === 'internal-linking') {
-				tabId = 'settings-linking';
-			} else if (tabId === 'monetization' || tabId === 'affiliate') {
-				tabId = 'settings-monetization';
-			}
-
-			if (!tabId) {
+		redirectLegacyHashRoute: function() {
+			if (!window.location.hash) {
 				return;
 			}
-
-			var $link = $('#aips-settings-tab-nav .aips-tab-link, #aips-settings-tab-nav .aips-rail-item').filter(function() {
-				return $(this).attr('data-tab') === tabId || $(this).data('tab') === tabId;
-			});
-			if ($link.length) {
-				$link.trigger('click');
+			var url = new URL(window.location.href);
+			if (url.searchParams.get('tab')) {
+				return;
 			}
+			var hash = window.location.hash.replace(/^#/, '');
+			var legacyMap = {
+				'aips_api_keys_section': 'settings-api-keys',
+				'content-strategy': 'settings-content-strategy'
+			};
+			var targetTab = legacyMap[hash] || (hash.indexOf('settings-') === 0 ? hash : '');
+			if (!targetTab) {
+				return;
+			}
+			if (!$('#aips-settings-tab-nav .aips-rail-item[data-tab="' + targetTab + '"]').length) {
+				return;
+			}
+			url.searchParams.set('tab', targetTab);
+			url.hash = '';
+			window.location.replace(url.toString());
 		},
 
 		/**
@@ -82,7 +73,6 @@
 
 			// --- 1. Form Submission & Navigation ---
 			$('#aips-settings-form').on('submit.aipsSettings', this.onFormSubmit.bind(this));
-			$(document).on('aips:tabSwitch.aipsSettings', this.onTabSwitch.bind(this));
 			$(document).on(
 				'click.aipsSettingsTab',
 				'#aips-settings-tab-nav .aips-rail-item, #aips-settings-tab-nav .aips-tab-link',
@@ -267,55 +257,6 @@
 
 				cursor = cursor[key];
 			});
-		},
-
-		/**
-		 * Update the URL, hidden fields, and referer to reflect the newly active settings tab.
-		 *
-		 * @param {Event}  e     Custom jQuery event.
-		 * @param {string} tabId The ID of the tab that was just activated.
-		 * @return {void}
-		 */
-		onTabSwitch: function(e, tabId) {
-			if ($('#aips-settings-tab-nav').length) {
-				if (history.replaceState) {
-					try {
-						var url = new URL(window.location.href);
-						url.searchParams.set('tab', tabId);
-						url.hash = tabId;
-						history.replaceState(null, '', url.toString());
-					} catch (err) {
-						history.replaceState(null, '', '#' + tabId);
-					}
-				} else {
-					window.location.hash = tabId;
-				}
-
-				$('#aips_active_tab').val(tabId);
-
-				var $referer = $('input[name="_wp_http_referer"]');
-				if ($referer.length) {
-					$referer.each(function() {
-						var refVal = $(this).val();
-						if (refVal) {
-							try {
-								var refUrl = new URL(refVal, window.location.origin);
-								refUrl.searchParams.set('tab', tabId);
-								$(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
-							} catch (err) {
-								if (refVal.indexOf('tab=') > -1) {
-									refVal = refVal.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(tabId));
-								} else {
-									refVal += (refVal.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(tabId);
-								}
-								$(this).val(refVal);
-							}
-						}
-					});
-				}
-
-				this.scrollToTop();
-			}
 		},
 
 		/**

@@ -220,7 +220,7 @@
          * Activate the tab matching the current URL hash on page load.
          *
          * Reads `window.location.hash`, strips the leading `#`, and triggers
-         * a click on the corresponding `.nav-tab[data-tab]` element so the
+         * a click on the corresponding in-page tab link so the
          * correct tab panel is displayed immediately after navigation.
          */
         handleInitialTabFromHash: function() {
@@ -242,6 +242,46 @@
                 page = new URLSearchParams(window.location.search).get('page') || '';
             } catch (e) {}
 
+            // Older links used a fragment for a server-rendered hub section.
+            // PHP cannot see fragments, so route these known pages through the
+            // query parameter before trying to activate an in-page tab.
+            if (tabId && (page === 'aips-settings' || page === 'aips-generated-posts')) {
+                var legacyRoute = '';
+                var canonicalHash = tabId;
+                if (page === 'aips-settings') {
+                    if (tabId === 'content-strategy') {
+                        legacyRoute = 'settings-content-strategy';
+                    } else {
+                        var $settingsLink = $('#aips-settings-tab-nav [data-tab]').filter(function() {
+                            return $(this).attr('data-tab') === tabId;
+                        });
+                        if ($settingsLink.length) {
+                            legacyRoute = tabId;
+                        } else {
+                            var section = document.getElementById(tabId) || document.getElementById(tabId + '_card');
+                            if (section) {
+                                var panelId = $(section).closest('.aips-tab-content').attr('id') || '';
+                                legacyRoute = panelId.replace(/-tab$/, '');
+                                canonicalHash = section.id;
+                            }
+                        }
+                    }
+                } else if (document.getElementById(tabId + '-tab')) {
+                    legacyRoute = tabId;
+                }
+                if (legacyRoute) {
+                    try {
+                        var legacyUrl = new URL(window.location.href);
+                        if (legacyUrl.searchParams.get('tab') !== legacyRoute || legacyUrl.hash !== '#' + canonicalHash) {
+                            legacyUrl.searchParams.set('tab', legacyRoute);
+                            legacyUrl.hash = canonicalHash;
+                            window.location.replace(legacyUrl.toString());
+                            return;
+                        }
+                    } catch (e) {}
+                }
+            }
+
             // Do not restore a remembered tab when the URL has no tab and no hash.
             // Hub submenu clicks (Settings, Content, Studio, …) must keep the
             // server-rendered default instead of jumping to the last visited section.
@@ -259,7 +299,7 @@
                 }
 
                 var $tabLink = AIPS.findTabLink(tabId);
-                if ($tabLink.length) {
+                if ($tabLink.length && !$tabLink.hasClass('active')) {
                     $tabLink.trigger('click');
                 }
             }
@@ -268,16 +308,8 @@
             if (!this._hashChangeListenerBound) {
                 this._hashChangeListenerBound = true;
                 $(window).on('hashchange.aips', function() {
-                    var newHash = window.location.hash;
-                    if (newHash) {
-                        var targetTab = newHash.substring(1).replace(/^\/+/, '');
-                        if (targetTab === 'engine' || targetTab === 'settings-engine' || targetTab === 'ai') {
-                            targetTab = 'settings-ai';
-                        }
-                        var $link = AIPS.findTabLink(targetTab);
-                        if ($link.length && !$link.hasClass('active')) {
-                            $link.trigger('click');
-                        }
+                    if (window.location.hash) {
+                        AIPS.handleInitialTabFromHash();
                     }
                 });
             }
@@ -295,7 +327,10 @@
          * @return {jQuery} Matching link, or an empty set.
          */
         findTabLink: function(tabId) {
-            var $links = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]');
+            var $links = $('.aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
+                var href = $(this).attr('href');
+                return !href || href === '#' || href.charAt(0) === '#';
+            });
             var $byTab = $links.filter(function() {
                 return String($(this).attr('data-tab')) === tabId;
             });
@@ -376,7 +411,6 @@
             });
 
             // Tabs
-            $(document).on('click', '.nav-tab', this.switchTab);
             $(document).on('click', '.aips-tab-link, .aips-rail-item[data-tab]', this.switchAipsTab);
 
             // Preserve tab hash on form submissions
@@ -724,45 +758,6 @@
         },
 
         /**
-         * Switch to the tab identified by the clicked `.nav-tab`'s `data-tab`
-         * attribute.
-         *
-         * Updates `window.location.hash`, toggles `.nav-tab-active` and ARIA
-         * attributes on the tab links, and shows/hides the corresponding
-         * `.aips-tab-content` panel.
-         *
-         * @param {Event} e - Click event from a `.nav-tab` element.
-         */
-        switchTab: function(e) {
-            e.preventDefault();
-            var tabId = $(this).data('tab');
-
-            // Update the URL hash instead of query parameter
-            window.location.hash = '#' + tabId;
-
-            // Update nav-tab states and accessibility
-            $('.nav-tab')
-                .removeClass('nav-tab-active')
-                .attr('aria-selected', 'false')
-                .attr('tabindex', '-1');
-            $(this)
-                .addClass('nav-tab-active')
-                .attr('aria-selected', 'true')
-                .attr('tabindex', '0')
-                .focus();
-
-            // Update tab content visibility and ARIA attributes
-            $('.aips-tab-content')
-                .hide()
-                .attr('hidden', 'hidden')
-                .attr('aria-hidden', 'true');
-            $('#' + tabId + '-tab')
-                .show()
-                .removeAttr('hidden')
-                .attr('aria-hidden', 'false');
-        },
-
-        /**
          * Switch to an AIPS sub-tab identified by the clicked `.aips-tab-link`'s
          * `data-tab` attribute.
          *
@@ -775,7 +770,7 @@
         switchAipsTab: function(e) {
             var $tabLink = $(e.currentTarget);
             var tabId = $tabLink.data('tab');
-            var routeTab = $tabLink.data('route-tab') || tabId;
+            var routeTab = $tabLink.attr('data-route-tab') || '';
 
             // Links without data-tab (for example Diagnostics top-level tabs)
             // are regular navigation links and should not be intercepted.
@@ -786,10 +781,9 @@
             var href = $tabLink.attr('href');
             var isRegularUrl = href && href !== '#' && href.indexOf('#') !== 0 && !href.startsWith('javascript:');
 
-            // If this is a regular navigation URL and no matching in-page container exists in DOM,
-            // allow native browser navigation (e.g. Automations and Diagnostics server-rendered tabs).
-            var $targetInDom = $('#' + tabId + '-tab, #' + tabId + ', [data-tab-content="' + tabId + '"]').first();
-            if (!$targetInDom.length && isRegularUrl) {
+            // Server-rendered hub links always navigate, even if an unrelated panel
+            // happens to have the same ID elsewhere in the document.
+            if (isRegularUrl) {
                 return;
             }
 
@@ -799,6 +793,7 @@
             if (!$tabNav.length) {
                 $tabNav = $tabLink.parent();
             }
+            var tabGroup = $tabNav.attr('data-aips-tab-group') || $tabNav.attr('id') || '';
 
             // Update active state only for the local tab nav
             $tabNav.find('.aips-tab-link, .aips-rail-item').removeClass('active').attr('aria-selected', 'false');
@@ -858,23 +853,33 @@
                 }
             }
 
-            // Update URL hash and query param smoothly
-            try {
-                if (window.history && window.history.replaceState) {
-                    var currentUrl = new URL(window.location.href);
-                    currentUrl.searchParams.set('tab', routeTab);
-                    currentUrl.hash = tabId;
-                    window.history.replaceState(null, '', currentUrl.toString());
-                } else {
-                    window.location.hash = tabId;
+            // In-page tabs without a route keep the server tab, and modal tabs
+            // do not change the page URL at all.
+            var isModalTab = !!$tabLink.closest('.aips-modal').length;
+            if (routeTab || !isModalTab) {
+                try {
+                    if (window.history && window.history.replaceState) {
+                        var currentUrl = new URL(window.location.href);
+                        if (routeTab) {
+                            currentUrl.searchParams.set('tab', routeTab);
+                        }
+                        if (!isModalTab) {
+                            currentUrl.hash = tabId;
+                        }
+                        window.history.replaceState(null, '', currentUrl.toString());
+                    } else if (!isModalTab) {
+                        window.location.hash = tabId;
+                    }
+                } catch (err) {
+                    if (!isModalTab) {
+                        window.location.hash = tabId;
+                    }
                 }
-            } catch (err) {
-                window.location.hash = tabId;
             }
 
             // Keep form referer updated with active tab so server redirects preserve tab
             var $refererInputs = $('input[name="_wp_http_referer"]');
-            if ($refererInputs.length) {
+            if (routeTab && $refererInputs.length) {
                 $refererInputs.each(function() {
                     var val = $(this).val();
                     if (val) {
@@ -895,11 +900,13 @@
             }
 
             // Update any hidden active_tab fields
-            $('input[name="active_tab"], #aips_active_tab').val(tabId);
+            if (routeTab) {
+                $('input[name="active_tab"], #aips_active_tab').val(tabId);
+            }
 
             // Notify other modules of the tab switch.
             // Passes tabId (string) as the first argument: $(document).on('aips:tabSwitch', function(e, tabId) { ... })
-            $(document).trigger('aips:tabSwitch', [tabId]);
+            $(document).trigger('aips:tabSwitch', [tabId, { group: tabGroup, routeTab: routeTab }]);
         },
 
         /**
@@ -5849,10 +5856,10 @@
                 // Check if current URL already has search or filter query params
                 var urlParams = new URLSearchParams(window.location.search);
                 var hasExplicitFilters = false;
-                var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status'];
+                var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status', 'offer_id'];
 
                 for (var i = 0; i < filterParamKeys.length; i++) {
-                    if (urlParams.has(filterParamKeys[i])) {
+                    if (urlParams.get(filterParamKeys[i])) {
                         hasExplicitFilters = true;
                         break;
                     }
@@ -5862,46 +5869,50 @@
                     var currentFilters = {};
                     for (var j = 0; j < filterParamKeys.length; j++) {
                         var k = filterParamKeys[j];
-                        if (urlParams.has(k)) {
-                            currentFilters[k] = urlParams.get(k);
+                        var val = urlParams.get(k);
+                        if (val) {
+                            currentFilters[k] = val;
                         }
                     }
                     try {
                         localStorage.setItem(storageKey, JSON.stringify(currentFilters));
                     } catch (err) {}
-                } else {
-                    // Try to restore saved filters if landing without query params
+                }
+
+                // Saved filters are available on demand. A route with no filter
+                // parameters is an intentional view, including All Schedules.
+                if (!hasExplicitFilters) {
                     try {
-                        var saved = localStorage.getItem(storageKey);
-                        if (saved) {
-                            var parsed = JSON.parse(saved);
-                            if (parsed && typeof parsed === 'object') {
-                                // Older saves could contain the bulk-action select; it is a
-                                // one-off command, not a filter, so never restore it and
-                                // rewrite the entry without it.
-                                if (parsed.hasOwnProperty('action') || parsed.hasOwnProperty('action2')) {
-                                    delete parsed.action;
-                                    delete parsed.action2;
-                                    try {
-                                        localStorage.setItem(storageKey, JSON.stringify(parsed));
-                                    } catch (err) {}
-                                }
-                                var needsRedirect = false;
-                                var newParams = new URLSearchParams(window.location.search);
-                                for (var param in parsed) {
-                                    if (parsed.hasOwnProperty(param) && parsed[param] && !newParams.has(param)) {
-                                        newParams.set(param, parsed[param]);
-                                        needsRedirect = true;
-                                    }
-                                }
-                                if (needsRedirect && !urlParams.has('aips_cleared')) {
-                                    window.location.search = newParams.toString();
-                                    return;
-                                }
-                            }
+                        var savedFilters = JSON.parse(localStorage.getItem(storageKey) || 'null');
+                        var validSavedFilters = savedFilters && typeof savedFilters === 'object' &&
+                            filterParamKeys.some(function(key) { return !!savedFilters[key]; });
+                        if (validSavedFilters) {
+                            var restoreButton = document.createElement('button');
+                            restoreButton.type = 'button';
+                            restoreButton.className = 'aips-btn aips-btn-sm aips-btn-secondary aips-restore-table-filters';
+                            restoreButton.textContent = aipsAdminL10n.restoreTableFilters || 'Restore saved filters';
+                            $wrap.prepend(restoreButton);
                         }
                     } catch (err) {}
                 }
+
+                $wrap.on('click', '.aips-restore-table-filters', function() {
+                    try {
+                        var savedFilters = JSON.parse(localStorage.getItem(storageKey) || 'null');
+                        if (!savedFilters || typeof savedFilters !== 'object') {
+                            return;
+                        }
+                        var url = new URL(window.location.href);
+                        url.searchParams.delete('paged');
+                        filterParamKeys.forEach(function(key) {
+                            url.searchParams.delete(key);
+                            if (savedFilters[key]) {
+                                url.searchParams.set(key, savedFilters[key]);
+                            }
+                        });
+                        window.location.href = url.toString();
+                    } catch (err) {}
+                });
 
                 // Save on search/filter submit
                 $form.on('submit', function() {
