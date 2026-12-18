@@ -1,27 +1,21 @@
-name: PR CI (lint + full WordPress tests)
+name: PR CI (lint)
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-pr-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  lint-and-unit:
-    name: Lint & Unit Tests (PHP ${{ matrix.php }})
+  lint:
+    name: Lint (PHP 8.2)
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        php: [8.2]
-    services:
-      mysql:
-        image: mysql:8.0
-        ports: [3306:3306]
-        env:
-          MYSQL_ROOT_PASSWORD: ""
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,19 +23,17 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.php }}
+          php-version: '8.2'
           extensions: mbstring, intl, xml, curl, zip
           tools: composer:v2
 
       - name: Validate composer.json
-        run: cd ai-post-scheduler && composer validate --no-check-publish || true
+        run: cd ai-post-scheduler && composer validate --no-check-publish
 
       - name: Cache Composer
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cache/composer
-            ~/.composer/cache
+          path: ~/.cache/composer
           key: ${{ runner.os }}-composer-${{ hashFiles('ai-post-scheduler/composer.lock') }}
           restore-keys: |
             ${{ runner.os }}-composer-
@@ -49,74 +41,8 @@ jobs:
       - name: Install Composer dependencies
         run: cd ai-post-scheduler && composer install --no-interaction --prefer-dist --no-progress --no-scripts
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y subversion mysql-client
-
-      - name: Wait for MySQL and prepare DB
-        run: |
-          ATTEMPTS=15
-          until mysqladmin ping -h127.0.0.1 --silent; do
-            ATTEMPTS=$((ATTEMPTS-1))
-            if [ $ATTEMPTS -le 0 ]; then
-              echo "MySQL did not become ready in time."
-              exit 1
-            fi
-            sleep 2
-          done
-
-          mysql -h127.0.0.1 -uroot -e "CREATE DATABASE IF NOT EXISTS wordpress_test;"
-
-      - name: Install WordPress test library
-        run: |
-          bash scripts/install-wp-tests.sh wordpress_test root '' 127.0.0.1 latest true
-        env:
-          WP_TESTS_DIR: /tmp/wordpress-tests-lib
-          WP_CORE_DIR: /tmp/wordpress
+      - name: PHP syntax check
+        run: find ai-post-scheduler -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
 
       - name: Enforce repository boundary (no direct wpdb in controllers/services)
         run: cd ai-post-scheduler && composer lint:repository-boundary
-
-      - name: Run PHPCS (WordPress Coding Standards) if installed
-        run: |
-          cd ai-post-scheduler
-          if [ -x vendor/bin/phpcs ]; then
-            vendor/bin/phpcs --standard=WordPress --extensions=php -n .
-          else
-            echo "PHPCS not present - skipping lint"
-          fi
-
-      - name: Run PHPStan if present
-        run: |
-          cd ai-post-scheduler
-          if [ -x vendor/bin/phpstan ]; then
-            vendor/bin/phpstan analyse --memory-limit=1G || true
-          else
-            echo "PHPStan not present - skipping static analysis"
-          fi
-
-      - name: Run full WordPress PHPUnit suite
-        run: |
-          cd ai-post-scheduler
-          if [ -x vendor/bin/phpunit ]; then
-            composer test -- --colors=always -v
-          else
-            echo "phpunit not present - skipping unit tests"
-          fi
-        env:
-          WP_TESTS_DIR: /tmp/wordpress-tests-lib
-          WP_CORE_DIR: /tmp/wordpress
-
-      - name: Build plugin zip (artifact)
-        run: |
-          PLUGIN_SLUG=$(basename "$GITHUB_WORKSPACE")
-          ART_DIR=/tmp/artifact
-          mkdir -p "$ART_DIR"
-          zip -r "$ART_DIR/${PLUGIN_SLUG}.zip" . -x ".git/*" "node_modules/*" "vendor/*" "tests/*" ".github/*" || true
-
-      - name: Upload plugin artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: plugin-zip
-          path: /tmp/artifact/*.zip

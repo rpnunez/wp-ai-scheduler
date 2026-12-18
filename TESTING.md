@@ -100,9 +100,13 @@ Tests: 2127, Assertions: 5968, Errors: 22, Failures: 114, Warnings: 1, Skipped: 
 
 These failures have **not been triaged**; treat them as the starting baseline, not a statement that those tests should fail. Compare your own run against it, and when you fix tests, update this number. (Run time was not recorded.)
 
+## GitHub Actions
+
+`.github/workflows/phpunit-docker.yml` runs the suite the same way you do locally: it builds the `web` image, starts `db` + `web` with `docker compose up --wait`, runs `make composer-install` and `make test` (MariaDB, `wp_tests` DB), and also runs a boot smoke test. Coverage is opt-in via *Run workflow* → `coverage`. `.github/workflows/ci-pr.yml` is lint only (composer validate, `php -l`, repository boundary).
+
 ## CI-style host runner
 
-`scripts/run-wp-tests-docker.sh` (`make test-ci`) is what the GitHub Actions workflows use. It runs **on the host**: it starts the DB container, installs WordPress core and the test library to a host directory (`C:/tmp/wordpress-docker` on Git Bash, `/tmp/wordpress-docker` elsewhere), then runs `composer test` with the host's PHP and Composer. It needs host PHP (with `mysqli`), Composer, and `curl` or `wget`; `svn` is optional (the installer falls back to the packaged `wp-phpunit`).
+`scripts/run-wp-tests-docker.sh` (`make test-ci`) is an alternative host-side runner (no longer used by the workflows). It runs **on the host**: it starts the DB container, installs WordPress core and the test library to a host directory (`C:/tmp/wordpress-docker` on Git Bash, `/tmp/wordpress-docker` elsewhere), then runs `composer test` with the host's PHP and Composer. It needs host PHP (with `mysqli`), Composer, and `curl` or `wget`; `svn` is optional (the installer falls back to the packaged `wp-phpunit`).
 
 ```bash
 bash scripts/run-wp-tests-docker.sh              # full suite
