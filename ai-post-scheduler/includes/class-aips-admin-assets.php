@@ -814,6 +814,7 @@ class AIPS_Admin_Assets {
             'noneOption'          => __('None', 'ai-post-scheduler'),
             // Table filter persistence
             'persistTableFilters' => (bool) AIPS_Config::get_instance()->get_option('aips_persist_table_filters'),
+            'restoreTableFilters' => __('Restore saved filters', 'ai-post-scheduler'),
             'hasUnsplashAccessKey' => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
         ));
     }
