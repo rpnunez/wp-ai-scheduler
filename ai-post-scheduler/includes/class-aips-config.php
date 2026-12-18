@@ -206,7 +206,7 @@ class AIPS_Config {
                 // the resolved value is null so that has() returns true next time.
                 if ($this->cache !== null) {
                     $this->default_resolved[$option_name] = true;
-                    $this->cache->set($option_name, ($value === null) ? $this->null_sentinel : $value);
+                    $this->cache->set($option_name, ($value === null) ? $this->null_sentinel : $value, 0);
                 }
             } else {
                 // Caller supplied an ad-hoc fallback — honour it but do NOT cache.

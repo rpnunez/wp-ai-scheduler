@@ -114,6 +114,13 @@ class AIPS_Cache {
 	private static $system_enabled = null;
 
 	/**
+	 * Per-request memoised default TTL from aips_cache_default_ttl.
+	 *
+	 * @var int|null
+	 */
+	private static $default_ttl = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param AIPS_Cache_Driver|null $driver Optional driver. When null, the
@@ -437,17 +444,31 @@ class AIPS_Cache {
 	/**
 	 * Resolve the configured default TTL (in seconds) from plugin settings.
 	 *
-	 * Uses direct get_option() to avoid circular bootstrapping with AIPS_Config.
+	 * Uses direct get_option() to avoid circular bootstrapping with AIPS_Config,
+	 * and memoises per request (cleared by reset_default_ttl_cache()).
 	 *
 	 * @return int Default TTL in seconds (clamped to 60–86400; default 3600).
 	 */
 	public static function get_default_ttl(): int {
+		if ( null !== self::$default_ttl ) {
+			return self::$default_ttl;
+		}
 		$raw = get_option( 'aips_cache_default_ttl', 3600 );
 		if ( ! is_numeric( $raw ) ) {
-			return 3600;
+			self::$default_ttl = 3600;
+			return self::$default_ttl;
 		}
-		$ttl = (int) $raw;
-		return min( 86400, max( 60, $ttl ) );
+		self::$default_ttl = min( 86400, max( 60, (int) $raw ) );
+		return self::$default_ttl;
+	}
+
+	/**
+	 * Reset the per-request memoised default TTL (called when aips_cache_default_ttl changes).
+	 *
+	 * @return void
+	 */
+	public static function reset_default_ttl_cache(): void {
+		self::$default_ttl = null;
 	}
 
 	/**
@@ -638,7 +659,7 @@ class AIPS_Cache {
 		// null is indistinguishable from a miss on read, and drivers disagree on
 		// whether a stored null counts as present, so it is never cached.
 		if (null !== $value) {
-			$this->set( $key, $value, (int) $ttl, $group );
+			$this->set( $key, $value, null === $ttl ? null : (int) $ttl, $group );
 		}
 		$this->record_cache_event(
 			'remember',

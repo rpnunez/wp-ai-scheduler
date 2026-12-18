@@ -321,21 +321,24 @@ class Test_AIPS_Settings_Ajax extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey('aips_gsc_service_account', $exported_settings);
 		$this->assertArrayNotHasKey('aips_log_secret', $exported_settings);
 
-		// Import modified payload attempting to overwrite a secret and an unknown option.
+		// Import modified payload attempting to overwrite a secret, a null value, a sub-key, and an unknown option.
 		$_POST['payload'] = wp_json_encode(array(
 			'settings' => array(
-				'aips_retry_max_attempts'  => 5,
-				'aips_unsplash_access_key' => 'hacked-key',
-				'aips_unknown_option_xyz'  => 'ignored',
+				'aips_retry_max_attempts'                          => 5,
+				'aips_unsplash_access_key'                         => 'hacked-key',
+				'aips_cache_default_ttl'                           => null,
+				'aips_notification_preferences_generation_failed'  => 'email',
+				'aips_unknown_option_xyz'                          => 'ignored',
 			),
 		));
 		$import_response = $this->capture_ajax(array($controller, 'ajax_import_settings'));
 
 		$this->assertTrue($import_response['success']);
 		$this->assertSame(1, (int) $import_response['data']['imported_count']);
-		$this->assertSame(2, (int) $import_response['data']['skipped_count']);
+		$this->assertSame(4, (int) $import_response['data']['skipped_count']);
 		$this->assertSame(5, (int) get_option('aips_retry_max_attempts'));
 		$this->assertSame('top-secret-key', get_option('aips_unsplash_access_key'));
+		$this->assertFalse(get_option('aips_notification_preferences_generation_failed'));
 
 		delete_option('aips_retry_max_attempts');
 		delete_option('aips_unsplash_access_key');

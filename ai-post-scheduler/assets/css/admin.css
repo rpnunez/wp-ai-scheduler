@@ -8305,8 +8305,8 @@ tr.aips-row-details > td {
 
 /* Section Intro Description */
 .aips-settings-section-desc {
-	margin: -4px 0 16px;
-	padding: 0 0 12px;
+	margin: 0;
+	padding: 12px 20px;
 	color: var(--aips-gray-600, #475569);
 	font-size: 13px;
 	line-height: 1.5;
@@ -8330,6 +8330,8 @@ tr.aips-row-details > td {
 
 .aips-settings-search-input {
 	width: 100%;
+	height: auto !important;
+	line-height: 1.4 !important;
 	padding: 10px 36px 10px 38px !important;
 	font-size: 14px !important;
 	border: 1px solid var(--aips-gray-300, #cbd5e1) !important;
@@ -8448,13 +8450,27 @@ tr.aips-row-details > td {
 	justify-content: space-between;
 	gap: 12px;
 	flex-wrap: wrap;
-	margin: 24px -24px 0;
-	padding: 14px 24px;
+	margin: 24px 0 0;
+	padding: 14px 20px;
 	background: rgba(255, 255, 255, 0.96);
 	backdrop-filter: blur(6px);
 	border-top: 1px solid var(--aips-gray-200, #e2e8f0);
 	box-shadow: 0 -4px 14px rgba(15, 23, 42, 0.06);
 	border-radius: 0 0 8px 8px;
+}
+
+@media screen and (max-width: 782px) {
+	.aips-settings-section-card table.form-table th {
+		width: auto;
+	}
+
+	.aips-settings-sticky-bar {
+		padding: 12px 14px;
+	}
+
+	.aips-shortcut-hint {
+		display: none;
+	}
 }
 
 .aips-settings-sticky-left,

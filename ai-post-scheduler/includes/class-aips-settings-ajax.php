@@ -70,6 +70,9 @@ class AIPS_Settings_AJAX {
 			}
 
 			$definition = $registry->get_definition($option_name);
+			if (null === $definition->get_type() || $definition->is_action() || !empty($definition->get_control_option('sub_key')) || '_action_virtual' === $definition->get_control_option('parent_key')) {
+				continue;
+			}
 			if (is_array($raw_value) && $definition->get_type() !== AIPS_Setting_Definition::TYPE_ARRAY) {
 				continue;
 			}
@@ -83,6 +86,19 @@ class AIPS_Settings_AJAX {
 
 		if (empty($updated)) {
 			AIPS_Ajax_Response::invalid_request(__('No valid settings were provided.', 'ai-post-scheduler'));
+		}
+
+		if (function_exists('get_settings_errors')) {
+			$errors = array_filter(get_settings_errors(), static function($err) {
+				return isset($err['type']) && 'error' === $err['type'];
+			});
+			if (!empty($errors)) {
+				$first = reset($errors);
+				AIPS_Ajax_Response::error(array(
+					'message' => isset($first['message']) ? (string) $first['message'] : __('One or more settings failed validation.', 'ai-post-scheduler'),
+					'updated' => array_values($updated),
+				));
+			}
 		}
 
 		AIPS_Ajax_Response::success(array(
@@ -209,15 +225,19 @@ class AIPS_Settings_AJAX {
 			AIPS_Ajax_Response::invalid_request(__('No resettable settings found for this tab.', 'ai-post-scheduler'));
 		}
 
+		AIPS_Settings::register_setting_schema(new AIPS_Settings_UI());
 		$config   = AIPS_Config::get_instance();
 		$reset    = array();
 		$defaults = array();
 
 		foreach ($definitions as $key => $definition) {
-			$default = $definition->get_default();
-			$config->set_option($key, $default);
-			$reset[]          = $key;
-			$defaults[$key]   = $default;
+			$default   = $definition->get_default();
+			$sanitized = has_filter("sanitize_option_{$key}")
+				? sanitize_option($key, $default)
+				: $definition->sanitize($default);
+			$config->set_option($key, $sanitized);
+			$reset[]        = $key;
+			$defaults[$key] = $sanitized;
 		}
 
 		AIPS_Ajax_Response::success(array(
@@ -310,7 +330,7 @@ class AIPS_Settings_AJAX {
 			}
 
 			$definition = $registry->get_definition($option_name);
-			if (null === $definition->get_type() || $definition->is_action()) {
+			if (null === $raw_value || null === $definition->get_type() || $definition->is_action() || !empty($definition->get_control_option('sub_key')) || '_action_virtual' === $definition->get_control_option('parent_key')) {
 				$skipped[] = $option_name;
 				continue;
 			}

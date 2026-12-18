@@ -17,6 +17,7 @@
 	AIPS.Settings = {
 		saving: false,
 		isDirty: false,
+		suppressScrollTop: false,
 		eventsBound: false,
 		searchIndex: [],
 
@@ -64,6 +65,7 @@
 				'api': 'settings-api-keys',
 				'keys': 'settings-api-keys',
 				'integrations': 'settings-api-keys',
+				'aips_api_keys_section': 'settings-api-keys',
 				'developers': 'settings-developers',
 				'dev': 'settings-developers',
 				'debug': 'settings-developers'
@@ -121,7 +123,7 @@
 
 			// --- 1. Form Submission, Dirty Tracking & Navigation ---
 			$('#aips-settings-form').on('submit.aipsSettings', this.onFormSubmit.bind(this));
-			$('#aips-settings-form').on('input.aipsDirty change.aipsDirty', ':input:not([type="file"]):not([type="button"]):not([type="submit"])', this.onFieldModified.bind(this));
+			$('#aips-settings-form').on('input.aipsDirty change.aipsDirty', ':input[name]:not([type="file"]):not([type="button"]):not([type="submit"])', this.onFieldModified.bind(this));
 			$(document).on('aips:tabSwitch.aipsSettings', this.onTabSwitch.bind(this));
 			$('#aips-settings-tab-nav').on(
 				'click.aipsSettingsTab',
@@ -136,6 +138,7 @@
 			$(document).on('click.aipsExportSettings', '#aips-export-settings-btn', this.onExportSettings.bind(this));
 			$(document).on('change.aipsImportSettings', '#aips-import-settings-file', this.onImportSettings.bind(this));
 			$(document).on('input.aipsSettingsSearch', '#aips-settings-search-input', this.onSearchInput.bind(this));
+			$(document).on('keydown.aipsSettingsSearchKey', '#aips-settings-search-input', this.onSearchKeyDown.bind(this));
 			$(document).on('click.aipsSettingsSearchClear', '#aips-settings-search-clear', this.clearSearch.bind(this));
 			$(document).on('click.aipsSettingsSearchItem', '.aips-settings-search-item', this.onSearchResultClick.bind(this));
 			$(document).on('click.aipsSettingsSearchOutside', this.onDocumentClickForSearch.bind(this));
@@ -150,17 +153,11 @@
 			// --- 4. Meow AI Engine & Embeddings Controls ---
 			$(document).on('click.aipsFetchMeowEnvs', '#aips-fetch-meow-envs-btn', this.onFetchMeowEnvironments.bind(this));
 			$(document).on('change.aipsMeowEnvSelect', '#aips-meow-envs-select', this.onMeowEnvSelect.bind(this));
-			$(document).on('change.aipsEmbeddingsScope', 'input[name="aips_embeddings_scope"], #aips_embeddings_scope', this.onEmbeddingsScopeChange.bind(this));
-			$(document).on('change.aipsAuthorApproval', '#aips_author_topic_auto_approval_mode', this.updateAuthorApprovalFields.bind(this));
+			$(document).on('change.aipsAuthorApproval', '#aips_author_topic_auto_approval_mode, #aips_embeddings_enabled', this.updateAuthorApprovalFields.bind(this));
 
-			// --- 5. Connectors & Cache System Controls ---
+			// --- 5. Connectors & Digest Controls ---
 			$(document).on('click.aipsConnectorMove', '[data-aips-connector-move]', this.onConnectorMove.bind(this));
 			$(document).on('click.aipsFlushDigest', '#aips-flush-digest-btn', this.onFlushNotificationDigest.bind(this));
-			if (typeof AIPS.testConnection === 'function') {
-				$(document).on('click.aipsTestConn', '#aips-test-connection', AIPS.testConnection);
-			}
-			$(document).on('change.aipsCacheSystem', 'input[name="aips_enable_cache_system"]', this.updateCacheSystemFields.bind(this));
-			$(document).on('change.aipsCacheDriver', '#aips_cache_driver', this.updateCacheDriverFields.bind(this));
 		},
 
 		/**
@@ -171,12 +168,6 @@
 		initConditionalFields: function() {
 			this.evaluateDependencies();
 			this.updateAuthorApprovalFields();
-			if ($('input[name="aips_enable_cache_system"]').length) {
-				this.updateCacheSystemFields();
-			}
-			if ($('#aips_cache_driver').length) {
-				this.updateCacheDriverFields();
-			}
 		},
 
 		/**
@@ -306,7 +297,9 @@
 				}
 				this.setDirty(false);
 			}
-			this.scrollToTop();
+			if (!this.suppressScrollTop) {
+				this.scrollToTop();
+			}
 		},
 
 		/**
@@ -503,6 +496,9 @@
 		 * @return {void}
 		 */
 		scrollToTop: function(smooth) {
+			if (this.suppressScrollTop) {
+				return;
+			}
 			if (typeof smooth === 'undefined') {
 				smooth = true;
 			}
@@ -717,43 +713,19 @@
 		},
 
 		/**
-		 * Toggle date range fields when embeddings scope changes.
-		 *
-		 * @param {Event} e Change event.
-		 * @return {void}
-		 */
-		onEmbeddingsScopeChange: function(e) {
-			var $target = $(e.currentTarget);
-			var val = $target.val();
-			if ($target.is(':radio')) {
-				val = $('input[name="aips_embeddings_scope"]:checked').val();
-			}
-			var isDateRange = val === 'date_range';
-			var $box = $('#aips-scope-date-range-fields');
-			$box.toggleClass('aips-hidden', !isDateRange);
-			if (isDateRange) {
-				$box.show();
-			} else {
-				$box.hide();
-			}
-		},
-
-		/**
-		 * Toggle visibility of author topic auto-approval setting fields.
+		 * Toggle visibility of the embeddings-disabled warning for author topic auto-approval.
 		 *
 		 * @return {void}
 		 */
 		updateAuthorApprovalFields: function() {
 			var mode = $('#aips_author_topic_auto_approval_mode').val();
-			var isScore = mode === 'score';
 			var isSimilarity = mode === 'similarity';
-			var hasFallback = isScore || isSimilarity;
-			$('#aips_author_topic_auto_approval_min_score').closest('tr').toggle(isScore);
-			$('#aips_author_topic_auto_approval_min_relevance, #aips_author_topic_auto_approval_max_similarity')
-				.closest('tr')
-				.toggle(isSimilarity);
-			$('#aips_author_topic_auto_approval_fallback').closest('tr').toggle(hasFallback);
-			$('#aips-auto-approval-embeddings-warning').toggle(isSimilarity);
+			var $emb = $('#aips_embeddings_enabled');
+			var embeddingsDisabled = $emb.length ? !$emb.is(':checked') : false;
+			var showWarning = isSimilarity && embeddingsDisabled;
+			$('#aips-auto-approval-embeddings-warning')
+				.toggleClass('aips-hidden', !showWarning)
+				.toggle(showWarning);
 		},
 
 		/**
@@ -771,20 +743,29 @@
 
 			var direction = $(e.currentTarget).attr('data-aips-connector-move');
 			var options = Array.prototype.slice.call(field.options);
+			var moved = false;
 			if (direction === 'up') {
 				options.forEach(function(option) {
 					if (option.selected && option.previousElementSibling && !option.previousElementSibling.selected) {
 						field.insertBefore(option, option.previousElementSibling);
+						moved = true;
 					}
 				});
+				if (moved) {
+					this.setDirty(true);
+				}
 				return;
 			}
 
 			options.reverse().forEach(function(option) {
 				if (option.selected && option.nextElementSibling && !option.nextElementSibling.selected) {
 					field.insertBefore(option.nextElementSibling, option);
+					moved = true;
 				}
 			});
+			if (moved) {
+				this.setDirty(true);
+			}
 		},
 
 		/**
@@ -828,27 +809,6 @@
 		},
 
 		/**
-		 * Toggle visibility of cache-system-specific setting rows.
-		 *
-		 * @return {void}
-		 */
-		updateCacheSystemFields: function() {
-			var enabled = $('input[name="aips_enable_cache_system"]:checked').val() === '1';
-
-			$('.aips-cache-system-fields').each(function() {
-				$(this).closest('tr').toggle(enabled);
-			});
-
-			if (enabled) {
-				this.updateCacheDriverFields();
-			} else {
-				$('.aips-cache-db-fields').each(function() {
-					$(this).closest('tr').hide();
-				});
-			}
-		},
-
-		/**
 		 * Reset all persisted, non-secret settings on the active tab to defaults.
 		 *
 		 * @param {Event} e Click event.
@@ -889,8 +849,11 @@
 				}
 				var errMsg = (response && response.data && response.data.message) ? response.data.message : 'Failed to reset settings.';
 				AIPS.Utilities.showToast(errMsg, 'error');
-			}).fail(function() {
-				AIPS.Utilities.showToast('Network error while resetting settings.', 'error');
+			}).fail(function(xhr) {
+				var message = (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
+					? xhr.responseJSON.data.message
+					: 'Network error while resetting settings.';
+				AIPS.Utilities.showToast(message, 'error');
 			}).always(function() {
 				$btn.prop('disabled', false);
 			});
@@ -931,8 +894,11 @@
 					return;
 				}
 				AIPS.Utilities.showToast('Failed to export settings.', 'error');
-			}).fail(function() {
-				AIPS.Utilities.showToast('Network error while exporting settings.', 'error');
+			}).fail(function(xhr) {
+				var message = (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
+					? xhr.responseJSON.data.message
+					: 'Network error while exporting settings.';
+				AIPS.Utilities.showToast(message, 'error');
 			}).always(function() {
 				$btn.prop('disabled', false);
 			});
@@ -991,8 +957,11 @@
 					}
 					var errMsg = (response && response.data && response.data.message) ? response.data.message : 'Failed to import settings.';
 					AIPS.Utilities.showToast(errMsg, 'error');
-				}).fail(function() {
-					AIPS.Utilities.showToast('Network error while importing settings.', 'error');
+				}).fail(function(xhr) {
+					var message = (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
+						? xhr.responseJSON.data.message
+						: 'Network error while importing settings.';
+					AIPS.Utilities.showToast(message, 'error');
 				}).always(function() {
 					input.value = '';
 				});
@@ -1089,6 +1058,41 @@
 			}
 
 			$results.removeClass('aips-hidden');
+			$('#aips-settings-search-input').attr('aria-expanded', 'true');
+		},
+
+		/**
+		 * Support ArrowDown/ArrowUp/Enter/Escape keyboard navigation in search results.
+		 *
+		 * @param {Event} e Keydown event.
+		 * @return {void}
+		 */
+		onSearchKeyDown: function(e) {
+			var $results = $('#aips-settings-search-results');
+			if ($results.hasClass('aips-hidden')) {
+				return;
+			}
+			var $items = $results.find('.aips-settings-search-item');
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				this.clearSearch();
+				return;
+			}
+			if (!$items.length) {
+				return;
+			}
+			var $focused = $items.filter(':focus');
+			var idx = $focused.length ? $items.index($focused) : -1;
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				$items.eq((idx + 1) % $items.length).focus();
+			} else if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				$items.eq(idx <= 0 ? $items.length - 1 : idx - 1).focus();
+			} else if (e.key === 'Enter' && idx === -1) {
+				e.preventDefault();
+				$items.first().trigger('click');
+			}
 		},
 
 		/**
@@ -1099,22 +1103,29 @@
 		 */
 		onSearchResultClick: function(e) {
 			e.preventDefault();
+			var self = this;
 			var item = $(e.currentTarget).data('searchItem');
 			if (!item) {
 				return;
 			}
 
-			this.clearSearch();
-
 			var $link = $('#aips-settings-tab-nav .aips-rail-item, #aips-settings-tab-nav .aips-tab-link').filter(function() {
 				return $(this).attr('data-tab') === item.tabKey || $(this).data('tab') === item.tabKey;
 			});
+
 			if ($link.length && !$link.hasClass('active')) {
+				this.suppressScrollTop = true;
 				$link.trigger('click');
+				this.suppressScrollTop = false;
+				// If the unsaved-changes guard was cancelled, abort jump cleanly.
+				if (!$link.hasClass('active')) {
+					return;
+				}
 			}
 
+			this.clearSearch();
+
 			if (item.$row && item.$row.length) {
-				// Reveal temporarily if hidden by a parent toggle so the admin sees where it lives.
 				if (item.$row.is(':hidden')) {
 					item.$row.show();
 				}
@@ -1136,7 +1147,7 @@
 		 * @return {void}
 		 */
 		clearSearch: function() {
-			$('#aips-settings-search-input').val('');
+			$('#aips-settings-search-input').val('').attr('aria-expanded', 'false');
 			$('#aips-settings-search-clear').addClass('aips-hidden');
 			$('#aips-settings-search-results').addClass('aips-hidden').empty();
 		},
@@ -1150,20 +1161,8 @@
 		onDocumentClickForSearch: function(e) {
 			if (!$(e.target).closest('.aips-settings-search-bar').length) {
 				$('#aips-settings-search-results').addClass('aips-hidden');
+				$('#aips-settings-search-input').attr('aria-expanded', 'false');
 			}
-		},
-
-		/**
-		 * Toggle visibility of driver-specific cache setting rows.
-		 *
-		 * @return {void}
-		 */
-		updateCacheDriverFields: function() {
-			var driver = $('#aips_cache_driver').val();
-
-			$('.aips-cache-db-fields').each(function() {
-				$(this).closest('tr').toggle(driver === 'db');
-			});
 		}
 	};
 

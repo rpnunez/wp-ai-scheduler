@@ -71,6 +71,23 @@ class AIPS_Settings_Manager {
 		add_action( 'update_option_aips_enable_cache_system', $reset_cache_flag );
 		add_action( 'add_option_aips_enable_cache_system', $reset_cache_flag );
 
+		$reset_ttl_cache = function() {
+			if ( class_exists( 'AIPS_Cache' ) ) {
+				AIPS_Cache::reset_default_ttl_cache();
+			}
+		};
+		add_action( 'update_option_aips_cache_default_ttl', $reset_ttl_cache );
+		add_action( 'add_option_aips_cache_default_ttl', $reset_ttl_cache );
+		add_action( 'delete_option_aips_cache_default_ttl', $reset_ttl_cache );
+
+		// Clear legacy merged similarity options when primary option is explicitly updated.
+		add_action( 'update_option_aips_topic_similarity_threshold', function() {
+			delete_option( 'aips_author_topic_auto_approval_max_similarity' );
+		} );
+		add_action( 'update_option_aips_indexer_similarity_threshold', function() {
+			delete_option( 'aips_indexer_post_cluster_threshold' );
+		} );
+
 		add_action(
 			'update_option_aips_prevent_scheduled_ai_generation',
 			array( __CLASS__, 'maybe_queue_batch_resume' ),
@@ -279,12 +296,6 @@ class AIPS_Settings_Manager {
 				: $definition->get_default();
 		} else {
 			$value = AIPS_Config::get_instance()->get_option( $key, $definition->get_default() );
-		}
-
-		$render_callback = $definition->get_render_callback();
-		if ( ! empty( $render_callback ) && is_callable( $render_callback ) ) {
-			echo call_user_func( $render_callback, $definition, $value ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-			return;
 		}
 
 		$this->renderer->render_field( $definition, $value );

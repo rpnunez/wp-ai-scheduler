@@ -277,13 +277,30 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 	}
 
 	public function test_cache_default_ttl_is_wired_to_aips_cache() {
+		AIPS_Cache::reset_default_ttl_cache();
 		update_option( 'aips_cache_default_ttl', 1200 );
+		AIPS_Cache::reset_default_ttl_cache();
 		$this->assertSame( 1200, AIPS_Cache::get_default_ttl() );
 
 		update_option( 'aips_cache_default_ttl', 10 );
+		AIPS_Cache::reset_default_ttl_cache();
 		$this->assertSame( 60, AIPS_Cache::get_default_ttl() );
 
 		delete_option( 'aips_cache_default_ttl' );
+		AIPS_Cache::reset_default_ttl_cache();
 		$this->assertSame( 3600, AIPS_Cache::get_default_ttl() );
+	}
+
+	public function test_render_callback_fields_preserve_dependencies_and_descriptions() {
+		$manager = new AIPS_Settings_Manager();
+		ob_start();
+		$manager->render_field_callback( array( 'key' => 'aips_embeddings_env_id' ) );
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'data-aips-depends-on="aips_embeddings_enabled"', $html );
+		$this->assertStringContainsString( 'id="aips_embeddings_env_id_desc"', $html );
+
+		$gsc_prop = AIPS_Settings_Registry::instance()->get_definition( 'aips_gsc_property' );
+		$this->assertSame( array( 'AIPS_GSC_Client', 'sanitize_property' ), $gsc_prop->get_sanitize_callback() );
 	}
 }

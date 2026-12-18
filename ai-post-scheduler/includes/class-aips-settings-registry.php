@@ -1044,11 +1044,11 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_source_fetch_max_chars',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 15000,
+				'default'      => 5000,
 				'tab'          => 'settings-general',
 				'section'      => 'aips_sources_section',
 				'label'        => __( 'Max Extracted Characters per Source', 'ai-post-scheduler' ),
-				'description'  => __( 'Maximum characters of cleaned text stored per fetched source snapshot (1,000–100,000). Larger values retain more detail but increase database storage.', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum characters of cleaned text stored per fetched source snapshot (1,000–100,000, default 5,000). Larger values retain more detail but increase database storage.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'control_options' => array( 'min' => 1000, 'max' => 100000, 'step' => 500, 'unit' => __( 'chars', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
@@ -1058,15 +1058,15 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_source_snippet_max_chars',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 4000,
+				'default'      => 800,
 				'tab'          => 'settings-general',
 				'section'      => 'aips_sources_section',
 				'label'        => __( 'Max Characters per Source Snippet', 'ai-post-scheduler' ),
-				'description'  => __( 'Maximum characters extracted from each individual source when injecting reference material into a generation prompt (500–20,000).', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum characters extracted from each individual source when injecting reference material into a generation prompt (200–16,000, default 800).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 500, 'max' => 20000, 'step' => 250, 'unit' => __( 'chars', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 200, 'max' => 16000, 'step' => 100, 'unit' => __( 'chars', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
-					return min( 20000, max( 500, absint( $v ) ) );
+					return min( 16000, max( 200, absint( $v ) ) );
 				},
 			),
 			array(
@@ -1076,11 +1076,11 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-general',
 				'section'      => 'aips_sources_section',
 				'label'        => __( 'Total Source Prompt Budget', 'ai-post-scheduler' ),
-				'description'  => __( 'Combined character budget across all source snippets injected into a single AI prompt (1,000–64,000). Keeps input token costs predictable.', 'ai-post-scheduler' ),
+				'description'  => __( 'Combined character budget across all source snippets injected into a single AI prompt (1,000–16,000, default 16,000). Keeps input token costs predictable.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1000, 'max' => 64000, 'step' => 500, 'unit' => __( 'chars', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1000, 'max' => 16000, 'step' => 500, 'unit' => __( 'chars', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
-					return min( 64000, max( 1000, absint( $v ) ) );
+					return min( 16000, max( 1000, absint( $v ) ) );
 				},
 			),
 			array(
@@ -1179,6 +1179,7 @@ class AIPS_Settings_Registry {
 				'control_options' => array(
 					'id'           => 'aips-test-connection',
 					'button_label' => __( 'Test Connection', 'ai-post-scheduler' ),
+					'extra_html'   => '<span class="spinner" style="float:none;margin:0 4px;"></span><span id="aips-connection-result"></span>',
 					'parent_key'   => '_action_virtual',
 				),
 			),
@@ -1961,7 +1962,7 @@ class AIPS_Settings_Registry {
 					<div class="aips-shortcode-preview-card">
 						<div class="aips-shortcode-code-wrap">
 							<code class="aips-shortcode-display" id="aips-related-posts-shortcode">[aips_related_posts]</code>
-							<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-copy-btn" id="aips-copy-shortcode-btn" data-clipboard-text="[aips_related_posts]" title="<?php esc_attr_e( 'Copy shortcode to clipboard', 'ai-post-scheduler' ); ?>">
+							<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary" id="aips-copy-shortcode-btn" data-clipboard-text="[aips_related_posts]" title="<?php esc_attr_e( 'Copy shortcode to clipboard', 'ai-post-scheduler' ); ?>">
 								<span class="dashicons dashicons-clipboard"></span>
 								<span class="aips-copy-text"><?php esc_html_e( 'Copy Shortcode', 'ai-post-scheduler' ); ?></span>
 							</button>
@@ -2575,7 +2576,7 @@ class AIPS_Settings_Registry {
 				'label'             => __( 'GSC Property URL', 'ai-post-scheduler' ),
 				'control_type'      => AIPS_Setting_Definition::CONTROL_TEXT,
 				'control_options'   => array( 'visual_parent' => 'aips_gsc' ),
-				'sanitize_callback' => 'sanitize_text_field',
+				'sanitize_callback' => array( 'AIPS_GSC_Client', 'sanitize_property' ),
 			),
 			array(
 				'key'               => 'aips_gsc_anchor_enabled',
@@ -4302,7 +4303,7 @@ class AIPS_Settings_Registry {
 								<span class="dashicons dashicons-upload"></span>
 								<?php esc_html_e( 'Import Settings (JSON)', 'ai-post-scheduler' ); ?>
 							</label>
-							<input type="file" id="aips-import-settings-file" accept=".json,application/json" style="display: none;">
+							<input type="file" id="aips-import-settings-file" class="screen-reader-text" accept=".json,application/json">
 						</div>
 					</div>
 					<?php

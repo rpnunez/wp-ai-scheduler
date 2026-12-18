@@ -98,7 +98,7 @@ class Test_AIPS_Ajax_Registry_Response extends WP_UnitTestCase {
 			'AIPS_Admin_Bar',
 			'AIPS_Planner',
 			'AIPS_Taxonomy_Controller',
-			'AIPS_Settings_Ajax',
+			'AIPS_Settings_AJAX',
 			'AIPS_Sources_Controller',
 			'AIPS_Onboarding_Wizard',
 			'AIPS_Dev_Tools',

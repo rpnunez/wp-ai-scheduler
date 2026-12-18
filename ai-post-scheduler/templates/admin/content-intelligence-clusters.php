@@ -35,7 +35,7 @@ if (!defined('ABSPATH')) {
 				</p>
 			</div>
 			<div>
-				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings#settings-ai')); ?>" class="aips-btn aips-btn-sm aips-btn-primary">
+				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-embeddings')); ?>" class="aips-btn aips-btn-sm aips-btn-primary">
 					<span class="dashicons dashicons-admin-generic" aria-hidden="true"></span>
 					<?php esc_html_e('Enable Embeddings', 'ai-post-scheduler'); ?>
 				</a>
