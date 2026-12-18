@@ -38,6 +38,7 @@ class AIPS_Generator {
     private $current_history;
 
     private $template_processor;
+    private $content_ai_variables = array();
     private $image_service;
     private $structure_manager;
     private $post_manager;
@@ -309,6 +310,7 @@ class AIPS_Generator {
      */
     private function start_conversation() {
         $this->conversation = $this->use_conversation() ? new AIPS_AI_Conversation() : null;
+        $this->content_ai_variables = array();
     }
 
     /**
@@ -321,6 +323,7 @@ class AIPS_Generator {
      */
     private function end_conversation() {
         $this->conversation = null;
+        $this->content_ai_variables = array();
     }
 
     /**
@@ -393,6 +396,7 @@ class AIPS_Generator {
      * @return array Associative array of resolved AI variable values.
      */
     public function resolve_ai_variables($template, $content, $voice = null) {
+        $this->content_ai_variables = array();
         // For backward compatibility, convert to context and delegate
         $context = new AIPS_Template_Context($template, $voice, null);
         return $this->resolve_ai_variables_from_context($context, $content);
@@ -431,8 +435,14 @@ class AIPS_Generator {
                 $this->template_processor->extract_ai_variables($additional_instructions)
             )));
         }
-        if (empty($ai_variables)) {
+        $requested_variables = $ai_variables;
+        if (empty($requested_variables)) {
             return array();
+        }
+        $cached_variables = array_intersect_key($this->content_ai_variables, array_flip($requested_variables));
+        $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
+        if (empty($ai_variables)) {
+            return $cached_variables;
         }
 
         // Build context from content prompt and generated content only when AI
@@ -449,11 +459,55 @@ class AIPS_Generator {
             $context_str .= "Generated Article Content:\n" . $this->smart_truncate_content($content, 2000);
         }
 
-        return $this->resolve_ai_variables_for_template_string(
-            $title_prompt . "\n" . $additional_instructions,
+        return array_merge($cached_variables, $this->resolve_ai_variables_for_template_string(
+            implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $ai_variables)),
             $context_str,
             'ai_variables'
-        );
+        ));
+    }
+
+    /**
+     * Resolve custom content AI variables in a prompt before the article request,
+     * leaving code examples and injected source data literal.
+     *
+     * @param string                  $prompt  Built content prompt.
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return string Prompt with resolved content AI variables.
+     */
+    public function prepare_content_prompt($prompt, $context) {
+        return $this->prepare_content_ai_variables($prompt, $context);
+    }
+
+    /**
+     * Resolve custom content AI variables in a prompt before the article request,
+     * leaving code examples and injected source data literal.
+     *
+     * @param string                  $prompt  Built content prompt.
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return string Prompt with resolved content AI variables.
+     */
+    private function prepare_content_ai_variables($prompt, $context) {
+        $this->content_ai_variables = array();
+        $protected_pattern = '/(<source_data\b[^>]*>[\s\S]*?<\/source_data\s*>|<pre\b[^>]*>[\s\S]*?<\/pre\s*>|<code\b[^>]*>[\s\S]*?<\/code\s*>|````[\s\S]*?````|~~~~[\s\S]*?~~~~|```[\s\S]*?```|~~~[\s\S]*?~~~|``[^`\r\n]*``|`[^`\r\n]+`)/i';
+        $parts = preg_split($protected_pattern, $prompt, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) {
+            return $prompt;
+        }
+        $plain = implode("\n", array_filter($parts, static function ($index) { return $index % 2 === 0; }, ARRAY_FILTER_USE_KEY));
+        if (empty($this->template_processor->extract_ai_variables($plain))) {
+            return $prompt;
+        }
+        $this->content_ai_variables = $this->resolve_ai_variables_for_template_string($plain, 'Content Prompt: ' . $plain, 'ai_variables');
+        if (empty($this->content_ai_variables)) {
+            return $prompt;
+        }
+        $topic = $context->get_topic();
+        foreach ($parts as $index => $part) {
+            if ($index % 2 === 0) {
+                $parts[$index] = $this->template_processor->process_with_ai_variables($part, $topic, $this->content_ai_variables);
+            }
+        }
+        return implode('', $parts);
     }
 
     /**
@@ -580,11 +634,20 @@ class AIPS_Generator {
         $resolved_ai_variables = array();
 
         if ($this->template_processor->has_ai_variables($image_prompt)) {
-            $image_context = ($this->conversation !== null)
-                ? $this->build_featured_image_variable_context_conversational($context)
-                : $this->build_featured_image_variable_context($context, $content, $title);
+            $requested = $this->template_processor->extract_ai_variables($image_prompt);
+            $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
+            $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
 
-            $resolved_ai_variables = $this->resolve_ai_variables_for_template_string($image_prompt, $image_context, 'ai_variables_featured_image');
+            if (!empty($missing)) {
+                $image_context = ($this->conversation !== null)
+                    ? $this->build_featured_image_variable_context_conversational($context)
+                    : $this->build_featured_image_variable_context($context, $content, $title);
+
+                $missing_template = implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $missing));
+                $resolved_ai_variables = array_merge($cached, $this->resolve_ai_variables_for_template_string($missing_template, $image_context, 'ai_variables_featured_image'));
+            } else {
+                $resolved_ai_variables = $cached;
+            }
         }
 
         $processed_prompt = $this->template_processor->process_with_ai_variables($image_prompt, $topic_str, $resolved_ai_variables);
@@ -926,6 +989,15 @@ class AIPS_Generator {
         }
 
         $ai_variables = array_values(array_unique($extracted_variables));
+        if (!empty($this->content_ai_variables)) {
+            $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
+            if ($image_prompt_template !== '') {
+                $image_prompt_template = $this->template_processor->process_with_ai_variables($image_prompt_template, $context->get_topic(), $this->content_ai_variables);
+            }
+            foreach ($content_image_templates as $order => $tpl) {
+                $content_image_templates[$order] = $this->template_processor->process_with_ai_variables($tpl, $context->get_topic(), $this->content_ai_variables);
+            }
+        }
 
         $prompt = $this->get_post_metadata_prompt_builder()->build($context, $ai_variables, $image_prompt_template, $include_slug, $content_image_templates);
         $schema = $this->get_post_metadata_prompt_builder()->get_schema($ai_variables, $image_prompt_template !== '', $include_slug, $content_image_templates);
@@ -1128,6 +1200,7 @@ class AIPS_Generator {
         $this->current_source_snapshots = array();
 
         $content_prompt                  = $this->post_content_prompt_builder->build($context);
+        $content_prompt                  = $this->prepare_content_ai_variables($content_prompt, $context);
         $this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
 
         $content_context = $this->prompt_builder->build_content_context($context);
@@ -1724,7 +1797,16 @@ class AIPS_Generator {
             } elseif (!empty($image->image_prompt)) {
                 $raw_prompt = $image->image_prompt;
                 if ($this->template_processor->has_ai_variables($raw_prompt)) {
-                    $ai_vars = $this->resolve_ai_variables_for_template_string($raw_prompt, $topic, 'ai_variables_content_image');
+                    $requested = $this->template_processor->extract_ai_variables($raw_prompt);
+                    $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
+                    $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
+
+                    if (!empty($missing)) {
+                        $missing_template = implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $missing));
+                        $ai_vars = array_merge($cached, $this->resolve_ai_variables_for_template_string($missing_template, $topic, 'ai_variables_content_image'));
+                    } else {
+                        $ai_vars = $cached;
+                    }
                     $resolved['prompt'] = $this->template_processor->process_with_ai_variables($raw_prompt, $topic, $ai_vars);
                 } else {
                     $resolved['prompt'] = $this->template_processor->process($raw_prompt, $topic);
@@ -1907,6 +1989,7 @@ class AIPS_Generator {
 		// Build the full content prompt from context and capture source snapshot usage.
 		$this->current_source_snapshots = array();
 		$content_prompt = $this->post_content_prompt_builder->build($context);
+		$content_prompt = $this->prepare_content_ai_variables($content_prompt, $context);
 		$this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
 
 		if ($this->current_history) {
