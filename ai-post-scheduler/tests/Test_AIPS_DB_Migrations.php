@@ -68,6 +68,31 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Missing webhook tables must trigger same-version schema repair.
+	 */
+	public function test_critical_tables_exist_detects_missing_webhook_tables() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		foreach ( array( 'aips_webhook_endpoints', 'aips_webhook_deliveries' ) as $table_name ) {
+			$table = $wpdb->prefix . $table_name;
+			$wpdb->query( "DROP TABLE `{$table}`" );
+
+			$this->assertFalse(
+				AIPS_DB_Migrations::critical_tables_exist(),
+				"critical_tables_exist() must detect missing {$table_name}"
+			);
+
+			AIPS_DB_Manager::install_tables();
+			$this->assertSame(
+				$table,
+				$wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ),
+				"install_tables() must restore {$table_name}"
+			);
+		}
+	}
+
+	/**
 	 * install_tables() must create the composite indexes on aips_notifications
 	 * so that get_unread() and was_recently_sent() can use covering scans.
 	 */

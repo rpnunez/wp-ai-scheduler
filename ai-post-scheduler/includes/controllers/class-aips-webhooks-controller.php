@@ -107,6 +107,9 @@ class AIPS_Webhooks_Controller {
 
 		$repo     = AIPS_Webhooks_Repository::instance();
 		$kept_ids = $repo->sync_endpoints( $sanitized );
+		if ( is_wp_error( $kept_ids ) ) {
+			AIPS_Ajax_Response::error( $kept_ids->get_error_message(), 'webhook_save_failed', 500 );
+		}
 
 		AIPS_Ajax_Response::success(
 			array(

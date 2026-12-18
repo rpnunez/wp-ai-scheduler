@@ -116,12 +116,14 @@ class AIPS_Webhook_Deliveries_Repository {
 	public function claim( $id ) {
 		global $wpdb;
 		$table = $this->get_table();
+		$now   = AIPS_DateTime::now()->timestamp();
 
 		return 1 === (int) $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$table} SET status = 'processing', attempts = attempts + 1, updated_at = %d WHERE id = %d AND status IN ('pending', 'retrying')",
-				AIPS_DateTime::now()->timestamp(),
-				absint( $id )
+				"UPDATE {$table} SET status = 'processing', attempts = attempts + 1, updated_at = %d WHERE id = %d AND status IN ('pending', 'retrying') AND next_attempt_at <= %d",
+				$now,
+				absint( $id ),
+				$now
 			)
 		);
 	}

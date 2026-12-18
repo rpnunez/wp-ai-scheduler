@@ -70,6 +70,24 @@ class Test_AIPS_Live_Connection extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( time() + 65, $next );
 	}
 
+	public function test_claim_does_not_send_a_retry_before_its_next_attempt_time() {
+		global $wpdb;
+		$endpoint_id = $this->create_endpoint();
+		$repo        = AIPS_Webhook_Deliveries_Repository::instance();
+		$delivery_id = $repo->enqueue( $endpoint_id, 'generation_failed', '{}' );
+		$table       = $wpdb->prefix . 'aips_webhook_deliveries';
+
+		$this->assertNotEmpty( $repo->get_due_deliveries() );
+		$wpdb->update(
+			$table,
+			array( 'status' => 'retrying', 'next_attempt_at' => AIPS_DateTime::now()->timestamp() + 300 ),
+			array( 'id' => $delivery_id )
+		);
+
+		$this->assertFalse( $repo->claim( $delivery_id ) );
+		$this->assertSame( 0, $this->http_calls );
+	}
+
 	public function test_claimed_delivery_is_not_sent_again() {
 		$id   = $this->create_endpoint();
 		$repo = AIPS_Webhook_Deliveries_Repository::instance();
@@ -86,6 +104,56 @@ class Test_AIPS_Live_Connection extends WP_UnitTestCase {
 		( new AIPS_Webhook_Sender() )->process_queue();
 
 		$this->assertSame( 0, $this->http_calls );
+	}
+
+	public function test_test_send_returns_error_when_payload_cannot_be_encoded() {
+		$endpoint_id = $this->create_endpoint();
+		$sender      = new class() extends AIPS_Webhook_Sender {
+			public function build_payload( $event, array $data = array() ) {
+				$payload            = parent::build_payload( $event, $data );
+				$recursive          = array();
+				$recursive['self']  = &$recursive;
+				$payload['data']['invalid'] = $recursive;
+
+				return $payload;
+			}
+		};
+
+		$result = $sender->send_test( $endpoint_id );
+
+		$this->assertFalse( $result['success'] );
+		$this->assertSame( 0, $result['response_code'] );
+		$this->assertNotEmpty( $result['error'] );
+		$this->assertSame( 0, $this->http_calls );
+	}
+
+	public function test_endpoint_sync_rolls_back_when_a_write_fails() {
+		global $wpdb;
+		$repo       = AIPS_Webhooks_Repository::instance();
+		$endpoint_id = $this->create_endpoint( array( 'name' => 'Original' ) );
+		$table      = $wpdb->prefix . 'aips_webhook_endpoints';
+		$fail_insert = static function ( $query ) use ( $table ) {
+			if ( 0 === strpos( $query, "INSERT INTO {$table}" ) ) {
+				return 'INVALID SQL';
+			}
+			return $query;
+		};
+
+		add_filter( 'query', $fail_insert );
+		try {
+			$result = $repo->sync_endpoints(
+				array(
+					array( 'id' => $endpoint_id, 'name' => 'Changed' ),
+					array( 'url' => 'https://example.com/second' ),
+				)
+			);
+		} finally {
+			remove_filter( 'query', $fail_insert );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'Original', $repo->get_by_id( $endpoint_id )->name );
+		$this->assertCount( 1, $repo->get_all() );
 	}
 
 	public function test_partial_update_keeps_secret_and_url() {

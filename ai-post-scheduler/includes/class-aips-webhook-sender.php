@@ -216,6 +216,13 @@ class AIPS_Webhook_Sender {
 				)
 			)
 		);
+		if ( false === $payload_json ) {
+			return array(
+				'success'       => false,
+				'response_code' => 0,
+				'error'         => __( 'The webhook test payload could not be encoded.', 'ai-post-scheduler' ),
+			);
+		}
 
 		// Inserted already claimed so a concurrent cron run cannot send it too.
 		$delivery_id = $this->deliveries_repo->enqueue( $endpoint->id, 'webhook_test', $payload_json, true );

@@ -110,89 +110,121 @@ class AIPS_Webhooks_Repository {
 	 * Atomic group sync for webhook endpoints.
 	 *
 	 * @param array<int, array<string, mixed>> $endpoints List of endpoint payloads.
-	 * @return array<int, int> Kept/created endpoint IDs.
+	 * @return array<int, int>|WP_Error Kept/created endpoint IDs or a save error.
 	 */
 	public function sync_endpoints( array $endpoints ) {
 		global $wpdb;
 		$table        = $this->get_table();
-		$existing_ids = $wpdb->get_col( "SELECT id FROM {$table}" );
-		$existing_ids = is_array( $existing_ids ) ? array_map( 'intval', $existing_ids ) : array();
-		$kept_ids     = array();
-		$now          = AIPS_DateTime::now()->timestamp();
+		$lock_name    = 'aips_webhook_sync_' . md5( $table );
+		$lock_acquired = 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock_name ) );
+		if ( ! $lock_acquired ) {
+			return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved. Please try again.', 'ai-post-scheduler' ) );
+		}
 
-		foreach ( $endpoints as $item ) {
-			$id      = isset( $item['id'] ) ? absint( $item['id'] ) : 0;
-			$current = ( $id > 0 && in_array( $id, $existing_ids, true ) ) ? $this->get_by_id( $id ) : null;
-
-			// Fields omitted for an existing endpoint keep their stored value.
-			if ( $current ) {
-				$item = array_merge( (array) $current, $item );
+		$transaction_started = false;
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+				return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved.', 'ai-post-scheduler' ) );
 			}
+			$transaction_started = true;
 
-			$type = isset( $item['type'] ) && 'ntfy' === $item['type'] ? 'ntfy' : 'generic';
-			$url  = isset( $item['url'] ) ? esc_url_raw( trim( (string) $item['url'] ) ) : '';
-
-			// An unusable URL must never delete an existing endpoint.
-			if ( '' === $url && $current ) {
-				$url = $current->url;
+			$existing_ids = $wpdb->get_col( "SELECT id FROM {$table} FOR UPDATE" );
+			if ( ! is_array( $existing_ids ) || '' !== $wpdb->last_error ) {
+				return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved.', 'ai-post-scheduler' ) );
 			}
+			$existing_ids = array_map( 'intval', $existing_ids );
+			$kept_ids     = array();
+			$now          = AIPS_DateTime::now()->timestamp();
 
-			if ( 'ntfy' === $type && '' === $url ) {
-				$url = 'https://ntfy.sh/aips-' . wp_generate_password( 20, false, false );
-			}
+			foreach ( $endpoints as $item ) {
+				$id      = isset( $item['id'] ) ? absint( $item['id'] ) : 0;
+				$current = ( $id > 0 && in_array( $id, $existing_ids, true ) ) ? $this->get_by_id( $id ) : null;
 
-			if ( '' === $url ) {
-				continue;
-			}
+				// Fields omitted for an existing endpoint keep their stored value.
+				if ( $current ) {
+					$item = array_merge( (array) $current, $item );
+				}
 
-			$events = array();
-			if ( isset( $item['events'] ) && is_array( $item['events'] ) ) {
-				$events = array_values( array_filter( array_map(
-					static function ( $ev ) {
-						return '*' === trim( (string) $ev ) ? '*' : sanitize_key( (string) $ev );
-					},
-					$item['events']
-				) ) );
-			}
+				$type = isset( $item['type'] ) && 'ntfy' === $item['type'] ? 'ntfy' : 'generic';
+				$url  = isset( $item['url'] ) ? esc_url_raw( trim( (string) $item['url'] ) ) : '';
 
-			$secret = isset( $item['secret'] ) ? sanitize_text_field( (string) $item['secret'] ) : '';
-			if ( '' === $secret && $current ) {
-				$secret = $current->secret;
-			}
-			if ( 'generic' === $type && '' === $secret ) {
-				$secret = wp_generate_password( 32, false, false );
-			}
+				// An unusable URL must never delete an existing endpoint.
+				if ( '' === $url && $current ) {
+					$url = $current->url;
+				}
 
-			$data = array(
-				'name'         => isset( $item['name'] ) ? sanitize_text_field( (string) $item['name'] ) : '',
-				'type'         => $type,
-				'url'          => $url,
-				'secret'       => $secret,
-				'access_token' => isset( $item['access_token'] ) ? sanitize_text_field( (string) $item['access_token'] ) : '',
-				'events'       => wp_json_encode( $events ),
-				'is_active'    => ! empty( $item['is_active'] ) ? 1 : 0,
-				'updated_at'   => $now,
-			);
+				if ( 'ntfy' === $type && '' === $url ) {
+					$url = 'https://ntfy.sh/aips-' . wp_generate_password( 20, false, false );
+				}
 
-			if ( $current ) {
-				$wpdb->update( $table, $data, array( 'id' => $id ) );
-				$kept_ids[] = $id;
-			} else {
-				$data['created_at'] = $now;
-				if ( $wpdb->insert( $table, $data ) ) {
+				if ( '' === $url ) {
+					continue;
+				}
+
+				$events = array();
+				if ( isset( $item['events'] ) && is_array( $item['events'] ) ) {
+					$events = array_values( array_filter( array_map(
+						static function ( $ev ) {
+							return '*' === trim( (string) $ev ) ? '*' : sanitize_key( (string) $ev );
+						},
+						$item['events']
+					) ) );
+				}
+
+				$secret = isset( $item['secret'] ) ? sanitize_text_field( (string) $item['secret'] ) : '';
+				if ( '' === $secret && $current ) {
+					$secret = $current->secret;
+				}
+				if ( 'generic' === $type && '' === $secret ) {
+					$secret = wp_generate_password( 32, false, false );
+				}
+
+				$data = array(
+					'name'         => isset( $item['name'] ) ? sanitize_text_field( (string) $item['name'] ) : '',
+					'type'         => $type,
+					'url'          => $url,
+					'secret'       => $secret,
+					'access_token' => isset( $item['access_token'] ) ? sanitize_text_field( (string) $item['access_token'] ) : '',
+					'events'       => wp_json_encode( $events ),
+					'is_active'    => ! empty( $item['is_active'] ) ? 1 : 0,
+					'updated_at'   => $now,
+				);
+
+				if ( $current ) {
+					if ( false === $wpdb->update( $table, $data, array( 'id' => $id ) ) ) {
+						return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved.', 'ai-post-scheduler' ) );
+					}
+					$kept_ids[] = $id;
+				} else {
+					$data['created_at'] = $now;
+					if ( false === $wpdb->insert( $table, $data ) ) {
+						return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved.', 'ai-post-scheduler' ) );
+					}
 					$kept_ids[] = (int) $wpdb->insert_id;
 				}
 			}
-		}
 
-		$to_delete = array_diff( $existing_ids, $kept_ids );
-		if ( ! empty( $to_delete ) ) {
-			$to_delete    = array_values( array_map( 'intval', $to_delete ) );
-			$placeholders = implode( ',', array_fill( 0, count( $to_delete ), '%d' ) );
-			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $to_delete ) );
-		}
+			$to_delete = array_diff( $existing_ids, $kept_ids );
+			if ( ! empty( $to_delete ) ) {
+				$to_delete    = array_values( array_map( 'intval', $to_delete ) );
+				$placeholders = implode( ',', array_fill( 0, count( $to_delete ), '%d' ) );
+				if ( false === $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $to_delete ) ) ) {
+					return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved.', 'ai-post-scheduler' ) );
+				}
+			}
 
-		return $kept_ids;
+			if ( false === $wpdb->query( 'COMMIT' ) ) {
+				return new WP_Error( 'aips_webhook_save_failed', __( 'Webhook endpoints could not be saved.', 'ai-post-scheduler' ) );
+			}
+			$transaction_started = false;
+
+			return $kept_ids;
+		} finally {
+			if ( $transaction_started ) {
+				$wpdb->query( 'ROLLBACK' );
+			}
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+		}
 	}
 
 	/**

@@ -76,8 +76,8 @@ class AIPS_DB_Migrations {
 		// stored version already equals AIPS_VERSION — this is what lets a site
 		// that received new schema without a version bump self-heal. aips_jobs
 		// (the unified job store) is included so it is created on sites that
-		// predate it. See #2419.
-		foreach ( array( 'aips_embeddings', 'aips_jobs' ) as $table ) {
+		// predate it. Webhook tables are also required by current integrations.
+		foreach ( array( 'aips_embeddings', 'aips_jobs', 'aips_webhook_endpoints', 'aips_webhook_deliveries' ) as $table ) {
 			$required_table = $wpdb->prefix . $table;
 			$found          = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $required_table ) );
 			if ( $found !== $required_table ) {
