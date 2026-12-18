@@ -384,7 +384,7 @@ class AIPS_Notification_Senders {
 
 		$title   = sprintf(__('Partial generation completed: %s', 'ai-post-scheduler'), $post_title);
 		$message = sprintf(__('Post "%s" was saved with missing components and requires review.', 'ai-post-scheduler'), $post_title);
-		$url     = !empty($payload['url']) ? $payload['url'] : admin_url('admin.php?page=aips-generated-posts#aips-partial-generations');
+		$url     = !empty($payload['url']) ? $payload['url'] : admin_url('admin.php?page=aips-generated-posts&tab=aips-partial-generations');
 
 		call_user_func(
 			$this->dispatcher,

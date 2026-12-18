@@ -242,6 +242,46 @@
                 page = new URLSearchParams(window.location.search).get('page') || '';
             } catch (e) {}
 
+            // Older links used a fragment for a server-rendered hub section.
+            // PHP cannot see fragments, so route these known pages through the
+            // query parameter before trying to activate an in-page tab.
+            if (tabId && (page === 'aips-settings' || page === 'aips-generated-posts')) {
+                var legacyRoute = '';
+                var canonicalHash = tabId;
+                if (page === 'aips-settings') {
+                    if (tabId === 'content-strategy') {
+                        legacyRoute = 'settings-content-strategy';
+                    } else {
+                        var $settingsLink = $('#aips-settings-tab-nav [data-tab]').filter(function() {
+                            return $(this).attr('data-tab') === tabId;
+                        });
+                        if ($settingsLink.length) {
+                            legacyRoute = tabId;
+                        } else {
+                            var section = document.getElementById(tabId) || document.getElementById(tabId + '_card');
+                            if (section) {
+                                var panelId = $(section).closest('.aips-tab-content').attr('id') || '';
+                                legacyRoute = panelId.replace(/-tab$/, '');
+                                canonicalHash = section.id;
+                            }
+                        }
+                    }
+                } else if (document.getElementById(tabId + '-tab')) {
+                    legacyRoute = tabId;
+                }
+                if (legacyRoute) {
+                    try {
+                        var legacyUrl = new URL(window.location.href);
+                        if (legacyUrl.searchParams.get('tab') !== legacyRoute || legacyUrl.hash !== '#' + canonicalHash) {
+                            legacyUrl.searchParams.set('tab', legacyRoute);
+                            legacyUrl.hash = canonicalHash;
+                            window.location.replace(legacyUrl.toString());
+                            return;
+                        }
+                    } catch (e) {}
+                }
+            }
+
             // Do not restore a remembered tab when the URL has no tab and no hash.
             // Hub submenu clicks (Settings, Content, Studio, …) must keep the
             // server-rendered default instead of jumping to the last visited section.
@@ -259,7 +299,7 @@
                 }
 
                 var $tabLink = AIPS.findTabLink(tabId);
-                if ($tabLink.length) {
+                if ($tabLink.length && !$tabLink.hasClass('active')) {
                     $tabLink.trigger('click');
                 }
             }
@@ -268,16 +308,8 @@
             if (!this._hashChangeListenerBound) {
                 this._hashChangeListenerBound = true;
                 $(window).on('hashchange.aips', function() {
-                    var newHash = window.location.hash;
-                    if (newHash) {
-                        var targetTab = newHash.substring(1).replace(/^\/+/, '');
-                        if (targetTab === 'engine' || targetTab === 'settings-engine' || targetTab === 'ai') {
-                            targetTab = 'settings-ai';
-                        }
-                        var $link = AIPS.findTabLink(targetTab);
-                        if ($link.length && !$link.hasClass('active')) {
-                            $link.trigger('click');
-                        }
+                    if (window.location.hash) {
+                        AIPS.handleInitialTabFromHash();
                     }
                 });
             }
@@ -5824,7 +5856,7 @@
                 // Check if current URL already has search or filter query params
                 var urlParams = new URLSearchParams(window.location.search);
                 var hasExplicitFilters = false;
-                var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status'];
+                var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status', 'offer_id'];
 
                 for (var i = 0; i < filterParamKeys.length; i++) {
                     if (urlParams.get(filterParamKeys[i])) {
