@@ -27,7 +27,7 @@ $campaign_detail_url = static function($campaign_id) {
 
 $render_campaign_rows = static function($campaigns, $archived = false) use ($campaign_detail_url) {
 	foreach ($campaigns as $campaign) :
-		$is_running = !$archived && (int) $campaign->active_schedule_count > 0;
+		$is_running = !$archived && !empty($campaign->is_active);
 		$status_label = $archived ? __('Archived', 'ai-post-scheduler') : ($is_running ? __('Active', 'ai-post-scheduler') : __('Paused', 'ai-post-scheduler'));
 		$status_class = $archived ? 'neutral' : ($is_running ? 'success' : 'neutral');
 		?>

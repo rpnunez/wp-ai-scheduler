@@ -243,6 +243,12 @@ class AIPS_Templates_Controller {
 
         if ($this->templates->delete($id)) {
             (new AIPS_Post_Images_Repository())->delete_for_entity('template', $id);
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                foreach ($campaigns_repo->get_campaign_ids_by_template($id) as $cid) {
+                    $campaigns_repo->unlink_template((int) $cid, $id);
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_DELETED, $id, ($template && !empty($template->name)) ? (string) $template->name : '', true);
 

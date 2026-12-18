@@ -306,7 +306,29 @@
 					return;
 				}
 
-				data[item.name] = AIPS.CampaignWizard.sanitizeFieldValue(item.name, item.value);
+				var value = AIPS.CampaignWizard.sanitizeFieldValue(item.name, item.value);
+				var nestedMatch = item.name.match(/^([^\[]+)\[(\d+)\]\[([^\]]+)\]$/);
+
+				if (nestedMatch) {
+					var rootKey = nestedMatch[1];
+					var idx = parseInt(nestedMatch[2], 10);
+					var subKey = nestedMatch[3];
+					if (!Array.isArray(data[rootKey])) {
+						data[rootKey] = [];
+					}
+					if (!data[rootKey][idx]) {
+						data[rootKey][idx] = {};
+					}
+					data[rootKey][idx][subKey] = value;
+				} else if (item.name.slice(-2) === '[]') {
+					var arrayKey = item.name.slice(0, -2);
+					if (!Array.isArray(data[arrayKey])) {
+						data[arrayKey] = [];
+					}
+					data[arrayKey].push(value);
+				} else {
+					data[item.name] = value;
+				}
 			});
 
 			data.is_active = $('#aips-campaign-wizard-form [name="is_active"]').is(':checked') ? 1 : 0;

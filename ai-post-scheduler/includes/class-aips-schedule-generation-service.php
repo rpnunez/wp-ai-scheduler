@@ -1773,8 +1773,6 @@ class AIPS_Schedule_Generation_Service {
 			'timestamp'      => AIPS_DateTime::now()->toIso8601(),
 		), $batch_meta ), $prior_run_state ) );
 
-		$this->advance_campaign_cursor( (int) $schedule->schedule_id, $campaign_plan );
-
 		$this->logger->log(
 			sprintf(
 				'Large-batch queue dispatched for schedule %d: %d posts in %d batches over %d seconds.',
@@ -2049,9 +2047,12 @@ class AIPS_Schedule_Generation_Service {
 				continue;
 			}
 
-			$template = isset( $schedule->template_id ) ? $this->template_repository->get_by_id( $schedule->template_id ) : null;
-			if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
-				continue;
+			$is_campaign_pattern = isset( $schedule->rotation_pattern ) && AIPS_Campaign_Schedule_Plan::is_campaign_pattern( $schedule->rotation_pattern );
+			if ( ! $is_campaign_pattern ) {
+				$template = isset( $schedule->template_id ) ? $this->template_repository->get_by_id( $schedule->template_id ) : null;
+				if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
+					continue;
+				}
 			}
 
 			$last_success = isset( $schedule->last_success_run ) ? (int) $schedule->last_success_run : 0;

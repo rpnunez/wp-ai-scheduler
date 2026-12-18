@@ -269,11 +269,25 @@ class AIPS_Silo_Service {
 	 */
 	public function fix_silo(string $cluster_id) {
 		$clusters = $this->get_clusters();
-		if (!isset($clusters[$cluster_id]) || empty($clusters[$cluster_id]['pillar_confirmed'])) {
+		if (isset($clusters[$cluster_id]) && !empty($clusters[$cluster_id]['pillar_confirmed'])) {
+			$cluster = $clusters[$cluster_id];
+		} elseif (0 === strpos($cluster_id, 'campaign_') && class_exists('AIPS_Campaigns_Repository')) {
+			$campaign_id = (int) substr($cluster_id, 9);
+			$campaigns   = AIPS_Campaigns_Repository::instance();
+			$campaign    = $campaign_id > 0 ? $campaigns->get_campaign_by_id($campaign_id) : null;
+			$pillar_id   = ($campaign && !empty($campaign->pillar_post_id)) ? (int) $campaign->pillar_post_id : 0;
+			if (!$campaign || $pillar_id <= 0) {
+				return new WP_Error('aips_silo_not_found', __('Confirm this cluster\'s pillar first.', 'ai-post-scheduler'));
+			}
+			$cluster = array(
+				'pillar_id'        => $pillar_id,
+				'pillar_confirmed' => true,
+				'member_ids'       => array_values(array_unique(array_merge(array($pillar_id), $campaigns->get_generated_post_ids($campaign_id)))),
+			);
+		} else {
 			return new WP_Error('aips_silo_not_found', __('Confirm this cluster\'s pillar first.', 'ai-post-scheduler'));
 		}
 
-		$cluster   = $clusters[$cluster_id];
 		$pillar_id = (int) $cluster['pillar_id'];
 		if (get_post_status($pillar_id) !== 'publish') {
 			return new WP_Error('aips_silo_pillar_unpublished', __('The pillar is not published.', 'ai-post-scheduler'));

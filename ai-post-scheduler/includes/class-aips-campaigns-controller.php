@@ -175,7 +175,9 @@ class AIPS_Campaigns_Controller {
 				$name                         = isset($_POST['campaign_name']) ? sanitize_text_field(wp_unslash($_POST['campaign_name'])) : '';
 				$content_goal                 = isset($_POST['content_goal']) ? sanitize_textarea_field(wp_unslash($_POST['content_goal'])) : '';
 
-				if ('' !== $name) {
+				if ('' === $name) {
+					$detail_action = 'empty_name';
+				} else {
 					$result = $this->campaigns_repository->update_campaign($campaign_id, array_merge(
 						array(
 							'name'         => $name,

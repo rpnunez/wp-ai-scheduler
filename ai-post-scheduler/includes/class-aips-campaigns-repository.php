@@ -411,7 +411,11 @@ class AIPS_Campaigns_Repository {
 			);
 		}
 
-		$template_id = $this->create_campaign_template($campaign_id, $payload);
+		$template_mode = isset($payload['template_mode']) ? sanitize_key($payload['template_mode']) : 'custom';
+		$existing_id   = isset($payload['existing_template_id']) ? absint($payload['existing_template_id']) : 0;
+		$template_id   = ('existing' === $template_mode && $existing_id > 0)
+			? $existing_id
+			: $this->create_campaign_template($campaign_id, $payload);
 		if (is_wp_error($template_id)) {
 			return $this->rollback_with_error($started_transaction, $template_id);
 		}

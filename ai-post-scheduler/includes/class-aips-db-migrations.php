@@ -3063,7 +3063,7 @@ class AIPS_DB_Migrations {
 
 		// Ensure install_tables has created aips_campaign_templates.
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {
-			$this->db_manager->install_tables();
+			AIPS_DB_Manager::install_tables();
 		}
 
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {

@@ -384,7 +384,7 @@ class AIPS_Schedule_Controller {
             $data['campaign_id'] = absint($_POST['campaign_id']);
         }
 
-        if (empty($data['template_id'])) {
+        if (empty($data['template_id']) && !AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'])) {
             AIPS_Ajax_Response::error(__('Please select a template.', 'ai-post-scheduler'));
         }
 

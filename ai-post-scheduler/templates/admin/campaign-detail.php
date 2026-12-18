@@ -427,7 +427,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 													<?php echo esc_html($sched_mode_label); ?>
 												</span>
 											</td>
-											<td><code><?php echo esc_html($sched->interval_setting ?? 'daily'); ?></code></td>
+											<td><code><?php echo esc_html($sched->frequency ?? 'daily'); ?></code></td>
 											<td><?php echo esc_html($format_campaign_datetime($sched->next_run ?? null, __('Not scheduled', 'ai-post-scheduler'))); ?></td>
 											<td><?php echo esc_html($format_campaign_datetime($sched->last_run ?? null, __('Never', 'ai-post-scheduler'))); ?></td>
 											<td>

@@ -380,6 +380,9 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	 */
 	public function get_post_tags() {
 		if (!empty($this->overrides['post_tags'])) {
+			if (is_array($this->overrides['post_tags'])) {
+				return implode(',', array_map('sanitize_text_field', $this->overrides['post_tags']));
+			}
 			return (string) $this->overrides['post_tags'];
 		}
 
