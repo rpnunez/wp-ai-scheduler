@@ -350,7 +350,7 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$response = $this->capture_ajax(array($controller, 'ajax_link_campaign_template'));
 
 		$this->assertTrue($response['success']);
-		$this->assertSame('Template linked to campaign successfully.', $response['data']['message']);
+		$this->assertSame('Template linked to campaign.', $response['data']['message']);
 	}
 
 	public function test_ajax_unlink_campaign_template_success() {

@@ -251,7 +251,7 @@ class AIPS_Campaigns_Controller {
 		$templates_handler      = new AIPS_Templates();
 		$all_templates          = $templates_handler->get_all(true);
 		$voices_repo            = new AIPS_Voices_Repository();
-		$voices                 = $voices_repo->get_active();
+		$voices                 = $voices_repo->get_all(true);
 		$structure_manager      = new AIPS_Article_Structure_Manager();
 		$article_structures     = $structure_manager->get_active_structures();
 		$authors                = get_users(array(

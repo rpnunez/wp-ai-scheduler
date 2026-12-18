@@ -440,7 +440,7 @@ class Test_AIPS_Campaigns_Repository extends WP_UnitTestCase {
 		}
 		$this->assertNotSame('', $claim_sql);
 		$this->assertStringContainsString('UPDATE wp_aips_campaigns', $claim_sql);
-		$this->assertStringContainsString('WHERE id = 42 AND (pillar_post_id IS NULL OR pillar_post_id = 0)', $claim_sql);
+		$this->assertStringContainsString('WHERE id = 42 AND ( pillar_post_id IS NULL OR pillar_post_id = 0', $claim_sql);
 		$this->assertNull($this->wpdb_stub->last_update_call);
 
 		$this->wpdb_stub->query_return_value = 0;

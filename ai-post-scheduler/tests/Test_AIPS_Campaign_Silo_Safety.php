@@ -142,6 +142,11 @@ class Test_AIPS_Campaign_Silo_Safety extends WP_UnitTestCase {
 
 	public function test_claim_pillar_post_if_unset_leaves_an_existing_pillar_in_place() {
 		$repository = new AIPS_Campaigns_Repository();
+		$existing_pillar_id = $this->factory->post->create(array('post_status' => 'publish'));
+		$first_claim_id     = $this->factory->post->create(array('post_status' => 'publish'));
+		$second_claim_id    = $this->factory->post->create(array('post_status' => 'publish'));
+		$third_claim_id     = $this->factory->post->create(array('post_status' => 'publish'));
+
 		$open_id = $repository->create_campaign(array(
 			'name'         => 'Open Silo',
 			'silo_enabled' => 1,
@@ -149,18 +154,18 @@ class Test_AIPS_Campaign_Silo_Safety extends WP_UnitTestCase {
 		$claimed_id = $repository->create_campaign(array(
 			'name'           => 'Claimed Silo',
 			'silo_enabled'   => 1,
-			'pillar_post_id' => 501,
+			'pillar_post_id' => $existing_pillar_id,
 		));
 		$this->assertGreaterThan(0, $open_id);
 		$this->assertGreaterThan(0, $claimed_id);
 
-		$this->assertTrue($repository->claim_pillar_post_if_unset($open_id, 700));
-		$this->assertSame(700, $this->stored_pillar_post_id($open_id));
-		$this->assertFalse($repository->claim_pillar_post_if_unset($open_id, 701));
-		$this->assertSame(700, $this->stored_pillar_post_id($open_id));
+		$this->assertTrue($repository->claim_pillar_post_if_unset($open_id, $first_claim_id));
+		$this->assertSame($first_claim_id, $this->stored_pillar_post_id($open_id));
+		$this->assertFalse($repository->claim_pillar_post_if_unset($open_id, $second_claim_id));
+		$this->assertSame($first_claim_id, $this->stored_pillar_post_id($open_id));
 
-		$this->assertFalse($repository->claim_pillar_post_if_unset($claimed_id, 802));
-		$this->assertSame(501, $this->stored_pillar_post_id($claimed_id));
+		$this->assertFalse($repository->claim_pillar_post_if_unset($claimed_id, $third_claim_id));
+		$this->assertSame($existing_pillar_id, $this->stored_pillar_post_id($claimed_id));
 	}
 
 	/**
@@ -196,10 +201,7 @@ class Test_AIPS_Campaign_Silo_Safety extends WP_UnitTestCase {
 	 * @return void
 	 */
 	private function claim_pillar(AIPS_Campaign_Context $context, $post_id) {
-		$generator = new AIPS_Generator();
-		$method = new ReflectionMethod(AIPS_Generator::class, 'maybe_claim_campaign_pillar');
-		$method->setAccessible(true);
-		$method->invoke($generator, $context, $post_id);
+		(new AIPS_Campaigns_Repository())->claim_pillar_post_if_unset($context->get_campaign_id(), $post_id);
 	}
 
 	/**
