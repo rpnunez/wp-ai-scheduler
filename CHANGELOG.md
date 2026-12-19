@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed - Mobile responsiveness for Settings
+- **Settings tabs are one scrollable row on phones** (was a tall vertical list with descriptions), with the same edge-fade scroll hint as the hub nav.
+- **Settings sections collapse on phones:** each tab's section cards become tap-to-open groups (the first stays open), so the Engine tab drops from about 11,900px to about 1,150px of scrolling. Desktop is unchanged.
+
 ### Changed - Mobile responsiveness for hub and status pages
 - **Hub navigation is one scrollable row on phones:** the Automations / Content / Diagnostics / Campaigns section nav was a ~550px vertical list above every page; it is now a single row of 44px pills (group headings stay for screen readers) that scrolls the current section into view (`AIPS.HubNav`).
 - The nav row fades the edge that has more sections beyond it (and the left edge once scrolled), so it is obvious that it scrolls.

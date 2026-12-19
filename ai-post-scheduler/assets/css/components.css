@@ -810,3 +810,81 @@
 		grid-area: value;
 	}
 }
+
+/* ==========================================================================
+   12. Settings and rail navigation on phones
+   The base rail rules use !important, so the overrides here need it too.
+   ========================================================================== */
+@media (max-width: 782px) {
+	/* Rail (Settings tabs): one scrollable row of pills instead of a tall list. */
+	.wp-admin .aips-rail-sidebar {
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+		padding: 6px !important;
+	}
+
+	.wp-admin .aips-rail-sidebar::-webkit-scrollbar {
+		display: none;
+	}
+
+	.wp-admin .aips-rail-nav {
+		flex-direction: row !important;
+		flex-wrap: nowrap;
+		gap: 2px !important;
+	}
+
+	.wp-admin .aips-rail-nav > li {
+		flex: 0 0 auto;
+	}
+
+	.wp-admin .aips-rail-item {
+		min-height: var(--aips-touch-target, 44px);
+		white-space: nowrap;
+		align-items: center;
+	}
+
+	.wp-admin .aips-rail-desc {
+		display: none;
+	}
+
+	.wp-admin .aips-rail-sidebar.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-rail-sidebar.has-more-left {
+		-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-rail-sidebar.has-more-left.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	/* Settings sections collapse into tap-to-open groups (see AIPS.SettingsSections). */
+	.wp-admin .aips-settings-section-card.is-collapsible .aips-settings-card-title {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--aips-space-3);
+		min-height: var(--aips-touch-target, 44px);
+		cursor: pointer;
+	}
+
+	.wp-admin .aips-settings-section-card.is-collapsible .aips-settings-card-title::after {
+		content: "\f347"; /* dashicons-arrow-down-alt2 */
+		font-family: dashicons;
+		font-weight: 400;
+		transition: transform var(--aips-transition-base);
+	}
+
+	.wp-admin .aips-settings-section-card.is-collapsed .aips-settings-card-title::after {
+		transform: rotate(-90deg);
+	}
+
+	.wp-admin .aips-settings-section-card.is-collapsed > table.form-table {
+		display: none;
+	}
+}

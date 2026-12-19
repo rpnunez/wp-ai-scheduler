@@ -383,19 +383,22 @@
 	 * section into view so users do not have to hunt for where they are.
 	 */
 	AIPS.HubNav = {
+		selector: '.aips-admin-hub-nav, .aips-rail-sidebar',
+
 		init: function () {
-			var nav = document.querySelector('.aips-admin-hub-nav');
+			var self = this;
+			Array.prototype.forEach.call(document.querySelectorAll(this.selector), function (nav) {
+				self.enhance(nav);
+			});
+		},
 
-			if (!nav) {
-				return;
-			}
-
+		enhance: function (nav) {
 			var update = function () {
 				var max = nav.scrollWidth - nav.clientWidth;
 				nav.classList.toggle('has-more-left', nav.scrollLeft > 4);
 				nav.classList.toggle('has-more-right', max > 4 && nav.scrollLeft < max - 4);
 			};
-			var active = nav.querySelector('.is-active');
+			var active = nav.querySelector('.is-active, .active');
 
 			if (active && nav.scrollWidth > nav.clientWidth) {
 				nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
