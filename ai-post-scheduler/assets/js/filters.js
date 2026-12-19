@@ -383,7 +383,7 @@
 	 * section into view so users do not have to hunt for where they are.
 	 */
 	AIPS.HubNav = {
-		selector: '.aips-admin-hub-nav, .aips-rail-sidebar',
+		selector: '.aips-admin-hub-nav, .aips-rail-sidebar, .aips-afl-subnav-bar > .aips-btn-group',
 
 		init: function () {
 			var self = this;
@@ -398,7 +398,7 @@
 				nav.classList.toggle('has-more-left', nav.scrollLeft > 4);
 				nav.classList.toggle('has-more-right', max > 4 && nav.scrollLeft < max - 4);
 			};
-			var active = nav.querySelector('.is-active, .active');
+			var active = nav.querySelector('.is-active, .active, .aips-btn-primary');
 
 			if (active && nav.scrollWidth > nav.clientWidth) {
 				nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);

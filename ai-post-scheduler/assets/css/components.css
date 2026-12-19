@@ -888,3 +888,55 @@
 		display: none;
 	}
 }
+
+/* ==========================================================================
+   13. Monetization view switcher on phones
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-afl-subnav-bar {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	/* One scrollable row instead of three wrapped rows of buttons. */
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: var(--aips-space-2);
+		min-width: 0;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group::-webkit-scrollbar {
+		display: none;
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group .aips-btn {
+		flex: 0 0 auto;
+		min-height: var(--aips-touch-target, 44px);
+		white-space: nowrap;
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group.has-more-left {
+		-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group.has-more-left.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin #aips-afl-suggestions-top-actions .aips-btn {
+		width: 100%;
+		min-height: var(--aips-touch-target, 44px);
+		justify-content: center;
+	}
+}

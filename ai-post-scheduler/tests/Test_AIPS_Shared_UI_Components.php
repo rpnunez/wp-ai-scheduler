@@ -197,4 +197,16 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringContainsString('AIPS.SettingsSections.init()', $js);
 		$this->assertStringContainsString("aria-expanded", $js);
 	}
+
+	/**
+	 * Tier 3b: the Monetization view switcher is one scrollable row on phones.
+	 */
+	public function test_monetization_view_switcher_scrolls_on_phones() {
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+		$this->assertStringContainsString('.aips-afl-subnav-bar > .aips-btn-group', $css);
+		$this->assertStringContainsString('#aips-afl-suggestions-top-actions', $css);
+
+		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
+		$this->assertStringContainsString('.aips-afl-subnav-bar > .aips-btn-group', $js);
+	}
 }
