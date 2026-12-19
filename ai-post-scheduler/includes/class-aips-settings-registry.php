@@ -1327,7 +1327,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Hard Maximum Token Cap', 'ai-post-scheduler' ),
 				'description'  => __( 'Absolute ceiling on total tokens AIPS will ever request in a single AI call. Prevents unexpectedly large or costly completions.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 100, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1341,7 +1341,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Title Token Budget', 'ai-post-scheduler' ),
 				'description'  => __( 'Output token budget allocated when generating a post title (default: 150).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 10, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1355,7 +1355,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Excerpt Token Budget', 'ai-post-scheduler' ),
 				'description'  => __( 'Output token budget allocated when generating a post excerpt or meta summary (default: 300).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 25, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1369,7 +1369,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Article Content Token Budget', 'ai-post-scheduler' ),
 				'description'  => __( 'Target output token budget for generating the full article body (default: 4000, roughly 2,800–3,200 words).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 100, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -4065,7 +4065,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Max Indexed Cache Keys', 'ai-post-scheduler' ),
 				'description'  => __( 'Maximum number of cache key metadata entries tracked by the Cache Monitor index (100–100,000, default 10,000).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 100, 'max' => 100000, 'step' => 500, 'unit' => __( 'entries', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 100, 'max' => 100000, 'step' => 1, 'unit' => __( 'entries', 'ai-post-scheduler' ) ),
 				'dependencies' => array( 'field' => 'aips_cache_monitor_enabled', 'value' => '1' ),
 				'sanitize_callback' => static function( $v ) {
 					return min( 100000, max( 100, absint( $v ) ) );

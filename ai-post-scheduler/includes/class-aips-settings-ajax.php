@@ -104,11 +104,7 @@ class AIPS_Settings_AJAX {
 		$updated = array();
 		foreach ($pending_writes as $option_name => $sanitized_value) {
 			AIPS_Config::get_instance()->set_option($option_name, $sanitized_value);
-			if ('aips_topic_similarity_threshold' === $option_name) {
-				delete_option('aips_author_topic_auto_approval_max_similarity');
-			} elseif ('aips_indexer_similarity_threshold' === $option_name) {
-				delete_option('aips_indexer_post_cluster_threshold');
-			}
+			$this->cleanup_legacy_option($option_name);
 			$updated[] = $option_name;
 		}
 
@@ -116,6 +112,20 @@ class AIPS_Settings_AJAX {
 			'message' => __('Settings saved successfully.', 'ai-post-scheduler'),
 			'updated' => array_values($updated),
 		));
+	}
+
+	/**
+	 * Delete deprecated legacy options superseded by a saved, reset, or imported primary option.
+	 *
+	 * @param string $option_name Primary option name.
+	 * @return void
+	 */
+	private function cleanup_legacy_option($option_name) {
+		if ('aips_topic_similarity_threshold' === $option_name) {
+			delete_option('aips_author_topic_auto_approval_max_similarity');
+		} elseif ('aips_indexer_similarity_threshold' === $option_name) {
+			delete_option('aips_indexer_post_cluster_threshold');
+		}
 	}
 
 	/**
@@ -247,6 +257,7 @@ class AIPS_Settings_AJAX {
 				? sanitize_option($key, $default)
 				: $definition->sanitize($default);
 			$config->set_option($key, $sanitized);
+			$this->cleanup_legacy_option($key);
 			$reset[]        = $key;
 			$defaults[$key] = $sanitized;
 		}
@@ -354,6 +365,7 @@ class AIPS_Settings_AJAX {
 				? sanitize_option($option_name, $raw_value)
 				: $definition->sanitize($raw_value);
 			$config->set_option($option_name, $sanitized_value);
+			$this->cleanup_legacy_option($option_name);
 			$imported[] = $option_name;
 		}
 

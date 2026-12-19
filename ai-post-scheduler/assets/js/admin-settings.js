@@ -289,6 +289,7 @@
 					e.stopImmediatePropagation();
 					return false;
 				}
+				this.resetTabInputs($('#aips-settings-form .aips-tab-content:visible').first());
 				this.setDirty(false);
 			}
 			if (!this.suppressScrollTop) {
@@ -341,6 +342,7 @@
 					var $currentTab = $form.find('.aips-tab-content:visible').first();
 					if ($currentTab.get(0) === $activeTab.get(0) &&
 						JSON.stringify(self.collectSettingsPayload($activeTab)) === JSON.stringify(settings)) {
+						self.commitTabDefaults($activeTab);
 						self.setDirty(false);
 					}
 					var successMsg = (response.data && response.data.message) ? response.data.message : (l10n.saveSuccess || 'Settings saved successfully.');
@@ -360,6 +362,54 @@
 			});
 
 			AIPS.Utilities.withLock($submit, req, { loadingText: savingLabel });
+		},
+
+		/**
+		 * Restore inputs in a tab panel to their last-saved default values.
+		 *
+		 * @param {jQuery} $tab Tab panel element.
+		 * @return {void}
+		 */
+		resetTabInputs: function($tab) {
+			if (!$tab || !$tab.length) {
+				return;
+			}
+			$tab.find(':input[name]').each(function() {
+				var el = this;
+				if (el.type === 'checkbox' || el.type === 'radio') {
+					el.checked = el.defaultChecked;
+				} else if (el.tagName === 'SELECT') {
+					for (var i = 0; i < el.options.length; i++) {
+						el.options[i].selected = el.options[i].defaultSelected;
+					}
+				} else {
+					el.value = el.defaultValue;
+				}
+			});
+		},
+
+		/**
+		 * Update default values in a tab panel to match the currently saved inputs.
+		 *
+		 * @param {jQuery} $tab Tab panel element.
+		 * @return {void}
+		 */
+		commitTabDefaults: function($tab) {
+			if (!$tab || !$tab.length) {
+				return;
+			}
+			$tab.find(':input[name]').each(function() {
+				var el = this;
+				if (el.type === 'checkbox' || el.type === 'radio') {
+					el.defaultChecked = el.checked;
+				} else if (el.tagName === 'SELECT') {
+					for (var i = 0; i < el.options.length; i++) {
+						el.options[i].defaultSelected = el.options[i].selected;
+					}
+				} else {
+					el.defaultValue = el.value;
+				}
+			});
 		},
 
 		/**
