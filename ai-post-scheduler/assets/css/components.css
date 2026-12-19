@@ -393,6 +393,39 @@
 	flex-wrap: wrap;
 }
 
+/* Desktop: a date range reads as one inline "From [date] To [date]" control instead of
+   label-over-input blocks that force the bar onto extra rows. */
+@media (min-width: 783px) {
+	.wp-admin .aips-filter-bar .aips-filter-dates {
+		display: flex;
+		align-items: center;
+		gap: var(--aips-space-2);
+		flex-wrap: nowrap;
+		white-space: nowrap;
+	}
+
+	.wp-admin .aips-filter-bar .aips-filter-dates label {
+		margin: 0;
+		font-size: var(--aips-text-xs);
+		font-weight: var(--aips-font-semibold);
+		color: var(--aips-gray-600);
+	}
+
+	.wp-admin .aips-filter-bar .aips-filter-dates .aips-form-input {
+		width: auto;
+		min-width: 0;
+	}
+
+	/* The page header reserves room for WordPress's Screen Options tab only on screens that have one. */
+	.wp-admin .aips-page-header {
+		margin-right: 0;
+	}
+
+	.wp-admin #wpbody:has(#screen-meta-links) .aips-page-header {
+		margin-right: 148px;
+	}
+}
+
 @media (max-width: 782px) {
 	.wp-admin .aips-filters,
 	.wp-admin .aips-filter-bar {

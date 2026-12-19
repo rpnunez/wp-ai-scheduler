@@ -8978,6 +8978,23 @@ tr.aips-row-details > td {
 	border-radius: var(--aips-radius-md);
 }
 
+/* Desktop: let every control flow in one wrapping row so the last select shares a row with search and actions
+   instead of leaving a lone control on a line of its own. */
+@media (min-width: 783px) {
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar {
+		gap: var(--aips-space-3);
+	}
+
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar .aips-filter-left,
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar .aips-filter-right {
+		display: contents;
+	}
+
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar .aips-filter-search-wrap {
+		margin-left: auto;
+	}
+}
+
 .aips-ai-errors-summary-bar {
 	display: flex;
 	justify-content: space-between;
