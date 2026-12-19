@@ -1019,3 +1019,26 @@
 		min-width: 300px;
 	}
 }
+
+/* History filters on phones: the desktop `flex: 0 1 180px` on the ID selectors became a 180px HEIGHT once the bar stacks. */
+@media (max-width: 782px) {
+	.wp-admin .aips-history-filter-bar #aips-history-search-input,
+	.wp-admin .aips-history-filter-bar #aips-filter-correlation,
+	.wp-admin .aips-history-filter-bar .aips-form-select,
+	.wp-admin .aips-history-filter-row-dates .aips-date-range-group .aips-form-input {
+		flex: 0 0 auto;
+		width: 100%;
+		max-width: none;
+	}
+
+	.wp-admin .aips-history-filter-row-dates .aips-date-range-group {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		width: 100%;
+	}
+
+	.wp-admin .aips-history-filter-row-dates .aips-date-range-sep {
+		display: none;
+	}
+}
