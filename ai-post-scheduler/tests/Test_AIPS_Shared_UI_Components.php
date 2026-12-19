@@ -182,4 +182,19 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
 		$this->assertStringContainsString('AIPS.HubNav.init()', $js);
 	}
+
+	/**
+	 * Tier 3a: Settings tabs scroll as a row and long settings tabs collapse into groups on phones.
+	 */
+	public function test_settings_rail_scrolls_and_sections_collapse_on_phones() {
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+		$this->assertStringContainsString('.aips-rail-nav {', $css);
+		$this->assertStringContainsString('flex-direction: row !important', $css, 'The base rail rules use !important, so the override must too.');
+		$this->assertStringContainsString('.aips-settings-section-card.is-collapsed > table.form-table', $css);
+
+		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/admin-settings.js');
+		$this->assertStringContainsString('AIPS.SettingsSections', $js);
+		$this->assertStringContainsString('AIPS.SettingsSections.init()', $js);
+		$this->assertStringContainsString("aria-expanded", $js);
+	}
 }

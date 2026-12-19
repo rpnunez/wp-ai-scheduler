@@ -625,9 +625,88 @@
 		}
 	};
 
+	/**
+	 * AIPS.SettingsSections
+	 *
+	 * On phones the settings tabs are very long. Each section card becomes a
+	 * collapsible group (first one open per tab) so people can jump to what they
+	 * need. Desktop layouts are untouched.
+	 */
+	AIPS.SettingsSections = {
+		query: '(max-width: 782px)',
+		cardSelector: '.aips-settings-section-card',
+		titleSelector: '.aips-settings-card-title',
+
+		init: function() {
+			if (!window.matchMedia || !$(this.cardSelector).length) {
+				return;
+			}
+
+			var self = this;
+			var mql = window.matchMedia(this.query);
+			var apply = function() {
+				if (mql.matches) {
+					self.enable();
+				} else {
+					self.disable();
+				}
+			};
+
+			$(document).on('click', this.cardSelector + '.is-collapsible ' + this.titleSelector, function() {
+				self.toggle($(this).closest(self.cardSelector));
+			});
+			$(document).on('keydown', this.cardSelector + '.is-collapsible ' + this.titleSelector, function(e) {
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					self.toggle($(this).closest(self.cardSelector));
+				}
+			});
+
+			if (mql.addEventListener) {
+				mql.addEventListener('change', apply);
+			} else if (mql.addListener) {
+				mql.addListener(apply);
+			}
+			apply();
+		},
+
+		enable: function() {
+			var self = this;
+			var hash = window.location.hash;
+
+			$('.aips-tab-content').each(function() {
+				var $cards = $(this).find(self.cardSelector);
+
+				$cards.each(function(index) {
+					var $card = $(this);
+					var open = index === 0 || (hash && hash === '#' + $card.attr('id'));
+
+					$card.addClass('is-collapsible');
+					$card.find(self.titleSelector).attr({ role: 'button', tabindex: '0' });
+					self.setState($card, open);
+				});
+			});
+		},
+
+		disable: function() {
+			$(this.cardSelector).removeClass('is-collapsible is-collapsed')
+				.find(this.titleSelector).removeAttr('role tabindex aria-expanded');
+		},
+
+		toggle: function($card) {
+			this.setState($card, $card.hasClass('is-collapsed'));
+		},
+
+		setState: function($card, open) {
+			$card.toggleClass('is-collapsed', !open);
+			$card.find(this.titleSelector).attr('aria-expanded', open ? 'true' : 'false');
+		}
+	};
+
 	$(document).ready(function() {
 		if ($('#aips-settings-tab-nav').length || $('#aips-settings-form').length) {
 			AIPS.Settings.init();
+			AIPS.SettingsSections.init();
 		}
 
 		if (typeof AIPS.AIAssistance !== 'undefined') {
