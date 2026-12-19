@@ -567,6 +567,8 @@ class AIPS_Admin_Assets {
 			'copyPrompt'          => __('Copy Prompt', 'ai-post-scheduler'),
 			'runLabel'            => __('Run #%d', 'ai-post-scheduler'),
 			'viewDetails'         => __('View Details', 'ai-post-scheduler'),
+			'showMore'            => __('Show more', 'ai-post-scheduler'),
+			'showLess'            => __('Show less', 'ai-post-scheduler'),
 			'colDateTime'         => __('Date / Time', 'ai-post-scheduler'),
 			'colComponent'        => __('Component', 'ai-post-scheduler'),
 			'colError'            => __('Error Message', 'ai-post-scheduler'),
@@ -744,6 +746,14 @@ class AIPS_Admin_Assets {
             AIPS_VERSION
         );
 
+        // Shared card / filter / table components (must load after admin.css).
+        wp_enqueue_style(
+            'aips-components-style',
+            AIPS_PLUGIN_URL . 'assets/css/components.css',
+            array('aips-design-tokens', 'aips-admin-style'),
+            AIPS_VERSION
+        );
+
         wp_enqueue_script(
 			'aips-datetime-script',
 			AIPS_PLUGIN_URL . 'assets/js/datetime.js',
@@ -788,6 +798,19 @@ class AIPS_Admin_Assets {
             AIPS_VERSION,
             true
         );
+
+        // Shared filter component (collapsible filters on small screens).
+        wp_enqueue_script(
+            'aips-filters-script',
+            AIPS_PLUGIN_URL . 'assets/js/filters.js',
+            array('jquery'),
+            AIPS_VERSION,
+            true
+        );
+
+        wp_localize_script('aips-filters-script', 'aipsFiltersL10n', array(
+            'filters' => __('Filters', 'ai-post-scheduler'),
+        ));
 
         wp_localize_script('aips-admin-script', 'aipsAjax', array(
             'ajaxUrl' => admin_url('admin-ajax.php'),
@@ -846,6 +869,14 @@ class AIPS_Admin_Assets {
             'aips-admin-style',
             AIPS_PLUGIN_URL . 'assets/css/admin.css',
             array('aips-design-tokens'),
+            AIPS_VERSION
+        );
+
+        // Shared card / filter / table components (must load after admin.css).
+        wp_enqueue_style(
+            'aips-components-style',
+            AIPS_PLUGIN_URL . 'assets/css/components.css',
+            array('aips-design-tokens', 'aips-admin-style'),
             AIPS_VERSION
         );
 

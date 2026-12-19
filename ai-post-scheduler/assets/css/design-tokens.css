@@ -164,6 +164,27 @@
     --aips-z-popover: 1100;
     --aips-z-tooltip: 1200;
 
+    /* Card component: single source of truth for every card family
+       (stat, summary, status, item, panel). See assets/css/components.css. */
+    --aips-card-bg: var(--aips-white);
+    --aips-card-border-color: var(--aips-gray-200);
+    --aips-card-radius: var(--aips-radius-lg);
+    --aips-card-shadow: var(--aips-shadow-xs);
+    --aips-card-shadow-hover: var(--aips-shadow-sm);
+    --aips-card-pad: var(--aips-space-4);
+    --aips-card-pad-sm: var(--aips-space-3);
+    --aips-card-gap: var(--aips-space-3); /* gap between cards: grid gap AND stacked rhythm */
+    --aips-card-icon-size: 40px;
+
+    /* Touch target for controls on small screens */
+    --aips-touch-target: 44px;
+
     /* Layout offsets */
     --aips-admin-bar-height: 32px;
+}
+
+@media (min-width: 783px) {
+    :root {
+        --aips-card-gap: var(--aips-space-4);
+    }
 }
