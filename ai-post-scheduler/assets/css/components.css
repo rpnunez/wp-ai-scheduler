@@ -416,14 +416,18 @@
 		min-width: 0;
 	}
 
-	/* The page header reserves room for WordPress's Screen Options tab only on screens that have one. */
-	.wp-admin .aips-page-header {
-		margin-right: 0;
-	}
+}
 
-	.wp-admin #wpbody:has(#screen-meta-links) .aips-page-header {
-		margin-right: 148px;
-	}
+/* An empty list table shows its empty state once; the repeated footer column headings add nothing. */
+.wp-admin .wp-list-table.is-empty tfoot {
+	display: none;
+}
+
+/* The page header is always full width. Where WordPress renders its Screen Options tab (list-table screens) and the
+   header is the first thing on the page, the tab would sit on the header's top-right corner, so reserve space above
+   the card instead of beside it. A notice before the header already clears the tab. */
+.wp-admin #wpbody:has(#screen-meta-links) .aips-wrap > :is(.aips-page-container:first-child, .wp-header-end + .aips-page-container) > .aips-page-header:first-child {
+	margin-top: 28px;
 }
 
 @media (max-width: 782px) {
