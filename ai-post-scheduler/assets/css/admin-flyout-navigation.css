@@ -260,25 +260,80 @@
 		display: none !important;
 	}
 
+	/* One scrollable row of section pills, so the hub nav costs ~50px of a phone screen. */
 	.aips-admin-hub-nav {
-		display: block;
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: var(--aips-space-2);
+		padding: 6px;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.aips-admin-hub-nav::-webkit-scrollbar {
+		display: none;
+	}
+
+	/* Fade the edge(s) that have more pills beyond them, as a scroll hint. */
+	.aips-admin-hub-nav.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+
+	.aips-admin-hub-nav.has-more-left {
+		-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+	}
+
+	.aips-admin-hub-nav.has-more-left.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	.aips-admin-hub-nav-group,
+	.aips-admin-hub-nav-group + .aips-admin-hub-nav-group {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		margin: 0;
+		padding: 0;
+		border-top: 0;
+	}
+
+	.aips-admin-hub-nav-group + .aips-admin-hub-nav-group {
+		padding-left: var(--aips-space-2);
+		border-left: 1px solid var(--aips-gray-200);
+	}
+
+	/* Group headings stay available to screen readers but take no space. */
+	.aips-admin-hub-nav-heading {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
 	}
 
 	.aips-admin-hub-nav-items {
-		flex-direction: column;
+		flex-direction: row;
 		flex-wrap: nowrap;
-		gap: 0;
+		gap: 2px;
 	}
 
 	.aips-admin-hub-nav-items > li {
-		width: 100%;
+		flex: 0 0 auto;
 	}
 
 	.aips-admin-hub-nav-item {
-		width: 100%;
-		min-height: 36px;
+		min-height: var(--aips-touch-target, 44px);
 		box-sizing: border-box;
-		padding: 6px 8px;
+		padding: 6px 12px;
+		white-space: nowrap;
 	}
 }
 

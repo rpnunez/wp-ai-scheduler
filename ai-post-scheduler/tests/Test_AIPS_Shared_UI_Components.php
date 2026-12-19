@@ -166,4 +166,20 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 			$this->assertMatchesRegularExpression('/@media \(max-width: 782px\)/', $content, $file . ' needs narrow-screen rules.');
 		}
 	}
+
+	/**
+	 * Tier 2: hub navigation is a single scrollable row on phones and system status
+	 * rows stack their value under the label.
+	 */
+	public function test_hub_nav_is_a_scroll_row_and_status_rows_stack_on_phones() {
+		$nav = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/admin-flyout-navigation.css');
+		$this->assertMatchesRegularExpression('/\.aips-admin-hub-nav\s*\{[^}]*position:\s*relative;[^}]*overflow-x:\s*auto/s', $nav);
+		$this->assertStringNotContainsString('flex-direction: column;', substr($nav, strpos($nav, '@media screen and (max-width: 782px)')), 'Hub nav items must not stack vertically on phones.');
+
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+		$this->assertStringContainsString('.aips-status-kv-row', $css);
+
+		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
+		$this->assertStringContainsString('AIPS.HubNav.init()', $js);
+	}
 }
