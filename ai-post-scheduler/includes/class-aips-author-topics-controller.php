@@ -72,9 +72,9 @@ class AIPS_Author_Topics_Controller {
 	private $similarity_evaluator;
 
 	/**
-	 * @var AIPS_History_Repository_Interface Repository for history data
+	 * @var AIPS_History_Analytics_Repository Generation-time estimates from history
 	 */
-	private $history_repository;
+	private $history_analytics;
 
 	/**
 	 * @var AIPS_Bulk_Generator_Service Shared bulk generation harness
@@ -100,13 +100,13 @@ class AIPS_Author_Topics_Controller {
 	 * Initialize the controller.
 	 *
 	 * @param AIPS_Similarity_Evaluator|null     $similarity_evaluator   Similarity evaluator.
-	 * @param AIPS_History_Repository_Interface|null $history_repository  History repository.
+	 * @param AIPS_History_Analytics_Repository|null $history_analytics  History analytics repository.
 	 * @param AIPS_Bulk_Generator_Service|null   $bulk_generator_service Bulk generator service.
 	 * @param AIPS_Job_Scheduler|null            $job_scheduler          Job scheduler service.
 	 * @param AIPS_Embeddings_Repository|null    $embeddings_repo        Embeddings repository.
 	 * @param AIPS_Relationships_Repository|null $relationships_repo     Relationships repository.
 	 */
-	public function __construct($similarity_evaluator = null, ?AIPS_History_Repository_Interface $history_repository = null, $bulk_generator_service = null, ?AIPS_Job_Scheduler $job_scheduler = null, ?AIPS_Embeddings_Repository $embeddings_repo = null, ?AIPS_Relationships_Repository $relationships_repo = null) {
+	public function __construct($similarity_evaluator = null, ?AIPS_History_Analytics_Repository $history_analytics = null, $bulk_generator_service = null, ?AIPS_Job_Scheduler $job_scheduler = null, ?AIPS_Embeddings_Repository $embeddings_repo = null, ?AIPS_Relationships_Repository $relationships_repo = null) {
 		$container = AIPS_Container::get_instance();
 		$this->repository             = new AIPS_Author_Topics_Repository();
 		$this->logs_repository        = new AIPS_Author_Topic_Logs_Repository();
@@ -115,7 +115,7 @@ class AIPS_Author_Topics_Controller {
 		$this->penalty_service        = new AIPS_Topic_Penalty_Service();
 		$this->history_service        = $container->has(AIPS_History_Service_Interface::class) ? $container->make(AIPS_History_Service_Interface::class) : new AIPS_History_Service();
 		$this->similarity_evaluator   = $similarity_evaluator ?: ($container->has(AIPS_Similarity_Evaluator::class) ? $container->make(AIPS_Similarity_Evaluator::class) : new AIPS_Similarity_Evaluator());
-		$this->history_repository     = $history_repository ?: ($container->has(AIPS_History_Repository_Interface::class) ? $container->make(AIPS_History_Repository_Interface::class) : new AIPS_History_Repository());
+		$this->history_analytics      = $history_analytics ?: ($container->has(AIPS_History_Analytics_Repository::class) ? $container->make(AIPS_History_Analytics_Repository::class) : AIPS_History_Analytics_Repository::instance());
 		$this->bulk_generator_service = $bulk_generator_service ?: new AIPS_Bulk_Generator_Service( $this->history_service );
 		$this->job_scheduler          = $job_scheduler ?: new AIPS_Job_Scheduler();
 		$this->embeddings_repo        = $embeddings_repo ?: ($container->has(AIPS_Embeddings_Repository::class) ? $container->make(AIPS_Embeddings_Repository::class) : new AIPS_Embeddings_Repository());
@@ -1244,8 +1244,8 @@ class AIPS_Author_Topics_Controller {
 			AIPS_Ajax_Response::permission_denied();
 		}
 
-		// Use the history repository to get the estimate based on historical performance
-		$estimate           = $this->history_repository->get_estimated_generation_time(20);
+		// Estimate from historical generation performance
+		$estimate           = $this->history_analytics->get_estimated_generation_time(20);
 
 		$per_post_seconds   = $estimate['per_post_seconds'];
 		$sample_size        = $estimate['sample_size'];

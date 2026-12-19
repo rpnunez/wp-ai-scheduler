@@ -91,6 +91,11 @@ class AIPS_Schedule_Generation_Service {
 	private $missed_runs_repository;
 
 	/**
+	 * @var AIPS_Campaign_Schedule_Plan|null Lazy-loaded campaign schedule planner.
+	 */
+	private $campaign_plan;
+
+	/**
 	 * Legacy single cron event hook (for backward compatibility).
 	 */
 	const QUEUED_DUE_SCHEDULE_HOOK = 'aips_process_single_due_schedule';
@@ -302,6 +307,27 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
+	 * Set the campaign schedule planner (useful for testing).
+	 *
+	 * @param AIPS_Campaign_Schedule_Plan $campaign_plan
+	 */
+	public function set_campaign_plan( AIPS_Campaign_Schedule_Plan $campaign_plan ) {
+		$this->campaign_plan = $campaign_plan;
+	}
+
+	/**
+	 * Lazy-load the campaign schedule planner.
+	 *
+	 * @return AIPS_Campaign_Schedule_Plan
+	 */
+	private function get_campaign_plan(): AIPS_Campaign_Schedule_Plan {
+		if ( null === $this->campaign_plan ) {
+			$this->campaign_plan = new AIPS_Campaign_Schedule_Plan();
+		}
+		return $this->campaign_plan;
+	}
+
+	/**
 	 * Lazy-load batch queue service.
 	 *
 	 * @return AIPS_Batch_Queue_Service
@@ -471,14 +497,24 @@ class AIPS_Schedule_Generation_Service {
 			return null;
 		}
 
-		$actual_template_model = $this->template_repository->get_by_id( $schedule->template_id );
+		// A campaign-driven run stored its template plan in run_state at dispatch, so
+		// every slice of the run generates from the same campaign templates.
+		$campaign_plan = AIPS_Campaign_Schedule_Plan::from_run_state( isset( $current_run_state['campaign_plan'] ) ? $current_run_state['campaign_plan'] : null );
+		$campaign_rows = $campaign_plan ? $this->get_campaign_plan()->load_template_rows( $campaign_plan ) : array();
+
+		if ( $campaign_plan ) {
+			$first_template_id     = AIPS_Campaign_Schedule_Plan::template_id_for_index( $campaign_plan, $start_index );
+			$actual_template_model = isset( $campaign_rows[ $first_template_id ] ) ? $campaign_rows[ $first_template_id ] : null;
+		} else {
+			$actual_template_model = $this->template_repository->get_by_id( $schedule->template_id );
+		}
 
 		if ( ! $actual_template_model ) {
 			$this->logger->log( 'Batch slice: template not found for schedule ' . $schedule_id . ' — skipping.', 'error' );
 			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
 		}
 
-		$schedule_obj = (object) array_merge( (array) $actual_template_model, (array) $schedule );
+		$schedule_obj = AIPS_Template_Entry::merge_schedule( $actual_template_model, $schedule );
 		$schedule_obj->schedule_id = $schedule->id;
 		$schedule_obj->name        = $actual_template_model->name;
 
@@ -500,19 +536,33 @@ class AIPS_Schedule_Generation_Service {
 		if ( $is_manual_batch ) {
 			$batch_meta['is_manual'] = true;
 		}
+		if ( $campaign_plan ) {
+			$batch_meta['campaign_plan'] = $campaign_plan;
+		}
 
-		$article_structure_id = $this->template_type_selector->select_structure( $schedule_obj );
+		// Contexts are built once per template; a campaign_all run switches template
+		// as the post index crosses each template's block of posts.
+		$slice_contexts = array();
+		$creation_method = $is_manual_batch ? 'manual' : 'scheduled';
+		$context_for     = function ( $post_index ) use ( &$slice_contexts, $campaign_plan, $campaign_rows, $actual_template_model, $schedule, $total_quantity, $slot_time, $creation_method ) {
+			if ( $campaign_plan ) {
+				$template_id = AIPS_Campaign_Schedule_Plan::template_id_for_index( $campaign_plan, $post_index );
+				$row         = isset( $campaign_rows[ $template_id ] ) ? $campaign_rows[ $template_id ] : null;
+			} else {
+				$template_id = (int) $schedule->template_id;
+				$row         = $actual_template_model;
+			}
 
-		$template = AIPS_Template_Entry::from_template_and_overrides(
-			(int) $schedule->template_id,
-			$actual_template_model,
-			$total_quantity,
-			$article_structure_id
-		);
+			if ( ! $row ) {
+				return null;
+			}
 
-		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
-		$context = new AIPS_Template_Context( $template, null, $topic, 'scheduled' );
-		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule_obj ) );
+			if ( ! isset( $slice_contexts[ $template_id ] ) ) {
+				$slice_contexts[ $template_id ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time, $creation_method );
+			}
+
+			return $slice_contexts[ $template_id ];
+		};
 
 		$config        = AIPS_Config::get_instance();
 		$history       = $this->result_handler->get_or_create_schedule_history( $schedule_id );
@@ -621,6 +671,12 @@ class AIPS_Schedule_Generation_Service {
 				}
 			}
 
+			$context = $context_for( $post_index );
+			if ( ! $context ) {
+				$errors[] = new WP_Error( 'template_not_found', __( 'A campaign template planned for this run is no longer linked or active.', 'ai-post-scheduler' ) );
+				break;
+			}
+
 			if ( $slot_time > 0 && method_exists( $context, 'set_trigger_context' ) ) {
 				$trigger_ctx                  = method_exists( $context, 'get_trigger_context' ) ? (array) $context->get_trigger_context() : array();
 				$trigger_ctx['slot_time']     = $slot_time;
@@ -711,6 +767,11 @@ class AIPS_Schedule_Generation_Service {
 			);
 
 			$this->repository->clear_batch_progress( $schedule_id );
+
+			// A campaign_rotate run moves to its next template only once every
+			// slice has finished, so a failed or deferred run retries the same one.
+			$this->advance_campaign_cursor( $schedule_id, $campaign_plan );
+
 			$this->repository->update_run_state( $schedule_id, array_merge( array(
 				'status'         => 'success',
 				'completed'      => $total_quantity,
@@ -999,7 +1060,7 @@ class AIPS_Schedule_Generation_Service {
 			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
 		}
 
-		$schedule_with_template = (object) array_merge( (array) $template_data, (array) $schedule );
+		$schedule_with_template = AIPS_Template_Entry::merge_schedule( $template_data, $schedule );
 		$schedule_with_template->schedule_id = $schedule->id;
 		$schedule_with_template->name        = $template_data->name;
 		$original_next_run = isset( $schedule->next_run ) ? (int) $schedule->next_run : null;
@@ -1143,6 +1204,169 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
+	 * Run a campaign-driven schedule inline, one post at a time across the plan.
+	 *
+	 * Each campaign template generates from its own row merged with the raw
+	 * schedule, so the schedule's own template never leaks into the posts.
+	 *
+	 * @param object $schedule  Schedule merged with its own template.
+	 * @param array  $plan      Campaign plan from AIPS_Campaign_Schedule_Plan::build().
+	 * @param bool   $is_manual Whether the run was started by hand.
+	 * @return array{0: int|int[]|WP_Error, 1: bool}
+	 */
+	private function execute_campaign_run( $schedule, array $plan, bool $is_manual ): array {
+		$raw_schedule = $this->repository->get_by_id( (int) $schedule->schedule_id );
+		if ( ! $raw_schedule ) {
+			return array( new WP_Error( 'schedule_not_found', __( 'Schedule not found.', 'ai-post-scheduler' ) ), false );
+		}
+
+		$rows     = $this->get_campaign_plan()->load_template_rows( $plan );
+		$contexts = array();
+
+		$context_for_index = function ( $index ) use ( $plan, $rows, $raw_schedule, $schedule, $is_manual, &$contexts ) {
+			$template_id = AIPS_Campaign_Schedule_Plan::template_id_for_index( $plan, $index );
+			if ( ! isset( $rows[ $template_id ] ) ) {
+				return null;
+			}
+
+			if ( ! isset( $contexts[ $template_id ] ) ) {
+				$row                 = $rows[ $template_id ];
+				$merged              = AIPS_Template_Entry::merge_schedule( $row, $raw_schedule );
+				$merged->schedule_id = (int) $schedule->schedule_id;
+				$merged->template_id = $template_id;
+				$merged->name        = $row->name;
+				if ( isset( $schedule->slot_time ) ) {
+					$merged->slot_time = $schedule->slot_time;
+				}
+
+				$contexts[ $template_id ] = $this->build_run_context(
+					$merged,
+					(int) $plan['per_template'],
+					$this->template_type_selector->select_structure( $merged ),
+					$is_manual,
+					$row
+				);
+			}
+
+			return $contexts[ $template_id ];
+		};
+
+		return $this->execute_batch_progress( $schedule, null, (int) $plan['total'], $is_manual, $context_for_index );
+	}
+
+	/**
+	 * Build the generation context a batch slice uses for one template.
+	 *
+	 * Batch slices read template fields from the template row; only the Ad-Slot
+	 * Profile can be overridden by the schedule.
+	 *
+	 * @param object $template_row   Template row (a campaign template row carries `campaign_overrides`).
+	 * @param object $schedule       Raw schedule row.
+	 * @param int    $template_id    Template ID the context generates from.
+	 * @param int    $total_quantity Total posts in the run.
+	 * @param int    $slot_time      Scheduled slot timestamp, or 0.
+	 * @return AIPS_Generation_Context
+	 */
+	private function build_slice_context( $template_row, $schedule, int $template_id, int $total_quantity, int $slot_time = 0, string $creation_method = 'scheduled' ) {
+		$merged              = AIPS_Template_Entry::merge_schedule( $template_row, $schedule );
+		$merged->schedule_id = (int) $schedule->id;
+		$merged->template_id = $template_id;
+		$merged->name        = $template_row->name;
+		$merged->slot_time   = $slot_time;
+
+		$article_structure_id = $this->template_type_selector->select_structure( $merged );
+
+		$entry_source                     = clone $template_row;
+		$entry_source->ad_slot_profile_id = $merged->ad_slot_profile_id;
+
+		$template = AIPS_Template_Entry::from_template_and_overrides(
+			$template_id,
+			$entry_source,
+			$total_quantity,
+			$article_structure_id
+		);
+
+		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
+		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
+		$context->set_trigger_context( $this->build_schedule_trigger_context( $merged ) );
+
+		return $this->wrap_in_campaign_context( $context, $schedule, $template_row, $template_id );
+	}
+
+	/**
+	 * Build the generation context an inline run uses for one template.
+	 *
+	 * @param object   $schedule             Schedule merged with the template it generates from.
+	 * @param int      $post_quantity        Posts this template generates in the run.
+	 * @param int|null $article_structure_id Article structure for the run.
+	 * @param bool     $is_manual            Whether the run was started by hand.
+	 * @param object   $template_row         Template row (a campaign template row carries `campaign_overrides`).
+	 * @return AIPS_Generation_Context
+	 */
+	private function build_run_context( $schedule, int $post_quantity, $article_structure_id, bool $is_manual, $template_row ) {
+		$template = AIPS_Template_Entry::from_template_and_overrides(
+			(int) $schedule->template_id,
+			$schedule,
+			$post_quantity,
+			$article_structure_id
+		);
+
+		$topic           = isset( $schedule->topic ) ? $schedule->topic : null;
+		$creation_method = $is_manual ? 'manual' : 'scheduled';
+
+		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
+		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule ) );
+
+		return $this->wrap_in_campaign_context( $context, $schedule, $template_row, (int) $schedule->template_id );
+	}
+
+	/**
+	 * Wrap a generation context in its campaign when the schedule belongs to one.
+	 *
+	 * @param AIPS_Generation_Context $context      Inner context.
+	 * @param object                  $schedule     Schedule row (raw or merged).
+	 * @param object|null             $template_row Template row; a campaign template row carries `campaign_overrides`.
+	 * @param int                     $template_id  Template the context generates from.
+	 * @return AIPS_Generation_Context
+	 */
+	private function wrap_in_campaign_context( $context, $schedule, $template_row, int $template_id ) {
+		$campaign_id = ! empty( $schedule->campaign_id ) ? absint( $schedule->campaign_id ) : 0;
+		if ( ! $campaign_id ) {
+			return $context;
+		}
+
+		$campaigns = AIPS_Campaigns_Repository::instance();
+		$campaign  = $campaigns->get_campaign_by_id( $campaign_id );
+		if ( ! $campaign ) {
+			return $context;
+		}
+
+		if ( is_object( $template_row ) && isset( $template_row->campaign_overrides ) ) {
+			$decoded   = json_decode( (string) $template_row->campaign_overrides, true );
+			$overrides = is_array( $decoded ) ? $decoded : array();
+		} else {
+			$overrides = (array) $campaigns->get_template_overrides( $campaign_id, $template_id );
+		}
+
+		return new AIPS_Campaign_Context( $context, $campaign, $overrides );
+	}
+
+	/**
+	 * Move a campaign_rotate schedule on to its next campaign template.
+	 *
+	 * @param int        $schedule_id Schedule ID.
+	 * @param array|null $plan        Campaign plan for the run.
+	 * @return void
+	 */
+	private function advance_campaign_cursor( int $schedule_id, $plan ): void {
+		if ( ! is_array( $plan ) || ! isset( $plan['mode'], $plan['next_cursor'] ) || AIPS_Campaign_Schedule_Plan::ROTATE !== $plan['mode'] ) {
+			return;
+		}
+
+		$this->repository->update( $schedule_id, array( 'campaign_template_cursor' => (int) $plan['next_cursor'] ) );
+	}
+
+	/**
 	 * Build trigger context for the schedule execution.
 	 *
 	 * @param object $schedule
@@ -1217,6 +1441,10 @@ class AIPS_Schedule_Generation_Service {
 		$post_quantity        = $this->resolve_post_quantity( $schedule, $quantity_override );
 		$article_structure_id = $this->template_type_selector->select_structure( $schedule );
 
+		// campaign_rotate and campaign_all schedules generate from their campaign's
+		// templates instead of the schedule's own template.
+		$campaign_plan = $this->get_campaign_plan()->build( $schedule, $post_quantity );
+
 		$event_type       = $is_manual ? 'manual_schedule_started' : 'schedule_executed';
 		$log_activity_msg = $is_manual
 			? sprintf( __( 'Manual execution of schedule "%s" started', 'ai-post-scheduler' ), $schedule->name )
@@ -1239,33 +1467,42 @@ class AIPS_Schedule_Generation_Service {
 					'frequency'            => $schedule->frequency,
 					'topic'                => isset( $schedule->topic ) ? $schedule->topic : '',
 					'article_structure_id' => $article_structure_id,
+					'campaign_id'          => is_array( $campaign_plan ) ? $campaign_plan['campaign_id'] : null,
+					'campaign_mode'        => is_array( $campaign_plan ) ? $campaign_plan['mode'] : null,
+					// For campaign_rotate this is the one template this run uses.
+					'campaign_templates'   => is_array( $campaign_plan ) ? $campaign_plan['template_ids'] : null,
 				)
 			);
 		}
 
-		$batch_service = $this->get_batch_queue_service();
-		if ( $batch_service->needs_batch_queue( $post_quantity ) ) {
-			return $this->dispatch_large_batch( $schedule, $batch_service, $post_quantity, $is_manual, $history );
-		}
+		if ( is_wp_error( $campaign_plan ) ) {
+			$this->logger->log(
+				sprintf( 'Schedule %d: %s', $schedule->schedule_id, $campaign_plan->get_error_message() ),
+				'warning'
+			);
+			$overall_result = $campaign_plan;
+		} else {
+			$run_quantity  = is_array( $campaign_plan ) ? (int) $campaign_plan['total'] : $post_quantity;
+			$batch_service = $this->get_batch_queue_service();
+			if ( $batch_service->needs_batch_queue( $run_quantity ) ) {
+				return $this->dispatch_large_batch( $schedule, $batch_service, $run_quantity, $is_manual, $history, is_array( $campaign_plan ) ? $campaign_plan : null );
+			}
 
-		$template = AIPS_Template_Entry::from_template_and_overrides(
-			(int) $schedule->template_id,
-			$schedule,
-			$post_quantity,
-			$article_structure_id
-		);
+			if ( is_array( $campaign_plan ) ) {
+				list( $overall_result, $batch_finished ) = $this->execute_campaign_run( $schedule, $campaign_plan, $is_manual );
+			} else {
+				$context = $this->build_run_context( $schedule, $post_quantity, $article_structure_id, $is_manual, null );
+				list( $overall_result, $batch_finished ) = $this->execute_batch_progress( $schedule, $context, $post_quantity, $is_manual );
+			}
 
-		$topic           = isset( $schedule->topic ) ? $schedule->topic : null;
-		$creation_method = $is_manual ? 'manual' : 'scheduled';
+			if ( ! $is_manual && is_wp_error( $overall_result ) && 'batch_interrupted_timeout' === $overall_result->get_error_code() ) {
+				$this->defer_yielded_batch( $schedule, $overall_result, $history );
+				return $overall_result;
+			}
 
-		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
-		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule ) );
-
-		list( $overall_result, $batch_finished ) = $this->execute_batch_progress( $schedule, $context, $post_quantity, $is_manual );
-
-		if ( ! $is_manual && is_wp_error( $overall_result ) && 'batch_interrupted_timeout' === $overall_result->get_error_code() ) {
-			$this->defer_yielded_batch( $schedule, $overall_result, $history );
-			return $overall_result;
+			if ( is_array( $campaign_plan ) && ! is_wp_error( $overall_result ) ) {
+				$this->advance_campaign_cursor( (int) $schedule->schedule_id, $campaign_plan );
+			}
 		}
 
 		if ( ! $is_manual ) {
@@ -1465,7 +1702,7 @@ class AIPS_Schedule_Generation_Service {
 	 * @param mixed                    $history
 	 * @return mixed
 	 */
-	private function dispatch_large_batch( $schedule, $batch_service, $post_quantity, $is_manual, $history ) {
+	private function dispatch_large_batch( $schedule, $batch_service, $post_quantity, $is_manual, $history, $campaign_plan = null ) {
 		if ( $this->should_skip_batch_redispatch( $schedule, $batch_service ) ) {
 			return null;
 		}
@@ -1482,6 +1719,9 @@ class AIPS_Schedule_Generation_Service {
 		}
 		if ( $is_manual ) {
 			$batch_meta['is_manual'] = true;
+		}
+		if ( is_array( $campaign_plan ) ) {
+			$batch_meta['campaign_plan'] = $campaign_plan;
 		}
 
 		$dispatch_summary = $batch_service->dispatch(
@@ -1588,9 +1828,12 @@ class AIPS_Schedule_Generation_Service {
 	 * @param AIPS_Template_Context $context
 	 * @param int                   $post_quantity
 	 * @param bool                  $is_manual
+	 * @param callable|null         $context_for_index Optional. Returns the context for a zero-based
+	 *                                                 post index (null when its template is gone);
+	 *                                                 used instead of $context when given.
 	 * @return array{0: int|int[]|WP_Error, 1: bool}
 	 */
-	public function execute_batch_progress( $schedule, $context, $post_quantity, $is_manual ): array {
+	public function execute_batch_progress( $schedule, $context, $post_quantity, $is_manual, ?callable $context_for_index = null ): array {
 		$config                 = AIPS_Config::get_instance();
 		$delay_seconds          = $config->get_generation_delay_seconds();
 		$interrupted_by_timeout = false;
@@ -1656,13 +1899,19 @@ class AIPS_Schedule_Generation_Service {
 				}
 			}
 
-			if ( ! $is_manual && isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0 && method_exists( $context, 'set_trigger_context' ) ) {
-				$trigger_ctx                  = method_exists( $context, 'get_trigger_context' ) ? (array) $context->get_trigger_context() : array();
-				$trigger_ctx['schedule_slot'] = sprintf( '%d:%d:%d', $schedule_id, (int) $schedule->slot_time, $i );
-				$context->set_trigger_context( $trigger_ctx );
+			$item_context = $context_for_index ? $context_for_index( $i ) : $context;
+			if ( ! $item_context ) {
+				$errors[] = new WP_Error( 'template_not_found', __( 'A campaign template planned for this run is no longer linked or active.', 'ai-post-scheduler' ) );
+				break;
 			}
 
-			$result = $this->generator->generate_post( $context );
+			if ( ! $is_manual && isset( $schedule->slot_time ) && (int) $schedule->slot_time > 0 && method_exists( $item_context, 'set_trigger_context' ) ) {
+				$trigger_ctx                  = method_exists( $item_context, 'get_trigger_context' ) ? (array) $item_context->get_trigger_context() : array();
+				$trigger_ctx['schedule_slot'] = sprintf( '%d:%d:%d', $schedule_id, (int) $schedule->slot_time, $i );
+				$item_context->set_trigger_context( $trigger_ctx );
+			}
+
+			$result = $this->generator->generate_post( $item_context );
 
 			if ( is_wp_error( $result ) ) {
 				$errors[] = $result;
@@ -1804,9 +2053,12 @@ class AIPS_Schedule_Generation_Service {
 				continue;
 			}
 
-			$template = isset( $schedule->template_id ) ? $this->template_repository->get_by_id( $schedule->template_id ) : null;
-			if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
-				continue;
+			$is_campaign_pattern = isset( $schedule->rotation_pattern ) && AIPS_Campaign_Schedule_Plan::is_campaign_pattern( $schedule->rotation_pattern );
+			if ( ! $is_campaign_pattern ) {
+				$template = isset( $schedule->template_id ) ? $this->template_repository->get_by_id( $schedule->template_id ) : null;
+				if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
+					continue;
+				}
 			}
 
 			$last_success = isset( $schedule->last_success_run ) ? (int) $schedule->last_success_run : 0;

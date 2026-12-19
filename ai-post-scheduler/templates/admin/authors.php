@@ -20,9 +20,9 @@ $site_ctx = AIPS_Site_Context::get();
         <!-- Unified Panel with Sub-Tabs -->
         <div class="aips-content-panel aips-panel-with-tabs">
             <!-- Add tabs for Authors List and Generation Queue -->
-            <div class="aips-tab-nav aips-panel-tab-nav">
-                <a href="#authors-list" class="aips-tab-link active" data-tab="authors-list"><?php esc_html_e('Authors List', 'ai-post-scheduler'); ?></a>
-                <a href="#generation-queue" class="aips-tab-link" data-tab="generation-queue"><?php esc_html_e('Generation Queue', 'ai-post-scheduler'); ?></a>
+            <div class="aips-tab-nav aips-panel-tab-nav" data-aips-tab-group="authors">
+                <a href="#authors-list" class="aips-tab-link active" data-tab="authors-list" data-route-tab="authors"><?php esc_html_e('Authors List', 'ai-post-scheduler'); ?></a>
+                <a href="#generation-queue" class="aips-tab-link" data-tab="generation-queue" data-route-tab="authors"><?php esc_html_e('Generation Queue', 'ai-post-scheduler'); ?></a>
             </div>
 
             <!-- Authors List Tab Content -->
@@ -488,7 +488,7 @@ $site_ctx = AIPS_Site_Context::get();
                 <?php esc_html_e('Describe your site and goals. The AI will suggest author profiles tailored to your content strategy.', 'ai-post-scheduler'); ?>
                 <?php if (!empty($site_ctx['niche'])) : ?>
                     <?php esc_html_e('Fields below are pre-filled from your Site Content Strategy settings.', 'ai-post-scheduler'); ?>
-                    <a href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('aips-settings') . '#content-strategy'); ?>"><?php esc_html_e('Edit settings', 'ai-post-scheduler'); ?></a>
+                    <a href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('aips-settings', array('tab' => 'settings-content-strategy'))); ?>"><?php esc_html_e('Edit settings', 'ai-post-scheduler'); ?></a>
                 <?php endif; ?>
             </p>
         </div>

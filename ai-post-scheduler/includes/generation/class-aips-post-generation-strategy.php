@@ -197,18 +197,21 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		// Initialize history container for this run.
 		$history_metadata = array();
-		if ($context instanceof AIPS_Template_Context) {
-			$history_metadata['template_id'] = $context->get_id();
-			$template = $context->get_template();
-			if ($template && !empty($template->campaign_id)) {
-				$history_metadata['campaign_id'] = absint($template->campaign_id);
-			}
-		} elseif ($context instanceof AIPS_Topic_Context) {
-			$history_metadata['topic_id'] = $context->get_id();
-			$author = $context->get_author();
+		$source_context   = AIPS_Campaign_Context::unwrap($context);
+		if ($source_context instanceof AIPS_Template_Context) {
+			$history_metadata['template_id'] = $source_context->get_id();
+		} elseif ($source_context instanceof AIPS_Topic_Context) {
+			$history_metadata['topic_id'] = $source_context->get_id();
+			$author = $source_context->get_author();
 			if ($author && isset($author->id)) {
 				$history_metadata['author_id'] = $author->id;
 			}
+		}
+
+		// Campaign attribution comes only from the campaign context decorator:
+		// templates can belong to several campaigns, so they carry no campaign_id.
+		if ($context instanceof AIPS_Campaign_Context && $context->get_campaign_id()) {
+			$history_metadata['campaign_id'] = $context->get_campaign_id();
 		}
 
 		$creation_method = $context->get_creation_method() ?: 'manual';
@@ -284,23 +287,57 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 				foreach ($offers as $offer) {
 					$url      = (string) $offer->affiliate_url;
-					$variants = array_unique(array($url, esc_url_raw($url), esc_url($url), htmlspecialchars($url, ENT_QUOTES, 'UTF-8')));
+					$cloak    = !empty($offer->cloak_slug) ? home_url('/go/' . sanitize_title($offer->cloak_slug)) : '';
+					$mode     = !empty($offer->injection_mode) ? (string) $offer->injection_mode : 'hybrid';
+					$targets  = array_filter(array($url, $cloak));
+					$variants = array();
+					foreach ($targets as $t) {
+						$variants[] = $t;
+						$variants[] = esc_url_raw($t);
+						$variants[] = esc_url($t);
+						$variants[] = htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+					}
+					$variants = array_unique($variants);
 					$found    = false;
-					foreach ($variants as $v) {
-						if ('' !== $v && strpos($content, $v) !== false) {
-							$found = true;
-							break;
+					if ('fallback_only' !== $mode) {
+						foreach ($variants as $v) {
+							if ('' !== $v && strpos($content, $v) !== false) {
+								$found = true;
+								break;
+							}
+						}
+						if (!$found && '' !== $url && class_exists('WP_HTML_Tag_Processor')) {
+							$target_parts = wp_parse_url($url);
+							if (!empty($target_parts['host'])) {
+								$target_host = strtolower($target_parts['host']);
+								$target_path = isset($target_parts['path']) ? untrailingslashit($target_parts['path']) : '';
+								$proc        = new WP_HTML_Tag_Processor($content);
+								while ($proc->next_tag('a')) {
+									$href = $proc->get_attribute('href');
+									if (is_string($href) && '' !== $href) {
+										$hp = wp_parse_url(html_entity_decode($href, ENT_QUOTES, 'UTF-8'));
+										if (!empty($hp['host']) && strtolower($hp['host']) === $target_host && (isset($hp['path']) ? untrailingslashit($hp['path']) : '') === $target_path) {
+											$found = true;
+											break;
+										}
+									}
+								}
+							}
 						}
 					}
 					if ($found) {
-						// AI model successfully embedded the link; normalize rel/target attributes.
+						// AI model successfully embedded the link; normalize rel/target attributes and restore query params.
+						$content = $inserter->verify_and_restore_query_params($content, $url, $enforce_sponsored);
 						if ($enforce_sponsored) {
 							$content = $inserter->normalize_affiliate_attributes($content, $url);
+							if ('' !== $cloak) {
+								$content = $inserter->normalize_affiliate_attributes($content, $cloak);
+							}
 						}
 						$has_affiliate_link  = true;
 						$applied_offer_ids[] = (int) $offer->id;
-					} else {
-						// Hybrid Fallback: AI model missed the link; inject CTA or in-content anchor.
+					} elseif ('ai_only' !== $mode) {
+						// Hybrid/Fallback: AI model missed the link; inject CTA or in-content anchor.
 						$updated_content = $inserter->inject_into_content($content, array($offer));
 						if ($updated_content !== $content) {
 							$content             = $updated_content;
@@ -315,6 +352,23 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 					$content = $inserter->apply_disclosure($content);
 				}
 			}
+		}
+
+		// Generation-time Ad Configuration System injection (must run before create_post).
+		if ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_ad_slot_profile_id') && !empty($content)) {
+			$ad_profile_id = absint($context->get_ad_slot_profile_id());
+			if ($ad_profile_id > 0) {
+				$ad_service = new AIPS_Ad_Injection_Service();
+				$content    = $ad_service->inject_for_profile($content, $ad_profile_id);
+			}
+		}
+
+		// Generation-time Unified Monetization Blocks (category/keyword matched, placed per block).
+		if (!empty($content)) {
+			$content = (new AIPS_Monetization_Block_Service())->apply_to_content(
+				$content,
+				($context instanceof AIPS_Generation_Context) ? $context->get_post_category() : 0
+			);
 		}
 
 		$placeholder_components = array();
@@ -486,12 +540,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			$history->complete_success($completion_data);
 		}
 
-		if ($context instanceof AIPS_Template_Context) {
-			$template = $context->get_template();
-			if ($template && !empty($template->campaign_id) && class_exists('AIPS_Campaigns_Repository')) {
-				$campaigns_repo = AIPS_Campaigns_Repository::instance();
-				$campaigns_repo->flush_campaign_cache((int) $template->campaign_id);
-			}
+		if ($context instanceof AIPS_Campaign_Context && $context->get_campaign_id()) {
+			$this->finalize_campaign_post($context, $post_id, $history);
 		}
 
 		$elapsed             = microtime(true) - $generation_start;
@@ -552,8 +602,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			));
 		}
 
-		if ($context instanceof AIPS_Template_Context) {
-			$template_obj = $context->get_template();
+		if ($source_context instanceof AIPS_Template_Context) {
+			$template_obj = $source_context->get_template();
 			do_action('aips_post_generated', $post_id, $template_obj, $history->get_id(), $context);
 		} else {
 			do_action('aips_post_generated', $post_id, $context, $history->get_id(), $context);
@@ -696,6 +746,43 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$this->generator->close_conversation_session();
 
 		return $result;
+	}
+
+	/**
+	 * Attribute a generated post to its campaign and, for silo campaigns,
+	 * claim it as the pillar when it came from the pillar template.
+	 *
+	 * The pillar is claimed whatever the post status: campaigns usually
+	 * generate drafts, and silo linking checks the pillar is published before
+	 * it links to it. The repository writes pillar_post_id only while it is
+	 * unset (or points to a post that no longer exists), so the first committed
+	 * claim wins even when two runs see an empty pillar.
+	 *
+	 * @param AIPS_Campaign_Context        $context Campaign generation context.
+	 * @param int                          $post_id Created post ID.
+	 * @param AIPS_History_Container|mixed $history History container for this run.
+	 * @return void
+	 */
+	private function finalize_campaign_post(AIPS_Campaign_Context $context, $post_id, $history): void {
+		$campaign_id = $context->get_campaign_id();
+		update_post_meta($post_id, '_aips_campaign_id', $campaign_id);
+
+		$campaigns_repo = AIPS_Campaigns_Repository::instance();
+
+		$pillar_template_id = (int) $context->get_pillar_template_id();
+		if ($context->is_silo_enabled() && $pillar_template_id > 0 && $pillar_template_id === (int) $context->get_id()) {
+			if ($campaigns_repo->claim_pillar_post_if_unset($campaign_id, (int) $post_id) && $history) {
+				$history->record(
+					'activity',
+					sprintf('Post #%d set as the pillar post of campaign #%d', (int) $post_id, $campaign_id),
+					null,
+					null,
+					array('post_id' => (int) $post_id, 'campaign_id' => $campaign_id)
+				);
+			}
+		}
+
+		$campaigns_repo->flush_campaign_cache($campaign_id);
 	}
 
 	/**

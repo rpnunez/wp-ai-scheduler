@@ -76,8 +76,9 @@ class AIPS_Templates {
             'is_active' => isset($data['is_active']) ? (filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 0,
         );
         
-        if (array_key_exists('campaign_id', $data)) {
-            $template_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
+        // Forwarded only when supplied, so an update without it keeps the saved profile.
+        if (isset($data['ad_slot_profile_id'])) {
+            $template_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
         }
 
         // post_type is write-once: only forwarded when the caller supplied it

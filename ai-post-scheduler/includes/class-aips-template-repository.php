@@ -195,9 +195,9 @@ class AIPS_Template_Repository {
             'include_sources' => isset($data['include_sources']) ? (int) $data['include_sources'] : 0,
             'source_group_ids' => isset($data['source_group_ids']) ? sanitize_text_field($data['source_group_ids']) : wp_json_encode(array()),
             'affiliate_links_enabled' => filter_var(isset($data['affiliate_links_enabled']) ? $data['affiliate_links_enabled'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
-            'campaign_id' => !empty($data['campaign_id']) ? absint($data['campaign_id']) : null,
             'affiliate_link_override_id' => isset($data['affiliate_link_override_id']) ? absint($data['affiliate_link_override_id']) : 0,
-            'is_active' => isset($data['is_active']) ? 1 : 0,
+            'ad_slot_profile_id' => isset($data['ad_slot_profile_id']) ? absint($data['ad_slot_profile_id']) : 0,
+            'is_active' => !empty($data['is_active']) ? 1 : 0,
             'created_at' => $now,
             'updated_at' => $now,
         );
@@ -334,13 +334,13 @@ class AIPS_Template_Repository {
             $format[] = '%d';
         }
 
-        if (array_key_exists('campaign_id', $data)) {
-            $update_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
+        if (isset($data['affiliate_link_override_id'])) {
+            $update_data['affiliate_link_override_id'] = absint($data['affiliate_link_override_id']);
             $format[] = '%d';
         }
 
-        if (isset($data['affiliate_link_override_id'])) {
-            $update_data['affiliate_link_override_id'] = absint($data['affiliate_link_override_id']);
+        if (isset($data['ad_slot_profile_id'])) {
+            $update_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
             $format[] = '%d';
         }
 
@@ -378,11 +378,22 @@ class AIPS_Template_Repository {
      * @return bool True on success, false on failure.
      */
     public function delete($id) {
+        $id = absint($id);
+
+        // Delete the template first: if that fails, its campaign links must stay intact.
         $result = $this->wpdb->delete($this->table_name, array('id' => $id), array('%d')) !== false;
-        if ( $result ) {
-            $this->invalidate_cache_domain( 'template', array( 'template_id' => absint( $id ) ), 'template_deleted' );
+        if ( ! $result ) {
+            return false;
         }
-        return $result;
+
+        $campaign_templates_table = $this->wpdb->prefix . 'aips_campaign_templates';
+        $this->wpdb->delete($campaign_templates_table, array('template_id' => $id), array('%d'));
+
+        $this->invalidate_cache_domain( 'template', array( 'template_id' => $id ), 'template_deleted' );
+        // Campaign template counts and lists read the pivot, so they are stale too.
+        $this->invalidate_cache_domain( 'campaign', array(), 'campaign_template_unlinked' );
+
+        return true;
     }
 
     /**
@@ -392,8 +403,9 @@ class AIPS_Template_Repository {
      * @return int
      */
     public function count_by_campaign($campaign_id) {
+        $campaign_templates_table = $this->wpdb->prefix . 'aips_campaign_templates';
         return (int) $this->wpdb->get_var($this->wpdb->prepare(
-            "SELECT COUNT(*) FROM {$this->table_name} WHERE campaign_id = %d",
+            "SELECT COUNT(*) FROM {$campaign_templates_table} WHERE campaign_id = %d",
             absint($campaign_id)
         ));
     }

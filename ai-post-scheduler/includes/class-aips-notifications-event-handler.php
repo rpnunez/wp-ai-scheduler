@@ -450,7 +450,7 @@ class AIPS_Notifications_Event_Handler {
 			'history_id'         => absint($history_id),
 			'source'             => $this->get_source_label($context),
 			'missing_components' => $missing_components,
-			'url'                => admin_url('admin.php?page=aips-generated-posts#aips-partial-generations'),
+			'url'                => admin_url('admin.php?page=aips-generated-posts&tab=aips-partial-generations'),
 			'dedupe_key'         => 'partial_generation_completed_' . $post_id,
 			'dedupe_window'      => 60,
 		));
@@ -714,6 +714,8 @@ class AIPS_Notifications_Event_Handler {
 		if (!is_object($context) || !method_exists($context, 'get_type')) {
 			return __('Unknown', 'ai-post-scheduler');
 		}
+
+		$context = AIPS_Campaign_Context::unwrap($context);
 
 		if ($context instanceof AIPS_Template_Context) {
 			$template = $context->get_template();
