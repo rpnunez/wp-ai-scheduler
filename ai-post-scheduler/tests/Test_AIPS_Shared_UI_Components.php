@@ -160,7 +160,7 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringContainsString('.aips-table-scroll--auto', $css);
 		$this->assertStringContainsString('.aips-table-scroll--compact', $css, 'Tables with three columns or fewer must not force a minimum width.');
 		$this->assertStringContainsString('record.addedNodes', $js, 'The observer must only look at added nodes, not rescan the whole document.');
-		$this->assertStringContainsString('.aips-schedules-views', $css, 'The Schedules view switcher must scroll inside its card on phones.');
+		$this->assertStringContainsString('.aips-schedules-views', $css, 'The Schedules view switcher must wrap inside its card on phones.');
 		$this->assertStringContainsString('.aips-empty-state-actions', $css);
 
 		foreach (array('research.css', 'planner.css', 'campaigns.css') as $file) {

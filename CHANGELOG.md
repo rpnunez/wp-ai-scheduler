@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed - Phone overflow sweep
+- Pending Review cards no longer widen the page (grid tracks can shrink at all widths).
+- System Health maintenance checkboxes fit the screen; the Schedules view switcher wraps instead of scrolling invisibly; the Topic Clusters explainer button no longer overflows.
+- Campaigns keep a readable name column and AI Errors category chips stay on one line in their scrolling tables.
+
 ### Changed - Schedules list on phones
 - Schedule rows are about 10% shorter on phones (title cell padding trimmed from 14px to 8px; touch targets unchanged).
 
