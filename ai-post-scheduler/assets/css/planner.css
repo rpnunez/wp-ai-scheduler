@@ -272,3 +272,8 @@
         justify-content: center;
     }
 }
+
+/* Space the primary action off the fields above it. */
+.aips-planner-form-actions {
+	margin-top: var(--aips-space-4);
+}

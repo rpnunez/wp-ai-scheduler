@@ -26,7 +26,7 @@ $default_planner_frequency = 'daily';
                 </div>
             </div>
 
-            <div >
+            <div class="aips-planner-form-actions">
                 <button type="button" id="btn-generate-topics" class="aips-btn aips-btn-primary">
                     <span class="dashicons dashicons-update" aria-hidden="true"></span>
                     <?php echo esc_html__('Generate Topics', 'ai-post-scheduler'); ?>

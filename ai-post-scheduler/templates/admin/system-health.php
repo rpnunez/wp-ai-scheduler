@@ -19,7 +19,6 @@ $ai_provider_unavailable_msg = $ai_provider_available ? '' : $active_ai_provider
 	<!-- System Health Panel -->
 	<div class="aips-system-health-panel">
 		<div class="aips-system-health-header">
-			<h2><span class="dashicons dashicons-heart"></span> <?php esc_html_e('System Health & Tools', 'ai-post-scheduler'); ?></h2>
 			<p><?php esc_html_e('One-click recovery, cache rebuilding, and database maintenance operations.', 'ai-post-scheduler'); ?></p>
 		</div>
 

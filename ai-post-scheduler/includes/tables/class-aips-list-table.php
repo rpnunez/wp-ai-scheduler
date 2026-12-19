@@ -186,6 +186,21 @@ abstract class AIPS_List_Table extends WP_List_Table {
 	}
 
 	/**
+	 * Add an is-empty modifier when there are no rows, so styles can drop the repeated footer headings.
+	 *
+	 * @return string[] Table CSS classes.
+	 */
+	protected function get_table_classes() {
+		$classes = parent::get_table_classes();
+
+		if (empty($this->items)) {
+			$classes[] = 'is-empty';
+		}
+
+		return $classes;
+	}
+
+	/**
 	 * Render table empty state when no records are found.
 	 *
 	 * @return void

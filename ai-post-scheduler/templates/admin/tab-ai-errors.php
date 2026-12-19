@@ -26,7 +26,6 @@ $retention_days    = (int) AIPS_Config::get_instance()->get_option('aips_ai_erro
 	<!-- Tab Header -->
 	<div class="aips-tab-header">
 		<div>
-			<h2 class="aips-tab-title"><?php esc_html_e('AI Call Errors & Failures', 'ai-post-scheduler'); ?></h2>
 			<p class="aips-tab-desc"><?php esc_html_e('Unified intelligence console for tracking AI generation errors, API timeouts, rate limit hits, and provider failure details across all generation runs.', 'ai-post-scheduler'); ?></p>
 		</div>
 	</div>
