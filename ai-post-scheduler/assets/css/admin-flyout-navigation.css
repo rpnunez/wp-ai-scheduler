@@ -301,18 +301,21 @@
 		-webkit-mask-image: none !important;
 		mask-image: none !important;
 		row-gap: var(--aips-space-1);
-	}
-
-	/* No divider on desktop: it can never be full height once groups wrap, so spacing separates them. */
-	.aips-admin-hub-nav {
+		/* No divider on desktop: it can never be full height once groups wrap, so spacing separates them. */
 		column-gap: var(--aips-space-6);
 	}
 
+	/* A single wide group (e.g. Diagnostics > System, 6 items) wraps internally on narrow desktops instead of overflowing the card. */
 	.aips-admin-hub-nav-group,
 	.aips-admin-hub-nav-group + .aips-admin-hub-nav-group {
-		flex-wrap: nowrap;
+		flex-wrap: wrap;
+		max-width: 100%;
 		padding-left: 0;
 		border-left: 0;
+	}
+
+	.aips-admin-hub-nav-items {
+		flex-wrap: wrap;
 	}
 	/* Compact rows: a mouse does not need 44px touch targets, and WordPress's list-item margin only adds dead space. */
 	.wp-admin .aips-admin-hub-nav .aips-admin-hub-nav-items > li {
