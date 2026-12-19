@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Changed - JS templates (PR #2283)
+- `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
+- templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.
+- Dashboard tables refreshed by the date filter, plus the planner topic list, AI Assist history and Internal Links pagination, build their markup in templates instead of JS; the dashboard row actions are now translatable.
+- A template that fails to compile or render now logs its ID to the browser console instead of failing silently.
+- JS unit tests run with Node's built-in runner (`make test-js`), with no npm packages.
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.
