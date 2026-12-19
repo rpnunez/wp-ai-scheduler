@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed - Mobile responsiveness for Monetization
+- **View switcher is one scrollable row on phones** (Affiliate Offers / Suggestions / Ads / Blocks / Analytics wrapped into three rows before), with the edge-fade hint and the active view scrolled into view.
+- **Retroactive Suggestions view no longer stretches the page sideways:** the "Scan Published Posts" button stacks under the switcher at full width.
+
 ### Changed - Mobile responsiveness for Settings
 - **Settings tabs are one scrollable row on phones** (was a tall vertical list with descriptions), with the same edge-fade scroll hint as the hub nav.
 - **Settings sections collapse on phones:** each tab's section cards become tap-to-open groups (the first stays open), so the Engine tab drops from about 11,900px to about 1,150px of scrolling. Desktop is unchanged.
