@@ -608,6 +608,20 @@
 	white-space: nowrap;
 }
 
+/* Tables wrapped automatically by AIPS.TableScroll (includes core list tables). */
+.wp-admin .aips-table-scroll--auto > :is(table.aips-table, table.wp-list-table) {
+	display: table;
+	width: 100%;
+	min-width: 560px;
+	margin: 0;
+	border: 0;
+	table-layout: auto;
+}
+
+.wp-admin .aips-table-scroll--auto > table thead th {
+	white-space: nowrap;
+}
+
 /* Long log / error text wraps instead of being cut off. */
 .aips-log-text {
 	font-family: var(--aips-font-mono);
@@ -687,9 +701,10 @@
 	color: var(--aips-gray-600);
 }
 
-/* Sticky first column while scrolling the AI Errors table sideways. */
+/* Sticky first column while scrolling any table sideways on a phone.
+   Tables whose first column is a checkbox column just scroll. */
 @media (max-width: 782px) {
-	.wp-admin .aips-ai-errors-table :is(th, td):first-child {
+	.wp-admin .aips-table-scroll > table:not(:has(> thead > tr > .check-column)) :is(th, td):first-child {
 		position: sticky;
 		left: 0;
 		z-index: 1;
@@ -697,12 +712,12 @@
 		box-shadow: 1px 0 0 var(--aips-gray-100);
 	}
 
-	.wp-admin .aips-ai-errors-table thead th:first-child {
+	.wp-admin .aips-table-scroll > table:not(:has(> thead > tr > .check-column)) thead th:first-child {
 		background: var(--aips-gray-50);
 		z-index: 2;
 	}
 
-	.wp-admin .aips-ai-errors-table tbody tr:hover td:first-child {
+	.wp-admin .aips-table-scroll > table:not(:has(> thead > tr > .check-column)) tbody tr:hover td:first-child {
 		background: var(--aips-gray-50);
 	}
 }

@@ -171,3 +171,67 @@
 	padding-top: 16px;
 	border-top: 1px solid var(--aips-gray-200, #e2e8f0);
 }
+
+/* ==========================================================================
+   Mobile (WordPress admin breakpoint)
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-grid-2col {
+		grid-template-columns: 1fr;
+	}
+
+	.wp-admin .aips-post-type-rule-grid {
+		grid-template-columns: 1fr 1fr;
+	}
+
+	.wp-admin .aips-post-type-rule-action {
+		padding-top: 0;
+		grid-column: 1 / -1;
+	}
+
+	.wp-admin .aips-summary-grid {
+		grid-template-columns: 1fr;
+		gap: var(--aips-space-1) 0;
+	}
+
+	.wp-admin .aips-summary-grid dt {
+		margin-top: var(--aips-space-2);
+		font-weight: 600;
+	}
+
+	.wp-admin .aips-summary-grid dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.wp-admin .aips-campaign-detail-lifecycle-actions .aips-btn {
+		flex: 1 1 calc(50% - 8px);
+		min-height: var(--aips-touch-target, 44px);
+		justify-content: center;
+	}
+
+	.wp-admin .aips-wizard-steps-nav {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.wp-admin .aips-wizard-steps-nav > * {
+		flex-shrink: 0;
+	}
+
+	.wp-admin .aips-wizard-time-window {
+		flex-wrap: wrap;
+	}
+
+	.wp-admin .aips-wizard-submit-bar {
+		flex-direction: column-reverse;
+		align-items: stretch;
+	}
+
+	.wp-admin .aips-wizard-submit-bar .aips-btn {
+		width: 100%;
+		min-height: var(--aips-touch-target, 44px);
+		justify-content: center;
+	}
+}
