@@ -930,3 +930,9 @@
 		display: none;
 	}
 }
+
+/* Checkbox groups are flex columns with their own gap; the <br> the renderer emits between labels
+   would otherwise add a second gap and push the options far apart. */
+.wp-admin .aips-checkbox-group > br {
+	display: none;
+}

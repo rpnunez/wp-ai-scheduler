@@ -81,10 +81,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 							?>
 								<!-- <?php echo esc_html( $tab_data['label'] ); ?> Tab -->
 								<div id="<?php echo esc_attr( $tab_key ); ?>-tab" class="aips-tab-content<?php echo $is_active ? ' active' : ''; ?>" role="tabpanel" aria-hidden="<?php echo $is_active ? 'false' : 'true'; ?>" <?php echo $is_active ? '' : 'hidden'; ?>>
-									<?php if ( ! empty( $tab_data['description'] ) ) : ?>
-										<p class="description"><?php echo esc_html( $tab_data['description'] ); ?></p>
-									<?php endif; ?>
-
 									<?php
 									foreach ( $sections as $section_id => $section_data ) :
 										$table_attr = '';
