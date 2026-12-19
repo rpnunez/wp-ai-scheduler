@@ -327,8 +327,9 @@ if (!defined('ABSPATH')) {
 </script>
 
 <!-- Template: Entity badge -->
+<?php /* Entity badge for audit rows; styled by .aips-entity-badge-{post|topic|cannibalization} in admin-content-indexer.css. Defined only here: content.php also includes content-intelligence.php, and a second copy would duplicate this ID. */ ?>
 <script type="text/html" id="aips-tmpl-indexer-entity-badge">
-	<span class="aips-badge aips-badge-{{type}}">{{label}}</span>
+	<span class="aips-entity-badge aips-entity-badge-{{type}}">{{label}}</span>
 </script>
 
 <!-- Consolidation dialog -->
