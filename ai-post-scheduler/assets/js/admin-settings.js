@@ -138,7 +138,7 @@
 			$(document).on('click.aipsExportSettings', '#aips-export-settings-btn', this.onExportSettings.bind(this));
 			$(document).on('change.aipsImportSettings', '#aips-import-settings-file', this.onImportSettings.bind(this));
 			$(document).on('input.aipsSettingsSearch', '#aips-settings-search-input', this.onSearchInput.bind(this));
-			$(document).on('keydown.aipsSettingsSearchKey', '#aips-settings-search-input', this.onSearchKeyDown.bind(this));
+			$(document).on('keydown.aipsSettingsSearchKey', '#aips-settings-search-input, #aips-settings-search-results', this.onSearchKeyDown.bind(this));
 			$(document).on('click.aipsSettingsSearchClear', '#aips-settings-search-clear', this.clearSearch.bind(this));
 			$(document).on('click.aipsSettingsSearchItem', '.aips-settings-search-item', this.onSearchResultClick.bind(this));
 			$(document).on('click.aipsSettingsSearchOutside', this.onDocumentClickForSearch.bind(this));
@@ -710,6 +710,7 @@
 			if (selected.data('dimensions')) {
 				$('#aips_embeddings_dimensions').val(selected.data('dimensions'));
 			}
+			this.setDirty(true);
 		},
 
 		/**
@@ -1076,6 +1077,7 @@
 			if (e.key === 'Escape') {
 				e.preventDefault();
 				this.clearSearch();
+				$('#aips-settings-search-input').focus();
 				return;
 			}
 			if (!$items.length) {

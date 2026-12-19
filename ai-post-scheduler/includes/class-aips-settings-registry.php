@@ -3025,7 +3025,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-feedback',
 				'section'      => 'aips_feedback_section',
 				'label'        => __( 'Topic Duplicate Similarity Threshold', 'ai-post-scheduler' ),
-				'description'  => __( 'Maximum cosine similarity (0.50–0.99, default 0.85) allowed before a newly generated topic is treated as a duplicate in topic queues and the auto-approval semantic gate.', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum cosine similarity (0.10–1.00, default 0.85) allowed before a newly generated topic is treated as a duplicate in topic queues and the auto-approval semantic gate.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SLIDER,
 				'control_options' => array( 'min' => 0.10, 'max' => 1.00, 'step' => 0.05 ),
 				'sanitize_callback' => static function( $value ) {
@@ -3082,7 +3082,6 @@ class AIPS_Settings_Registry {
 				),
 				'sanitize_callback' => static function( $value ) {
 					$preferences   = is_array( $value ) ? $value : array();
-					$defaults      = AIPS_Config::get_instance()->get_option( 'aips_notification_preferences' );
 					$allowed_modes = class_exists( 'AIPS_Notifications' )
 						? array_keys( AIPS_Notifications::get_channel_mode_options() )
 						: array( 'both', 'email', 'db', 'off' );
@@ -3092,7 +3091,7 @@ class AIPS_Settings_Registry {
 					$sanitized     = array();
 
 					foreach ( $registry as $type => $meta ) {
-						$fallback_mode = isset( $defaults[ $type ] ) ? $defaults[ $type ] : ( isset( $meta['default_mode'] ) ? $meta['default_mode'] : 'both' );
+						$fallback_mode = isset( $meta['default_mode'] ) ? $meta['default_mode'] : 'both';
 						$mode          = isset( $preferences[ $type ] ) ? sanitize_key( $preferences[ $type ] ) : $fallback_mode;
 
 						if ( ! in_array( $mode, $allowed_modes, true ) ) {

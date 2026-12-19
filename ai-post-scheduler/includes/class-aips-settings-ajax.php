@@ -62,6 +62,7 @@ class AIPS_Settings_AJAX {
 		$registry = AIPS_Settings_Registry::instance();
 		$updated = array();
 
+		$pending_writes = array();
 		foreach ($settings as $option_name => $raw_value) {
 			$option_name = is_string($option_name) ? sanitize_key($option_name) : '';
 
@@ -80,11 +81,10 @@ class AIPS_Settings_AJAX {
 			$sanitized_value = has_filter("sanitize_option_{$option_name}")
 				? sanitize_option($option_name, $raw_value)
 				: $definition->sanitize($raw_value);
-			AIPS_Config::get_instance()->set_option($option_name, $sanitized_value);
-			$updated[] = $option_name;
+			$pending_writes[$option_name] = $sanitized_value;
 		}
 
-		if (empty($updated)) {
+		if (empty($pending_writes)) {
 			AIPS_Ajax_Response::invalid_request(__('No valid settings were provided.', 'ai-post-scheduler'));
 		}
 
@@ -96,9 +96,20 @@ class AIPS_Settings_AJAX {
 				$first = reset($errors);
 				AIPS_Ajax_Response::error(array(
 					'message' => isset($first['message']) ? (string) $first['message'] : __('One or more settings failed validation.', 'ai-post-scheduler'),
-					'updated' => array_values($updated),
+					'updated' => array(),
 				));
 			}
+		}
+
+		$updated = array();
+		foreach ($pending_writes as $option_name => $sanitized_value) {
+			AIPS_Config::get_instance()->set_option($option_name, $sanitized_value);
+			if ('aips_topic_similarity_threshold' === $option_name) {
+				delete_option('aips_author_topic_auto_approval_max_similarity');
+			} elseif ('aips_indexer_similarity_threshold' === $option_name) {
+				delete_option('aips_indexer_post_cluster_threshold');
+			}
+			$updated[] = $option_name;
 		}
 
 		AIPS_Ajax_Response::success(array(

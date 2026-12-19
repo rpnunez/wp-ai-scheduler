@@ -774,7 +774,7 @@ class AIPS_Content_Indexer_Controller {
 		if (isset($_POST['post_cluster_threshold'])) {
 			$clamped_threshold = max(0.1, min(0.99, (float) $_POST['post_cluster_threshold']));
 			$this->config->set_option('aips_indexer_similarity_threshold', $clamped_threshold);
-			$this->config->set_option('aips_indexer_post_cluster_threshold', $clamped_threshold);
+			delete_option('aips_indexer_post_cluster_threshold');
 		}
 
 		if (isset($_POST['embeddings_scope'])) {

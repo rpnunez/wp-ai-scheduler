@@ -80,13 +80,17 @@ class AIPS_Settings_Manager {
 		add_action( 'add_option_aips_cache_default_ttl', $reset_ttl_cache );
 		add_action( 'delete_option_aips_cache_default_ttl', $reset_ttl_cache );
 
-		// Clear legacy merged similarity options when primary option is explicitly updated.
-		add_action( 'update_option_aips_topic_similarity_threshold', function() {
+		// Clear legacy merged similarity options when primary option is explicitly added or updated.
+		$clear_topic_similarity_legacy = function() {
 			delete_option( 'aips_author_topic_auto_approval_max_similarity' );
-		} );
-		add_action( 'update_option_aips_indexer_similarity_threshold', function() {
+		};
+		$clear_indexer_similarity_legacy = function() {
 			delete_option( 'aips_indexer_post_cluster_threshold' );
-		} );
+		};
+		add_action( 'add_option_aips_topic_similarity_threshold', $clear_topic_similarity_legacy );
+		add_action( 'update_option_aips_topic_similarity_threshold', $clear_topic_similarity_legacy );
+		add_action( 'add_option_aips_indexer_similarity_threshold', $clear_indexer_similarity_legacy );
+		add_action( 'update_option_aips_indexer_similarity_threshold', $clear_indexer_similarity_legacy );
 
 		add_action(
 			'update_option_aips_prevent_scheduled_ai_generation',
