@@ -599,6 +599,17 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the content section settings when the inner context carries them.
+	 *
+	 * @return array
+	 */
+	public function get_content_sections() {
+		return method_exists($this->inner_context, 'get_content_sections')
+			? AIPS_Content_Sections::normalize($this->inner_context->get_content_sections())
+			: AIPS_Content_Sections::defaults();
+	}
+
+	/**
 	 * Get the template row when the inner context is template-based.
 	 *
 	 * Code that branches on get_type() === 'template' (for example

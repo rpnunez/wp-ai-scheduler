@@ -169,6 +169,16 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the template's content section settings (FAQ, table of contents,
+	 * pros and cons, who should buy, formatting rules).
+	 *
+	 * @return array Normalised settings; all off when the template has none.
+	 */
+	public function get_content_sections() {
+		return AIPS_Content_Sections::normalize(isset($this->template->content_sections) ? $this->template->content_sections : null);
+	}
+
+	/**
 	 * Get media library image IDs.
 	 *
 	 * @return string Media library IDs.

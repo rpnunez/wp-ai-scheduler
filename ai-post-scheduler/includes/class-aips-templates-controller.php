@@ -175,6 +175,12 @@ class AIPS_Templates_Controller {
             $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
         }
 
+        // Content sections are only written when the form sends them, so
+        // older clients keep a template's saved settings.
+        if (isset($_POST['content_sections'])) {
+            $data['content_sections'] = AIPS_Content_Sections::from_request($_POST['content_sections']); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalised to known keys.
+        }
+
         // post_type is write-once: only honor it when creating a new template
         // (no template_id yet). Existing templates ignore any post_type sent
         // with the request — see AIPS_Template_Repository::update().
@@ -343,6 +349,7 @@ class AIPS_Templates_Controller {
             'affiliate_links_enabled' => isset($template->affiliate_links_enabled) ? $template->affiliate_links_enabled : 0,
             'affiliate_link_override_id' => isset($template->affiliate_link_override_id) ? $template->affiliate_link_override_id : 0,
             'ad_slot_profile_id' => isset($template->ad_slot_profile_id) ? absint($template->ad_slot_profile_id) : 0,
+            'content_sections' => AIPS_Content_Sections::to_json(isset($template->content_sections) ? $template->content_sections : null),
             'source_group_ids' => isset($template->source_group_ids) ? $template->source_group_ids : wp_json_encode(array()),
             'is_active' => $template->is_active,
         );
@@ -426,6 +433,7 @@ class AIPS_Templates_Controller {
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
+            'content_sections' => AIPS_Content_Sections::from_request(isset($_POST['content_sections']) ? $_POST['content_sections'] : null), // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalised to known keys.
         );
 
         if (empty(trim($data['prompt_template']))) {
@@ -508,6 +516,7 @@ class AIPS_Templates_Controller {
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
+            'content_sections' => AIPS_Content_Sections::from_request(isset($_POST['content_sections']) ? $_POST['content_sections'] : null), // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalised to known keys.
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
                 : wp_json_encode(array()),
