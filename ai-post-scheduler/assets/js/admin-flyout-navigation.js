@@ -330,6 +330,10 @@
 			} else {
 				$host.prepend(navHtml);
 			}
+			// filters.js may already have run; give the injected nav its scroll hint too.
+			if (AIPS.HubNav && typeof AIPS.HubNav.init === 'function') {
+				AIPS.HubNav.init();
+			}
 		},
 
 		/**
