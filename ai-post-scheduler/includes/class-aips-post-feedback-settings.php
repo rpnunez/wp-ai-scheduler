@@ -22,6 +22,24 @@ class AIPS_Post_Feedback_Settings {
 		);
 	}
 
+	/**
+	 * Sanitize a single global feedback setting against its declared bounds.
+	 *
+	 * @param string    $key     Short key from self::fields().
+	 * @param mixed     $value   Raw input value.
+	 * @param int|float $default Fallback when input is non-numeric.
+	 * @return int|float
+	 */
+	public static function sanitize_field($key, $value, $default) {
+		$fields = self::fields();
+		if (!isset($fields[$key]) || !is_numeric($value)) {
+			return $default;
+		}
+		$bounds = $fields[$key];
+		$clamped = max($bounds[0], min($bounds[1], (float) $value));
+		return in_array($key, array('max_examples', 'min_samples', 'prompt_budget_chars'), true) ? (int) $clamped : $clamped;
+	}
+
 	public static function sanitize_enabled($value) {
 		if ('enabled' === $value || 1 === $value || '1' === $value) {
 			return 1;

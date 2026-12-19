@@ -56,13 +56,14 @@ class AIPS_Post_Feedback_Config_Resolver {
 
 	private function normalize(array $values) {
 		foreach ($values as $key => $value) { $values[$key] = is_numeric($value) ? (float) $value : self::$defaults[$key]; }
-		foreach (array('like_weight','dislike_weight','similarity_weight','recency_weight','author_match_weight','template_match_weight','global_pool_weight','edited_content_weight') as $key) {
+		foreach (array('like_weight','dislike_weight','similarity_weight','recency_weight','author_match_weight','template_match_weight','global_pool_weight') as $key) {
 			$values[$key] = max(0.0, min(10.0, $values[$key]));
 		}
 		$values['max_examples'] = max(1, min(20, (int) $values['max_examples']));
 		$values['min_samples'] = max(1, min(1000, (int) $values['min_samples']));
 		$values['prompt_budget_chars'] = max(300, min(20000, (int) $values['prompt_budget_chars']));
 		$values['min_similarity'] = max(0.0, min(1.0, $values['min_similarity']));
+		$values['edited_content_weight'] = max(0.0, min(1.0, $values['edited_content_weight']));
 		return $values;
 	}
 

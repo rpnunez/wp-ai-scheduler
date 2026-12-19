@@ -11,4 +11,13 @@ class Test_AIPS_Post_Feedback_Settings_UI extends WP_UnitTestCase {
 		$this->assertSame(0, AIPS_Post_Feedback_Settings::sanitize_enabled('disabled'));
 		$this->assertSame(array('like_weight' => 10.0, 'min_similarity' => 0.0), AIPS_Post_Feedback_Settings::sanitize_config(array('like_weight' => 20, 'min_similarity' => -1, 'unknown' => 2)));
 	}
+
+	public function test_registered_numeric_settings_clamp_out_of_bounds_and_non_numeric_values() {
+		$settings = AIPS_Settings::get_registered_settings_args(new AIPS_Settings_UI());
+		$this->assertSame(10.0, call_user_func($settings['aips_post_feedback_like_weight']['sanitize_callback'], 99));
+		$this->assertSame(1.0, call_user_func($settings['aips_post_feedback_like_weight']['sanitize_callback'], 'abc'));
+		$this->assertSame(20, call_user_func($settings['aips_post_feedback_max_examples']['sanitize_callback'], 500));
+		$this->assertSame(1, call_user_func($settings['aips_post_feedback_max_examples']['sanitize_callback'], 0));
+		$this->assertSame(1.0, call_user_func($settings['aips_post_feedback_edited_content_weight']['sanitize_callback'], 5.0));
+	}
 }

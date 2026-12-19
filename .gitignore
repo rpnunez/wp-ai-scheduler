@@ -48,7 +48,7 @@ Thumbs.db
 /tmp/
 .worktrees/
 node_modules/
-scripts/__pycache__/
+__pycache__/
 
 # Docker
 .env

@@ -111,4 +111,60 @@ class Test_Post_Feedback_Prompt_Guidance extends WP_UnitTestCase {
 		$guidance = AIPS_Post_Feedback_Prompt_Context::from_ranked($ranked, $policy);
 		$this->assertSame(array(1, 3), $guidance->get_selected_feedback_ids());
 	}
+
+	public function test_retrieval_service_uses_similarity_evaluator_when_calculate_similarity_absent() {
+		$post_id = $this->factory->post->create(array('post_status' => 'publish', 'post_content' => 'Useful article body.'));
+		$repo = $this->getMockBuilder(AIPS_Post_Feedback_Repository::class)->disableOriginalConstructor()->getMock();
+		$repo->method('get_active_candidates')->willReturn(array(
+			(object) array(
+				'id' => 11,
+				'post_id' => $post_id,
+				'reaction' => 'liked',
+				'reason_category' => 'tone_style',
+				'comment' => 'Great voice',
+				'content_hash' => '',
+				'embedding' => wp_json_encode(array(1.0, 0.0)),
+				'created_at' => current_time('mysql'),
+				'template_id' => 0,
+				'author_id' => 0,
+			),
+		));
+
+		$embeddings = $this->getMockBuilder(AIPS_Embeddings_Service::class)->disableOriginalConstructor()->onlyMethods(array('generate_embedding', 'get_similarity_evaluator'))->getMock();
+		$embeddings->method('generate_embedding')->willReturn(array(1.0, 0.0));
+		$embeddings->method('get_similarity_evaluator')->willReturn(new AIPS_Similarity_Evaluator());
+
+		$service = new AIPS_Post_Feedback_Retrieval_Service($repo, null, $embeddings, new AIPS_Logger());
+		$policy = new AIPS_Post_Feedback_Policy(true, array('min_samples' => 1, 'min_similarity' => 0.7, 'max_examples' => 6, 'like_weight' => 1.0, 'similarity_weight' => 1.0, 'recency_weight' => 0.35, 'global_pool_weight' => 0.5, 'edited_content_weight' => 0.35), array());
+		$context = new AIPS_Template_Context((object) array('id' => 1, 'name' => 'Test', 'prompt_template' => 'Write about {{topic}}'), null, 'Topic');
+
+		$ranked = $service->retrieve($context, $policy);
+		$this->assertSame('', $ranked['diagnostics']['fallback_reason']);
+		$this->assertCount(1, $ranked['positive']);
+		$this->assertSame(11, $ranked['positive'][0]['feedback_id']);
+	}
+
+	public function test_generator_prepare_post_feedback_populates_and_resets_context() {
+		$policy = new AIPS_Post_Feedback_Policy(true, array('prompt_budget_chars' => 4000, 'max_examples' => 6), array());
+		$resolver = $this->getMockBuilder(AIPS_Post_Feedback_Config_Resolver::class)->disableOriginalConstructor()->getMock();
+		$resolver->method('resolve')->willReturn($policy);
+
+		$retrieval = $this->getMockBuilder(AIPS_Post_Feedback_Retrieval_Service::class)->disableOriginalConstructor()->getMock();
+		$retrieval->method('retrieve')->willReturn(array(
+			'positive' => array(array('feedback_id' => 77, 'reason_category' => 'clarity', 'comment' => 'Clear flow', 'excerpt' => 'Good excerpt.')),
+			'negative' => array(),
+			'diagnostics' => array(),
+		));
+
+		$generator = new AIPS_Generator(null, null, null, null, null, null, null, null, null, $resolver, $retrieval);
+		$context = new AIPS_Template_Context((object) array('id' => 1, 'name' => 'Test', 'prompt_template' => 'Write'), null, 'Topic');
+
+		$generator->prepare_post_feedback($context);
+		$this->assertSame(array(77), $generator->get_post_feedback_prompt_context()->get_selected_feedback_ids());
+
+		$end = new ReflectionMethod(AIPS_Generator::class, 'end_conversation');
+		$end->setAccessible(true);
+		$end->invoke($generator);
+		$this->assertSame(array(), $generator->get_post_feedback_prompt_context()->get_selected_feedback_ids());
+	}
 }

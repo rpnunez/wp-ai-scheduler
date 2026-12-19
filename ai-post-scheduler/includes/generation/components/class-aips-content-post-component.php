@@ -122,7 +122,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 	public function generate(AIPS_Generation_Context $context, ?AIPS_AI_Conversation $session = null, array $options = array()) {
 		$generator = $this->get_generator();
 		$builder   = $this->get_content_prompt_builder();
-		$prompt    = $builder->build($context);
+		$prompt    = $builder->build($context, null, null, $generator->get_post_feedback_prompt_context());
 
 		$ai_options = $this->extract_provider_options($options);
 		if (!empty($ai_options['custom_directive'])) {
@@ -168,7 +168,7 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 		$generator->set_conversation(null);
 
 		$builder = $this->get_content_prompt_builder();
-		$prompt  = $builder->build($context);
+		$prompt  = $builder->build($context, null, null, $generator->get_post_feedback_prompt_context());
 
 		$directive = trim($directive);
 		if ($directive !== '') {

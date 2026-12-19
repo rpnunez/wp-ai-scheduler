@@ -106,10 +106,10 @@ class AIPS_Excerpt_Post_Component extends AIPS_Abstract_Post_Component {
 		$topic   = $context->get_topic();
 
 		if ($session !== null) {
-			return $builder->build_followup($voice, $topic, $context);
+			return $builder->build_followup($voice, $topic, $this->get_generator()->get_post_feedback_prompt_context());
 		}
 
-		return $builder->build('', '', $voice, $topic, $context);
+		return $builder->build('', '', $voice, $topic, $context, $this->get_generator()->get_post_feedback_prompt_context());
 	}
 
 	/**

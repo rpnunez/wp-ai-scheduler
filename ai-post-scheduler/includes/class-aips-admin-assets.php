@@ -137,6 +137,9 @@ class AIPS_Admin_Assets {
                 if ('edit.php' === $hook) {
                     $this->enqueue_ai_edit_assets();
                 }
+                if (in_array($hook, array('post.php', 'post-new.php'), true) && current_user_can('manage_options') && AIPS_Config::get_instance()->get_option('aips_post_feedback_enabled')) {
+                    $this->enqueue_post_feedback_assets();
+                }
             }
 			return;
 		}
@@ -1767,7 +1770,8 @@ class AIPS_Admin_Assets {
      * @return void
      */
     private function enqueue_post_feedback_assets() {
-        wp_enqueue_style('aips-admin-post-feedback', AIPS_PLUGIN_URL . 'assets/css/admin-post-feedback.css', array('aips-admin-style'), AIPS_VERSION);
+        $style_deps = wp_style_is('aips-admin-style', 'registered') ? array('aips-admin-style') : array();
+        wp_enqueue_style('aips-admin-post-feedback', AIPS_PLUGIN_URL . 'assets/css/admin-post-feedback.css', $style_deps, AIPS_VERSION);
         wp_enqueue_script('aips-admin-post-feedback', AIPS_PLUGIN_URL . 'assets/js/admin-post-feedback.js', array('jquery'), AIPS_VERSION, true);
         $liked = array(
             'tone_style'    => __('Strong tone/style', 'ai-post-scheduler'),

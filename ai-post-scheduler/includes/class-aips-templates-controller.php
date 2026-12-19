@@ -348,6 +348,8 @@ class AIPS_Templates_Controller {
             'ad_slot_profile_id' => isset($template->ad_slot_profile_id) ? absint($template->ad_slot_profile_id) : 0,
             'source_group_ids' => isset($template->source_group_ids) ? $template->source_group_ids : wp_json_encode(array()),
             'is_active' => $template->is_active,
+            'feedback_enabled' => isset($template->feedback_enabled) ? AIPS_Post_Feedback_Settings::sanitize_enabled($template->feedback_enabled) : null,
+            'feedback_config' => isset($template->feedback_config) ? $template->feedback_config : null,
         );
 
         $new_id = $this->templates->save($new_data);

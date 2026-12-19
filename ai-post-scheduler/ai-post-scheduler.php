@@ -1115,7 +1115,9 @@ final class AI_Post_Scheduler {
 
         // Native WordPress post list/editor History links for plugin containers.
         new AIPS_Post_History_UI();
-		new AIPS_Post_Feedback_Editor();
+		new AIPS_Post_Feedback_Editor(
+			AIPS_Container::get_instance()->make(AIPS_Post_Feedback_Service::class)
+		);
 
         // "Internal Links" panel in the Classic and Block editors.
         new AIPS_Internal_Links_Editor_Panel();

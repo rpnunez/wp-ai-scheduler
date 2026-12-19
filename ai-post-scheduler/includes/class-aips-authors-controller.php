@@ -159,10 +159,12 @@ class AIPS_Authors_Controller {
 			'topic_auto_approval_max_similarity' => isset($_POST['topic_auto_approval_max_similarity']) ? max(0.50, min(0.99, (float) wp_unslash($_POST['topic_auto_approval_max_similarity']))) : 0.85,
 			'topic_auto_approval_fallback' => isset($_POST['topic_auto_approval_fallback']) && in_array($_POST['topic_auto_approval_fallback'], array('smart_split', 'pending', 'rejected'), true) ? sanitize_text_field(wp_unslash($_POST['topic_auto_approval_fallback'])) : 'smart_split',
 			'is_active' => isset($_POST['is_active']) ? 1 : 0,
-			'feedback_enabled' => isset($_POST['feedback_enabled']) ? AIPS_Post_Feedback_Settings::sanitize_enabled(sanitize_text_field(wp_unslash($_POST['feedback_enabled']))) : 'inherit',
 		);
-		$feedback_config = AIPS_Post_Feedback_Settings::sanitize_config(isset($_POST['feedback_config']) ? $_POST['feedback_config'] : array());
-		$data['feedback_config'] = empty($feedback_config) ? null : wp_json_encode($feedback_config);
+		if (isset($_POST['feedback_enabled'])) {
+			$data['feedback_enabled'] = AIPS_Post_Feedback_Settings::sanitize_enabled(sanitize_text_field(wp_unslash($_POST['feedback_enabled'])));
+			$feedback_config = AIPS_Post_Feedback_Settings::sanitize_config(isset($_POST['feedback_config']) ? $_POST['feedback_config'] : array());
+			$data['feedback_config'] = empty($feedback_config) ? null : wp_json_encode($feedback_config);
+		}
 		
 		if ($data['include_sources'] && empty(array_filter(json_decode($data['source_group_ids'], true)))) {
 			AIPS_Ajax_Response::error(__('Select at least one source group when sources are enabled.', 'ai-post-scheduler'));

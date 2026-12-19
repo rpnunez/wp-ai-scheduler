@@ -244,8 +244,8 @@ class AIPS_Post_Review_Repository {
 		if ($this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $feedback_table)) !== $feedback_table) {
 			return array('items' => array(), 'total' => 0, 'pages' => 0, 'current_page' => absint($args['page']));
 		}
-		$where = array("h.status = 'completed'", 'h.post_id IS NOT NULL');
-		$values = array();
+		$where = array('h.status = %s', 'h.post_id IS NOT NULL');
+		$values = array('completed');
 		if ($args['search']) { $where[] = '(h.generated_title LIKE %s OR p.post_title LIKE %s)'; $like = '%' . $this->wpdb->esc_like($args['search']) . '%'; $values[] = $like; $values[] = $like; }
 		foreach (array('author_id', 'template_id', 'campaign_id') as $key) { if (!empty($args[$key])) { $where[] = 'h.' . $key . ' = %d'; $values[] = absint($args[$key]); } }
 		$feedback_join = "LEFT JOIN {$this->wpdb->prefix}aips_post_feedback f ON f.id = (SELECT MAX(f2.id) FROM {$this->wpdb->prefix}aips_post_feedback f2 WHERE f2.post_id = h.post_id)";

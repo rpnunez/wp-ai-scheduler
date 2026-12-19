@@ -319,7 +319,7 @@ class AIPS_Generator {
      * @param AIPS_Generation_Context $context Generation context.
      * @return void
      */
-    private function prepare_post_feedback($context) {
+    public function prepare_post_feedback($context) {
         $this->post_feedback_prompt_context = AIPS_Post_Feedback_Prompt_Context::empty();
 
         try {
@@ -359,6 +359,15 @@ class AIPS_Generator {
     }
 
     /**
+     * Return the prepared post feedback prompt context for the active run.
+     *
+     * @return AIPS_Post_Feedback_Prompt_Context
+     */
+    public function get_post_feedback_prompt_context() {
+        return $this->post_feedback_prompt_context;
+    }
+
+    /**
      * Begin a fresh transcript for a generation run, when enabled.
      *
      * @return void
@@ -379,6 +388,7 @@ class AIPS_Generator {
     private function end_conversation() {
         $this->conversation = null;
         $this->content_ai_variables = array();
+        $this->post_feedback_prompt_context = AIPS_Post_Feedback_Prompt_Context::empty();
     }
 
     /**
@@ -1226,6 +1236,7 @@ class AIPS_Generator {
      * @return string|WP_Error
      */
     public function run_content_stage(AIPS_Generation_Context $context, array $component_statuses, float $generation_start) {
+        $this->prepare_post_feedback($context);
         $content = $this->generate_and_normalize_content($context, $component_statuses, $generation_start);
         if (is_wp_error($content)) {
             return $content;
@@ -1252,6 +1263,7 @@ class AIPS_Generator {
      * @return string|WP_Error
      */
     public function run_preview_content_stage(AIPS_Generation_Context $context) {
+        $this->prepare_post_feedback($context);
         $this->current_source_snapshots = array();
 
         $content_prompt                  = $this->post_content_prompt_builder->build($context, null, null, $this->post_feedback_prompt_context);

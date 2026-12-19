@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) { exit; }
 class AIPS_Post_Feedback_Editor {
 	private $service;
 	public function __construct($service = null) {
-		$this->service = $service ?: new AIPS_Post_Feedback_Service();
+		$this->service = $service ?: AIPS_Container::get_instance()->make(AIPS_Post_Feedback_Service::class);
 		add_action('add_meta_boxes', array($this, 'register_meta_box'), 10, 2);
 	}
 	public function register_meta_box($post_type, $post) {

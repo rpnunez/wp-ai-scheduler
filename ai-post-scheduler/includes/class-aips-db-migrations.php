@@ -77,7 +77,7 @@ class AIPS_DB_Migrations {
 		// that received new schema without a version bump self-heal. aips_jobs
 		// (the unified job store) is included so it is created on sites that
 		// predate it. See #2419.
-		foreach ( array( 'aips_embeddings', 'aips_jobs' ) as $table ) {
+		foreach ( array( 'aips_embeddings', 'aips_jobs', 'aips_post_feedback' ) as $table ) {
 			$required_table = $wpdb->prefix . $table;
 			$found          = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $required_table ) );
 			if ( $found !== $required_table ) {

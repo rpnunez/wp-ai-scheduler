@@ -26,7 +26,7 @@ class AIPS_Post_Feedback_Retrieval_Service {
 
 		try {
 			$scope = $policy->get_scope();
-			$candidates = $this->repository->get_active_candidates($scope, max(50, (int) $policy->get('max_examples', 6) * 10));
+			$candidates = $this->repository->get_active_candidates($scope, max(50, (int) $policy->get('min_samples', 1), (int) $policy->get('max_examples', 6) * 10));
 			if (count($candidates) < (int) $policy->get('min_samples', 1)) { $empty['diagnostics']['fallback_reason'] = 'insufficient_samples'; return $empty; }
 
 			$query = $this->build_query($context);
@@ -37,10 +37,13 @@ class AIPS_Post_Feedback_Retrieval_Service {
 			foreach ($candidates as $candidate) {
 				$post_id = absint($this->value($candidate, 'post_id'));
 				$vector = json_decode((string) $this->value($candidate, 'embedding'), true);
-				if (!$post_id || !is_array($vector)) { do_action('aips_post_feedback_embedding_missing', $post_id); continue; }
+				if (!$post_id || !is_array($vector) || empty($vector)) { do_action('aips_post_feedback_embedding_missing', $post_id); continue; }
 				$post = get_post($post_id);
 				if (!$post || 'trash' === $post->post_status || '' === trim(wp_strip_all_tags($post->post_content))) { continue; }
-				$similarity = $this->embeddings->calculate_similarity($query_embedding, $vector);
+				if (!is_array($query_embedding) || count($vector) !== count($query_embedding)) { continue; }
+				$similarity = method_exists($this->embeddings, 'calculate_similarity')
+					? $this->embeddings->calculate_similarity($query_embedding, $vector)
+					: $this->embeddings->get_similarity_evaluator()->cosine_similarity($query_embedding, $vector);
 				if (is_wp_error($similarity) || $similarity < $policy->get('min_similarity', .7)) { continue; }
 				$item = $this->rank_candidate($candidate, $post, $similarity, $policy);
 				if ($item['score'] <= 0) { continue; }

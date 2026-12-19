@@ -10,7 +10,7 @@ class AIPS_Post_Feedback_Controller {
 	private $service;
 
 	public function __construct($service = null) {
-		$this->service = $service ?: new AIPS_Post_Feedback_Service();
+		$this->service = $service ?: AIPS_Container::get_instance()->make(AIPS_Post_Feedback_Service::class);
 		add_action('wp_ajax_aips_post_feedback_set', array($this, 'set_feedback'));
 		add_action('wp_ajax_aips_post_feedback_clear', array($this, 'clear_feedback'));
 		add_action('wp_ajax_aips_post_feedback_get', array($this, 'get_feedback'));

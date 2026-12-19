@@ -182,6 +182,10 @@ class AIPS_Component_Regeneration_Coordinator {
 			$this->generator->set_history_container($options['history_container']);
 		}
 
+		if ($strategy_key === 'posts') {
+			$this->generator->prepare_post_feedback($context);
+		}
+
 		// Determine conversational session when applicable.
 		$session = null;
 		if (array_key_exists('session', $options)) {
