@@ -1099,6 +1099,15 @@
 	opacity: 1;
 }
 
+/* Touch and small screens have no hover, so hover-only row actions would be invisible yet still take up their height. */
+@media (max-width: 782px), (hover: none) {
+	.aips-list-table-wrap .row-actions,
+	.aips-table .row-actions {
+		visibility: visible;
+		opacity: 1;
+	}
+}
+
 /* Schedule List Table: Campaign Grouping & Hierarchy */
 .aips-list-table-wrap .wp-list-table tr.aips-campaign-group-header,
 .aips-table tr.aips-campaign-group-header,
