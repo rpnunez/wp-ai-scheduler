@@ -235,3 +235,18 @@
 		justify-content: center;
 	}
 }
+
+/* Desktop: give the campaign name a readable column (it was ~170px, wrapping long names and goals to 4+ lines)
+   without pushing the row actions into a horizontal scroll: tighter cell padding frees the room. */
+@media (min-width: 783px) {
+	.wp-admin .aips-campaigns-table :is(th, td) {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+
+	.wp-admin .aips-campaigns-table th:first-child,
+	.wp-admin .aips-campaigns-table td:first-child {
+		width: 22%;
+		min-width: 200px;
+	}
+}
