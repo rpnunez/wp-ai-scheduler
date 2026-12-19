@@ -662,6 +662,16 @@
 				}
 			});
 
+			// Native validation cannot focus a field inside a collapsed section, so the
+			// save would silently do nothing. Open the section that holds the invalid field.
+			document.addEventListener('invalid', function(e) {
+				var $card = $(e.target).closest(self.cardSelector);
+
+				if ($card.hasClass('is-collapsed')) {
+					self.setState($card, true);
+				}
+			}, true);
+
 			if (mql.addEventListener) {
 				mql.addEventListener('change', apply);
 			} else if (mql.addListener) {
@@ -679,6 +689,12 @@
 
 				$cards.each(function(index) {
 					var $card = $(this);
+
+					// Rotating the phone re-runs this; keep whatever the user already opened.
+					if ($card.hasClass('is-collapsible')) {
+						return;
+					}
+
 					var open = index === 0 || (hash && hash === '#' + $card.attr('id'));
 
 					$card.addClass('is-collapsible');
