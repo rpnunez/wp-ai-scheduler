@@ -24,6 +24,8 @@ class Test_AIPS_Generation_Context extends WP_UnitTestCase {
 			'image_prompt' => 'Image of {{topic}}',
 			'generate_featured_image' => 1,
 			'featured_image_source' => 'ai_prompt',
+			'generate_slug' => 1,
+			'slug_prompt' => 'Slug of {{topic}}',
 			'post_status' => 'draft',
 			'post_type' => 'page',
 			'post_category' => 1,
@@ -42,6 +44,8 @@ class Test_AIPS_Generation_Context extends WP_UnitTestCase {
 		$this->assertEquals('Image of {{topic}}', $context->get_image_prompt());
 		$this->assertTrue($context->should_generate_featured_image());
 		$this->assertEquals('ai_prompt', $context->get_featured_image_source());
+		$this->assertTrue($context->should_generate_slug());
+		$this->assertEquals('Slug of {{topic}}', $context->get_slug_prompt());
 		$this->assertEquals('draft', $context->get_post_status());
 		$this->assertEquals('page', $context->get_post_type());
 		$this->assertEquals(1, $context->get_post_category());
@@ -63,6 +67,8 @@ class Test_AIPS_Generation_Context extends WP_UnitTestCase {
 			'field_niche' => 'Software Development',
 			'generate_featured_image' => 1,
 			'featured_image_source' => 'ai_prompt',
+			'generate_slug' => 1,
+			'slug_prompt' => 'Author slug for {{topic}}',
 			'post_status' => 'publish',
 			'post_type' => 'page',
 			'post_category' => 2,
@@ -91,6 +97,8 @@ class Test_AIPS_Generation_Context extends WP_UnitTestCase {
 		$this->assertEquals('Best Practices for Clean Code', $context->get_image_prompt());
 		$this->assertTrue($context->should_generate_featured_image());
 		$this->assertEquals('ai_prompt', $context->get_featured_image_source());
+		$this->assertTrue($context->should_generate_slug());
+		$this->assertEquals('Author slug for {{topic}}', $context->get_slug_prompt());
 		$this->assertEquals('publish', $context->get_post_status());
 		$this->assertEquals('page', $context->get_post_type());
 		$this->assertEquals(2, $context->get_post_category());
@@ -236,6 +244,7 @@ class Test_AIPS_Generation_Context extends WP_UnitTestCase {
 			'name' => 'Test Template',
 			'prompt_template' => 'Write about {{topic}}',
 			'title_prompt' => 'Template title prompt',
+			'slug_prompt' => 'Template slug prompt',
 			'post_status' => 'draft',
 			'post_type' => 'page',
 			'post_category' => 1,
@@ -247,14 +256,113 @@ class Test_AIPS_Generation_Context extends WP_UnitTestCase {
 			'id' => 456,
 			'name' => 'Test Voice',
 			'title_prompt' => 'Voice title prompt',
+			'slug_prompt' => 'Voice slug prompt',
 			'content_instructions' => 'Voice instructions',
 			'excerpt_instructions' => 'Voice excerpt',
 		);
 		
 		$context = new AIPS_Template_Context($template, $voice, 'Test Topic');
 		
-		// Voice title prompt should take precedence
+		// Voice title and slug prompts should take precedence
 		$this->assertEquals('Voice title prompt', $context->get_title_prompt());
+		$this->assertEquals('Voice slug prompt', $context->get_slug_prompt());
 		$this->assertEquals(456, $context->get_voice_id());
+	}
+
+	/**
+	 * Test that Campaign Context resolves attributes with correct precedence:
+	 * Per-template override > Campaign default > Inner context.
+	 *
+	 * @return void
+	 */
+	public function test_campaign_context_structure_precedence() {
+		$template = (object) array(
+			'id'                   => 123,
+			'name'                 => 'Test Template',
+			'prompt_template'      => 'Prompt',
+			'article_structure_id' => 99,
+		);
+		$base_context = new AIPS_Template_Context($template, null, 'Test Topic');
+
+		$campaign = (object) array(
+			'id'                           => 10,
+			'name'                         => 'Q4 Campaign',
+			'content_goal'                 => 'Promote new products',
+			'prompt_directives'            => 'Maintain professional tone',
+			'default_article_structure_id' => 88,
+		);
+
+		// 1. Without overrides: Campaign default (88) overrides inner context (99)
+		$context_without_override = new AIPS_Campaign_Context($base_context, $campaign, array());
+		$this->assertSame(88, $context_without_override->get_article_structure_id());
+		$this->assertSame('Promote new products', $context_without_override->get_campaign_goal());
+		$this->assertSame('Maintain professional tone', $context_without_override->get_campaign_directives());
+
+		// 2. With override: Per-template override (77) overrides Campaign default (88)
+		$context_with_override = new AIPS_Campaign_Context($base_context, $campaign, array('article_structure_id' => 77));
+		$this->assertSame(77, $context_with_override->get_article_structure_id());
+
+		// 3. When Campaign has no default, fall back to inner context (99)
+		$campaign_no_default = (object) array(
+			'id'                           => 10,
+			'name'                         => 'Q4 Campaign',
+			'content_goal'                 => '',
+			'prompt_directives'            => '',
+			'default_article_structure_id' => null,
+		);
+		$context_fallback = new AIPS_Campaign_Context($base_context, $campaign_no_default, array());
+		$this->assertSame(99, $context_fallback->get_article_structure_id());
+	}
+
+	/**
+	 * Test that Campaign Context forwards slug and image methods to inner context.
+	 */
+	public function test_campaign_context_implements_all_generation_interface_methods() {
+		$template = (object) array(
+			'id'              => 123,
+			'name'            => 'Test Template',
+			'prompt_template' => 'Prompt',
+		);
+		$base_context = new AIPS_Template_Context($template, null, 'Test Topic');
+
+		$campaign = (object) array(
+			'id'   => 10,
+			'name' => 'Q4 Campaign',
+		);
+
+		$context = new AIPS_Campaign_Context($base_context, $campaign, array());
+
+		$this->assertInstanceOf(AIPS_Generation_Context::class, $context);
+		$this->assertIsBool($context->has_content_images());
+		$this->assertIsArray($context->get_content_images());
+		$this->assertIsBool($context->should_generate_slug());
+		$this->assertIsString($context->get_slug_prompt());
+		$this->assertSame($base_context, $context->get_inner_context());
+	}
+
+	/**
+	 * Test author precedence with zero and non-zero overrides.
+	 */
+	public function test_campaign_context_author_precedence() {
+		$template = (object) array(
+			'id'          => 123,
+			'name'        => 'Test Template',
+			'post_author' => 1,
+		);
+		$base_context = new AIPS_Template_Context($template, null, 'Test Topic');
+
+		$campaign = (object) array(
+			'id'                => 10,
+			'name'              => 'Q4 Campaign',
+			'default_author_id' => 5,
+		);
+
+		// With campaign default, author should be 5
+		$context = new AIPS_Campaign_Context($base_context, $campaign, array());
+		$this->assertSame(5, $context->get_post_author());
+
+		// With override author = 9, author should be 9
+		$context_override = new AIPS_Campaign_Context($base_context, $campaign, array('post_author' => 9));
+		$this->assertSame(9, $context_override->get_post_author());
 	}
 }

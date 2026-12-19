@@ -31,16 +31,6 @@ interface AIPS_History_Repository_Interface {
 	public function get_partial_generations($args = array());
 
 	/**
-	 * Fetch paginated activity-feed entries.
-	 *
-	 * @param int   $limit Number of rows to return.
-	 * @param int   $offset Offset for pagination.
-	 * @param array $filters Optional feed filters.
-	 * @return array
-	 */
-	public function get_activity_feed($limit = 50, $offset = 0, $filters = array());
-
-	/**
 	 * Fetch one history record by ID.
 	 *
 	 * @param int $id History row ID.
@@ -110,14 +100,6 @@ interface AIPS_History_Repository_Interface {
 	public function get_logs_by_history_id($history_id, $type_filter = array(), $limit = 0);
 
 	/**
-	 * Return estimated generation timing stats.
-	 *
-	 * @param int $limit Number of rows to sample.
-	 * @return array
-	 */
-	public function get_estimated_generation_time($limit = 20);
-
-	/**
 	 * Return component revisions for AI edit history.
 	 *
 	 * @param int    $post_id Post ID.
@@ -134,4 +116,30 @@ interface AIPS_History_Repository_Interface {
 	 * @return bool
 	 */
 	public function post_has_history_and_completed($post_id);
+
+	/**
+	 * Retrieve the persisted conversation transcript for a given post.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array|null Array of turns or null if not found.
+	 */
+	public function get_conversation_transcript_for_post($post_id);
+
+	/**
+	 * Delete history records and associated logs for a given post ID.
+	 *
+	 * Child logs are removed first. A failed child delete leaves the parent
+	 * containers in place.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return int|false Number of history container records deleted, or false on failure.
+	 */
+	public function delete_by_post_id($post_id);
+
+	/**
+	 * Get distinct non-zero post IDs recorded in history.
+	 *
+	 * @return int[]
+	 */
+	public function get_distinct_generated_post_ids();
 }

@@ -99,6 +99,7 @@
             this.initAIVariablesScanner();
             this.handleInitialTabFromHash();
             this.initScheduleAutoOpen();
+            this.initTemplateAutoOpen();
             this.initScheduleStatusStrip();
             this.initListTables();
         },
@@ -207,7 +208,7 @@
                     warnings.push('<div class="notice notice-error inline"><p>' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.lastErrorDetected) + ' <a href="' + AIPS.Utilities.sanitizeUrl(d.quick_links.history) + '">' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.viewHistory) + '</a> · <a href="' + AIPS.Utilities.sanitizeUrl(d.quick_links.system_status) + '">' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.systemStatus) + '</a></p></div>');
                 }
                 if (d.retry_pending) {
-                    warnings.push('<div class="notice notice-warning inline"><p>' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.retryPending) + ' <a href="' + AIPS.Utilities.sanitizeUrl(d.quick_links.notifications) + '">' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.notifications) + '</a> · <a href="' + AIPS.Utilities.sanitizeUrl(d.quick_links.telemetry) + '">' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.telemetry) + '</a></p></div>');
+                    warnings.push('<div class="notice notice-warning inline"><p>' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.retryPending) + ' <a href="' + AIPS.Utilities.sanitizeUrl(d.quick_links.notifications) + '">' + AIPS.Utilities.escapeHtml(aipsScheduleL10n.notifications) + '</a></p></div>');
                 }
                 if (parseInt((counts.overdue || 0), 10) > 0) {
                     warnings.push('<div class="notice notice-warning inline"><p>' + aipsScheduleL10n.overdueSchedulesWarning.replace('%d', counts.overdue) + '</p></div>');
@@ -220,7 +221,7 @@
          * Activate the tab matching the current URL hash on page load.
          *
          * Reads `window.location.hash`, strips the leading `#`, and triggers
-         * a click on the corresponding `.nav-tab[data-tab]` element so the
+         * a click on the corresponding in-page tab link so the
          * correct tab panel is displayed immediately after navigation.
          */
         handleInitialTabFromHash: function() {
@@ -242,11 +243,49 @@
                 page = new URLSearchParams(window.location.search).get('page') || '';
             } catch (e) {}
 
-            if (!tabId && page) {
-                try {
-                    tabId = localStorage.getItem('aips_active_tab_' + page) || '';
-                } catch (e) {}
+            // Older links used a fragment for a server-rendered hub section.
+            // PHP cannot see fragments, so route these known pages through the
+            // query parameter before trying to activate an in-page tab.
+            if (tabId && (page === 'aips-settings' || page === 'aips-generated-posts')) {
+                var legacyRoute = '';
+                var canonicalHash = tabId;
+                if (page === 'aips-settings') {
+                    if (tabId === 'content-strategy') {
+                        legacyRoute = 'settings-content-strategy';
+                    } else {
+                        var $settingsLink = $('#aips-settings-tab-nav [data-tab]').filter(function() {
+                            return $(this).attr('data-tab') === tabId;
+                        });
+                        if ($settingsLink.length) {
+                            legacyRoute = tabId;
+                        } else {
+                            var section = document.getElementById(tabId) || document.getElementById(tabId + '_card');
+                            if (section) {
+                                var panelId = $(section).closest('.aips-tab-content').attr('id') || '';
+                                legacyRoute = panelId.replace(/-tab$/, '');
+                                canonicalHash = section.id;
+                            }
+                        }
+                    }
+                } else if (document.getElementById(tabId + '-tab')) {
+                    legacyRoute = tabId;
+                }
+                if (legacyRoute) {
+                    try {
+                        var legacyUrl = new URL(window.location.href);
+                        if (legacyUrl.searchParams.get('tab') !== legacyRoute || legacyUrl.hash !== '#' + canonicalHash) {
+                            legacyUrl.searchParams.set('tab', legacyRoute);
+                            legacyUrl.hash = canonicalHash;
+                            window.location.replace(legacyUrl.toString());
+                            return;
+                        }
+                    } catch (e) {}
+                }
             }
+
+            // Do not restore a remembered tab when the URL has no tab and no hash.
+            // Hub submenu clicks (Settings, Content, Studio, …) must keep the
+            // server-rendered default instead of jumping to the last visited section.
 
             if (tabId) {
                 // Handle aliases
@@ -260,10 +299,8 @@
                     tabId = 'aips-content-cannibalization';
                 }
 
-                var $tabLink = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                    return $(this).data('tab') === tabId || $(this).attr('data-tab') === tabId;
-                });
-                if ($tabLink.length) {
+                var $tabLink = AIPS.findTabLink(tabId);
+                if ($tabLink.length && !$tabLink.hasClass('active')) {
                     $tabLink.trigger('click');
                 }
             }
@@ -272,21 +309,40 @@
             if (!this._hashChangeListenerBound) {
                 this._hashChangeListenerBound = true;
                 $(window).on('hashchange.aips', function() {
-                    var newHash = window.location.hash;
-                    if (newHash) {
-                        var targetTab = newHash.substring(1).replace(/^\/+/, '');
-                        if (targetTab === 'engine' || targetTab === 'settings-engine' || targetTab === 'ai') {
-                            targetTab = 'settings-ai';
-                        }
-                        var $link = $('.nav-tab[data-tab], .aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
-                            return $(this).data('tab') === targetTab || $(this).attr('data-tab') === targetTab;
-                        });
-                        if ($link.length && !$link.hasClass('active')) {
-                            $link.trigger('click');
-                        }
+                    if (window.location.hash) {
+                        AIPS.handleInitialTabFromHash();
                     }
                 });
             }
+        },
+
+        /**
+         * Find the tab link for a tab ID taken from the URL hash or `tab` query arg.
+         *
+         * An exact `data-tab` match wins. Otherwise a `data-route-tab` match is
+         * used only when it is unique: several inner tabs can share one hub
+         * route (e.g. Authors List and Generation Queue both route to
+         * `authors`), and then the server-rendered default must stay selected.
+         *
+         * @param {string} tabId Tab ID or route key.
+         * @return {jQuery} Matching link, or an empty set.
+         */
+        findTabLink: function(tabId) {
+            var $links = $('.aips-tab-link[data-tab], .aips-rail-item[data-tab]').filter(function() {
+                var href = $(this).attr('href');
+                return !href || href === '#' || href.charAt(0) === '#';
+            });
+            var $byTab = $links.filter(function() {
+                return String($(this).attr('data-tab')) === tabId;
+            });
+            if ($byTab.length) {
+                return $byTab.first();
+            }
+
+            var $byRoute = $links.filter(function() {
+                return String($(this).attr('data-route-tab')) === tabId;
+            });
+            return $byRoute.length === 1 ? $byRoute : $();
         },
 
         /**
@@ -306,7 +362,7 @@
                 this.bindScheduleEvents();
             }
 
-            if ($('#cb-select-all-unified, .aips-unified-checkbox, .aips-unified-toggle-schedule, #aips-unified-search, #aips-schedule-status-strip, .aips-tab').length) {
+            if ($('#cb-select-all-unified, .aips-unified-checkbox, .aips-unified-toggle-schedule, #aips-unified-search, #aips-schedule-status-strip, .aips-tab, #aips-catchup-banner').length) {
                 this.bindUnifiedScheduleEvents();
             }
 
@@ -356,7 +412,6 @@
             });
 
             // Tabs
-            $(document).on('click', '.nav-tab', this.switchTab);
             $(document).on('click', '.aips-tab-link, .aips-rail-item[data-tab]', this.switchAipsTab);
 
             // Preserve tab hash on form submissions
@@ -369,7 +424,7 @@
             $(document).on('click', '.aips-row-action-overflow-toggle', this.onRowActionOverflowToggle);
             $(document).on('click', '.aips-row-action-menu .aips-row-action-item', this.closeAllRowActionMenus);
             $(document).on('click', function(e) {
-                if (!$(e.target).closest('.aips-row-action-group, .aips-row-action-menu').length) {
+                if (!$(e.target).closest('.aips-row-action-group, .aips-row-action-menu, .aips-card-footer-right').length) {
                     AIPS.closeAllRowActionMenus();
                 }
             });
@@ -397,10 +452,16 @@
             $(document).on('click', '.aips-run-now', this.runNow);
             $(document).on('click', '.aips-quick-preview-post', this.openGeneratedPostPreview);
             $(document).on('change', '#generate_featured_image', this.toggleImagePrompt);
+            $(document).on('change', '#generate_slug', this.toggleSlugPrompt);
             $(document).on('change', '#featured_image_source', this.toggleFeaturedImageSourceFields);
+            $(document).on('change', '.aips-image-source-select', function() {
+                AIPS.toggleFeaturedImageSourceFields($(this).closest('.aips-image-settings-group'));
+            });
             $(document).on('change', '#template_post_type', this.toggleTemplatePostTypeFields);
-            $(document).on('click', '#featured_image_media_select', this.openMediaLibrary);
-            $(document).on('click', '#featured_image_media_clear', this.clearMediaSelection);
+            $(document).on('click', '#featured_image_media_select, .aips-media-select-btn', this.openMediaLibrary);
+            $(document).on('click', '#featured_image_media_clear, .aips-media-clear-btn', this.clearMediaSelection);
+            $(document).on('click', '.aips-add-post-image-btn', this.addPostImageRow);
+            $(document).on('click', '.aips-remove-post-image-btn', this.removePostImageRow);
             $(document).on('keyup', '#voice_search', this.searchVoices);
 
             // Toggle source groups panel when Include Sources? checkbox changes.
@@ -497,6 +558,9 @@
             $(document).on('click', '.aips-tab', this.switchScheduleTab);
             $(document).on('click', '.aips-reset-circuit', this.resetScheduleCircuit);
             $(document).on('click', '.aips-resume-batch', this.resumeScheduleBatch);
+            $(document).on('click', '.aips-catchup-preview-btn', this.previewCatchup);
+            $(document).on('click', '.aips-catchup-run-btn', this.runCatchup);
+            $(document).on('click', '.aips-catchup-skip-btn', this.skipCatchup);
         },
 
         /**
@@ -695,45 +759,6 @@
         },
 
         /**
-         * Switch to the tab identified by the clicked `.nav-tab`'s `data-tab`
-         * attribute.
-         *
-         * Updates `window.location.hash`, toggles `.nav-tab-active` and ARIA
-         * attributes on the tab links, and shows/hides the corresponding
-         * `.aips-tab-content` panel.
-         *
-         * @param {Event} e - Click event from a `.nav-tab` element.
-         */
-        switchTab: function(e) {
-            e.preventDefault();
-            var tabId = $(this).data('tab');
-
-            // Update the URL hash instead of query parameter
-            window.location.hash = '#' + tabId;
-
-            // Update nav-tab states and accessibility
-            $('.nav-tab')
-                .removeClass('nav-tab-active')
-                .attr('aria-selected', 'false')
-                .attr('tabindex', '-1');
-            $(this)
-                .addClass('nav-tab-active')
-                .attr('aria-selected', 'true')
-                .attr('tabindex', '0')
-                .focus();
-
-            // Update tab content visibility and ARIA attributes
-            $('.aips-tab-content')
-                .hide()
-                .attr('hidden', 'hidden')
-                .attr('aria-hidden', 'true');
-            $('#' + tabId + '-tab')
-                .show()
-                .removeAttr('hidden')
-                .attr('aria-hidden', 'false');
-        },
-        
-        /**
          * Switch to an AIPS sub-tab identified by the clicked `.aips-tab-link`'s
          * `data-tab` attribute.
          *
@@ -746,6 +771,7 @@
         switchAipsTab: function(e) {
             var $tabLink = $(e.currentTarget);
             var tabId = $tabLink.data('tab');
+            var routeTab = $tabLink.attr('data-route-tab') || '';
 
             // Links without data-tab (for example Diagnostics top-level tabs)
             // are regular navigation links and should not be intercepted.
@@ -756,10 +782,9 @@
             var href = $tabLink.attr('href');
             var isRegularUrl = href && href !== '#' && href.indexOf('#') !== 0 && !href.startsWith('javascript:');
 
-            // If this is a regular navigation URL and no matching in-page container exists in DOM,
-            // allow native browser navigation (e.g. Automations and Diagnostics server-rendered tabs).
-            var $targetInDom = $('#' + tabId + '-tab, #' + tabId + ', [data-tab-content="' + tabId + '"]').first();
-            if (!$targetInDom.length && isRegularUrl) {
+            // Server-rendered hub links always navigate, even if an unrelated panel
+            // happens to have the same ID elsewhere in the document.
+            if (isRegularUrl) {
                 return;
             }
 
@@ -769,10 +794,11 @@
             if (!$tabNav.length) {
                 $tabNav = $tabLink.parent();
             }
+            var tabGroup = $tabNav.attr('data-aips-tab-group') || $tabNav.attr('id') || '';
 
             // Update active state only for the local tab nav
-            $tabNav.find('.aips-tab-link, .aips-rail-item').removeClass('active');
-            $tabLink.addClass('active');
+            $tabNav.find('.aips-tab-link, .aips-rail-item').removeClass('active').attr('aria-selected', 'false');
+            $tabLink.addClass('active').attr('aria-selected', 'true');
 
             // Check if within vertical rail layout
             var $railLayout = $tabNav.closest('.aips-rail-layout');
@@ -786,15 +812,29 @@
                     $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                     $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                 }
+
+                AIPS.syncPageHeaderFromRail($tabLink);
+
+                // Scroll page back to top when switching tabs in vertical rail layout or settings
+                try {
+                    var prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+                    window.scrollTo({
+                        top: 0,
+                        left: 0,
+                        behavior: prefersReducedMotion ? 'auto' : 'smooth'
+                    });
+                } catch (scrollErr) {
+                    window.scrollTo(0, 0);
+                }
             } else {
                 var $container = $tabNav.parent();
                 var $scopedTabs = $container.children('.aips-tab-content');
 
                 if ($scopedTabs.length) {
-                    $scopedTabs.hide().removeClass('active').attr('aria-hidden', 'true');
+                    $scopedTabs.hide().removeClass('active').addClass('aips-is-hidden').attr('aria-hidden', 'true');
                     var $targetTab = $container.children('#' + tabId + '-tab, #' + tabId);
                     if ($targetTab.length) {
-                        $targetTab.show().addClass('active').attr('aria-hidden', 'false');
+                        $targetTab.removeClass('aips-is-hidden').show().addClass('active').attr('aria-hidden', 'false');
                         // Ensure active inner tab within the newly revealed panel is visible
                         $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                         $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
@@ -804,52 +844,55 @@
                     if (!$scope.length) {
                         $scope = $(document);
                     }
-                    $scope.children('.aips-tab-content').hide().removeClass('active').attr('aria-hidden', 'true');
+                    $scope.children('.aips-tab-content').hide().removeClass('active').addClass('aips-is-hidden').attr('aria-hidden', 'true');
                     var $targetTab = $scope.find('#' + tabId + '-tab, #' + tabId).first();
                     if ($targetTab.length) {
-                        $targetTab.show().addClass('active').attr('aria-hidden', 'false');
+                        $targetTab.removeClass('aips-is-hidden').show().addClass('active').attr('aria-hidden', 'false');
                         $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                         $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                     }
                 }
             }
 
-            // Update URL hash and query param smoothly
-            try {
-                if (window.history && window.history.replaceState) {
-                    var currentUrl = new URL(window.location.href);
-                    currentUrl.searchParams.set('tab', tabId);
-                    currentUrl.hash = tabId;
-                    window.history.replaceState(null, '', currentUrl.toString());
-                } else {
-                    window.location.hash = tabId;
+            // In-page tabs without a route keep the server tab, and modal tabs
+            // do not change the page URL at all.
+            var isModalTab = !!$tabLink.closest('.aips-modal').length;
+            if (routeTab || !isModalTab) {
+                try {
+                    if (window.history && window.history.replaceState) {
+                        var currentUrl = new URL(window.location.href);
+                        if (routeTab) {
+                            currentUrl.searchParams.set('tab', routeTab);
+                        }
+                        if (!isModalTab) {
+                            currentUrl.hash = tabId;
+                        }
+                        window.history.replaceState(null, '', currentUrl.toString());
+                    } else if (!isModalTab) {
+                        window.location.hash = tabId;
+                    }
+                } catch (err) {
+                    if (!isModalTab) {
+                        window.location.hash = tabId;
+                    }
                 }
-            } catch (err) {
-                window.location.hash = tabId;
             }
-
-            try {
-                var pageName = new URLSearchParams(window.location.search).get('page') || '';
-                if (pageName) {
-                    localStorage.setItem('aips_active_tab_' + pageName, tabId);
-                }
-            } catch (err) {}
 
             // Keep form referer updated with active tab so server redirects preserve tab
             var $refererInputs = $('input[name="_wp_http_referer"]');
-            if ($refererInputs.length) {
+            if (routeTab && $refererInputs.length) {
                 $refererInputs.each(function() {
                     var val = $(this).val();
                     if (val) {
                         try {
                             var refUrl = new URL(val, window.location.origin);
-                            refUrl.searchParams.set('tab', tabId);
+                            refUrl.searchParams.set('tab', routeTab);
                             $(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
                         } catch (e) {
                             if (val.indexOf('tab=') > -1) {
-                                val = val.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(tabId));
+                                val = val.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(routeTab));
                             } else {
-                                val += (val.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(tabId);
+                                val += (val.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(routeTab);
                             }
                             $(this).val(val);
                         }
@@ -858,11 +901,50 @@
             }
 
             // Update any hidden active_tab fields
-            $('input[name="active_tab"], #aips_active_tab').val(tabId);
+            if (routeTab) {
+                $('input[name="active_tab"], #aips_active_tab').val(tabId);
+            }
 
             // Notify other modules of the tab switch.
             // Passes tabId (string) as the first argument: $(document).on('aips:tabSwitch', function(e, tabId) { ... })
-            $(document).trigger('aips:tabSwitch', [tabId]);
+            $(document).trigger('aips:tabSwitch', [tabId, { group: tabGroup, routeTab: routeTab }]);
+        },
+
+        /**
+         * Keep the page header breadcrumb and subtitle aligned with the active rail item.
+         *
+         * @param {jQuery} $tabLink Active rail or tab link.
+         * @return {void}
+         */
+        syncPageHeaderFromRail: function($tabLink) {
+            var label = String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            var desc = String($tabLink.find('.aips-rail-desc').first().text() || '').trim();
+            var $header = $tabLink.closest('.aips-page-container').find('.aips-page-header').first();
+            if (!$header.length) {
+                return;
+            }
+
+            var $current = $header.find('.aips-title-breadcrumb-current').last();
+            if ($current.length && label) {
+                $current.text(label);
+            } else if (label) {
+                var $ctx = $header.find('.aips-page-context-label');
+                if ($ctx.length) {
+                    $ctx.text(label);
+                }
+            }
+
+            if (desc) {
+                var $desc = $header.find('.aips-page-description');
+                if ($desc.length) {
+                    $desc.text(desc);
+                } else {
+                    $header.find('.aips-page-title').after($('<p/>', {
+                        'class': 'aips-page-description',
+                        text: desc
+                    }));
+                }
+            }
         },
 
         /**
@@ -890,12 +972,6 @@
                 var $activeTab = $form.closest('.aips-tab-content');
                 if ($activeTab.length && $activeTab.attr('id')) {
                     tabId = $activeTab.attr('id').replace(/-tab$/, '');
-                }
-            }
-            if (!tabId) {
-                var $activeRail = $('.aips-rail-item.active[data-tab]');
-                if ($activeRail.length) {
-                    tabId = $activeRail.data('tab');
                 }
             }
             if (tabId) {
@@ -938,6 +1014,9 @@
             AIPS.bindTemplateEvents();
             $('#aips-template-form')[0].reset();
             $('#template_id').val('');
+            $('#template_affiliate_link_override_id').val('');
+            $('#template_ad_slot_profile_id').val('0');
+            AIPS.setTemplateVoice(0);
             $('#aips-modal-title').text('Add New Template');
             $('#featured_image_source').val('ai_prompt');
             $('#featured_image_unsplash_keywords').val('');
@@ -946,6 +1025,11 @@
             AIPS.toggleTemplatePostTypeFields();
             AIPS.setMediaSelection([]);
             AIPS.toggleImagePrompt();
+            $('#aips-template-post-images-list .aips-post-image-card').remove();
+            $('#aips-template-post-images-list .aips-post-images-empty-state').show();
+            $('#generate_slug').prop('checked', false);
+            $('#slug_prompt').val('');
+            AIPS.toggleSlugPrompt();
             // Reset AI Variables panel
             AIPS.updateAIVariablesPanel([]);
             // Reset source groups
@@ -954,6 +1038,59 @@
             // Initialize wizard to step 1
             AIPS.wizardGoToStep(1, $('#aips-template-modal'));
             $('#aips-template-modal').show();
+        },
+
+        /**
+         * Select an ad-slot profile in a template or schedule form.
+         *
+         * Falls back to "0" (none / inherit) when the saved profile is not in
+         * the list any more (for example, it was deleted), so the select never
+         * ends up with no option chosen.
+         *
+         * @param {string}             selector  Select element selector.
+         * @param {number|string|null} profileId Saved ad_slot_profile_id.
+         */
+        setAdSlotProfileSelect: function(selector, profileId) {
+            var $select = $(selector);
+            if (!$select.length) {
+                return;
+            }
+            var value = String(parseInt(profileId, 10) || 0);
+            if (!$select.find('option[value="' + value + '"]').length) {
+                value = '0';
+            }
+            $select.val(value);
+        },
+
+        /**
+         * Select a voice in the template wizard's `#voice_id` dropdown.
+         *
+         * The voice list is filled over AJAX, so it may arrive after the
+         * template data. The wanted voice is kept on the select until
+         * `searchVoices()` finds it in the list, so saving an edited template
+         * never clears its voice.
+         *
+		 * @param {number|string|null} voiceId Voice ID, or 0/empty for no voice.
+		 * @param {string} voiceName Voice label returned with the template.
+         */
+		setTemplateVoice: function(voiceId, voiceName) {
+            var $select = $('#voice_id');
+            var value = voiceId ? String(voiceId) : '0';
+
+            if (value === '0') {
+                $select.removeData('aipsSelectedVoice').val('0');
+                return;
+            }
+
+            if ($select.find('option[value="' + value + '"]').length) {
+                $select.removeData('aipsSelectedVoice').val(value);
+                return;
+            }
+
+			$select
+				.append($('<option>').val(value).text(voiceName || value))
+				.val(value)
+				.data('aipsSelectedVoice', value);
         },
 
         /**
@@ -969,7 +1106,7 @@
             e.preventDefault();
             var id = $(this).data('id');
             var $btn = $(this);
-            
+
             $btn.prop('disabled', true);
 
             $.ajax({
@@ -1009,6 +1146,7 @@
                         $('#prompt_template').val(t.prompt_template);
                         $('#title_prompt').val(t.title_prompt);
                         $('#post_quantity').val(t.post_quantity || 1);
+						AIPS.setTemplateVoice(t.voice_id, t.voice_name);
                         $('#generate_featured_image').prop('checked', t.generate_featured_image == 1);
                         $('#image_prompt').val(t.image_prompt || '');
                         $('#featured_image_source').val(t.featured_image_source || 'ai_prompt');
@@ -1022,11 +1160,27 @@
                         $('#post_tags').val(t.post_tags);
                         $('#post_author').val(t.post_author);
                         $('#is_active').prop('checked', t.is_active == 1);
+                        $('#generate_slug').prop('checked', t.generate_slug == 1);
+                        $('#slug_prompt').val(t.slug_prompt || '');
+                        AIPS.toggleSlugPrompt();
                         AIPS.toggleImagePrompt();
                         AIPS.toggleFeaturedImageSourceFields();
 
+                        // Populate Post Content Images
+                        $('#aips-template-post-images-list .aips-post-image-card').remove();
+                        if (t.post_images && t.post_images.length && AIPS.PostImages) {
+                            $('#aips-template-post-images-list .aips-post-images-empty-state').hide();
+                            t.post_images.forEach(function(img, idx) {
+                                AIPS.PostImages.renderCard($('#aips-template-post-images-list'), img, idx, 'template_post_images');
+                            });
+                        } else {
+                            $('#aips-template-post-images-list .aips-post-images-empty-state').show();
+                        }
+
                         // Restore affiliate links setting.
                         $('#affiliate_links_enabled').prop('checked', t.affiliate_links_enabled == 1);
+                        $('#template_affiliate_link_override_id').val(t.affiliate_link_override_id || '');
+                        AIPS.setAdSlotProfileSelect('#template_ad_slot_profile_id', t.ad_slot_profile_id);
 
                         // Restore source group settings.
                         var includeSources = t.include_sources == 1;
@@ -1204,6 +1358,7 @@
                     featured_image_source: $('#featured_image_source').val(),
                     featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
                     featured_image_media_ids: $('#featured_image_media_ids').val(),
+                    template_post_images: (AIPS.PostImages && typeof AIPS.PostImages.collectImages === 'function') ? AIPS.PostImages.collectImages($('#aips-template-post-images-list')) : [],
                     post_type: $('#template_post_type').val(),
                     post_status: $('#post_status').val(),
                     post_category: $('#post_category').val(),
@@ -1211,6 +1366,8 @@
                     post_author: $('#post_author').val(),
                     include_sources: $('#include_sources').is(':checked') ? 1 : 0,
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
+                    affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
+                    ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
                     source_group_ids: (function() {
                         var ids = [];
                         $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
@@ -1250,7 +1407,7 @@
         saveDraftTemplate: function(e) {
             e.preventDefault();
             var $btn = $(this);
-            
+
             // Validate at least name is provided
             var nameRule = WIZARD_REQUIRED_FIELDS.filter(function(r) { return r.step === 1; })[0];
             if (nameRule && !$(nameRule.selector).val().trim()) {
@@ -1278,6 +1435,7 @@
                     featured_image_source: $('#featured_image_source').val(),
                     featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
                     featured_image_media_ids: $('#featured_image_media_ids').val(),
+                    template_post_images: (AIPS.PostImages && typeof AIPS.PostImages.collectImages === 'function') ? AIPS.PostImages.collectImages($('#aips-template-post-images-list')) : [],
                     post_type: $('#template_post_type').val(),
                     post_status: $('#post_status').val(),
                     post_category: $('#post_category').val(),
@@ -1285,6 +1443,8 @@
                     post_author: $('#post_author').val(),
                     include_sources: $('#include_sources').is(':checked') ? 1 : 0,
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
+                    affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
+                    ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
                     source_group_ids: (function() {
                         var ids = [];
                         $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
@@ -1342,7 +1502,7 @@
          */
         testTemplate: function(e) {
             e.preventDefault();
-            
+
             // Cross-step validation: navigate to the first step with an unfilled required field.
             var invalid = AIPS.getFirstInvalidStep($('#aips-template-modal'));
             if (invalid) {
@@ -1366,6 +1526,9 @@
                 voice_id: $('#voice_id').val(),
                 post_quantity: 1, // Force 1 for test
                 generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
+                generate_slug: $('#generate_slug').is(':checked') ? 1 : 0,
+                slug_prompt: $('#slug_prompt').val() || '',
+                template_post_images: (AIPS.PostImages && typeof AIPS.PostImages.collectImages === 'function') ? JSON.stringify(AIPS.PostImages.collectImages($('#aips-template-post-images-list'))) : '[]',
                 image_prompt: $('#image_prompt').val(),
                 featured_image_source: $('#featured_image_source').val(),
                 featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
@@ -1386,8 +1549,14 @@
 
                         // Populate modal
                         $('#aips-test-title').text(result.title || '-');
+                        if (result.slug) {
+                            $('#aips-test-slug-row').show();
+                            $('#aips-test-slug').text(result.slug);
+                        } else {
+                            $('#aips-test-slug-row').hide();
+                        }
                         $('#aips-test-excerpt').text(result.excerpt || '-');
-                        $('#aips-test-result-modal').find('.aips-modal-content-body').text(result.content || '-');
+                        $('#aips-test-result-modal').find('.aips-modal-content-body').html(result.content || '-');
 
                         if (result.image_prompt) {
                             $('#aips-test-image-row').show();
@@ -1581,12 +1750,35 @@
                 success: function(response) {
                     if (response.success) {
                         var $select = $('#voice_id');
-                        var currentVal = $select.val();
-                        $select.html('<option value="0">' + aipsAdminL10n.noVoiceDefault + '</option>');
+                        // A template opened for editing records its voice here, so the
+                        // selection survives even when this list loads after the form.
+                        var pendingVal = $select.data('aipsSelectedVoice');
+                        var currentVal = (pendingVal !== undefined && pendingVal !== null) ? String(pendingVal) : $select.val();
+                        var $current = $select.find('option[value="' + currentVal + '"]');
+                        var currentText = $current.length ? $current.text() : '';
+                        var found = false;
+
+                        $select.empty().append($('<option>').val('0').text(aipsAdminL10n.noVoiceDefault));
                         $.each(response.data.voices, function(i, voice) {
-                            $select.append('<option value="' + voice.id + '">' + voice.name + '</option>');
+                            if (String(voice.id) === String(currentVal)) {
+                                found = true;
+                            }
+                            $select.append($('<option>').val(voice.id).text(voice.name));
                         });
-                        $select.val(currentVal);
+
+                        // Keep the selected voice even when a search filters it out,
+                        // otherwise saving the form would silently clear it.
+                        if (!found && currentVal && currentVal !== '0' && currentText) {
+                            $select.append($('<option>').val(currentVal).text(currentText));
+                            found = true;
+                        }
+
+                        if (found) {
+                            $select.val(currentVal);
+                            $select.removeData('aipsSelectedVoice');
+                        } else {
+                            $select.val('0');
+                        }
                     }
                 }
             });
@@ -2074,6 +2266,7 @@
             if (!$wizardModal.length) {
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val('');
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', 0);
                 AIPS.initScheduleBuilder('weekly', null);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.addNewSchedule || 'Add New Schedule');
                 $('#aips-schedule-modal').show();
@@ -2102,6 +2295,8 @@
             var topic = $row.data('topic');
             var articleStructureId = $row.data('article-structure-id');
             var rotationPattern = $row.data('rotation-pattern');
+            var campaignId = $row.data('campaign-id');
+            var adSlotProfileId = $row.data('ad-slot-profile-id');
             var nextRun = $row.data('next-run');
             var isActive = $row.data('is-active');
 
@@ -2115,6 +2310,8 @@
                 $('#schedule_topic').val(topic || '');
                 $('#article_structure_id').val(articleStructureId || '');
                 $('#rotation_pattern').val(rotationPattern || '');
+                $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#schedule_is_active').prop('checked', isActive == 1);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.editSchedule || 'Edit Schedule');
                 $('#aips-schedule-modal').show();
@@ -2161,6 +2358,8 @@
             var topic = $row.data('topic');
             var articleStructureId = $row.data('article-structure-id');
             var rotationPattern = $row.data('rotation-pattern');
+            var campaignId = $row.data('campaign-id');
+            var adSlotProfileId = $row.data('ad-slot-profile-id');
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
@@ -2172,6 +2371,8 @@
                 $('#schedule_topic').val(topic);
                 $('#article_structure_id').val(articleStructureId);
                 $('#rotation_pattern').val(rotationPattern);
+                $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.cloneSchedule || 'Clone Schedule');
                 $('#aips-schedule-modal').show();
                 return;
@@ -2199,7 +2400,7 @@
          */
         saveSchedule: function(e) {
             e.preventDefault();
-            
+
             var $btn = $(this);
             var $form = $('#aips-schedule-form');
 
@@ -2225,6 +2426,8 @@
                     topic: $('#schedule_topic').val(),
                     article_structure_id: $('#article_structure_id').val(),
                     rotation_pattern: $('#rotation_pattern').val(),
+                    campaign_id: $('#schedule_campaign').val() || 0,
+                    ad_slot_profile_id: $('#schedule_ad_slot_profile_id').val() || 0,
                     is_active: $('#schedule_is_active').is(':checked') ? 1 : 0
                 },
                 success: function(response) {
@@ -2990,36 +3193,32 @@
                         action: function() {
                             $btn.prop('disabled', true).find('.dashicons').addClass('aips-spin');
 
-                            $.post(ajaxurl, {
+                            $.post(aipsAjax.ajaxUrl, {
                                 action: 'aips_reset_schedule_circuit',
-                                nonce: aipsData.nonce,
+                                nonce: aipsAjax.nonce,
                                 id: id,
                                 type: type
                             })
                             .done(function(response) {
-                                if (response.success) {
-                                    AIPS.showNotice(response.data.message || 'Circuit breaker reset successfully.', 'success');
+                                if (response && response.success) {
+                                    AIPS.Utilities.showToast((response.data && response.data.message) || 'Circuit breaker reset successfully.', 'success');
 
-                                    // Update the row's circuit state
-                                    var $row = $btn.closest('.aips-unified-row');
+                                    // The button may live in the row's ⋯ menu or in its details row,
+                                    // so resolve the schedule row by key rather than by DOM ancestry.
+                                    var $row = $('tr.aips-unified-row[data-row-key="' + type + ':' + id + '"]');
                                     $row.attr('data-circuit-state', 'closed');
-
-                                    // Update health indicator badge
-                                    $row.find('.column-status .aips-schedule-status-wrapper').first().html(
-                                        '<div style="display:flex;align-items:center;gap:8px;">' +
-                                        '<span class="aips-badge aips-badge-success" title="Circuit Breaker Status">' +
-                                        '<span class="dashicons dashicons-yes"></span> Healthy</span></div>'
-                                    );
-
-                                    // Remove the reset button
+                                    $row.find('.aips-reset-circuit, .aips-sched-alert, .aips-sched-alert + .screen-reader-text').remove();
                                     $btn.remove();
+
+                                    // Re-fetch the details row so Health reflects the reset.
+                                    $(document).trigger('aips:schedule-changed', [type, id]);
                                 } else {
-                                    AIPS.showNotice(response.data || 'Failed to reset circuit breaker.', 'error');
+                                    AIPS.Utilities.showToast((response && response.data && response.data.message) || 'Failed to reset circuit breaker.', 'error');
                                     $btn.prop('disabled', false).find('.dashicons').removeClass('aips-spin');
                                 }
                             })
                             .fail(function() {
-                                AIPS.showNotice('An error occurred while resetting the circuit breaker.', 'error');
+                                AIPS.Utilities.showToast('An error occurred while resetting the circuit breaker.', 'error');
                                 $btn.prop('disabled', false).find('.dashicons').removeClass('aips-spin');
                             });
                         }
@@ -3051,29 +3250,239 @@
                         action: function() {
                             $btn.prop('disabled', true).find('.dashicons').addClass('aips-spin');
 
-                            $.post(ajaxurl, {
+                            $.post(aipsAjax.ajaxUrl, {
                                 action: 'aips_resume_schedule_batch',
-                                nonce: aipsData.nonce,
+                                nonce: aipsAjax.nonce,
                                 id: id,
                                 type: type
                             })
                             .done(function(response) {
-                                if (response.success) {
-                                    AIPS.showNotice(response.data.message || 'Batch resumed successfully.', 'success');
+                                if (response && response.success) {
+                                    AIPS.Utilities.showToast((response.data && response.data.message) || 'Batch resumed successfully.', 'success');
 
-                                    // Optionally reload the page or update the UI
-                                    setTimeout(function() {
-                                        window.location.reload();
-                                    }, 1500);
+                                    // Update the row in place (no page reload): drop the resume
+                                    // triggers and re-fetch the details row.
+                                    var $row = $('tr.aips-unified-row[data-row-key="' + type + ':' + id + '"]');
+                                    $row.attr('data-has-incomplete-batch', '0');
+                                    $row.find('.aips-resume-batch').remove();
+                                    $btn.remove();
+                                    $(document).trigger('aips:schedule-changed', [type, id]);
                                 } else {
-                                    AIPS.showNotice(response.data || 'Failed to resume batch.', 'error');
+                                    AIPS.Utilities.showToast((response && response.data && response.data.message) || 'Failed to resume batch.', 'error');
                                     $btn.prop('disabled', false).find('.dashicons').removeClass('aips-spin');
                                 }
                             })
                             .fail(function() {
-                                AIPS.showNotice('An error occurred while resuming the batch.', 'error');
+                                AIPS.Utilities.showToast('An error occurred while resuming the batch.', 'error');
                                 $btn.prop('disabled', false).find('.dashicons').removeClass('aips-spin');
                             });
+                        }
+                    }
+                ]
+            );
+        },
+
+        /**
+         * Update the catch-up banner summary text and preview details box.
+         *
+         * @param {Object} data Preview payload from `aips_catchup_preview`.
+         */
+        updateCatchupBanner: function(data) {
+            var l10n    = window.aipsScheduleL10n || {};
+            var $banner = $('#aips-catchup-banner');
+            if (!$banner.length) {
+                return;
+            }
+
+            var slots = parseInt((data && data.slots) || 0, 10);
+            var posts = parseInt((data && data.posts) || 0, 10);
+            var calls = parseInt((data && data.estimated_ai_calls) || 0, 10);
+
+            if (slots <= 0) {
+                $banner.slideUp(150, function() {
+                    $banner.remove();
+                });
+                return;
+            }
+
+            var summaryTpl = slots === 1
+                ? (l10n.catchupSummarySingular || '%1$d missed slot (%2$d post, ~%3$d AI calls)')
+                : (l10n.catchupSummaryPlural || '%1$d missed slots (%2$d posts, ~%3$d AI calls)');
+            var summaryText = summaryTpl
+                .replace('%1$d', slots)
+                .replace('%2$d', posts)
+                .replace('%3$d', calls);
+
+            $banner.find('.aips-catchup-summary').text(summaryText);
+
+            var $details = $banner.find('.aips-catchup-preview-details');
+            if ($details.length && AIPS.Templates && AIPS.Templates.has('aips-tmpl-catchup-preview')) {
+                var html = AIPS.Templates.render('aips-tmpl-catchup-preview', {
+                    slots: slots,
+                    posts: posts,
+                    estimated_ai_calls: calls,
+                    tick_budget: parseInt((data && data.tick_budget) || 0, 10),
+                    breaker_status: (data && data.breaker_blocking)
+                        ? (l10n.catchupBreakerBlocked || 'Blocked (circuit breaker open)')
+                        : (l10n.catchupBreakerClear || 'Clear')
+                });
+                $details.html(html).removeAttr('hidden').show();
+            }
+        },
+
+        /**
+         * Dry-run preview of pending missed-run catch-up slots (`aips_catchup_preview`).
+         *
+         * @param {Event} e Click event on `.aips-catchup-preview-btn`.
+         */
+        previewCatchup: function(e) {
+            e.preventDefault();
+
+            var l10n = window.aipsScheduleL10n || {};
+            var $btn = $(this);
+
+            var req = $.post(aipsAjax.ajaxUrl, {
+                action: 'aips_catchup_preview',
+                nonce: aipsAjax.nonce
+            }).done(function(response) {
+                if (response && response.success && response.data) {
+                    AIPS.updateCatchupBanner(response.data);
+                    if (parseInt(response.data.slots || 0, 10) <= 0) {
+                        AIPS.Utilities.showToast(l10n.catchupNoPending || 'No missed catch-up slots pending.', 'info');
+                    } else {
+                        AIPS.Utilities.showToast(l10n.catchupPreviewLoaded || 'Catch-up preview updated.', 'info');
+                    }
+                } else {
+                    var errMsg = (response && response.data && response.data.message) || l10n.catchupPreviewFailed || 'Failed to load catch-up preview.';
+                    AIPS.Utilities.showToast(errMsg, 'error');
+                }
+            }).fail(function() {
+                AIPS.Utilities.showToast(aipsAdminL10n.errorTryAgain || 'An error occurred. Please try again.', 'error');
+            });
+
+            AIPS.Utilities.withLock($btn, req, { timeout: 30000 });
+        },
+
+        /**
+         * Run manual catch-up tick (`aips_catchup_run`).
+         *
+         * @param {Event} e Click event on `.aips-catchup-run-btn`.
+         */
+        runCatchup: function(e) {
+            e.preventDefault();
+
+            var l10n    = window.aipsScheduleL10n || {};
+            var $btn    = $(this);
+            var $banner = $('#aips-catchup-banner');
+            var mode    = String($banner.data('catchup-mode') || 'off');
+
+            if ($btn.prop('disabled') || mode === 'off') {
+                AIPS.Utilities.showToast(
+                    l10n.catchupModeOffNotice || 'Catch-Up Mode is currently set to Off (Preview only). Change Catch-Up Mode in Settings to enable running catch-up.',
+                    'warning'
+                );
+                return;
+            }
+
+            AIPS.Utilities.confirm(
+                l10n.catchupConfirmRunMessage || 'Run catch-up now for pending missed schedule slots within the configured recovery budget?',
+                l10n.catchupConfirmRunTitle || 'Run Missed Schedule Catch-Up',
+                [
+                    { label: l10n.cancel || 'Cancel', className: 'aips-btn aips-btn-secondary' },
+                    {
+                        label: l10n.catchupConfirmRunBtn || 'Yes, Run Catch-Up',
+                        className: 'aips-btn aips-btn-primary',
+                        action: function() {
+                            var req = $.post(aipsAjax.ajaxUrl, {
+                                action: 'aips_catchup_run',
+                                nonce: aipsAjax.nonce
+                            }).done(function(response) {
+                                if (!response || !response.success || !response.data) {
+                                    var errMsg = (response && response.data && response.data.message) || l10n.catchupRunFailed || 'Catch-up run failed.';
+                                    AIPS.Utilities.showToast(errMsg, 'error');
+                                    return;
+                                }
+
+                                var d = response.data;
+                                var status = String(d.status || '');
+                                if (status === 'skipped') {
+                                    var reasonText = String(d.reason || status);
+                                    var skipTpl = l10n.catchupSkippedStatus || 'Catch-up skipped (%s).';
+                                    AIPS.Utilities.showToast(skipTpl.replace('%s', reasonText), 'warning');
+                                    return;
+                                }
+
+                                if (status === 'deferred_for_regular' || status === 'zero_budget' || status === 'ai_calls_disabled' || status === 'locked') {
+                                    var warnTpl = l10n.catchupSkippedStatus || 'Catch-up skipped (%s).';
+                                    AIPS.Utilities.showToast(warnTpl.replace('%s', status), 'warning');
+                                    return;
+                                }
+
+                                var created = parseInt(d.posts_created || 0, 10);
+                                var expired = parseInt(d.expired || 0, 10);
+                                var doneTpl = l10n.catchupRunCompleted || 'Catch-up completed: %1$d post(s) created, %2$d expired.';
+                                AIPS.Utilities.showToast(doneTpl.replace('%1$d', created).replace('%2$d', expired), 'success');
+
+                                $.post(aipsAjax.ajaxUrl, {
+                                    action: 'aips_catchup_preview',
+                                    nonce: aipsAjax.nonce
+                                }).done(function(previewResp) {
+                                    if (previewResp && previewResp.success && previewResp.data) {
+                                        AIPS.updateCatchupBanner(previewResp.data);
+                                    }
+                                });
+                            }).fail(function() {
+                                AIPS.Utilities.showToast(aipsAdminL10n.errorTryAgain || 'An error occurred. Please try again.', 'error');
+                            });
+
+                            AIPS.Utilities.withLock($btn, req, {
+                                loadingText: l10n.catchupRunning || 'Running Catch-Up…',
+                                timeout: 120000
+                            });
+                        }
+                    }
+                ]
+            );
+        },
+
+        /**
+         * Skip all pending missed-run catch-up slots (`aips_catchup_skip`).
+         *
+         * @param {Event} e Click event on `.aips-catchup-skip-btn`.
+         */
+        skipCatchup: function(e) {
+            e.preventDefault();
+
+            var l10n = window.aipsScheduleL10n || {};
+            var $btn = $(this);
+
+            AIPS.Utilities.confirm(
+                l10n.catchupConfirmSkipMessage || 'Mark all pending missed schedule slots as skipped? They will not be generated by catch-up.',
+                l10n.catchupConfirmSkipTitle || 'Skip All Missed Slots',
+                [
+                    { label: l10n.cancel || 'Cancel', className: 'aips-btn aips-btn-secondary' },
+                    {
+                        label: l10n.catchupConfirmSkipBtn || 'Yes, Skip All',
+                        className: 'aips-btn aips-btn-danger-solid',
+                        action: function() {
+                            var req = $.post(aipsAjax.ajaxUrl, {
+                                action: 'aips_catchup_skip',
+                                nonce: aipsAjax.nonce
+                            }).done(function(response) {
+                                if (response && response.success && response.data) {
+                                    var skipped = parseInt(response.data.skipped || 0, 10);
+                                    var tpl = l10n.catchupSkipCompleted || 'Skipped %d missed slot(s).';
+                                    AIPS.Utilities.showToast(tpl.replace('%d', skipped), 'success');
+                                    AIPS.updateCatchupBanner({ slots: 0, posts: 0, estimated_ai_calls: 0 });
+                                } else {
+                                    var errMsg = (response && response.data && response.data.message) || l10n.catchupSkipFailed || 'Failed to skip catch-up slots.';
+                                    AIPS.Utilities.showToast(errMsg, 'error');
+                                }
+                            }).fail(function() {
+                                AIPS.Utilities.showToast(aipsAdminL10n.errorTryAgain || 'An error occurred. Please try again.', 'error');
+                            });
+
+                            AIPS.Utilities.withLock($btn, req, { timeout: 30000 });
                         }
                     }
                 ]
@@ -3468,26 +3877,15 @@
          * @param {number} isActive 1 = active/resumed, 0 = paused.
          */
         updateUnifiedRowStatus: function($row, isActive) {
-            var $toggle  = $row.find('.aips-unified-toggle-schedule');
-            var $wrapper = $row.find('.aips-schedule-status-wrapper');
-            var $badge   = $wrapper.find('.aips-badge').last();
-            var $icon    = $badge.find('.dashicons');
+            isActive = isActive ? 1 : 0;
 
-            $toggle.prop('checked', isActive === 1);
-            $badge.removeClass('aips-badge-success aips-badge-neutral aips-badge-error');
-            $icon.removeClass('dashicons-yes-alt dashicons-minus dashicons-warning');
-            $badge.contents().filter(function() { return this.nodeType === 3; }).remove();
+            // The Enabled / Paused label lives inside the switch and follows :checked via CSS.
+            $row.find('.aips-unified-toggle-schedule').prop('checked', isActive === 1);
+            $row.toggleClass('is-paused', isActive === 0)
+                .attr('data-is-active', String(isActive))
+                .data('is-active', isActive);
 
-            if (isActive) {
-                $badge.addClass('aips-badge-success');
-                $icon.addClass('dashicons-yes-alt');
-                $icon.after(' Active');
-            } else {
-                $badge.addClass('aips-badge-neutral');
-                $icon.addClass('dashicons-minus');
-                $icon.after(' Paused');
-            }
-            $row.data('is-active', isActive);
+            $(document).trigger('aips:schedule-changed', [$row.data('type'), $row.data('id')]);
         },
 
         /**
@@ -3543,6 +3941,8 @@
                             }
                         }
                         AIPS.Utilities.showToast(msg, 'success', { isHtml: true, duration: 8000 });
+                        // New output exists now; refresh the row's details if they were loaded.
+                        $(document).trigger('aips:schedule-changed', [type, id]);
                     } else {
                         AIPS.Utilities.showToast(response.data.message || aipsAdminL10n.generationFailed, 'error');
                     }
@@ -3759,46 +4159,69 @@
             $('#featured_image_source').prop('disabled', !isChecked);
 
             if (isChecked) {
-                AIPS.toggleFeaturedImageSourceFields();
+                AIPS.toggleFeaturedImageSourceFields($('#aips-template-featured-image-settings'));
             }
         },
 
         /**
-         * Show the correct featured-image source sub-panel based on the current
-         * value of `#featured_image_source`.
+         * Show or hide the slug settings panel based on the state of `#generate_slug`.
          *
-         * Hides all `.aips-image-source` panels, then shows only the one that
-         * matches the selected source (`ai_prompt`, `unsplash`, or
-         * `media_library`).
-         *
-         * Bound to the `change` event on `#featured_image_source`.
+         * @param {Event} [e] - Change event.
          */
-        toggleFeaturedImageSourceFields: function() {
-            var source = $('#featured_image_source').val();
+        toggleSlugPrompt: function(e) {
+            var isChecked = $('#generate_slug').is(':checked');
+            $('.aips-slug-settings').toggle(isChecked);
+        },
 
-            $('.aips-image-source').hide();
-
-            if (source === 'unsplash') {
-                $('.aips-image-source-unsplash').show();
-            } else if (source === 'media_library') {
-                $('.aips-image-source-media').show();
+        /**
+         * Show the correct image source sub-panel based on the current
+         * value of the image source select within the group.
+         *
+         * @param {jQuery|string} [context] Optional container or group.
+         */
+        toggleFeaturedImageSourceFields: function(context) {
+            var $groups;
+            if (context && $(context).hasClass('aips-image-settings-group')) {
+                $groups = $(context);
+            } else if (context) {
+                $groups = $(context).find('.aips-image-settings-group');
             } else {
-                $('.aips-image-source-ai').show();
+                $groups = $('.aips-image-settings-group');
             }
+
+            if (!$groups.length) {
+                var legacySource = $('#featured_image_source').val();
+                $('.aips-image-source').hide();
+                if (legacySource === 'unsplash') {
+                    $('.aips-image-source-unsplash').show();
+                } else if (legacySource === 'media_library') {
+                    $('.aips-image-source-media').show();
+                } else {
+                    $('.aips-image-source-ai').show();
+                }
+                return;
+            }
+
+            $groups.each(function() {
+                var $group = $(this);
+                var $select = $group.find('.aips-image-source-select');
+                var source = $select.length ? $select.val() : 'ai_prompt';
+
+                $group.find('.aips-image-source-panel-ai').toggle(source === 'ai_prompt');
+                $group.find('.aips-image-source-panel-unsplash').toggle(source === 'unsplash');
+                $group.find('.aips-image-source-panel-media').toggle(source === 'media_library');
+
+                if (source === 'unsplash') {
+                    var hasKey = (typeof aipsAdminL10n !== 'undefined' && Boolean(aipsAdminL10n.hasUnsplashAccessKey)) ||
+                                 (typeof aipsTemplatesL10n !== 'undefined' && Boolean(aipsTemplatesL10n.hasUnsplashAccessKey));
+                    $group.find('.aips-unsplash-missing-key-notice').toggle(!hasKey);
+                }
+            });
         },
 
         /**
          * Show/hide the Categories and Tags rows based on whether the
          * currently-selected template post type supports those taxonomies.
-         *
-         * A custom post type isn't guaranteed to support the built-in
-         * 'category'/'post_tag' taxonomies, and assigning them anyway would
-         * silently create orphaned term relationships. Reads the support
-         * flags from `aipsTemplatesL10n.postTypeTaxonomySupport`, localized
-         * per post type alongside the rest of the Templates page strings.
-         *
-         * Bound to the `change` event on `#template_post_type`, and also
-         * called directly after setting its value in openTemplateModal()/editTemplate().
          */
         toggleTemplatePostTypeFields: function() {
             var postType = $('#template_post_type').val();
@@ -3812,13 +4235,10 @@
          * Store the given media attachment IDs in the hidden field and update
          * the preview text.
          *
-         * Accepts either an array of IDs or a comma-separated string. Filters
-         * out empty values before storing. Updates `#featured_image_media_ids`
-         * and `#featured_image_media_preview`.
-         *
          * @param {Array<number|string>|string} ids - Attachment IDs to select.
+         * @param {jQuery} [$picker] - Scoped picker element, if available.
          */
-        setMediaSelection: function(ids) {
+        setMediaSelection: function(ids, $picker) {
             var parsedIds = [];
 
             if (Array.isArray(ids)) {
@@ -3829,20 +4249,18 @@
                 });
             }
 
-            $('#featured_image_media_ids').val(parsedIds.join(','));
-            $('#featured_image_media_preview').text(parsedIds.length ? parsedIds.join(', ') : 'No images selected.');
+            var count = parsedIds.length;
+            var text = count ? (count === 1 ? '1 image selected' : count + ' images selected') : 'No images selected.';
+
+            if ($picker && $picker.length) {
+                $picker.find('.aips-media-ids-input').val(parsedIds.join(','));
+                $picker.find('.aips-media-preview-container').text(text);
+            } else {
+                $('#featured_image_media_ids').val(parsedIds.join(','));
+                $('#featured_image_media_preview, #featured_image_media_ids ~ .aips-media-preview-container').text(text);
+            }
         },
 
-        /**
-         * Open the WordPress media library frame and update the featured-image
-         * selection when the user confirms their choice.
-         *
-         * Creates the `wp.media` frame lazily on the first call and reuses it
-         * on subsequent calls. On selection, passes the chosen attachment IDs
-         * to `setMediaSelection`.
-         *
-         * @param {Event} e - Click event from `#featured_image_media_select`.
-         */
         openMediaLibrary: function(e) {
             e.preventDefault();
 
@@ -3851,42 +4269,78 @@
                 return;
             }
 
-            if (!AIPS.mediaFrame) {
-                AIPS.mediaFrame = wp.media({
-                    title: 'Select Images',
-                    multiple: true,
-                    library: { type: 'image' },
-                    button: { text: 'Use these images' }
-                });
-
-                AIPS.mediaFrame.on('select', function() {
-                    var selection = AIPS.mediaFrame.state().get('selection');
-                    var ids = [];
-
-                    selection.each(function(attachment) {
-                        ids.push(attachment.id);
-                    });
-
-                    AIPS.setMediaSelection(ids);
-                });
+            var $btn = $(e.currentTarget);
+            var $picker = $btn.closest('.aips-media-library-picker');
+            if (!$picker.length) {
+                $picker = $('#featured_image_media_ids').closest('.aips-media-library-picker');
             }
 
-            AIPS.mediaFrame.open();
+            var mediaFrame = wp.media({
+                title: 'Select Images',
+                multiple: true,
+                library: { type: 'image' },
+                button: { text: 'Use these images' }
+            });
+
+            mediaFrame.on('select', function() {
+                var selection = mediaFrame.state().get('selection');
+                var ids = [];
+
+                selection.each(function(attachment) {
+                    ids.push(attachment.id);
+                });
+
+                AIPS.setMediaSelection(ids, $picker);
+            });
+
+            mediaFrame.open();
         },
 
-        /**
-         * Clear the current featured-image media selection.
-         *
-         * Delegates to `setMediaSelection([])` to empty the hidden field and
-         * reset the preview text.
-         *
-         * @param {Event} [e] - Click event (optional when called programmatically).
-         */
         clearMediaSelection: function(e) {
             if (e) {
                 e.preventDefault();
             }
-            AIPS.setMediaSelection([]);
+            var $btn = e ? $(e.currentTarget) : null;
+            var $picker = $btn ? $btn.closest('.aips-media-library-picker') : null;
+            if ($picker && $picker.length) {
+                AIPS.setMediaSelection([], $picker);
+            } else {
+                AIPS.setMediaSelection([]);
+            }
+        },
+
+        addPostImageRow: function(e) {
+            e.preventDefault();
+            var $btn = $(this);
+            var containerSel = $btn.data('container');
+            var $container = $(containerSel);
+            if (!$container.length) {
+                return;
+            }
+
+            var maxLimit = parseInt($btn.data('max-limit') || 5, 10);
+            var currentCards = $container.find('.aips-post-image-card');
+            if (currentCards.length >= maxLimit) {
+                AIPS.Utilities.showToast('Maximum of ' + maxLimit + ' post images allowed.', 'warning');
+                return;
+            }
+
+            var prefix = $btn.data('prefix') || 'post_images';
+            if (AIPS.PostImages) {
+                AIPS.PostImages.renderCard($container, {}, currentCards.length, prefix);
+                AIPS.PostImages.reindexCards($container, prefix);
+            }
+        },
+
+        removePostImageRow: function(e) {
+            e.preventDefault();
+            var $card = $(this).closest('.aips-post-image-card');
+            var $container = $card.closest('.aips-post-images-list');
+            var prefix = $container.data('context') === 'author' ? 'author_post_images' : 'template_post_images';
+            $card.remove();
+            if (AIPS.PostImages) {
+                AIPS.PostImages.reindexCards($container, prefix);
+            }
         },
 
         /**
@@ -4679,6 +5133,70 @@
         },
 
         /**
+         * Read the current page's query string.
+         *
+         * @return {URLSearchParams}
+         */
+        getQueryParams: function() {
+            try {
+                return new URLSearchParams(window.location.search);
+            } catch (e) {
+                return { get: function() { return null; } };
+            }
+        },
+
+        /**
+         * Drop one-shot query parameters from the address bar so a refresh
+         * does not repeat the action they triggered.
+         *
+         * @param {string[]} keys Query parameter names.
+         */
+        removeQueryParams: function(keys) {
+            if (!window.history || !window.history.replaceState) {
+                return;
+            }
+            try {
+                var url = new URL(window.location.href);
+                keys.forEach(function(key) {
+                    url.searchParams.delete(key);
+                });
+                window.history.replaceState(null, '', url.toString());
+            } catch (e) {
+                // Leave the address bar alone when the URL API is unavailable.
+            }
+        },
+
+        /**
+         * Open the template editor from a deep link.
+         *
+         * Campaign pages link to the templates tab with ?action=new to add a
+         * template, or ?action=edit&template_id=<id> to edit one.
+         */
+        initTemplateAutoOpen: function() {
+            if (!$('#aips-template-modal').length) {
+                return;
+            }
+
+            var params = AIPS.getQueryParams();
+            var action = params.get('action');
+            var templateId = parseInt(params.get('template_id'), 10);
+
+            if ('new' === action) {
+                AIPS.openTemplateModal();
+            } else if ('edit' === action && templateId > 0) {
+                var $trigger = $('.aips-edit-template[data-id="' + templateId + '"]').first();
+                if (!$trigger.length) {
+                    $trigger = $('<button type="button"></button>').attr('data-id', templateId);
+                }
+                AIPS.editTemplate.call($trigger[0], { preventDefault: function() {} });
+            } else {
+                return;
+            }
+
+            AIPS.removeQueryParams(['action', 'template_id']);
+        },
+
+        /**
          * Auto-opens the schedule wizard with a pre-selected template when
          * the schedule page is loaded with a ?schedule_template= query parameter.
          */
@@ -4718,11 +5236,28 @@
                 }
             }
 
-            // Only proceed with a valid positive integer template ID or structure ID
+            // Campaign pages link here with ?edit=<schedule id> to edit one of the
+            // campaign's schedules, or ?campaign_id=<id> to add a schedule to it.
+            var deepLinkParams = AIPS.getQueryParams();
+            var editScheduleId = parseInt(deepLinkParams.get('edit'), 10);
+            var preselectCampaignIdNum = parseInt(deepLinkParams.get('campaign_id'), 10);
+
+            if (editScheduleId > 0) {
+                var $editTrigger = $('tr.aips-unified-row[data-type="template_schedule"][data-id="' + editScheduleId + '"] .aips-edit-schedule').first();
+                if ($editTrigger.length) {
+                    $editTrigger.trigger('click');
+                } else {
+                    AIPS.Utilities.showToast(aipsScheduleL10n.scheduleNotFound || 'That schedule is not in this list.', 'warning');
+                }
+                AIPS.removeQueryParams(['edit']);
+                return;
+            }
+
+            // Only proceed with a valid positive integer template, structure or campaign ID
             var preselectIdNum = parseInt(preselectId, 10);
             var preselectStructureIdNum = parseInt(preselectStructureId, 10);
 
-            if ((!preselectIdNum || preselectIdNum <= 0) && (!preselectStructureIdNum || preselectStructureIdNum <= 0)) {
+            if ((!preselectIdNum || preselectIdNum <= 0) && (!preselectStructureIdNum || preselectStructureIdNum <= 0) && (!preselectCampaignIdNum || preselectCampaignIdNum <= 0)) {
                 return;
             }
 
@@ -4758,8 +5293,11 @@
                 if (preselectStructureIdNum > 0) {
                     $('#article_structure_id').val(preselectStructureIdNum);
                 }
+                if (preselectCampaignIdNum > 0) {
+                    $('#schedule_campaign').val(String(preselectCampaignIdNum));
+                }
 
-                $('#aips-schedule-modal').find('.aips-modal-title').text('Add New Schedule');
+                $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.addNewSchedule || 'Add New Schedule');
                 $legacyModal.show();
             }
 
@@ -4769,6 +5307,7 @@
                     var cleanUrlObj = new URL(window.location.href);
                     cleanUrlObj.searchParams.delete('schedule_template');
                     cleanUrlObj.searchParams.delete('schedule_structure');
+                    cleanUrlObj.searchParams.delete('campaign_id');
                     cleanUrlObj.hash = '';
                     window.history.replaceState(null, '', cleanUrlObj.toString());
                 } catch (e) {
@@ -5047,6 +5586,14 @@
             } else {
                 $modal.find('#summary_featured_image').text(aipsTemplatesL10n.featuredImageNo);
             }
+
+            var generateSlug = $('#generate_slug').is(':checked');
+            if (generateSlug) {
+                var slugPrompt = $('#slug_prompt').val();
+                $modal.find('#summary_generate_slug').text(slugPrompt ? (aipsTemplatesL10n.slugYesCustom || 'Yes (Custom Prompt)') : (aipsTemplatesL10n.slugYesStandard || 'Yes (SEO Standard)'));
+            } else {
+                $modal.find('#summary_generate_slug').text(aipsTemplatesL10n.slugNo || 'No');
+            }
         },
 
         /**
@@ -5187,24 +5734,24 @@
          */
         previewPrompts: function(e) {
             e.preventDefault();
-            
+
             var $drawer = $('#aips-preview-drawer');
             var $content = $drawer.find('.aips-preview-drawer-content');
             var $loading = $drawer.find('.aips-preview-loading');
             var $error = $drawer.find('.aips-preview-error');
             var $sections = $drawer.find('.aips-preview-sections');
-            
+
             // Expand drawer if collapsed
             if (!$drawer.hasClass('expanded')) {
                 AIPS.togglePreviewDrawer.call($drawer.find('.aips-preview-drawer-handle'));
             }
-            
+
             // Show loading state
             $content.show();
             $loading.show();
             $error.hide();
             $sections.hide();
-            
+
             // Gather form data
             var formData = {
                 action: 'aips_preview_template_prompts',
@@ -5223,45 +5770,45 @@
                     return ids;
                 }())
             };
-            
+
             $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
                 data: formData,
                 success: function(response) {
                     $loading.hide();
-                    
+
                     if (response.success) {
                         var prompts = response.data.prompts;
                         var metadata = response.data.metadata;
-                        
+
                         // Update metadata section
                         if (metadata.voice) {
                             $('#aips-preview-voice').show().find('.aips-preview-voice-name').text(metadata.voice);
                         } else {
                             $('#aips-preview-voice').hide();
                         }
-                        
+
                         if (metadata.article_structure) {
                             $('#aips-preview-structure').show().find('.aips-preview-structure-name').text(metadata.article_structure);
                         } else {
                             $('#aips-preview-structure').hide();
                         }
-                        
+
                         $('.aips-preview-sample-topic').text(metadata.sample_topic || aipsTemplatesL10n.exampleTopic);
-                        
+
                         // Update prompt sections
                         $('#aips-preview-content-prompt').text(prompts.content || '-');
                         $('#aips-preview-title-prompt').text(prompts.title || '-');
                         $('#aips-preview-excerpt-prompt').text(prompts.excerpt || '-');
-                        
+
                         if (prompts.image) {
                             $('#aips-preview-image-section').show();
                             $('#aips-preview-image-prompt').text(prompts.image);
                         } else {
                             $('#aips-preview-image-section').hide();
                         }
-                        
+
                         $sections.show();
                     } else {
                         var errorMsg = response.data.message || aipsTemplatesL10n.failedToGeneratePreview;
@@ -5288,10 +5835,10 @@
             if (e) {
                 e.preventDefault();
             }
-            
+
             var $drawer = $('#aips-preview-drawer');
             var $content = $drawer.find('.aips-preview-drawer-content');
-            
+
             if ($drawer.hasClass('expanded')) {
                 $drawer.removeClass('expanded');
                 $content.slideUp(300);
@@ -5373,7 +5920,12 @@
                 $btn.attr('title', (window.aipsAdminL10n && aipsAdminL10n.collapseDetails) || 'Collapse details');
                 $icon.removeClass('dashicons-arrow-right-alt2').addClass('dashicons-arrow-down-alt2');
                 $detailsRow.prop('hidden', false).addClass('is-expanded');
+                // Lets page modules lazily fill the details row (e.g. AIPS.SchedulesTable).
+                $detailsRow.trigger('aips:row-expanded');
             }
+            // Plugin-specific class: WordPress core reserves `tr.is-expanded` for its
+            // responsive column toggle (.toggle-row), so it must not be reused here.
+            $btn.closest('tr').toggleClass('aips-row-open', !isExpanded);
         },
 
         /**
@@ -5395,10 +5947,10 @@
                 // Check if current URL already has search or filter query params
                 var urlParams = new URLSearchParams(window.location.search);
                 var hasExplicitFilters = false;
-                var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status'];
+                var filterParamKeys = ['s', 'author_status', 'schedule_type', 'topic_status', 'campaign_id', 'post_status', 'offer_id'];
 
                 for (var i = 0; i < filterParamKeys.length; i++) {
-                    if (urlParams.has(filterParamKeys[i])) {
+                    if (urlParams.get(filterParamKeys[i])) {
                         hasExplicitFilters = true;
                         break;
                     }
@@ -5408,36 +5960,50 @@
                     var currentFilters = {};
                     for (var j = 0; j < filterParamKeys.length; j++) {
                         var k = filterParamKeys[j];
-                        if (urlParams.has(k)) {
-                            currentFilters[k] = urlParams.get(k);
+                        var val = urlParams.get(k);
+                        if (val) {
+                            currentFilters[k] = val;
                         }
                     }
                     try {
                         localStorage.setItem(storageKey, JSON.stringify(currentFilters));
                     } catch (err) {}
-                } else {
-                    // Try to restore saved filters if landing without query params
+                }
+
+                // Saved filters are available on demand. A route with no filter
+                // parameters is an intentional view, including All Schedules.
+                if (!hasExplicitFilters) {
                     try {
-                        var saved = localStorage.getItem(storageKey);
-                        if (saved) {
-                            var parsed = JSON.parse(saved);
-                            if (parsed && typeof parsed === 'object') {
-                                var needsRedirect = false;
-                                var newParams = new URLSearchParams(window.location.search);
-                                for (var param in parsed) {
-                                    if (parsed.hasOwnProperty(param) && parsed[param] && !newParams.has(param)) {
-                                        newParams.set(param, parsed[param]);
-                                        needsRedirect = true;
-                                    }
-                                }
-                                if (needsRedirect && !urlParams.has('aips_cleared')) {
-                                    window.location.search = newParams.toString();
-                                    return;
-                                }
-                            }
+                        var savedFilters = JSON.parse(localStorage.getItem(storageKey) || 'null');
+                        var validSavedFilters = savedFilters && typeof savedFilters === 'object' &&
+                            filterParamKeys.some(function(key) { return !!savedFilters[key]; });
+                        if (validSavedFilters) {
+                            var restoreButton = document.createElement('button');
+                            restoreButton.type = 'button';
+                            restoreButton.className = 'aips-btn aips-btn-sm aips-btn-secondary aips-restore-table-filters';
+                            restoreButton.textContent = aipsAdminL10n.restoreTableFilters || 'Restore saved filters';
+                            $wrap.prepend(restoreButton);
                         }
                     } catch (err) {}
                 }
+
+                $wrap.on('click', '.aips-restore-table-filters', function() {
+                    try {
+                        var savedFilters = JSON.parse(localStorage.getItem(storageKey) || 'null');
+                        if (!savedFilters || typeof savedFilters !== 'object') {
+                            return;
+                        }
+                        var url = new URL(window.location.href);
+                        url.searchParams.delete('paged');
+                        filterParamKeys.forEach(function(key) {
+                            url.searchParams.delete(key);
+                            if (savedFilters[key]) {
+                                url.searchParams.set(key, savedFilters[key]);
+                            }
+                        });
+                        window.location.href = url.toString();
+                    } catch (err) {}
+                });
 
                 // Save on search/filter submit
                 $form.on('submit', function() {
@@ -5450,6 +6016,10 @@
                         var $select = $(this);
                         var name = $select.attr('name');
                         var val = $select.val();
+                        // Bulk-action selects are one-off commands, not filters; never persist them.
+                        if (name === 'action' || name === 'action2') {
+                            return;
+                        }
                         if (name && val && val !== '-1' && val !== 'all') {
                             submittedFilters[name] = val;
                         }
@@ -5468,6 +6038,104 @@
             });
         }
     });
+
+    AIPS.PostImages = {
+        renderCard: function($container, item, index, prefix) {
+            item = item || {};
+            prefix = prefix || ($container.data('context') === 'author' ? 'author_post_images' : 'template_post_images');
+
+            var placement = item.placement || 'auto';
+            var source = item.source || 'ai_prompt';
+            var mediaIds = item.media_ids || '';
+
+            var mediaCount = 0;
+            if (mediaIds) {
+                mediaCount = String(mediaIds).split(',').filter(function(x) { return x.trim().length > 0; }).length;
+            }
+
+            var html = AIPS.Templates.render('aips-tmpl-post-image-card', {
+                index: index,
+                displayIndex: index + 1,
+                id: item.id || '',
+                prefix: prefix,
+                idPrefix: prefix + '_' + index,
+                prompt: item.image_prompt || '',
+                unsplashKeywords: item.unsplash_keywords || '',
+                mediaIds: mediaIds,
+                mediaPreviewText: mediaCount > 0 ? (mediaCount === 1 ? '1 image selected' : mediaCount + ' images selected') : 'No images selected.',
+                aiDisplay: source === 'ai_prompt' ? '' : 'display: none;',
+                unsplashDisplay: source === 'unsplash' ? '' : 'display: none;',
+                mediaDisplay: source === 'media_library' ? '' : 'display: none;',
+                selectedPlacementAuto: placement === 'auto' ? 'selected' : '',
+                selectedPlacement1: placement === 'after_section_1' ? 'selected' : '',
+                selectedPlacement2: placement === 'after_section_2' ? 'selected' : '',
+                selectedPlacement3: placement === 'after_section_3' ? 'selected' : '',
+                selectedPlacement4: placement === 'after_section_4' ? 'selected' : '',
+                selectedPlacement5: placement === 'after_section_5' ? 'selected' : '',
+                selectedSourceAi: source === 'ai_prompt' ? 'selected' : '',
+                selectedSourceUnsplash: source === 'unsplash' ? 'selected' : '',
+                selectedSourceMedia: source === 'media_library' ? 'selected' : ''
+            });
+
+            if (!html) {
+                return;
+            }
+
+            var $card = $(html);
+            $container.append($card);
+            $container.find('.aips-post-images-empty-state').hide();
+
+            // A source disabled in Settings has no option, so sync panels to what the select shows.
+            AIPS.toggleFeaturedImageSourceFields($card.find('.aips-image-settings-group'));
+        },
+
+        reindexCards: function($container, prefix) {
+            prefix = prefix || ($container.data('context') === 'author' ? 'author_post_images' : 'template_post_images');
+            var $cards = $container.find('.aips-post-image-card');
+            if ($cards.length === 0) {
+                $container.find('.aips-post-images-empty-state').show();
+                return;
+            }
+            $container.find('.aips-post-images-empty-state').hide();
+
+            $cards.each(function(newIndex) {
+                var $card = $(this);
+                var displayIndex = newIndex + 1;
+                var idPrefix = prefix + '_' + newIndex;
+
+                $card.attr('data-index', newIndex);
+                $card.find('.aips-post-image-index-display').text(displayIndex);
+                $card.find('.aips-post-image-order-input').val(displayIndex);
+
+                $card.find('input, select, textarea').each(function() {
+                    var name = $(this).attr('name');
+                    if (name) {
+                        var updatedName = name.replace(new RegExp('^' + prefix + '\\[\\d+\\]'), prefix + '[' + newIndex + ']');
+                        $(this).attr('name', updatedName);
+                    }
+                });
+
+                $card.find('.aips-image-settings-group').attr('data-id-prefix', idPrefix);
+            });
+        },
+
+        collectImages: function($container) {
+            var images = [];
+            $container.find('.aips-post-image-card').each(function(i) {
+                var $card = $(this);
+                images.push({
+                    id: $card.find('.aips-post-image-id-input').val() || 0,
+                    image_order: i + 1,
+                    placement: $card.find('.aips-image-placement-select').val() || 'auto',
+                    source: $card.find('.aips-image-source-select').val() || 'ai_prompt',
+                    image_prompt: $card.find('.aips-image-prompt-textarea').val() || '',
+                    unsplash_keywords: $card.find('.aips-unsplash-keywords-input').val() || '',
+                    media_ids: $card.find('.aips-media-ids-input').val() || ''
+                });
+            });
+            return images;
+        }
+    };
 
     $(document).ready(function() {
         AIPS.init();

@@ -6,6 +6,9 @@
  */
 
 class AIPS_History_Repository_Test extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	private $repository;
 	private $template_repository;
@@ -16,6 +19,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->template_repository = new AIPS_Template_Repository();
 		
 		// Create test template
@@ -310,7 +314,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 			$old_val = clone $wpdb;
 		}
 
-		$estimate = $this->repository->get_estimated_generation_time(3);
+		$estimate = $this->history_analytics->get_estimated_generation_time(3);
 
 		$this->assertIsArray($estimate);
 		$this->assertArrayHasKey('per_post_seconds', $estimate);
@@ -386,7 +390,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		);
 		$extra_ids[] = $wpdb->insert_id;
 
-		$result = $this->repository->get_daily_generation_counts(14);
+		$result = $this->history_analytics->get_daily_generation_counts(14);
 
 		// Today's bucket must contain the correct values.
 		$this->assertArrayHasKey($today, $result, 'Today should have a bucket in the result.' );
@@ -421,7 +425,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		// Request counts for a narrow window where we know no extra records exist
 		// (14 days), but verify the return value is an array (possibly empty for
 		// dates with no activity).
-		$result = $this->repository->get_daily_generation_counts(1);
+		$result = $this->history_analytics->get_daily_generation_counts(1);
 
 		$this->assertIsArray($result);
 
@@ -483,7 +487,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 
 		$wpdb->last_error = '';
 
-		$rows = $this->repository->get_average_duration_by_flow(30);
+		$rows = $this->history_analytics->get_average_duration_by_flow(30);
 
 		$this->assertSame('', $wpdb->last_error, 'Incomplete rows must not trigger an unsigned-underflow error.');
 		$this->assertIsArray($rows);
@@ -534,6 +538,67 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		$this->assertSame('page', $item->post_type);
 	}
 
+	/**
+	 * A failed child-log delete must not remove the parent container or report success.
+	 */
+	public function test_delete_by_post_id_stops_when_child_log_delete_fails() {
+		global $wpdb;
+
+		if (property_exists($wpdb, 'get_col_return_val')) {
+			$this->markTestSkipped('Requires the full WordPress test library and a real database.');
+		}
+
+		$post_id = self::factory()->post->create(array(
+			'post_title'  => 'History log delete failure',
+			'post_status' => 'draft',
+		));
+
+		$history_id = $this->repository->create(array(
+			'post_id'         => $post_id,
+			'template_id'     => $this->test_template_id,
+			'status'          => 'completed',
+			'creation_method' => 'scheduled',
+			'generated_title' => 'Keep this container',
+			'record_kind'     => AIPS_History_Record_Kind::GENERATION,
+		));
+		$this->test_history_ids[] = $history_id;
+		$this->assertNotEmpty($history_id);
+
+		$log_id = $this->repository->add_log_entry($history_id, 'child log that must survive');
+		$this->assertNotEmpty($log_id);
+
+		$filter = function ($query) use ($wpdb) {
+			if (!is_string($query)) {
+				return $query;
+			}
+			if (false === stripos($query, 'DELETE') || false === strpos($query, $wpdb->prefix . 'aips_history_log')) {
+				return $query;
+			}
+			return 'DELETE FROM `' . $wpdb->prefix . 'aips_history_log_missing` WHERE 1=1';
+		};
+
+		add_filter('query', $filter);
+		$suppress = $wpdb->suppress_errors(true);
+
+		try {
+			$result = $this->repository->delete_by_post_id($post_id);
+
+			$this->assertFalse($result, 'A failed child-log delete must propagate as false.');
+			$this->assertNotNull($this->repository->get_by_id($history_id), 'The parent history container must stay when log deletion fails.');
+
+			$remaining_logs = (int) $wpdb->get_var($wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->prefix}aips_history_log WHERE history_id = %d",
+				$history_id
+			));
+			$this->assertSame(1, $remaining_logs, 'Child logs must not be orphaned or removed when their delete fails.');
+		} finally {
+			remove_filter('query', $filter);
+			$wpdb->suppress_errors($suppress);
+			$wpdb->last_error = '';
+			wp_delete_post($post_id, true);
+		}
+	}
+
 	public function test_get_history_filters_by_post_type() {
 		$matching_id = $this->repository->create(array(
 			'status' => 'completed',
@@ -556,5 +621,99 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		$ids = array_map('intval', wp_list_pluck($results['items'], 'id'));
 		$this->assertContains((int) $matching_id, $ids);
 		$this->assertNotContains((int) $other_id, $ids);
+	}
+
+	/**
+	 * Deleting a history row must cascade to its aips_history_log child rows so
+	 * they do not become orphans.
+	 */
+	public function test_delete_cascades_to_history_log() {
+		global $wpdb;
+		$log_table = $wpdb->prefix . 'aips_history_log';
+
+		$id = $this->repository->create(array(
+			'status'          => 'completed',
+			'post_type'       => 'post',
+			'creation_method' => 'manual',
+			'created_at'      => time(),
+		));
+		$wpdb->insert(
+			$log_table,
+			array( 'history_id' => (int) $id, 'timestamp' => time() ),
+			array( '%d', '%d' )
+		);
+		$this->assertGreaterThan( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$log_table}` WHERE history_id = %d", (int) $id ) ) );
+
+		$this->repository->delete( $id );
+
+		$this->assertSame(
+			'0',
+			$wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$log_table}` WHERE history_id = %d", (int) $id ) ),
+			'history_log rows must be deleted with their parent history row'
+		);
+	}
+
+	/**
+	 * delete_bulk() must likewise cascade to aips_history_log.
+	 */
+	public function test_delete_bulk_cascades_to_history_log() {
+		global $wpdb;
+		$log_table = $wpdb->prefix . 'aips_history_log';
+
+		$id = $this->repository->create(array(
+			'status'          => 'completed',
+			'post_type'       => 'post',
+			'creation_method' => 'manual',
+			'created_at'      => time(),
+		));
+		$wpdb->insert(
+			$log_table,
+			array( 'history_id' => (int) $id, 'timestamp' => time() ),
+			array( '%d', '%d' )
+		);
+
+		$this->repository->delete_bulk( array( (int) $id ) );
+
+		$this->assertSame(
+			'0',
+			$wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$log_table}` WHERE history_id = %d", (int) $id ) ),
+			'delete_bulk() must remove child history_log rows'
+		);
+	}
+
+	public function test_get_conversation_transcript_for_post() {
+		$post_id = $this->factory->post->create(array(
+			'post_title' => 'Transcript Test Post',
+		));
+
+		$history_id = $this->repository->create(array(
+			'post_id'         => $post_id,
+			'status'          => 'completed',
+			'record_kind'     => 'generation',
+			'creation_method' => 'manual',
+			'created_at'      => time(),
+		));
+
+		$expected_transcript = array(
+			array('role' => 'user', 'text' => 'Prompt'),
+			array('role' => 'model', 'text' => 'Answer'),
+		);
+
+		$this->repository->add_log_entry(
+			$history_id,
+			array(
+				'log_subtype' => 'conversation_transcript',
+				'output'      => array(
+					'transcript' => $expected_transcript,
+				),
+			),
+			AIPS_History_Type::AI_CONVERSATION
+		);
+
+		$retrieved = $this->repository->get_conversation_transcript_for_post($post_id);
+
+		$this->assertIsArray($retrieved);
+		$this->assertSame($expected_transcript, $retrieved);
+		$this->assertNull($this->repository->get_conversation_transcript_for_post(999999));
 	}
 }

@@ -27,6 +27,7 @@ class AIPS_Admin_Menu_Helper {
 	private static $page_slugs = array(
 		'dashboard'            => 'ai-post-scheduler',
 		'automations'          => 'aips-automations',
+		'campaigns'            => 'aips-campaigns',
 		'studio'               => 'aips-studio',
 		'research'             => 'aips-research',
 		'generated_posts'      => 'aips-generated-posts',
@@ -62,7 +63,6 @@ class AIPS_Admin_Menu_Helper {
 	private static $automations_tabs = array(
 		'schedule'        => 'schedules',
 		'schedules'       => 'schedules',
-		'campaigns'       => 'campaigns',
 		'authors'         => 'authors',
 		'author_topics'   => 'author-topics',
 		'sources'         => 'sources',
@@ -78,10 +78,9 @@ class AIPS_Admin_Menu_Helper {
 	 * @var array<string, string>
 	 */
 	private static $diagnostics_tabs = array(
-		'system_status'       => 'status',
+		'system_status'       => 'system-info',
 		'seeder'              => 'dev-tools',
 		'operations_insights' => 'operations-insights',
-		'telemetry'           => 'telemetry',
 		'dev_tools'           => 'dev-tools',
 		'background_processes' => 'background-processes',
 	);
@@ -92,7 +91,7 @@ class AIPS_Admin_Menu_Helper {
 	 * @var array<string, string>
 	 */
 	private static $content_tabs = array(
-		'content_indexer' => 'content-indexer',
+		'content_indexer' => 'aips-content-indexer',
 	);
 
 	/**

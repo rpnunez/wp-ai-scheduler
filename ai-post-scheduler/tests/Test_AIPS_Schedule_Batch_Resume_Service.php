@@ -76,13 +76,16 @@ class Test_AIPS_Schedule_Batch_Resume_Service extends WP_UnitTestCase {
 	}
 
 	public function test_resumes_from_the_cursor_with_the_original_total() {
+		$slot_time = strtotime( '2026-12-06 10:00:00 UTC' );
 		$this->repository->method('get_schedules_with_run_state')->willReturn(array(
 			$this->schedule_row(42, array(
-				'status'         => AIPS_History_Event_Status::TERMINATED,
-				'total'          => 30,
-				'resume_index'   => 12,
-				'resumable'      => true,
-				'correlation_id' => 'corr-123',
+				'status'            => AIPS_History_Event_Status::TERMINATED,
+				'total'             => 30,
+				'resume_index'      => 12,
+				'resumable'         => true,
+				'correlation_id'    => 'corr-123',
+				'slot_time'         => $slot_time,
+				'systemic_attempts' => 2,
 			)),
 		));
 
@@ -110,10 +113,12 @@ class Test_AIPS_Schedule_Batch_Resume_Service extends WP_UnitTestCase {
 			->method('update_run_state')
 			->with(
 				42,
-				$this->callback(function($state) {
+				$this->callback(function($state) use ($slot_time) {
 					return $state['status'] === 'batch_processing'
 						&& $state['completed'] === 12
 						&& $state['total'] === 30
+						&& $state['slot_time'] === $slot_time
+						&& $state['systemic_attempts'] === 2
 						&& !isset($state['resumable']);
 				})
 			);

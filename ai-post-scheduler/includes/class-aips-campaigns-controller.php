@@ -83,6 +83,11 @@ class AIPS_Campaigns_Controller {
 		add_action('wp_ajax_aips_archive_campaign', array($this, 'ajax_archive_campaign'));
 		add_action('wp_ajax_aips_restore_campaign', array($this, 'ajax_restore_campaign'));
 		add_action('wp_ajax_aips_delete_campaign', array($this, 'ajax_delete_campaign'));
+		add_action('wp_ajax_aips_quick_create_campaign', array($this, 'ajax_quick_create_campaign'));
+		add_action('wp_ajax_aips_link_campaign_template', array($this, 'ajax_link_campaign_template'));
+		add_action('wp_ajax_aips_unlink_campaign_template', array($this, 'ajax_unlink_campaign_template'));
+		add_action('wp_ajax_aips_update_campaign_template_overrides', array($this, 'ajax_update_campaign_template_overrides'));
+		add_action('wp_ajax_aips_run_campaign_all_templates', array($this, 'ajax_run_campaign_all_templates'));
 		add_action('wp_ajax_aips_campaign_wizard_save_draft', array($this, 'ajax_save_draft'));
 		add_action('wp_ajax_aips_campaign_wizard_validate_step', array($this, 'ajax_validate_step'));
 		add_action('wp_ajax_aips_campaign_wizard_finalize', array($this, 'ajax_finalize_campaign'));
@@ -96,6 +101,10 @@ class AIPS_Campaigns_Controller {
 		if (!current_user_can('manage_options')) {
 			wp_die(esc_html__('You do not have permission to access this page.', 'ai-post-scheduler'));
 		}
+
+		$active_campaigns   = $this->campaigns_repository->get_campaigns(false);
+		$archived_campaigns = $this->campaigns_repository->get_campaigns(true);
+		$stats              = $this->campaigns_repository->get_summary_stats();
 
 		include AIPS_PLUGIN_DIR . 'templates/admin/campaigns.php';
 	}
@@ -163,13 +172,18 @@ class AIPS_Campaigns_Controller {
 			$result = true;
 
 			if ('save' === $detail_action) {
-				$name = isset($_POST['campaign_name']) ? sanitize_text_field(wp_unslash($_POST['campaign_name'])) : '';
-				$content_goal = isset($_POST['content_goal']) ? sanitize_textarea_field(wp_unslash($_POST['content_goal'])) : '';
+				$name                         = isset($_POST['campaign_name']) ? sanitize_text_field(wp_unslash($_POST['campaign_name'])) : '';
+				$content_goal                 = isset($_POST['content_goal']) ? sanitize_textarea_field(wp_unslash($_POST['content_goal'])) : '';
 
-				if ('' !== $name) {
-					$result = $this->campaigns_repository->update_campaign($campaign_id, array(
-						'name' => $name,
-						'content_goal' => $content_goal,
+				if ('' === $name) {
+					$detail_action = 'empty_name';
+				} else {
+					$result = $this->campaigns_repository->update_campaign($campaign_id, array_merge(
+						array(
+							'name'         => $name,
+							'content_goal' => $content_goal,
+						),
+						$this->read_campaign_defaults_from_request(true)
 					));
 					if (!is_wp_error($result) && $result) {
 						$this->record_campaign_lifecycle_activity($campaign_id, AIPS_History_Event_Type::CAMPAIGN_UPDATED, __('updated', 'ai-post-scheduler'));
@@ -205,28 +219,86 @@ class AIPS_Campaigns_Controller {
 					'message' => $result->get_error_message(),
 				);
 			} else {
-				$redirect_url = add_query_arg(
-					array(
-						'page' => 'aips-campaign-detail',
-						'campaign_id' => $campaign_id,
-						'detail_notice' => isset($detail_notice_map[$detail_action]) ? $detail_action : 'save',
-					),
-					admin_url('admin.php')
+				$redirect_args = array(
+					'page'          => 'aips-campaign-detail',
+					'campaign_id'   => $campaign_id,
+					'detail_notice' => isset($detail_notice_map[$detail_action]) ? $detail_action : 'save',
 				);
+				if (!empty($_POST['current_tab'])) {
+					$redirect_args['tab'] = sanitize_key(wp_unslash($_POST['current_tab']));
+				}
+				$redirect_url = add_query_arg($redirect_args, admin_url('admin.php'));
 
 				wp_safe_redirect($redirect_url);
 				return;
 			}
 		}
 
-		$templates = $this->campaigns_repository->get_templates_by_campaign($campaign_id);
-		$schedules = $this->campaigns_repository->get_schedules_by_campaign($campaign_id);
-		$campaign_health = $this->campaigns_repository->get_campaign_health($campaign_id);
-		$recent_activity = $this->campaigns_repository->get_recent_activity($campaign_id, 10);
+		$templates              = $this->campaigns_repository->get_templates_by_campaign($campaign_id);
+		$schedules              = $this->campaigns_repository->get_schedules_by_campaign($campaign_id);
+		$campaign_health        = $this->campaigns_repository->get_campaign_health($campaign_id);
+		$recent_activity        = $this->campaigns_repository->get_recent_activity($campaign_id, 10);
 		$recent_generated_posts = $this->campaigns_repository->get_recent_generated_posts($campaign_id, 10);
-		$campaign_warnings = $this->build_campaign_warnings($campaign, $campaign_health);
+		$campaign_warnings      = $this->build_campaign_warnings($campaign, $campaign_health);
+		$stats                  = array(
+			'active_schedules' => isset($campaign->active_schedule_count) ? (int) $campaign->active_schedule_count : 0,
+			'generated_posts'  => isset($campaign->generated_posts_count) ? (int) $campaign->generated_posts_count : 0,
+			'last_run'         => !empty($campaign->last_run) ? (int) $campaign->last_run : null,
+			'next_run'         => !empty($campaign->next_run) ? (int) $campaign->next_run : null,
+		);
+
+		$active_tab             = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'overview';
+		$templates_handler      = new AIPS_Templates();
+		$all_templates          = $templates_handler->get_all(true);
+		$voices_repo            = new AIPS_Voices_Repository();
+		$voices                 = $voices_repo->get_all(true);
+		$structure_manager      = new AIPS_Article_Structure_Manager();
+		$article_structures     = $structure_manager->get_active_structures();
+		$authors                = get_users(array(
+			'fields'  => array('ID', 'display_name'),
+			'orderby' => 'display_name',
+		));
+
+		$pillar_post_options    = $this->get_pillar_post_options($campaign);
+		$silo_view_data         = null;
+		if ('silo' === $active_tab) {
+			$container      = AIPS_Container::get_instance();
+			$silos          = $container->has(AIPS_Silos_Controller::class)
+				? $container->make(AIPS_Silos_Controller::class)
+				: new AIPS_Silos_Controller();
+			$silo_view_data = $silos->get_view_data();
+		}
 
 		include AIPS_PLUGIN_DIR . 'templates/admin/campaign-detail.php';
+	}
+
+	/**
+	 * Posts offered as the campaign's pillar post.
+	 *
+	 * The current pillar is always included, even when it is not published or
+	 * not among the most recent posts, so saving the form never clears it.
+	 *
+	 * @param object $campaign Campaign row.
+	 * @return WP_Post[]
+	 */
+	private function get_pillar_post_options($campaign) {
+		$posts = get_posts(array(
+			'post_type'      => 'post',
+			'post_status'    => 'publish',
+			'posts_per_page' => 100,
+			'orderby'        => 'title',
+			'order'          => 'ASC',
+		));
+
+		$current_id = !empty($campaign->pillar_post_id) ? (int) $campaign->pillar_post_id : 0;
+		if ($current_id && !in_array($current_id, wp_list_pluck($posts, 'ID'), true)) {
+			$current = get_post($current_id);
+			if ($current) {
+				array_unshift($posts, $current);
+			}
+		}
+
+		return $posts;
 	}
 
 	/**
@@ -492,11 +564,403 @@ class AIPS_Campaigns_Controller {
 		}
 
 		if ($result) {
-			$this->record_campaign_lifecycle_activity($campaign_id, AIPS_History_Event_Type::CAMPAIGN_DELETED, __('deleted', 'ai-post-scheduler'));
 			AIPS_Ajax_Response::success(array(), __('Campaign deleted successfully.', 'ai-post-scheduler'));
 		}
 
 		AIPS_Ajax_Response::error(__('Failed to delete campaign.', 'ai-post-scheduler'), 'delete_failed', 500);
+	}
+
+	/**
+	 * Read and sanitize the prompt directives and default_* campaign fields from $_POST.
+	 *
+	 * @param bool $include_missing When true, absent fields are returned as cleared values.
+	 * @return array
+	 */
+	private function read_campaign_defaults_from_request($include_missing) {
+		$data = array();
+
+		if ($include_missing || isset($_POST['prompt_directives'])) {
+			$data['prompt_directives'] = isset($_POST['prompt_directives']) ? wp_kses_post(wp_unslash($_POST['prompt_directives'])) : '';
+		}
+
+		foreach (array('default_article_structure_id', 'default_voice_id', 'default_author_id') as $key) {
+			if ($include_missing || isset($_POST[$key])) {
+				$data[$key] = !empty($_POST[$key]) ? absint($_POST[$key]) : null;
+			}
+		}
+
+		if ($include_missing || isset($_POST['default_post_status'])) {
+			$status = !empty($_POST['default_post_status']) ? sanitize_key(wp_unslash($_POST['default_post_status'])) : '';
+			$data['default_post_status'] = ('' !== $status && in_array($status, get_post_stati(), true)) ? $status : null;
+		}
+
+		foreach (array('default_categories', 'default_tags') as $key) {
+			if ($include_missing || isset($_POST[$key])) {
+				$data[$key] = !empty($_POST[$key]) ? sanitize_text_field(wp_unslash($_POST[$key])) : null;
+			}
+		}
+
+		if ($include_missing || isset($_POST['silo_enabled'])) {
+			$data['silo_enabled'] = (isset($_POST['silo_enabled']) && filter_var(wp_unslash($_POST['silo_enabled']), FILTER_VALIDATE_BOOLEAN)) ? 1 : 0;
+		}
+
+		foreach (array('pillar_post_id', 'pillar_template_id') as $key) {
+			if ($include_missing || isset($_POST[$key])) {
+				$data[$key] = !empty($_POST[$key]) ? absint($_POST[$key]) : null;
+			}
+		}
+
+		if ($include_missing || isset($_POST['pillar_anchor_keywords'])) {
+			$data['pillar_anchor_keywords'] = !empty($_POST['pillar_anchor_keywords']) ? sanitize_textarea_field(wp_unslash($_POST['pillar_anchor_keywords'])) : null;
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Read per-template overrides from $_POST, keeping only supported keys.
+	 *
+	 * Maps form field aliases (categories -> post_category, tags -> post_tags, author_id -> post_author),
+	 * sanitizes/casts values to appropriate types, and rejects a post status, post type or
+	 * author that doesn't exist on this site.
+	 *
+	 * @return array|WP_Error Clean overrides, or WP_Error 'invalid_overrides'.
+	 */
+	private function read_template_overrides_from_request() {
+		if (!isset($_POST['overrides']) || !is_array($_POST['overrides'])) {
+			return array();
+		}
+
+		$raw   = wp_unslash($_POST['overrides']);
+		$clean = array();
+
+		// Field mapping aliases: input field name => canonical context key
+		$alias_map = array(
+			'categories' => 'post_category',
+			'tags'       => 'post_tags',
+			'author_id'  => 'post_author',
+		);
+		foreach ($alias_map as $alias => $canonical) {
+			if (isset($raw[$alias]) && !isset($raw[$canonical])) {
+				$raw[$canonical] = $raw[$alias];
+			}
+		}
+
+		if (!empty($raw['post_status'])) {
+			$post_status = sanitize_key($raw['post_status']);
+			if (!in_array($post_status, get_post_stati(), true)) {
+				return new WP_Error('invalid_overrides', __('The selected post status does not exist.', 'ai-post-scheduler'));
+			}
+			$clean['post_status'] = $post_status;
+		}
+
+		if (!empty($raw['post_type'])) {
+			$post_type = sanitize_key($raw['post_type']);
+			if (!post_type_exists($post_type)) {
+				return new WP_Error('invalid_overrides', __('The selected post type does not exist.', 'ai-post-scheduler'));
+			}
+			$clean['post_type'] = $post_type;
+		}
+
+		if (!empty($raw['post_category'])) {
+			if (is_array($raw['post_category'])) {
+				$clean['post_category'] = array_values(array_filter(array_map('absint', $raw['post_category'])));
+			} elseif (is_numeric($raw['post_category'])) {
+				$clean['post_category'] = array(absint($raw['post_category']));
+			} else {
+				$cats    = array_map('trim', explode(',', (string) $raw['post_category']));
+				$cat_ids = array();
+				foreach ($cats as $cat) {
+					if (is_numeric($cat)) {
+						$cat_ids[] = absint($cat);
+					} else {
+						$term = get_term_by('name', $cat, 'category');
+						if ($term && !is_wp_error($term)) {
+							$cat_ids[] = (int) $term->term_id;
+						}
+					}
+				}
+				$clean['post_category'] = array_values(array_unique(array_filter($cat_ids)));
+			}
+		}
+
+		if (!empty($raw['post_tags'])) {
+			$clean['post_tags'] = is_array($raw['post_tags'])
+				? array_map('sanitize_text_field', array_filter($raw['post_tags'], 'is_scalar'))
+				: sanitize_text_field((string) $raw['post_tags']);
+		}
+
+		if (!empty($raw['post_author'])) {
+			$post_author = absint($raw['post_author']);
+			if (!$post_author || !get_userdata($post_author)) {
+				return new WP_Error('invalid_overrides', __('The selected author does not exist.', 'ai-post-scheduler'));
+			}
+			$clean['post_author'] = $post_author;
+		}
+
+		if (!empty($raw['article_structure_id'])) {
+			$clean['article_structure_id'] = absint($raw['article_structure_id']);
+		}
+
+		if (!empty($raw['voice_id'])) {
+			$clean['voice_id'] = absint($raw['voice_id']);
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * AJAX: Quick create a campaign with basic information.
+	 */
+	public function ajax_quick_create_campaign() {
+		$this->ajax_guard();
+
+		$name = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
+		$content_goal = isset($_POST['content_goal']) ? sanitize_textarea_field(wp_unslash($_POST['content_goal'])) : '';
+
+		if (empty($name)) {
+			AIPS_Ajax_Response::error(__('Campaign name is required.', 'ai-post-scheduler'), 'missing_name', 400);
+		}
+
+		$campaign_id = $this->campaigns_repository->create_campaign(array(
+			'name'         => $name,
+			'content_goal' => $content_goal,
+			'is_active'    => 1,
+			'is_archived'  => 0,
+		));
+
+		if (!$campaign_id) {
+			AIPS_Ajax_Response::error(__('Failed to create campaign.', 'ai-post-scheduler'), 'create_failed', 500);
+		}
+
+		$this->record_campaign_lifecycle_activity($campaign_id, AIPS_History_Event_Type::CAMPAIGN_CREATED, __('created', 'ai-post-scheduler'));
+
+		$detail_url = add_query_arg(
+			array('page' => 'aips-campaign-detail', 'campaign_id' => $campaign_id),
+			admin_url('admin.php')
+		);
+
+		AIPS_Ajax_Response::success(array(
+			'campaign_id'  => $campaign_id,
+			'redirect_url' => $detail_url,
+			'detail_url'   => $detail_url,
+		), __('Campaign created successfully.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * AJAX: Link a template to a campaign.
+	 */
+	public function ajax_link_campaign_template() {
+		$this->ajax_guard();
+
+		$campaign_id = $this->get_campaign_id_from_request();
+		$template_id = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
+		$overrides   = $this->read_template_overrides_from_request();
+
+		if (!$campaign_id || !$template_id) {
+			AIPS_Ajax_Response::error(__('Invalid campaign or template ID.', 'ai-post-scheduler'), 'invalid_id', 400);
+		}
+
+		if (is_wp_error($overrides)) {
+			AIPS_Ajax_Response::error($overrides->get_error_message(), $overrides->get_error_code(), 400);
+		}
+
+		$result = $this->campaigns_repository->link_template($campaign_id, $template_id, $overrides);
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code(), 400);
+		}
+
+		$this->record_campaign_lifecycle_activity($campaign_id, 'campaign_template_linked', __('template linked', 'ai-post-scheduler'));
+		AIPS_Ajax_Response::success(array('template_id' => $template_id), __('Template linked to campaign.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * AJAX: Unlink a template from a campaign.
+	 */
+	public function ajax_unlink_campaign_template() {
+		$this->ajax_guard();
+
+		$campaign_id = $this->get_campaign_id_from_request();
+		$template_id = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
+
+		if (!$campaign_id || !$template_id) {
+			AIPS_Ajax_Response::error(__('Invalid campaign or template ID.', 'ai-post-scheduler'), 'invalid_id', 400);
+		}
+
+		$result = $this->campaigns_repository->unlink_template($campaign_id, $template_id);
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code(), 400);
+		}
+
+		$this->record_campaign_lifecycle_activity($campaign_id, 'campaign_template_unlinked', __('template unlinked', 'ai-post-scheduler'));
+		AIPS_Ajax_Response::success(array('template_id' => $template_id), __('Template unlinked from campaign.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * AJAX: Update template overrides for a campaign.
+	 */
+	public function ajax_update_campaign_template_overrides() {
+		$this->ajax_guard();
+
+		$campaign_id = $this->get_campaign_id_from_request();
+		$template_id = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
+		$overrides   = $this->read_template_overrides_from_request();
+
+		if (!$campaign_id || !$template_id) {
+			AIPS_Ajax_Response::error(__('Invalid campaign or template ID.', 'ai-post-scheduler'), 'invalid_id', 400);
+		}
+
+		if (is_wp_error($overrides)) {
+			AIPS_Ajax_Response::error($overrides->get_error_message(), $overrides->get_error_code(), 400);
+		}
+
+		$result = $this->campaigns_repository->update_template_overrides($campaign_id, $template_id, $overrides);
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error($result->get_error_message(), $result->get_error_code(), 400);
+		}
+
+		AIPS_Ajax_Response::success(array('template_id' => $template_id), __('Template overrides updated.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * AJAX: Run every active template of a campaign, one template per request.
+	 *
+	 * Called without a template_id it returns the active templates to run, so the
+	 * browser can step through them and show progress. Called with a template_id it
+	 * generates one post for that template under a per-campaign lock, so one long
+	 * request can't time out and two clicks can't run the same campaign twice.
+	 */
+	public function ajax_run_campaign_all_templates() {
+		$this->ajax_guard();
+
+		$campaign_id = $this->get_campaign_id_from_request();
+		if (!$campaign_id) {
+			AIPS_Ajax_Response::error(__('Invalid campaign ID.', 'ai-post-scheduler'), 'invalid_id', 400);
+		}
+
+		$campaign = $this->campaigns_repository->get_campaign_by_id($campaign_id);
+		if (!$campaign) {
+			AIPS_Ajax_Response::error(__('Campaign not found.', 'ai-post-scheduler'), 'campaign_not_found', 404);
+		}
+
+		if (!empty($campaign->is_archived) || (isset($campaign->is_active) && !(int) $campaign->is_active)) {
+			AIPS_Ajax_Response::error(__('Only active, unarchived campaigns can be run.', 'ai-post-scheduler'), 'campaign_not_runnable', 400);
+		}
+
+		$templates = $this->campaigns_repository->get_templates_by_campaign($campaign_id);
+		if (empty($templates)) {
+			AIPS_Ajax_Response::error(__('No templates are linked to this campaign.', 'ai-post-scheduler'), 'no_templates', 400);
+		}
+
+		$active_templates = array();
+		foreach ($templates as $template) {
+			if (!isset($template->is_active) || (int) $template->is_active) {
+				$active_templates[(int) $template->id] = $template;
+			}
+		}
+
+		if (empty($active_templates)) {
+			AIPS_Ajax_Response::error(__('No active templates are linked to this campaign.', 'ai-post-scheduler'), 'no_active_templates', 400);
+		}
+
+		$template_id = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
+
+		if (!$template_id) {
+			$plan = array();
+			foreach ($active_templates as $template) {
+				$plan[] = array(
+					'id'   => (int) $template->id,
+					'name' => (string) $template->name,
+				);
+			}
+
+			AIPS_Ajax_Response::success(array(
+				'campaign_id' => $campaign_id,
+				'templates'   => $plan,
+			));
+		}
+
+		if (!isset($active_templates[$template_id])) {
+			AIPS_Ajax_Response::error(__('That template is not an active template of this campaign.', 'ai-post-scheduler'), 'template_not_in_campaign', 400);
+		}
+
+		$lock_key = 'aips_campaign_run_' . $campaign_id;
+		if (!AIPS_Lock::acquire($lock_key, 5 * MINUTE_IN_SECONDS)) {
+			AIPS_Ajax_Response::error(__('This campaign is already generating a post. Please wait for it to finish.', 'ai-post-scheduler'), 'campaign_run_locked', 409);
+		}
+
+		try {
+			$template = $active_templates[$template_id];
+			$result   = $this->generate_campaign_template_post($campaign, $template);
+		} finally {
+			AIPS_Lock::release($lock_key);
+		}
+
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error(
+				sprintf(
+					/* translators: 1: template name, 2: error message */
+					__('%1$s: %2$s', 'ai-post-scheduler'),
+					$template->name,
+					$result->get_error_message()
+				),
+				'generation_failed',
+				500
+			);
+		}
+
+		$this->record_campaign_lifecycle_activity(
+			$campaign_id,
+			'campaign_run_template',
+			sprintf(
+				/* translators: %s: template name */
+				__('ran template "%s"', 'ai-post-scheduler'),
+				$template->name
+			)
+		);
+
+		AIPS_Ajax_Response::success(array(
+			'template_id' => $template_id,
+			'post_id'     => (int) $result,
+		), __('Post generated.', 'ai-post-scheduler'));
+	}
+
+	/**
+	 * Generate one post for a campaign template, applying the campaign's overrides.
+	 *
+	 * @param object $campaign Campaign row.
+	 * @param object $template Template row from get_templates_by_campaign().
+	 * @return int|WP_Error Post ID on success.
+	 */
+	private function generate_campaign_template_post($campaign, $template) {
+		$overrides = array();
+		if (!empty($template->campaign_overrides)) {
+			$decoded = json_decode($template->campaign_overrides, true);
+			if (is_array($decoded)) {
+				$overrides = $decoded;
+			}
+		}
+
+		if (!empty($overrides['article_structure_id'])) {
+			$article_structure_id = absint($overrides['article_structure_id']);
+		} elseif (!empty($campaign->default_article_structure_id)) {
+			$article_structure_id = absint($campaign->default_article_structure_id);
+		} else {
+			$article_structure_id = null;
+		}
+
+		$template_entry = AIPS_Template_Entry::from_template_and_overrides(
+			(int) $template->id,
+			$template,
+			1,
+			$article_structure_id
+		);
+
+		$base_context = new AIPS_Template_Context($template_entry, null, null, 'manual');
+		$context      = new AIPS_Campaign_Context($base_context, $campaign, $overrides);
+
+		$generator = new AIPS_Generator();
+		return $generator->generate_post($context);
 	}
 
 	/**
@@ -607,16 +1071,36 @@ class AIPS_Campaigns_Controller {
 			AIPS_Ajax_Response::error(__('AI Engine is not available.', 'ai-post-scheduler'), 'ai_unavailable', 503);
 		}
 
-		$intake = $this->get_ai_intake_payload();
-		$prompt = $this->build_ai_campaign_prompt($intake);
-		$response = $this->ai_service->generate_json($prompt, array(
-			'json_schema' => $this->get_campaign_json_schema(),
-		));
+		$intake  = $this->get_ai_intake_payload();
+		$context = new AIPS_Campaign_Generation_Context(
+			$intake,
+			array_keys((new AIPS_Interval_Calculator())->get_intervals()),
+			array_keys($this->get_supported_post_types()),
+			$this->get_allowed_output_styles()
+		);
 
-		if (is_wp_error($response)) {
-			AIPS_Ajax_Response::error($response->get_error_message(), 'ai_generation_failed', 500);
+		$registry = new AIPS_Generation_Component_Registry();
+		$registry->register_default_campaign_components($this->ai_service);
+		$strategy = new AIPS_Campaign_Generation_Strategy($registry, $this->ai_service);
+		$pipeline = new AIPS_Generation_Pipeline($strategy, $registry);
+		$result   = $pipeline->execute($context);
+
+		if ($result->is_failure()) {
+			$last_error = $strategy->get_last_error();
+			$error_code = ($last_error instanceof WP_Error) ? $last_error->get_error_code() : 'ai_generation_failed';
+			$error_msg  = ($last_error instanceof WP_Error) ? $last_error->get_error_message() : __('Campaign generation failed.', 'ai-post-scheduler');
+
+			if ('ai_unavailable' === $error_code) {
+				AIPS_Ajax_Response::error($error_msg, 'ai_unavailable', 503);
+			}
+			if ('invalid_ai_response' === $error_code) {
+				AIPS_Ajax_Response::error($error_msg, 'invalid_ai_response', 500);
+			}
+
+			AIPS_Ajax_Response::error($error_msg, 'ai_generation_failed', 500);
 		}
 
+		$response = $result->get_data();
 		if (!is_array($response)) {
 			AIPS_Ajax_Response::error(__('AI response was not valid JSON.', 'ai-post-scheduler'), 'invalid_ai_response', 500);
 		}
@@ -625,7 +1109,7 @@ class AIPS_Campaigns_Controller {
 		update_option($this->get_draft_option_name(), $draft, false);
 
 		AIPS_Ajax_Response::success(array(
-			'draft' => $draft,
+			'draft'   => $draft,
 			'summary' => $this->build_summary($draft),
 			'preview' => $this->build_ai_strategy_preview($draft, $intake, $response),
 		), __('Campaign fields generated successfully.', 'ai-post-scheduler'));
@@ -733,64 +1217,6 @@ class AIPS_Campaigns_Controller {
 			'post_type'        => $this->normalise_post_type($intake['post_type'] ?? 'post'),
 			'output_style'     => $output_style,
 		);
-	}
-
-	/**
-	 * JSON schema for the campaign object returned by the AI.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function get_campaign_json_schema(): array {
-		return array(
-			'type'       => 'object',
-			'properties' => array(
-				'campaign_name'        => array('type' => 'string'),
-				'content_goal'         => array('type' => 'string'),
-				'post_type'            => array('type' => 'string'),
-				'prompt_template'      => array('type' => 'string'),
-				'title_prompt'         => array('type' => 'string'),
-				'author_persona'       => array('type' => 'string'),
-				'campaign_mode'        => array('type' => 'string', 'enum' => array('template', 'author')),
-				'review_policy'        => array('type' => 'string', 'enum' => array('draft', 'approval', 'auto_publish')),
-				'frequency'            => array('type' => 'string'),
-				'time_window_start'    => array('type' => 'string'),
-				'time_window_end'      => array('type' => 'string'),
-				'post_tags'            => array('type' => 'string'),
-				'post_category'        => array('type' => 'integer'),
-				'template_style'       => array('type' => 'string'),
-				'sample_article_ideas' => array('type' => 'array', 'items' => array('type' => 'string')),
-				'risks_assumptions'    => array('type' => 'array', 'items' => array('type' => 'string')),
-			),
-			'required' => array('campaign_name', 'content_goal', 'post_type', 'prompt_template', 'title_prompt', 'campaign_mode', 'review_policy', 'sample_article_ideas'),
-		);
-	}
-
-	/**
-	 * Build AI prompt for campaign wizard generation.
-	 *
-	 * @param array $intake Sanitized intake values.
-	 * @return string
-	 */
-	private function build_ai_campaign_prompt($intake) {
-		$context = array(
-			'intake' => $intake,
-			'available_frequencies' => array_keys((new AIPS_Interval_Calculator())->get_intervals()),
-			'available_post_types' => array_keys($this->get_supported_post_types()),
-			'available_output_styles' => $this->get_allowed_output_styles(),
-			'review_policy_allowed' => array('draft', 'approval', 'auto_publish'),
-			'campaign_mode_allowed' => array('template', 'author'),
-		);
-
-		return
-			"You are helping a WordPress user configure an AI content campaign.\n" .
-			"Return a single JSON object with realistic, user-friendly values suitable for immediate editing and publishing.\n\n" .
-			"Important constraints:\n" .
-			"- prompt_template: use {{topic}} (lowercase, double curly braces) as the sole placeholder for the article subject — never [TOPIC] or any other format.\n" .
-			"- title_prompt: must instruct the AI to generate exactly 1 title; do NOT use {{topic}} here (it maps to the final title in this system); make it self-contained.\n" .
-			"- campaign_mode: must be one of template|author\n" .
-			"- review_policy: must be one of draft|approval|auto_publish\n" .
-			"- post_category: use 0 when unknown\n\n" .
-			"Context:\n" . wp_json_encode($context);
 	}
 
 	/**
