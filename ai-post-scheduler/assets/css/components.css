@@ -940,3 +940,19 @@
 		justify-content: center;
 	}
 }
+
+/* ==========================================================================
+   14. Schedules list rows on phones
+   WordPress's stacked list-table layout leaves ~14px of padding above and below
+   each row's title; trim it a little (not too tight: touch targets stay 44px).
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-schedules-table tbody tr > :is(th, td).column-primary {
+		padding-top: var(--aips-space-2);
+		padding-bottom: var(--aips-space-2);
+	}
+
+	.wp-admin .aips-schedules-table .aips-sched-title {
+		line-height: var(--aips-leading-snug, 1.35);
+	}
+}

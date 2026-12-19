@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed - Schedules list on phones
+- Schedule rows are about 10% shorter on phones (title cell padding trimmed from 14px to 8px; touch targets unchanged).
+
 ### Changed - Hub section navigation on desktop
 - **The hub nav is now shown on desktop too**, not only on phones. Users no longer have to hover the AI Post Scheduler admin menu to see sibling pages and tabs. The in-page nav is built on every device (`ensureFallbackNav()` runs before the compact/touch check); the hover flyout is unchanged.
 - Desktop layout: grouped pills with their group headings; whole groups wrap onto a second line when a hub is too wide (Content, Diagnostics). On phones it stays a single scrollable row with edge fades.

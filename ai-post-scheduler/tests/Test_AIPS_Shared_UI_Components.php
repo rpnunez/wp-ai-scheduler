@@ -219,4 +219,12 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringNotContainsString('display: none', $base, 'The hub nav must not be hidden by default.');
 		$this->assertStringContainsString('@media screen and (min-width: 783px) and (hover: hover)', $css);
 	}
+
+	/**
+	 * Schedules list rows are trimmed a little on phones.
+	 */
+	public function test_schedules_rows_are_trimmed_on_phones() {
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+		$this->assertStringContainsString('.aips-schedules-table tbody tr > :is(th, td).column-primary', $css);
+	}
 }
