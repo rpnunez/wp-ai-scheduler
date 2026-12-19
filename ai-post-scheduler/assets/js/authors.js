@@ -19,6 +19,9 @@
 		 */
 		init: function () {
 			this.bindEvents();
+			if ($('#generation-queue-tab').hasClass('active')) {
+				this.loadQueueTopics();
+			}
 		},
 
 		/**
@@ -48,8 +51,14 @@
 			// Submit Author Form
 			$('#aips-author-form').on('submit', this.saveAuthor.bind(this));
 
+			// Toggle Featured Image options
+			$(document).on('change', '#author_generate_featured_image', this.toggleAuthorFeaturedImage.bind(this));
+
 			// Toggle Source Groups panel when Include Sources? checkbox changes.
 			$(document).on('change', '#author_include_sources', this.toggleAuthorSourceGroups.bind(this));
+
+			// Toggle Slug Prompt when Generate Post Slug checkbox changes.
+			$(document).on('change', '#author_generate_slug', this.toggleAuthorSlugPrompt.bind(this));
 
 			// Toggle Topic Auto-Approval fields when policy changes.
 			$(document).on('change', '#topic_auto_approval_mode', this.toggleAutoApprovalFields.bind(this));
@@ -69,15 +78,11 @@
 			$(document).on('click', '.aips-cancel-edit-topic', this.cancelEditTopic.bind(this));
 			$(document).on('click', '.aips-generate-post-now', this.generatePostNow.bind(this));
 			$(document).on('click', '.aips-view-topic-log', this.viewTopicLog.bind(this));
-			$(document).on('click', '.aips-row-action-overflow-toggle', this.onRowActionOverflowToggle.bind(this));
-			$(document).on('click', '.aips-row-action-menu .aips-row-action-item', this.onRowActionItemClick.bind(this));
-			$(document).on('click', this.onDocumentClick.bind(this));
-			$(document).on('keydown', this.onDocumentKeyDown.bind(this));
 
 			// Bulk actions
-			$(document).on('click', '.aips-select-all-topics', this.toggleSelectAll.bind(this));
-			$(document).on('click', '.aips-select-all-feedback', this.toggleSelectAllFeedback.bind(this));
-			$(document).on('click', '.aips-bulk-action-execute', this.executeBulkAction.bind(this));
+			$(document).on('click change', '.aips-select-all-topics, #aips-topics-select-all, #cb-select-all-1, #cb-select-all-2', this.toggleSelectAll.bind(this));
+			$(document).on('click change', '.aips-select-all-feedback', this.toggleSelectAllFeedback.bind(this));
+			$(document).on('click', '.aips-bulk-action-execute, #doaction, #doaction2', this.executeBulkAction.bind(this));
 			
 			// View topic posts
 			$(document).on('click', '.aips-post-count-badge[data-context="author-topic"]', this.viewTopicPosts.bind(this));
@@ -88,12 +93,12 @@
 			$(document).on('click', '.topic-title-cell', this.onTopicTitleCellClick.bind(this));
 
 			// Topic search (author-topics page)
-			$(document).on('keyup search', '#aips-topic-search', this.filterTopics.bind(this));
+			$(document).on('keyup search', '#aips-topic-search, input[name="s"]', this.filterTopics.bind(this));
 			$(document).on('click', '#aips-topic-search-clear', this.clearTopicSearch.bind(this));
 
 			// Authors list bulk actions
-			$(document).on('change', '#aips-authors-select-all', this.toggleSelectAllAuthors.bind(this));
-			$(document).on('click', '#aips-authors-bulk-apply', this.executeAuthorsBulkAction.bind(this));
+			$(document).on('change', '#aips-authors-select-all, #cb-select-all-1, #cb-select-all-2', this.toggleSelectAllAuthors.bind(this));
+			$(document).on('click', '#aips-authors-bulk-apply, #doaction, #doaction2', this.executeAuthorsBulkAction.bind(this));
 
 			// Author Suggestions
 			$(document).on('click', '#aips-suggest-authors-btn', this.openSuggestModal.bind(this));
@@ -108,7 +113,7 @@
 		 */
 		toggleSelectAllAuthors: function (e) {
 			const isChecked = $(e.currentTarget).prop('checked');
-			$('.aips-author-checkbox').prop('checked', isChecked);
+			$('.aips-author-checkbox, input[name="author_ids[]"]').prop('checked', isChecked);
 		},
 
 		/**
@@ -121,8 +126,8 @@
 		executeAuthorsBulkAction: function (e) {
 			e.preventDefault();
 
-			const action = $('#aips-authors-bulk-action-select').val();
-			const authorIds = $('.aips-author-checkbox:checked').map(function () {
+			const action = $('#aips-authors-bulk-action-select, select[name="action"], select[name="action2"]').filter(function() { return $(this).val(); }).first().val();
+			const authorIds = $('.aips-author-checkbox:checked, input[name="author_ids[]"]:checked').map(function () {
 				return parseInt($(this).val(), 10);
 			}).get().filter(function (id) { return Number.isInteger(id) && id > 0; });
 
@@ -158,10 +163,10 @@
 			const message = (aipsAuthorsL10n.confirmGenerateTopicsBulk || 'Generate topics now for %d selected author(s)?').replace('%d', authorIds.length);
 
 			AIPS.Utilities.confirm(message, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, generate',
-					className: 'aips-btn aips-btn-danger-solid',
+					className: 'aips-btn aips-btn-primary',
 					action: () => {
 						const requests = authorIds.map((authorId) => {
 							return $.ajax({
@@ -198,7 +203,7 @@
 			const message = (aipsAuthorsL10n.confirmDeleteBulk || 'Delete %d selected author(s)?').replace('%d', authorIds.length);
 
 			AIPS.Utilities.confirm(message, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, delete',
 					className: 'aips-btn aips-btn-danger-solid',
@@ -245,10 +250,11 @@
 			$('#author_id').val('');
 
 			// Reset auto-approval fields
-			$('#topic_auto_approval_mode').val('manual');
+			$('#topic_auto_approval_mode').val('inherit');
 			$('#topic_auto_approval_min_score').val('70');
-			$('#topic_auto_approval_max_similarity').val('0.80');
-			$('#topic_auto_approval_fallback').val('pending');
+			$('#topic_auto_approval_min_relevance').val('65');
+			$('#topic_auto_approval_max_similarity').val('0.85');
+			$('#topic_auto_approval_fallback').val('smart_split');
 			this.toggleAutoApprovalFields();
 
 			// Show form and hide loader
@@ -257,10 +263,53 @@
 			$('#aips-author-form').show();
 
 			// Reset source group fields.
+			$('#author_affiliate_link_override_id').val('');
 			$('#author_include_sources').prop('checked', false);
 			$('.aips-author-source-group-cb').prop('checked', false);
 			$('#author-source-groups-selector').hide();
+
+			// Reset slug fields.
+			$('#author_generate_slug').prop('checked', false);
+			$('#author_slug_prompt').val('');
+			$('#author-slug-prompt-group').hide();
+
+			// Reset image settings
+			$('#author_generate_featured_image').prop('checked', false);
+			$('.aips-author-featured-image-settings').hide();
+			$('#author_featured_image_source').val('ai_prompt');
+			$('#author_featured_image_image_prompt').val('');
+			$('#author_featured_image_unsplash_keywords').val('');
+			$('#author_featured_image_media_ids').val('');
+			$('.aips-author-featured-image-settings .aips-media-preview-container').text('No images selected.');
+			if (typeof AIPS !== 'undefined' && typeof AIPS.toggleFeaturedImageSourceFields === 'function') {
+				AIPS.toggleFeaturedImageSourceFields($('.aips-author-featured-image-settings .aips-image-settings-group'));
+			}
+			$('#aips-author-post-images-list .aips-post-image-card').remove();
+			$('#aips-author-post-images-list .aips-post-images-empty-state').show();
+
 			$('#aips-author-modal').fadeIn();
+		},
+
+		/**
+		 * Show or hide the Author Featured Image settings panel.
+		 *
+		 * @param {Event} e - Change event from `#author_generate_featured_image`.
+		 */
+		toggleAuthorFeaturedImage: function (e) {
+			const isChecked = $(e.currentTarget).is(':checked');
+			$('.aips-author-featured-image-settings').toggle(isChecked);
+			if (isChecked && typeof AIPS !== 'undefined' && typeof AIPS.toggleFeaturedImageSourceFields === 'function') {
+				AIPS.toggleFeaturedImageSourceFields($('.aips-author-featured-image-settings .aips-image-settings-group'));
+			}
+		},
+
+		/**
+		 * Show or hide the Author Slug Prompt input.
+		 *
+		 * @param {Event} e - Change event from `#author_generate_slug`.
+		 */
+		toggleAuthorSlugPrompt: function (e) {
+			$('#author-slug-prompt-group').toggle($(e.currentTarget).is(':checked'));
 		},
 
 		/**
@@ -276,10 +325,20 @@
 		 * Show or hide the Topic Auto-Approval fields based on the selected mode.
 		 */
 		toggleAutoApprovalFields: function () {
-			const mode = $('#topic_auto_approval_mode').val() || 'manual';
-			$('#aips-auto-approval-score-group').toggle(mode === 'score');
-			$('#aips-auto-approval-similarity-group').toggle(mode === 'similarity');
-			$('#aips-auto-approval-fallback-group').toggle(mode !== 'manual');
+			const mode = $('#topic_auto_approval_mode').val() || 'inherit';
+			const showScore = mode === 'score';
+			const showSimilarity = mode === 'similarity';
+			const showFallback = mode === 'score' || mode === 'similarity';
+
+			$('#aips-auto-approval-effective-policy').toggle(mode === 'inherit');
+			$('#aips-auto-approval-score-group').toggle(showScore);
+			$('#aips-auto-approval-similarity-group').toggle(showSimilarity);
+			$('#aips-auto-approval-fallback-group').toggle(showFallback);
+
+			// Hidden groups must not post, otherwise stale values would be saved.
+			$('#aips-auto-approval-score-group :input').prop('disabled', !showScore);
+			$('#aips-auto-approval-similarity-group :input').prop('disabled', !showSimilarity);
+			$('#aips-auto-approval-fallback-group :input').prop('disabled', !showFallback);
 		},
 
 		/**
@@ -294,7 +353,7 @@
 		 */
 		editAuthor: function (e) {
 			e.preventDefault();
-			const authorId = $(e.currentTarget).data('id');
+			const authorId = $(e.currentTarget).data('id') || $(e.currentTarget).data('author-id') || $(e.currentTarget).closest('[data-author-id]').data('author-id');
 			this.currentAuthorId = authorId;
 
 			// Show loading state
@@ -347,14 +406,16 @@
 						$('#is_active').prop('checked', author.is_active == 1);
 
 						// Auto-approval configuration
-						$('#topic_auto_approval_mode').val(author.topic_auto_approval_mode || 'manual');
+						$('#topic_auto_approval_mode').val(author.topic_auto_approval_mode || 'inherit');
 						$('#topic_auto_approval_min_score').val(author.topic_auto_approval_min_score != null ? author.topic_auto_approval_min_score : 70);
-						$('#topic_auto_approval_max_similarity').val(author.topic_auto_approval_max_similarity != null ? author.topic_auto_approval_max_similarity : '0.80');
+						$('#topic_auto_approval_min_relevance').val(author.topic_auto_approval_min_relevance != null ? author.topic_auto_approval_min_relevance : 65);
+						$('#topic_auto_approval_max_similarity').val(author.topic_auto_approval_max_similarity != null ? author.topic_auto_approval_max_similarity : '0.85');
 						$('#topic_auto_approval_fallback').val(author.topic_auto_approval_fallback || 'pending');
 						this.toggleAutoApprovalFields();
 
 						// Restore affiliate links setting.
 						$('#author_affiliate_links_enabled').prop('checked', author.affiliate_links_enabled == 1);
+						$('#author_affiliate_link_override_id').val(author.affiliate_link_override_id || '');
 
 						// Restore source group settings.
 						var includeSources = author.include_sources == 1;
@@ -370,6 +431,40 @@
 						authorSgIds.forEach(function(tid) {
 							$('.aips-author-source-group-cb[value="' + tid + '"]').prop('checked', true);
 						});
+
+						// Restore slug settings.
+						var generateSlug = author.generate_slug == 1;
+						$('#author_generate_slug').prop('checked', generateSlug);
+						$('#author_slug_prompt').val(author.slug_prompt || '');
+						$('#author-slug-prompt-group').toggle(generateSlug);
+
+						// Restore Featured Image options
+						var hasFeatured = parseInt(author.generate_featured_image, 10) === 1;
+						$('#author_generate_featured_image').prop('checked', hasFeatured);
+						$('.aips-author-featured-image-settings').toggle(hasFeatured);
+						$('#author_featured_image_source').val(author.featured_image_source || 'ai_prompt');
+						$('#author_featured_image_image_prompt').val(author.image_prompt || '');
+						$('#author_featured_image_unsplash_keywords').val(author.featured_image_unsplash_keywords || '');
+						$('#author_featured_image_media_ids').val(author.featured_image_media_ids || '');
+						var mediaIdsStr = author.featured_image_media_ids ? String(author.featured_image_media_ids) : '';
+						var authorMediaCount = mediaIdsStr.split(',').filter(function(x) { return x.trim().length > 0; }).length;
+						$('.aips-author-featured-image-settings .aips-media-preview-container').text(
+							authorMediaCount > 0 ? (authorMediaCount === 1 ? '1 image selected' : authorMediaCount + ' images selected') : 'No images selected.'
+						);
+						if (typeof AIPS !== 'undefined' && typeof AIPS.toggleFeaturedImageSourceFields === 'function') {
+							AIPS.toggleFeaturedImageSourceFields($('.aips-author-featured-image-settings .aips-image-settings-group'));
+						}
+
+						// Restore Post Content Images
+						$('#aips-author-post-images-list .aips-post-image-card').remove();
+						if (author.post_images && author.post_images.length && typeof AIPS !== 'undefined' && AIPS.PostImages) {
+							$('#aips-author-post-images-list .aips-post-images-empty-state').hide();
+							author.post_images.forEach(function(img, idx) {
+								AIPS.PostImages.renderCard($('#aips-author-post-images-list'), img, idx, 'author_post_images');
+							});
+						} else {
+							$('#aips-author-post-images-list .aips-post-images-empty-state').show();
+						}
 					} else {
 						AIPS.Utilities.showToast(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoading, 'error');
 
@@ -400,10 +495,7 @@
 			const $submitBtn = $form.find('[type="submit"]');
 			const formData = $form.serialize();
 
-			// Disable submit button
-			AIPS.Utilities.setButtonLoading($submitBtn, aipsAuthorsL10n.saving);
-
-			$.ajax({
+			var req = $.ajax({
 				url: ajaxurl,
 				type: 'POST',
 				data: formData + '&action=aips_save_author&nonce=' + aipsAuthorsL10n.nonce,
@@ -418,11 +510,10 @@
 				},
 				error: () => {
 					AIPS.Utilities.showToast(aipsAuthorsL10n.errorSaving, 'error');
-				},
-				complete: () => {
-					AIPS.Utilities.resetButton($submitBtn);
 				}
 			});
+
+			AIPS.Utilities.withLock($submitBtn, req, { loadingText: aipsAuthorsL10n.saving });
 		},
 
 		/**
@@ -436,10 +527,10 @@
 		 */
 		deleteAuthor: function (e) {
 			e.preventDefault();
-			const authorId = $(e.currentTarget).data('id');
+			const authorId = $(e.currentTarget).data('id') || $(e.currentTarget).data('author-id') || $(e.currentTarget).closest('[data-author-id]').data('author-id');
 
 			AIPS.Utilities.confirm(aipsAuthorsL10n.confirmDelete, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, delete',
 					className: 'aips-btn aips-btn-danger-solid',
@@ -484,18 +575,16 @@
 		generateTopicsNow: function (e) {
 			e.preventDefault();
 
-			const authorId = $(e.currentTarget).data('id');
+			const authorId = $(e.currentTarget).data('id') || $(e.currentTarget).data('author-id') || $(e.currentTarget).closest('[data-author-id]').data('author-id');
 			const $btn = $(e.currentTarget);
 
 			AIPS.Utilities.confirm(aipsAuthorsL10n.confirmGenerateTopics, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, generate',
-					className: 'aips-btn aips-btn-danger-solid',
+					className: 'aips-btn aips-btn-primary',
 					action: () => {
-						AIPS.Utilities.setButtonLoading($btn, aipsAuthorsL10n.generating);
-
-						$.ajax({
+						var req = $.ajax({
 							url: ajaxurl,
 							type: 'POST',
 							data: {
@@ -516,11 +605,10 @@
 							},
 							error: () => {
 								AIPS.Utilities.showToast(aipsAuthorsL10n.errorGenerating, 'error');
-							},
-							complete: () => {
-								AIPS.Utilities.resetButton($btn);
 							}
 						});
+
+						AIPS.Utilities.withLock($btn, req, { loadingText: aipsAuthorsL10n.generating, timeout: 120000 });
 					}
 				}
 			]);
@@ -536,7 +624,7 @@
 			e.preventDefault();
 
 			const $btn = $(e.currentTarget);
-			const authorId = parseInt($btn.data('id'), 10);
+			const authorId = parseInt($btn.data('id') || $btn.data('author-id') || $btn.closest('[data-author-id]').data('author-id'), 10);
 			const type = $btn.data('type') || 'author_post_gen';
 
 			if (!Number.isInteger(authorId) || authorId <= 0) {
@@ -578,10 +666,7 @@
 						className: 'aips-btn aips-btn-author-posts',
 						submit: true,
 						action: (formData) => {
-							// Set button to loading state
-							AIPS.Utilities.setButtonLoading($btn, '<span class="dashicons dashicons-update aips-spin"></span>', { isHtml: true });
-
-							$.ajax({
+							var req = $.ajax({
 								url: aipsAjax.ajaxUrl,
 								type: 'POST',
 								data: {
@@ -621,11 +706,10 @@
 								},
 								error: () => {
 									AIPS.Utilities.showToast(aipsAuthorsL10n.errorGeneratingPosts, 'error');
-								},
-								complete: () => {
-									AIPS.Utilities.resetButton($btn);
 								}
 							});
+
+							AIPS.Utilities.withLock($btn, req, { loadingText: aipsAuthorsL10n.generating || 'Generating...', timeout: 180000 });
 						}
 					}
 				]
@@ -647,6 +731,34 @@
 
 
 		/**
+		 * Re-fetch the current page and swap in the server-rendered topics list
+		 * table and stat cards, preserving the active tab, search and paging.
+		 */
+		refreshListTable: function () {
+			// Coalesce overlapping refreshes (e.g. rapid double actions) into one request.
+			if (this.refreshingListTable) {
+				return;
+			}
+			this.refreshingListTable = true;
+			const $panel = $('#aips-author-topics-panel').css('opacity', 0.6);
+
+			$.get(window.location.href).done(function (html) {
+				const $doc = $('<div>').append($.parseHTML(html));
+				['#aips-author-topics-panel', '.aips-author-topics-stats'].forEach(function (selector) {
+					const $fresh = $doc.find(selector).first();
+					if ($fresh.length) {
+						$(selector).first().replaceWith($fresh);
+					}
+				});
+			}).fail(function () {
+				AIPS.Utilities.showToast(aipsAuthorsL10n.errorLoadingTopics, 'error');
+			}).always(() => {
+				this.refreshingListTable = false;
+				$panel.css('opacity', '');
+			});
+		},
+
+		/**
 		 * Fetch topics for the current author filtered by status.
 		 *
 		 * Sends the `aips_get_author_topics` AJAX action. On success, calls
@@ -657,6 +769,12 @@
 		 *                          (`'pending'`, `'approved'`, or `'rejected'`).
 		 */
 		loadTopics: function (status) {
+			// The Author Topics page is a server-rendered list table; refresh it in place.
+			if ($('#aips-author-topics-panel .aips-list-table-wrap').length) {
+				this.refreshListTable();
+				return;
+			}
+
 			// Immediately show a loading skeleton while the AJAX request is in flight.
 			this.showTopicsLoading();
 
@@ -800,6 +918,18 @@
 						match: topic.duplicate_match
 					});
 				}
+				if (topic.attempts && parseInt(topic.attempts, 10) > 0) {
+					detailContentHtml += AIPS.Templates.render('aips-tmpl-topic-detail-item', {
+						label: aipsAuthorsL10n.failedAttempts || 'Failed Attempts',
+						value: String(topic.attempts)
+					});
+				}
+				if (topic.last_error) {
+					detailContentHtml += AIPS.Templates.render('aips-tmpl-topic-detail-item', {
+						label: aipsAuthorsL10n.lastError || 'Last Error',
+						value: String(topic.last_error)
+					});
+				}
 
 				let expandBtnHtml = '';
 				let detailSectionHtml = '';
@@ -843,6 +973,11 @@
 
 				if (status === 'approved') {
 					secondaryDateValue = topic.reviewed_at || '';
+				} else if (status === 'needs_attention') {
+					// Needs Attention tab: Approve, Reject, Delete
+					$dropdown.append('<option value="approve">' + (aipsAuthorsL10n.approve || 'Approve') + '</option>');
+					$dropdown.append('<option value="reject">' + (aipsAuthorsL10n.reject || 'Reject') + '</option>');
+					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
 				} else if (status === 'rejected') {
 					secondaryDateValue = topic.reviewed_at || '';
 				} else if (status === 'posts_generated') {
@@ -872,6 +1007,16 @@
 						editLabel: AIPS.Templates.escape(aipsAuthorsL10n.edit || 'Edit'),
 						moreActionsTitle: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions'),
 						moreActionsLabel: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions')
+					});
+				} else if (status === 'needs_attention') {
+					actionsHtml = AIPS.Templates.renderRaw('aips-tmpl-topic-actions-needs-attention', {
+						id: topic.id,
+						editLabel: AIPS.Templates.escape(aipsAuthorsL10n.edit || 'Edit'),
+						editTitle: AIPS.Templates.escape(aipsAuthorsL10n.edit || 'Edit'),
+						moreActionsTitle: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions'),
+						moreActionsLabel: AIPS.Templates.escape(aipsAuthorsL10n.moreActions || 'More actions'),
+						approveLabel: AIPS.Templates.escape(aipsAuthorsL10n.approve || 'Approve'),
+						rejectLabel: AIPS.Templates.escape(aipsAuthorsL10n.reject || 'Reject')
 					});
 				} else {
 					actionsHtml = AIPS.Templates.renderRaw('aips-tmpl-topic-actions-rejected', {
@@ -944,14 +1089,17 @@
 
 					response.data.suggestions.forEach((item) => {
 						const topicId = parseInt(item.topic_id, 10);
-						const rawScore = typeof item.similarity_score === 'number' ? item.similarity_score : parseFloat(item.similarity_score);
-						const score = Number.isFinite(rawScore) ? Math.round(rawScore * 100) : 0;
+						const score = typeof item.percentage === 'number'
+							? item.percentage
+							: (typeof item.similarity_pct === 'number'
+								? item.similarity_pct
+								: (Number.isFinite(parseFloat(item.similarity_score)) ? Math.round(parseFloat(item.similarity_score) * 100) : 0));
 
 						if (!topicId || score <= 0) {
 							return;
 						}
 
-						const badgeClass = this.getSimilarityBadgeClass(score);
+						const badgeClass = item.badge_class || this.getSimilarityBadgeClass(score);
 						const label = AIPS.Utilities.escapeHtml((aipsAuthorsL10n.similarityLabel || 'Similarity') + ': ' + score + '%');
 						const $slot = $('.aips-topic-similarity-slot[data-topic-id="' + topicId + '"]');
 
@@ -1075,19 +1223,22 @@
 		 * @param {number} [counts.approved]         - Number of approved topics without generated posts.
 		 * @param {number} [counts.rejected]         - Number of rejected topics.
 		 * @param {number} [counts.posts_generated]  - Number of approved topics that have produced a post.
+		 * @param {number} [counts.needs_attention]  - Number of topics needing attention after repeated errors.
 		 */
 		updateTopicCounts: function (counts) {
 			const pending        = counts.pending         || 0;
 			const approved       = counts.approved        || 0;
 			const rejected       = counts.rejected        || 0;
 			const postsGenerated = counts.posts_generated || 0;
-			const total          = pending + approved + rejected + postsGenerated;
+			const needsAttention = counts.needs_attention || 0;
+			const total          = pending + approved + rejected + postsGenerated + needsAttention;
 
 			// Tab count badges
 			$('#pending-count').text(pending);
 			$('#approved-count').text(approved);
 			$('#rejected-count').text(rejected);
 			$('#posts-generated-count').text(postsGenerated);
+			$('#needs-attention-count').text(needsAttention);
 
 			// Stats Cards
 			$('#stat-total-count').text(total);
@@ -1095,6 +1246,7 @@
 			$('#stat-approved-count').text(approved);
 			$('#stat-rejected-count').text(rejected);
 			$('#stat-generated-count').text(postsGenerated);
+			$('#stat-needs-attention-count').text(needsAttention);
 		},
 
 		/**
@@ -1105,7 +1257,7 @@
 		 */
 		onTabSwitch: function (e, status) {
 			// Only handle authors-page-specific behaviour
-			if (!$('#aips-topics-content').length) {
+			if (!$('#aips-topics-content').length || ['pending', 'approved', 'rejected', 'posts_generated', 'feedback'].indexOf(status) === -1) {
 				return;
 			}
 
@@ -1192,6 +1344,11 @@
 				} else if (status === 'approved' || status === 'posts_generated') {
 					// Approved tab: Generate Now, Delete (no Approve)
 					$dropdown.append('<option value="generate_now">' + (aipsAuthorsL10n.generateNow || 'Generate Now') + '</option>');
+					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
+				} else if (status === 'needs_attention') {
+					// Needs Attention tab: Approve, Reject, Delete
+					$dropdown.append('<option value="approve">' + (aipsAuthorsL10n.approve || 'Approve') + '</option>');
+					$dropdown.append('<option value="reject">' + (aipsAuthorsL10n.reject || 'Reject') + '</option>');
 					$dropdown.append('<option value="delete">' + (aipsAuthorsL10n.delete || 'Delete') + '</option>');
 				} else if (status === 'rejected') {
 					// Rejected tab: Delete only (no Reject, no Generate Now)
@@ -1314,14 +1471,14 @@
 		 */
 		approveTopic: function (e) {
 			e.preventDefault();
-			const topicId = $(e.currentTarget).data('id');
+			const topicId = $(e.currentTarget).data('topic-id') || $(e.currentTarget).data('id');
 
 			// Open feedback modal
 			$('#feedback_topic_id').val(topicId);
 			$('#feedback_action').val('approve');
 			$('#aips-feedback-modal').find('.aips-modal-title').text(aipsAuthorsL10n.approveTopicTitle || 'Approve Topic');
-			$('#feedback_reason').attr('placeholder', aipsAuthorsL10n.approveReasonPlaceholder || 'Why are you approving this topic?');
-			$('#feedback-submit-btn').text(aipsAuthorsL10n.approve);
+			$('#feedback_reason').attr('placeholder', aipsAuthorsL10n.approveReasonPlaceholder || 'Why are you approving this topic? (optional)');
+			$('#feedback-submit-btn').text(aipsAuthorsL10n.approve || 'Approve');
 			this.populateCategoryOptions('approve');
 			$('#aips-feedback-modal').fadeIn();
 		},
@@ -1337,14 +1494,14 @@
 		 */
 		rejectTopic: function (e) {
 			e.preventDefault();
-			const topicId = $(e.currentTarget).data('id');
+			const topicId = $(e.currentTarget).data('topic-id') || $(e.currentTarget).data('id');
 
 			// Open feedback modal
 			$('#feedback_topic_id').val(topicId);
 			$('#feedback_action').val('reject');
 			$('#aips-feedback-modal').find('.aips-modal-title').text(aipsAuthorsL10n.rejectTopicTitle || 'Reject Topic');
-			$('#feedback_reason').attr('placeholder', aipsAuthorsL10n.rejectReasonPlaceholder || 'Why are you rejecting this topic?');
-			$('#feedback-submit-btn').text(aipsAuthorsL10n.reject);
+			$('#feedback_reason').attr('placeholder', aipsAuthorsL10n.rejectReasonPlaceholder || 'Why are you rejecting this topic? (optional)');
+			$('#feedback-submit-btn').text(aipsAuthorsL10n.reject || 'Reject');
 			this.populateCategoryOptions('reject');
 			$('#aips-feedback-modal').fadeIn();
 		},
@@ -1352,46 +1509,88 @@
 		/**
 		 * Submit the topic feedback form (approve or reject with a reason).
 		 *
-		 * Reads the topic ID, action, and reason from the feedback modal form.
-		 * Sends either `aips_approve_topic` or `aips_reject_topic` depending on
-		 * the `#feedback_action` value. Closes and resets the modal on success
-		 * and reloads the pending topic list.
+		 * Supports both single topic and bulk topic approval/rejection with feedback.
+		 * Reads topic ID(s), action, and reason from the feedback modal form.
+		 * Sends either `aips_approve_topic`, `aips_reject_topic`, `aips_bulk_approve_topics`,
+		 * or `aips_bulk_reject_topics`. Closes and resets the modal on success.
 		 *
 		 * @param {Event} e - Submit event from `#aips-feedback-form`.
 		 */
 		submitFeedback: function (e) {
 			e.preventDefault();
 
-			const topicId = $('#feedback_topic_id').val();
+			const topicIdStr = $('#feedback_topic_id').val();
 			const action = $('#feedback_action').val();
 			const reason = $('#feedback_reason').val();
 			const reasonCategory = $('#feedback_reason_category').val() || 'other';
 
-			const ajaxAction = action === 'approve' ? 'aips_approve_topic' : 'aips_reject_topic';
+			const isBulk = (action === 'bulk_approve' || action === 'bulk_reject' || (typeof topicIdStr === 'string' && topicIdStr.indexOf(',') !== -1));
+			let ajaxAction, postData;
+
+			if (isBulk) {
+				const isApprove = (action === 'bulk_approve' || action === 'approve');
+				ajaxAction = isApprove ? 'aips_bulk_approve_topics' : 'aips_bulk_reject_topics';
+				const topicIds = String(topicIdStr).split(',').map(function (id) {
+					return parseInt(id, 10);
+				}).filter(function (id) {
+					return id > 0;
+				});
+
+				postData = {
+					action: ajaxAction,
+					nonce: aipsAuthorsL10n.nonce,
+					topic_ids: topicIds,
+					reason: reason,
+					reason_category: reasonCategory,
+					source: 'manual_ui'
+				};
+			} else {
+				ajaxAction = (action === 'approve') ? 'aips_approve_topic' : 'aips_reject_topic';
+				postData = {
+					action: ajaxAction,
+					nonce: aipsAuthorsL10n.nonce,
+					topic_id: parseInt(topicIdStr, 10),
+					reason: reason,
+					reason_category: reasonCategory,
+					source: 'manual_ui'
+				};
+			}
+
+			const $submitBtn = $('#feedback-submit-btn');
+			AIPS.Utilities.setButtonLoading($submitBtn, aipsAuthorsL10n.processing || 'Processing...');
 
 			$.ajax({
 				url: ajaxurl,
 				type: 'POST',
-				data: {
-					action: ajaxAction,
-					nonce: aipsAuthorsL10n.nonce,
-					topic_id: topicId,
-					reason: reason,
-					reason_category: reasonCategory,
-					source: 'manual_ui'
-				},
+				data: postData,
 				success: (response) => {
 					if (response.success) {
 						$('#aips-feedback-modal').fadeOut();
 						$('#aips-feedback-form')[0].reset();
+						const msg = response.data && response.data.message ? response.data.message : (action.indexOf('approve') !== -1 ? (aipsAuthorsL10n.topicApproved || 'Topic approved successfully.') : (aipsAuthorsL10n.topicRejected || 'Topic rejected successfully.'));
+						AIPS.Utilities.showToast(msg, 'success');
 
-						this.loadTopics('pending');
+						// Reset checkboxes and dropdowns
+						$('.aips-bulk-action-select, select[name="action"], select[name="action2"]').val('');
+						$('.aips-select-all-topics, #aips-topics-select-all, #cb-select-all-1, #cb-select-all-2').prop('checked', false);
+						$('.aips-topic-checkbox, input[name="topic_ids[]"]').prop('checked', false);
+
+						// Reload content
+						const activeTab = $('.aips-tab-link.active').data('tab') || 'pending';
+						if ($('#aips-topics-content').length) {
+							this.loadTopics(activeTab);
+						} else {
+							window.location.reload();
+						}
 					} else {
 						AIPS.Utilities.showToast(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorSaving, 'error');
 					}
 				},
 				error: () => {
-					AIPS.Utilities.showToast(action === 'approve' ? aipsAuthorsL10n.errorApproving : aipsAuthorsL10n.errorRejecting, 'error');
+					AIPS.Utilities.showToast(action.indexOf('approve') !== -1 ? aipsAuthorsL10n.errorApproving : aipsAuthorsL10n.errorRejecting, 'error');
+				},
+				complete: () => {
+					AIPS.Utilities.resetButton($submitBtn);
 				}
 			});
 		},
@@ -1486,10 +1685,10 @@
 		 */
 		deleteTopic: function (e) {
 			e.preventDefault();
-			const topicId = $(e.currentTarget).data('id');
+			const topicId = $(e.currentTarget).data('topic-id') || $(e.currentTarget).data('id');
 
 			AIPS.Utilities.confirm(aipsAuthorsL10n.confirmDeleteTopic, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, delete',
 					className: 'aips-btn aips-btn-danger-solid',
@@ -1628,18 +1827,16 @@
 		 */
 		generatePostNow: function (e) {
 			e.preventDefault();
-			const topicId = $(e.currentTarget).data('id');
+			const topicId = $(e.currentTarget).data('topic-id') || $(e.currentTarget).data('id');
 			const $btn = $(e.currentTarget);
 
 			AIPS.Utilities.confirm(aipsAuthorsL10n.confirmGeneratePost, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, generate',
-					className: 'aips-btn aips-btn-danger-solid',
+					className: 'aips-btn aips-btn-primary',
 					action: () => {
-						AIPS.Utilities.setButtonLoading($btn, aipsAuthorsL10n.generating);
-
-						$.ajax({
+						var req = $.ajax({
 							url: ajaxurl,
 							type: 'POST',
 							data: {
@@ -1657,14 +1854,14 @@
 										response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorGeneratingPost,
 										'error'
 									);
-									AIPS.Utilities.resetButton($btn);
 								}
 							},
 							error: () => {
 								AIPS.Utilities.showToast(aipsAuthorsL10n.errorGeneratingPost, 'error');
-								AIPS.Utilities.resetButton($btn);
 							}
 						});
+
+						AIPS.Utilities.withLock($btn, req, { loadingText: aipsAuthorsL10n.generating, timeout: 180000 });
 					}
 				}
 			]);
@@ -1754,7 +1951,7 @@
 		 */
 		viewTopicLog: function (e) {
 			e.preventDefault();
-			const topicId = $(e.currentTarget).data('id');
+			const topicId = $(e.currentTarget).data('topic-id') || $(e.currentTarget).data('id');
 
 			$('#aips-topic-logs-modal').find('.aips-modal-content-body').html('<p>' + (aipsAuthorsL10n.logViewerLoading || 'Loading logs...') + '</p>');
 			$('#aips-topic-logs-modal').fadeIn();
@@ -1980,10 +2177,10 @@
 			}
 
 			AIPS.Utilities.confirm(aipsAuthorsL10n.confirmPublishPost || 'Are you sure you want to publish this post?', 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, publish',
-					className: 'aips-btn aips-btn-danger-solid',
+					className: 'aips-btn aips-btn-primary',
 					action: () => {
 						AIPS.Utilities.setButtonLoading($button, aipsAuthorsL10n.publishing || 'Publishing...');
 
@@ -2027,7 +2224,7 @@
 		 */
 		toggleSelectAll: function (e) {
 			const isChecked = $(e.currentTarget).prop('checked');
-			$('.aips-topic-checkbox').prop('checked', isChecked);
+			$('.aips-topic-checkbox, input[name="topic_ids[]"]').prop('checked', isChecked);
 		},
 
 		/**
@@ -2056,11 +2253,11 @@
 		executeBulkAction: function (e) {
 			e.preventDefault();
 
-			// Get the dropdown closest to the clicked button
+			// Get the dropdown closest to the clicked button or standard form dropdown
 			const $button = $(e.currentTarget);
-			const $dropdown = $button.siblings('.aips-bulk-action-select');
-			const action = $dropdown.val();
-			const activeTab = $('.aips-tab-link.active').data('tab');
+			const $dropdown = $button.siblings('.aips-bulk-action-select, select[name="action"], select[name="action2"]').first();
+			const action = ($dropdown.length && $dropdown.val()) ? $dropdown.val() : ($('select[name="action"]').val() || $('select[name="action2"]').val() || $('.aips-bulk-action-select').val());
+			const activeTab = $('.aips-tab-link.active').data('tab') || 'pending';
 
 			if (!action) {
 				AIPS.Utilities.showToast(aipsAuthorsL10n.selectBulkAction || 'Please select a bulk action.', 'warning');
@@ -2074,7 +2271,7 @@
 					ids.push($(this).val());
 				});
 			} else {
-				$('.aips-topic-checkbox:checked').each(function () {
+				$('.aips-topic-checkbox:checked, input[name="topic_ids[]"]:checked').each(function () {
 					ids.push($(this).val());
 				});
 			}
@@ -2087,13 +2284,39 @@
 				return;
 			}
 
+			// Handle bulk actions that require the feedback modal
+			if (action === 'approve_feedback' || action === 'reject_feedback') {
+				const isApprove = (action === 'approve_feedback');
+				$('#feedback_topic_id').val(ids.join(','));
+				$('#feedback_action').val(isApprove ? 'bulk_approve' : 'bulk_reject');
+
+				const modalTitle = isApprove
+					? (aipsAuthorsL10n.approveTopicsWithFeedbackTitle || 'Approve %d Topics with Feedback').replace('%d', ids.length)
+					: (aipsAuthorsL10n.rejectTopicsWithFeedbackTitle || 'Reject %d Topics with Feedback').replace('%d', ids.length);
+				const placeholder = isApprove
+					? (aipsAuthorsL10n.approveTopicsReasonPlaceholder || 'Why are you approving these topics? (optional)')
+					: (aipsAuthorsL10n.rejectTopicsReasonPlaceholder || 'Why are you rejecting these topics? (optional)');
+				const btnText = (isApprove ? (aipsAuthorsL10n.approve || 'Approve') : (aipsAuthorsL10n.reject || 'Reject')) + ' (' + ids.length + ')';
+
+				$('#aips-feedback-modal').find('.aips-modal-title').text(modalTitle);
+				$('#feedback_reason').attr('placeholder', placeholder);
+				$('#feedback-submit-btn').text(btnText);
+				this.populateCategoryOptions(isApprove ? 'approve' : 'reject');
+				$('#aips-feedback-modal').fadeIn();
+				return;
+			}
+
 			// Confirm action
 			const confirmMessage = this.getBulkConfirmMessage(action, ids.length, activeTab);
+			const isDestructive = (action === 'delete');
+			const confirmBtnClass = isDestructive ? 'aips-btn aips-btn-danger-solid' : 'aips-btn aips-btn-primary';
+			const confirmBtnLabel = isDestructive ? (aipsAuthorsL10n.confirmDelete || 'Yes, delete') : (action === 'approve' ? 'Yes, approve' : 'Yes, continue');
+
 			AIPS.Utilities.confirm(confirmMessage, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
-					label: 'Yes, continue',
-					className: 'aips-btn aips-btn-danger-solid',
+					label: confirmBtnLabel,
+					className: confirmBtnClass,
 					action: () => {
 						// Disable button while processing
 						AIPS.Utilities.setButtonLoading($button, aipsAuthorsL10n.processing || 'Processing...');
@@ -2125,6 +2348,7 @@
 									ajaxAction = 'aips_bulk_delete_topics';
 									break;
 								case 'generate_now':
+								case 'generate_posts':
 									ajaxAction = 'aips_bulk_generate_topics';
 									break;
 								default:
@@ -2139,9 +2363,9 @@
 							};
 						}
 
-						// For generate_now: fetch a time estimate first, open a progress
+						// For generate_now / generate_posts: fetch a time estimate first, open a progress
 						// bar modal, then run the (potentially long) generation request.
-						if (action === 'generate_now') {
+						if (action === 'generate_now' || action === 'generate_posts') {
 							this._runBulkGenerateWithProgress($button, ids, data, activeTab);
 							return;
 						}
@@ -2157,8 +2381,10 @@
 									// Reload content for current tab
 									if (activeTab === 'feedback') {
 										this.loadFeedback();
-									} else {
+									} else if ($('#aips-topics-content').length) {
 										this.loadTopics(activeTab);
+									} else {
+										window.location.reload();
 									}
 								} else {
 									AIPS.Utilities.showToast(
@@ -2175,10 +2401,10 @@
 							complete: () => {
 								AIPS.Utilities.resetButton($button);
 								// Reset dropdowns
-								$('.aips-bulk-action-select').val('');
+								$('.aips-bulk-action-select, select[name="action"], select[name="action2"]').val('');
 								// Uncheck all checkboxes
-								$('.aips-select-all-topics').prop('checked', false);
-								$('.aips-topic-checkbox').prop('checked', false);
+								$('.aips-select-all-topics, #aips-topics-select-all, #cb-select-all-1, #cb-select-all-2').prop('checked', false);
+								$('.aips-topic-checkbox, input[name="topic_ids[]"]').prop('checked', false);
 								$('.aips-select-all-feedback').prop('checked', false);
 								$('.aips-feedback-checkbox').prop('checked', false);
 							}
@@ -2369,13 +2595,8 @@
 			}
 
 			const $btn = $('#aips-suggest-authors-submit');
-			AIPS.Utilities.setButtonLoading($btn,
-				'<span class="dashicons dashicons-update aips-spin"></span> ' +
-				(aipsAuthorsL10n.generatingSuggestions || 'Generating suggestions...'),
-				{ isHtml: true }
-			);
 
-			$.ajax({
+			var req = $.ajax({
 				url: ajaxurl,
 				type: 'POST',
 				data: {
@@ -2399,11 +2620,10 @@
 				},
 				error: () => {
 					AIPS.Utilities.showToast(aipsAuthorsL10n.errorGeneratingSuggestions || 'Error generating author suggestions.', 'error');
-				},
-				complete: () => {
-					AIPS.Utilities.resetButton($btn);
 				}
 			});
+
+			AIPS.Utilities.withLock($btn, req, { loadingText: aipsAuthorsL10n.generatingSuggestions || 'Generating suggestions...', timeout: 120000 });
 		},
 
 		/**
@@ -2480,13 +2700,8 @@
 			}
 
 			const suggestion = suggestions[index];
-			AIPS.Utilities.setButtonLoading($btn,
-				'<span class="dashicons dashicons-update aips-spin"></span> ' +
-				(aipsAuthorsL10n.importingAuthor || 'Importing...'),
-				{ isHtml: true }
-			);
 
-			$.ajax({
+			var req = $.ajax({
 				url: ajaxurl,
 				type: 'POST',
 				data: {
@@ -2526,14 +2741,14 @@
 							? response.data.message
 							: (aipsAuthorsL10n.errorImportingAuthor || 'Error importing author.');
 						AIPS.Utilities.showToast(msg, 'error');
-						AIPS.Utilities.resetButton($btn);
 					}
 				},
 				error: () => {
 					AIPS.Utilities.showToast(aipsAuthorsL10n.errorImportingAuthor || 'Error importing author.', 'error');
-					AIPS.Utilities.resetButton($btn);
 				}
 			});
+
+			AIPS.Utilities.withLock($btn, req, { loadingText: aipsAuthorsL10n.importingAuthor || 'Importing...' });
 		}
 	};
 	
@@ -2549,6 +2764,9 @@
 		 */
 		init: function () {
 			this.bindEvents();
+			if ($('#generation-queue-tab').hasClass('active')) {
+				this.loadQueueTopics();
+			}
 		},
 
 		/**
@@ -2577,8 +2795,8 @@
 		 * @param {jQuery.Event} e     - Custom event object.
 		 * @param {string}       tabId - The activated tab ID.
 		 */
-		handleSharedTabSwitch: function (e, tabId) {
-			if (!$('#generation-queue-tab').length) {
+		handleSharedTabSwitch: function (e, tabId, context) {
+			if (!context || context.group !== 'authors' || !$('#generation-queue-tab').length) {
 				return;
 			}
 
@@ -2894,14 +3112,12 @@
 			const $button = $('.aips-queue-bulk-action-execute');
 
 			AIPS.Utilities.confirm(confirmMessage, 'Notice', [
-				{ label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+				{ label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{
 					label: 'Yes, generate',
-					className: 'aips-btn aips-btn-danger-solid',
+					className: 'aips-btn aips-btn-primary',
 					action: () => {
-						AIPS.Utilities.setButtonLoading($button, aipsAuthorsL10n.generating || 'Generating...');
-
-						$.ajax({
+						var req = $.ajax({
 							url: ajaxurl,
 							type: 'POST',
 							data: {
@@ -2928,11 +3144,10 @@
 							},
 							error: () => {
 								AIPS.Utilities.showToast(aipsAuthorsL10n.errorGenerating || 'Error generating posts.', 'error');
-							},
-							complete: () => {
-								AIPS.Utilities.resetButton($button);
 							}
 						});
+
+						AIPS.Utilities.withLock($button, req, { loadingText: aipsAuthorsL10n.generating || 'Generating...', timeout: 180000 });
 					}
 				}
 			]);
@@ -2944,13 +3159,20 @@
 		AuthorsModule.init();
 		GenerationQueueModule.init();
 
+		if (typeof AIPS !== 'undefined' && AIPS.AIAssistance) {
+			AIPS.AIAssistance.init({ formContext: 'authors' });
+		}
+
 		// On the Author Topics full-page view, auto-load topics for the current author.
 		// The author ID is passed via aipsAuthorContext.authorId (set by PHP when the
 		// page param is 'aips-author-topics'), so no inline script injection is needed.
 		if ( typeof aipsAuthorContext !== 'undefined' && aipsAuthorContext.authorId ) {
 			AuthorsModule.currentAuthorId = aipsAuthorContext.authorId;
-			AuthorsModule.updateBulkActionDropdown('pending');
-			AuthorsModule.loadTopics('pending');
+			// The list-table page is server-rendered; only legacy markup needs the AJAX load.
+			if (!$('#aips-author-topics-panel .aips-list-table-wrap').length) {
+				AuthorsModule.updateBulkActionDropdown('pending');
+				AuthorsModule.loadTopics('pending');
+			}
 		}
 
 		// Deep-link: on the Authors list page, open the Edit modal directly when

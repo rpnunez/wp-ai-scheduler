@@ -11,11 +11,31 @@ class AIPS_Test_Stress_Logger implements AIPS_Logger_Interface {
     public function addSeparator($text) {}
 }
 
-class AIPS_Test_Stress_AI_Service {
+class AIPS_Test_Stress_AI_Service implements AIPS_AI_Service_Interface {
     public $json_options = array();
 
     public function is_available() {
         return true;
+    }
+
+    public function generate_text($prompt, $options = array()) {
+        return 'Generated text value for stress test.';
+    }
+
+    public function generate_image($prompt, $options = array()) {
+        return new WP_Error('image_unsupported', 'Image generation is not stubbed.');
+    }
+
+    public function generate_embedding($text, $options = array()) {
+        return array_fill(0, 768, 0.05);
+    }
+
+    public function supports_embeddings() {
+        return true;
+    }
+
+    public function supports_conversation() {
+        return false;
     }
 
     public function clear_call_log() {}
@@ -42,9 +62,21 @@ class AIPS_Test_Stress_AI_Service {
  * AI service stub whose generate_json returns a value for every integration
  * field key the meta cases use, so the write-back path can be exercised.
  */
-class AIPS_Test_Stress_Meta_AI_Service {
+class AIPS_Test_Stress_Meta_AI_Service implements AIPS_AI_Service_Interface {
     public function is_available() {
         return true;
+    }
+
+    public function generate_image($prompt, $options = array()) {
+        return new WP_Error('image_unsupported', 'Image generation is not stubbed.');
+    }
+
+    public function supports_embeddings() {
+        return true;
+    }
+
+    public function supports_conversation() {
+        return false;
     }
 
     public function clear_call_log() {}
@@ -91,6 +123,15 @@ class AIPS_Test_Stress_Meta_AI_Service {
     }
 }
 
+/**
+ * AI service stub that successfully returns an image data URI for stress test image cases.
+ */
+class AIPS_Test_Stress_Image_Success_AI_Service extends AIPS_Test_Stress_Meta_AI_Service {
+    public function generate_image($prompt, $options = array()) {
+        return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    }
+}
+
 class AIPS_Test_Stress_Base_Config {
     public function get_circuit_breaker_config() {
         return array('enabled' => false, 'failure_threshold' => 5, 'timeout' => 300);
@@ -119,6 +160,10 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $ids     = wp_list_pluck($service->get_cases(), 'id');
 
         $this->assertContains('save_page', $ids);
+        $this->assertContains('generate_slug', $ids);
+        $this->assertContains('post_images_1', $ids);
+        $this->assertContains('post_images_2', $ids);
+        $this->assertContains('post_images_3', $ids);
         $this->assertContains('meta_fields_single', $ids);
         $this->assertContains('meta_fields_multi', $ids);
         $this->assertContains('meta_fields_post_3', $ids);
@@ -149,12 +194,43 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $this->assertGreaterThan(0, $result['plugin_value']['topic_count']);
     }
 
+    public function test_generate_slug_case() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+        $result  = $service->run('generate_slug');
+
+        $this->assertSame('passed', $result['status']);
+        $this->assertSame('generated-text-value-for-stress-test', $result['plugin_value']);
+    }
+
     public function test_generate_embedding_case() {
         $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
         $result  = $service->run('generate_embedding');
 
         $this->assertSame('passed', $result['status']);
         $this->assertSame(768, $result['plugin_value']['dimensions']);
+    }
+
+    public function test_post_images_cases_report_requested_quantities() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+
+        foreach (array(1 => 'post_images_1', 2 => 'post_images_2', 3 => 'post_images_3') as $qty => $case_id) {
+            $result = $service->run($case_id);
+            $this->assertSame($case_id, $result['case']);
+            $this->assertSame($qty, $result['plugin_value']['requested']);
+            $this->assertNotEmpty($result['artifacts']['post_ids']);
+        }
+    }
+
+    public function test_post_images_cases_success_path_generates_and_injects_figures() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Image_Success_AI_Service(), new AIPS_Test_Stress_Logger());
+
+        $result = $service->run('post_images_2');
+        $this->assertSame('passed', $result['status'], isset($result['error']) ? (string) $result['error'] : '');
+        $this->assertSame('post_images_2', $result['case']);
+        $this->assertSame(2, $result['plugin_value']['requested']);
+        $this->assertSame(2, $result['plugin_value']['generated']);
+        $this->assertCount(2, $result['artifacts']['attachment_ids']);
+        $this->assertGreaterThanOrEqual(2, $result['plugin_value']['figure_count']);
     }
 
     public function test_cpt_complex_meta_generates_and_writes_3_shapes() {
@@ -164,6 +240,8 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $this->assertSame('passed', $result['status'], isset($result['error']) ? (string) $result['error'] : '');
         $post_id = $result['plugin_value']['post_id'];
 
+        $this->assertSame('private', get_post_status($post_id));
+        $this->assertNotSame('publish', get_post_status($post_id));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_score', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_deep_summary', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_specs_table', true));
@@ -174,6 +252,8 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $result  = $service->run('post_with_taxonomies');
 
         $this->assertSame('passed', $result['status']);
+        $this->assertSame('private', get_post_status($result['plugin_value']['post_id']));
+        $this->assertNotSame('publish', get_post_status($result['plugin_value']['post_id']));
         $this->assertNotEmpty($result['plugin_value']['categories']);
         $this->assertNotEmpty($result['plugin_value']['tags']);
     }
@@ -197,6 +277,8 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $post_id = $result['artifacts']['post_ids'][0];
 
         $this->assertSame('post', get_post_type($post_id));
+        $this->assertSame('private', get_post_status($post_id));
+        $this->assertNotSame('publish', get_post_status($post_id));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_headline', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_summary', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_cta', true));
@@ -213,6 +295,8 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $post_id = $result['artifacts']['post_ids'][0];
 
         $this->assertSame('post', get_post_type($post_id));
+        $this->assertSame('private', get_post_status($post_id));
+        $this->assertNotSame('publish', get_post_status($post_id));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_headline', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_summary', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_cta', true));
@@ -229,10 +313,68 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $post_id = $result['artifacts']['post_ids'][0];
 
         $this->assertSame('page', get_post_type($post_id));
+        $this->assertSame('private', get_post_status($post_id));
+        $this->assertNotSame('publish', get_post_status($post_id));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_page_subtitle', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_page_overview', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_page_details', true));
         $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_page_cta', true));
+    }
+
+    public function test_meta_fields_single_generates_private_stub_post() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+
+        $result = $service->run('meta_fields_single');
+
+        $this->assertSame('passed', $result['status'], isset($result['error']) ? (string) $result['error'] : '');
+        $this->assertNotEmpty($result['artifacts']['post_ids']);
+        $post_id = $result['artifacts']['post_ids'][0];
+
+        $this->assertSame('post', get_post_type($post_id));
+        $this->assertSame('private', get_post_status($post_id));
+        $this->assertNotSame('publish', get_post_status($post_id));
+        $this->assertNotSame('', get_post_meta($post_id, 'aips_stress_summary', true));
+    }
+
+    public function test_stress_test_cases_create_private_data_and_never_publish() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+
+        $save_post_result = $service->run('save_post');
+        $this->assertSame('passed', $save_post_result['status']);
+        $post_id = $save_post_result['plugin_value']['post_id'];
+        $this->assertSame('private', get_post_status($post_id));
+        $this->assertNotSame('publish', get_post_status($post_id));
+
+        $save_page_result = $service->run('save_page');
+        $this->assertSame('passed', $save_page_result['status']);
+        $page_id = $save_page_result['plugin_value']['post_id'];
+        $this->assertSame('private', get_post_status($page_id));
+        $this->assertNotSame('publish', get_post_status($page_id));
+
+        $author_result = $service->run('author_post');
+        $this->assertSame('passed', $author_result['status']);
+        $author_post_id = $author_result['plugin_value']['post_id'];
+        $this->assertSame('private', get_post_status($author_post_id));
+        $this->assertNotSame('publish', get_post_status($author_post_id));
+
+        // Verify filter cannot override post_status to publish.
+        $override_callback = function ($tpl) {
+            $tpl->post_status = 'publish';
+            return $tpl;
+        };
+        add_filter('aips_stress_test_template', $override_callback);
+
+        $filter_result = $service->run('save_post');
+        remove_filter('aips_stress_test_template', $override_callback);
+
+        $this->assertSame('passed', $filter_result['status']);
+        $filter_post_id = $filter_result['plugin_value']['post_id'];
+        $this->assertSame('private', get_post_status($filter_post_id));
+        $this->assertNotSame('publish', get_post_status($filter_post_id));
+
+        // Verify cleanup properly deletes the private fixtures.
+        $cleanup_result = $service->cleanup_test_data();
+        $this->assertGreaterThanOrEqual(4, $cleanup_result['posts']);
     }
 
     public function test_save_run_to_history_and_diff() {

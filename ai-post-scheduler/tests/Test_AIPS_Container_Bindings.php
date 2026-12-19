@@ -29,6 +29,11 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 	 */
 	public function tearDown(): void {
 		$this->container->clear();
+		// Restore the real plugin bindings: the container is a process-wide
+		// singleton, so leaving it empty (from clear() above) would break every
+		// test that runs later in this process and resolves a service (e.g.
+		// the save_post indexer hook).
+		AI_Post_Scheduler::get_instance()->register_container_bindings();
 		parent::tearDown();
 	}
 
@@ -59,7 +64,6 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 		$this->assertTrue($this->container->has(AIPS_AI_Service_Interface::class));
 		$this->assertTrue($this->container->has(AIPS_Schedule_Repository::class));
 		$this->assertTrue($this->container->has(AIPS_Schedule_Repository_Interface::class));
-		$this->assertTrue($this->container->has(AIPS_Telemetry_Repository::class));
 		$this->assertTrue($this->container->has(AIPS_Template_Repository::class));
 	}
 
@@ -103,12 +107,6 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 		$template_b = $this->container->make(AIPS_Template_Repository::class);
 		$this->assertSame($template_a, $template_b);
 		$this->assertSame(AIPS_Template_Repository::instance(), $template_a);
-
-		// Test AIPS_Telemetry_Repository
-		$telemetry_a = $this->container->make(AIPS_Telemetry_Repository::class);
-		$telemetry_b = $this->container->make(AIPS_Telemetry_Repository::class);
-		$this->assertSame($telemetry_a, $telemetry_b);
-		$this->assertSame(AIPS_Telemetry_Repository::instance(), $telemetry_a);
 	}
 
 	/**
@@ -139,7 +137,6 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 		$this->assertEquals('singleton', $registered[AIPS_AI_Service_Interface::class]);
 		$this->assertEquals('singleton', $registered[AIPS_Schedule_Repository::class]);
 		$this->assertEquals('singleton', $registered[AIPS_Schedule_Repository_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Telemetry_Repository::class]);
 		$this->assertEquals('singleton', $registered[AIPS_Template_Repository::class]);
 	}
 
@@ -157,9 +154,9 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 
 		$counts = $this->container->get_binding_counts();
 
-		// Should have 15 singleton bindings and no transient bindings
+		// Should have 70 singleton bindings and no transient bindings
 		$this->assertEquals(0, $counts['transient']);
-		$this->assertEquals(15, $counts['singleton']);
-		$this->assertEquals(15, $counts['total']);
+		$this->assertEquals(70, $counts['singleton']);
+		$this->assertEquals(70, $counts['total']);
 	}
 }

@@ -38,11 +38,6 @@ class AIPS_Embeddings_Cron {
 	}
 
 	/**
-	 * @var AIPS_Topic_Expansion_Service Topic expansion service
-	 */
-	private $expansion_service;
-
-	/**
 	 * @var AIPS_Logger_Interface Logger instance
 	 */
 	private $logger;
@@ -58,19 +53,29 @@ class AIPS_Embeddings_Cron {
 	private $job_scheduler;
 
 	/**
+	 * @var AIPS_Cron_Backend_Interface Cron backend adapter
+	 */
+	private $cron_backend;
+
+	/**
 	 * Initialize the cron handler.
 	 *
-	 * @param AIPS_Topic_Expansion_Service|null $expansion_service Topic expansion service.
-	 * @param AIPS_Logger_Interface|null          $logger            Logger instance.
-	 * @param AIPS_History_Service_Interface|null $history_service   History service.
-	 * @param AIPS_Job_Scheduler|null             $job_scheduler     Job scheduler service.
+	 * @param AIPS_Logger_Interface|null          $logger          Logger instance.
+	 * @param AIPS_History_Service_Interface|null $history_service History service.
+	 * @param AIPS_Job_Scheduler|null             $job_scheduler   Job scheduler service.
+	 * @param AIPS_Cron_Backend_Interface|null    $cron_backend    Cron backend adapter.
 	 */
-	public function __construct($expansion_service = null, ?AIPS_Logger_Interface $logger = null, ?AIPS_History_Service_Interface $history_service = null, ?AIPS_Job_Scheduler $job_scheduler = null) {
-		$container = AIPS_Container::get_instance();
-		$this->expansion_service = $expansion_service ?: new AIPS_Topic_Expansion_Service();
-		$this->logger = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
+	public function __construct(
+		?AIPS_Logger_Interface $logger = null,
+		?AIPS_History_Service_Interface $history_service = null,
+		?AIPS_Job_Scheduler $job_scheduler = null,
+		?AIPS_Cron_Backend_Interface $cron_backend = null
+	) {
+		$container             = AIPS_Container::get_instance();
+		$this->logger          = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
 		$this->history_service = $history_service ?: ($container->has(AIPS_History_Service_Interface::class) ? $container->make(AIPS_History_Service_Interface::class) : new AIPS_History_Service());
-		$this->job_scheduler = $job_scheduler ?: new AIPS_Job_Scheduler();
+		$this->job_scheduler   = $job_scheduler ?: new AIPS_Job_Scheduler();
+		$this->cron_backend    = $cron_backend ?: ($container->has(AIPS_Cron_Backend_Interface::class) ? $container->make(AIPS_Cron_Backend_Interface::class) : AIPS_Cron_Backend_Resolver::resolve());
 	}
 
 	/**
@@ -89,6 +94,12 @@ class AIPS_Embeddings_Cron {
 
 		if (!$author_id) {
 			$this->logger->log('Embeddings cron: Invalid author_id', 'error');
+			return;
+		}
+
+		if (!AIPS_Config::get_instance()->get_option('aips_embeddings_enabled', true)) {
+			$this->logger->log('Embeddings cron: Vector embeddings system is disabled in settings. Skipping author embeddings batch.', 'info');
+			delete_transient("aips_embeddings_progress_{$author_id}");
 			return;
 		}
 
@@ -125,8 +136,12 @@ class AIPS_Embeddings_Cron {
 			)
 		);
 
+		$similarity_evaluator = AIPS_Container::get_instance()->has(AIPS_Similarity_Evaluator::class)
+			? AIPS_Container::get_instance()->make(AIPS_Similarity_Evaluator::class)
+			: new AIPS_Similarity_Evaluator();
+
 		// Process the batch
-		$result = $this->expansion_service->process_approved_embeddings_batch(
+		$result = $similarity_evaluator->process_approved_embeddings_batch(
 			$author_id,
 			$batch_size,
 			$last_processed_id
@@ -266,10 +281,21 @@ class AIPS_Embeddings_Cron {
 		}
 
 		// Create new history container
-		return $this->history_service->create('author_embeddings', array(
+		$container = $this->history_service->create('author_embeddings', array(
 			'author_id' => $author_id,
 			'creation_method' => 'author_embeddings',
 		));
+
+		AIPS_Generation_Trigger::record(
+			$container,
+			array(
+				'event'     => __('Embeddings processing', 'ai-post-scheduler'),
+				'author_id' => (int) $author_id,
+			),
+			'author_embeddings'
+		);
+
+		return $container;
 	}
 
 	/**
@@ -287,24 +313,15 @@ class AIPS_Embeddings_Cron {
 			'last_processed_id' => $last_processed_id,
 		);
 
-		// Schedule to run in a few seconds
-		$timestamp = AIPS_DateTime::now()->advance(5)->timestamp();
+		// Schedule to run in a few seconds via the central cron backend.
+		// advance() takes a relative modifier string, not a bare number.
+		$timestamp = AIPS_DateTime::now()->advance('+5 seconds')->timestamp();
 
-		// Prefer Action Scheduler if available, otherwise use centralized job scheduler
-		if (function_exists('as_schedule_single_action')) {
-			call_user_func('as_schedule_single_action', $timestamp, 'aips_process_author_embeddings', $args, 'aips-embeddings');
-		} else {
-			$this->job_scheduler->schedule_simple(
-				'aips_process_author_embeddings',
-				$timestamp,
-				array($args),
-				array(
-					'job_type'      => 'author_embeddings',
-					'retry_options' => array(
-						'max_attempts' => 3,
-					),
-				)
-			);
-		}
+		$this->cron_backend->schedule_single(
+			$timestamp,
+			'aips_process_author_embeddings',
+			array($args),
+			AIPS_Cron_Registry::GROUP_EMBEDDINGS
+		);
 	}
 }

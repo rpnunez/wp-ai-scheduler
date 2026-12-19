@@ -1,34 +1,15 @@
+---
+name: generation-changes
+description: Implement or modify AI post generation, component regeneration, prompt builders, generation contexts, retry resilience, and partial-generation recovery flows in wp-ai-scheduler.
+---
+
 # Generation Changes Skill
 
-Use this skill for post generation/regeneration workflows, prompts, and scheduling execution logic.
+Canonical skill definition: [`.agents/skills/generation-changes/SKILL.md`](../../../.agents/skills/generation-changes/SKILL.md)
 
-## Scope
-- Generation context architecture, prompt builders, generation orchestration, and recovery flows.
+Read and follow [`.agents/skills/generation-changes/SKILL.md`](../../../.agents/skills/generation-changes/SKILL.md) without duplicating or diverging from its workflow:
+1. Route generation inputs through `AIPS_Generation_Context_Factory` (`AIPS_Generation_Context`, `AIPS_Template_Context`, `AIPS_Topic_Context`) and assemble prompts exclusively via `AIPS_Prompt_Builder*` classes.
+2. Preserve `AIPS_History_Service` / `AIPS_Generation_Logger` / `AIPS_Correlation_Id` tracing, `AIPS_Resilience_Service::retry_with_backoff()`, missing AI Engine safety, and partial-generation recovery, and verify via `make test-session ARGS="..."` per `TESTING.md`.
 
-## Required workflow
-1. **Use context-based generation**
-   - Prefer `AIPS_Generation_Context` + factory (`AIPS_Generation_Context_Factory`).
-   - Avoid introducing new raw-template-only paths when context abstractions apply.
-2. **Prompt assembly discipline**
-   - Reuse shared/specialized builders (`AIPS_Prompt_Builder*`).
-   - Keep prompt composition isolated from transport/execution code.
-3. **Lifecycle observability**
-   - Record meaningful operations via `AIPS_History_Service` and generation logging.
-   - Use structured logs and correlation IDs where relevant.
-4. **Resilience and cron safety**
-   - Use `AIPS_Resilience_Service::retry_with_backoff()` for retryable operations.
-   - Ensure cron handlers remain idempotent for slice/batch retries.
-5. **Validation**
-   - Cover happy path + failure/retry + partial-generation recovery where affected.
-
-## Guardrails
-- Keep scheduling orchestration in services/schedulers.
-- Keep SQL in repositories.
-- Respect existing batch queue/job slicing patterns.
-
-## Useful files
-- `ai-post-scheduler/includes/class-aips-generation-context-factory.php`
-- `ai-post-scheduler/includes/class-aips-generator.php`
-- `ai-post-scheduler/includes/class-aips-author-post-generator.php`
-- `ai-post-scheduler/includes/class-aips-resilience-service.php`
-- `ai-post-scheduler/includes/class-aips-partial-generation-state-reconciler.php`
+## Useful agents
+- `.codex/agents/generation-pipeline-reviewer.toml` — post-implementation generation pipeline review

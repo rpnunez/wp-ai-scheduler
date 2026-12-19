@@ -306,7 +306,29 @@
 					return;
 				}
 
-				data[item.name] = AIPS.CampaignWizard.sanitizeFieldValue(item.name, item.value);
+				var value = AIPS.CampaignWizard.sanitizeFieldValue(item.name, item.value);
+				var nestedMatch = item.name.match(/^([^\[]+)\[(\d+)\]\[([^\]]+)\]$/);
+
+				if (nestedMatch) {
+					var rootKey = nestedMatch[1];
+					var idx = parseInt(nestedMatch[2], 10);
+					var subKey = nestedMatch[3];
+					if (!Array.isArray(data[rootKey])) {
+						data[rootKey] = [];
+					}
+					if (!data[rootKey][idx]) {
+						data[rootKey][idx] = {};
+					}
+					data[rootKey][idx][subKey] = value;
+				} else if (item.name.slice(-2) === '[]') {
+					var arrayKey = item.name.slice(0, -2);
+					if (!Array.isArray(data[arrayKey])) {
+						data[arrayKey] = [];
+					}
+					data[arrayKey].push(value);
+				} else {
+					data[item.name] = value;
+				}
 			});
 
 			data.is_active = $('#aips-campaign-wizard-form [name="is_active"]').is(':checked') ? 1 : 0;
@@ -382,8 +404,9 @@
 		 */
 		sendAjax: function(action, step, done) {
 			$('#aips-campaign-spinner').addClass('is-active');
+			var $activeBtn = $('#aips-wizard-next:visible, #aips-wizard-finalize:visible').first();
 
-			$.ajax({
+			var req = $.ajax({
 				url: aipsAjax.ajaxUrl,
 				method: 'POST',
 				dataType: 'json',
@@ -403,6 +426,10 @@
 				.always(function() {
 					$('#aips-campaign-spinner').removeClass('is-active');
 				});
+
+			if ($activeBtn.length && AIPS.Utilities && AIPS.Utilities.withLock) {
+				AIPS.Utilities.withLock($activeBtn, req);
+			}
 		},
 
 		/**
@@ -414,8 +441,9 @@
 		 */
 		sendAiAssistAjax: function(intake, done) {
 			$('#aips-campaign-spinner').addClass('is-active');
+			var $activeBtn = $('#aips-campaign-ai-generate:visible, #aips-ai-preview-regenerate:visible').first();
 
-			$.ajax({
+			var req = $.ajax({
 				url: aipsAjax.ajaxUrl,
 				method: 'POST',
 				dataType: 'json',
@@ -434,6 +462,10 @@
 				.always(function() {
 					$('#aips-campaign-spinner').removeClass('is-active');
 				});
+
+			if ($activeBtn.length && AIPS.Utilities && AIPS.Utilities.withLock) {
+				AIPS.Utilities.withLock($activeBtn, req, { timeout: 120000 });
+			}
 		},
 
 		/**
@@ -475,7 +507,7 @@
 			this.renderPreviewList('#aips-ai-preview-ideas', preview.sample_article_ideas || []);
 			this.renderPreviewList('#aips-ai-preview-risks', preview.risks_assumptions || []);
 
-			$('#aips-ai-strategy-preview').show();
+			$('#aips-ai-strategy-preview').removeAttr('hidden').show();
 			$('html, body').animate({
 				scrollTop: $('#aips-ai-strategy-preview').offset().top - 20,
 			}, 200);
@@ -514,7 +546,7 @@
 		 * @return {void}
 		 */
 		hideStrategyPreview: function() {
-			$('#aips-ai-strategy-preview').hide();
+			$('#aips-ai-strategy-preview').attr('hidden', true).hide();
 		},
 
 		/**
@@ -799,15 +831,16 @@
 		 * @return {void}
 		 */
 		renderSummary: function(summary) {
+			var l10n = window.aipsCampaignWizardL10n || {};
 			var labels = {
-				campaign_name: 'Campaign',
-				content_goal: 'Goal',
-				post_type: 'Post type',
-				template: 'Template',
-				frequency: 'Cadence',
-				start_time: 'First run',
-				review_policy: 'Review policy',
-				post_status: 'Post status',
+				campaign_name: l10n.summaryCampaign || 'Campaign',
+				content_goal: l10n.summaryGoal || 'Goal',
+				post_type: l10n.summaryPostType || 'Post type',
+				template: l10n.summaryTemplate || 'Template',
+				frequency: l10n.summaryCadence || 'Cadence',
+				start_time: l10n.summaryFirstRun || 'First run',
+				review_policy: l10n.summaryReviewPolicy || 'Review policy',
+				post_status: l10n.summaryPostStatus || 'Post status',
 			};
 			var $list = $('#aips-campaign-summary dl').empty();
 
@@ -833,12 +866,12 @@
 			this.currentStepIndex = Math.max(0, Math.min(index, stepCount - 1));
 
 			var step = this.steps[this.currentStepIndex];
-			$('.aips-wizard-step').hide().filter('[data-step="' + step + '"]').show();
+			$('.aips-wizard-step').attr('hidden', true).hide().filter('[data-step="' + step + '"]').removeAttr('hidden').show();
 			$('.aips-wizard-step-tab').removeClass('aips-btn-primary').addClass('aips-btn-secondary');
 			$('.aips-wizard-step-tab[data-step="' + step + '"]').removeClass('aips-btn-secondary').addClass('aips-btn-primary');
 			$('#aips-wizard-prev').prop('disabled', this.currentStepIndex === 0);
-			$('#aips-wizard-next').toggle(this.currentStepIndex < stepCount - 1);
-			$('#aips-wizard-finalize').toggle(this.currentStepIndex === stepCount - 1);
+			$('#aips-wizard-next').attr('hidden', this.currentStepIndex >= stepCount - 1).toggle(this.currentStepIndex < stepCount - 1);
+			$('#aips-wizard-finalize').attr('hidden', this.currentStepIndex !== stepCount - 1).toggle(this.currentStepIndex === stepCount - 1);
 
 			if (step === 'confirm') {
 				this.validateConfirmStep();
@@ -947,10 +980,10 @@
 			var message = aipsCampaignWizardL10n.confirmFinalize || 'Create this campaign and schedule it now?';
 			var cancelLabel = aipsAdminL10n.confirmCancelButton || 'Cancel';
 
-			AIPS.Utilities.confirm(message, 'Confirm', [
+			AIPS.Utilities.confirm(message, aipsCampaignWizardL10n.confirmTitle || 'Confirm', [
 				{ label: cancelLabel, className: 'aips-btn aips-btn-secondary' },
 				{
-					label: 'Create Campaign',
+					label: aipsCampaignWizardL10n.createCampaignButton || 'Create Campaign',
 					className: 'aips-btn aips-btn-primary',
 					action: AIPS.CampaignWizard.finalizeCampaign,
 				},
@@ -1014,35 +1047,65 @@
 				return { value: $(this).val(), label: $(this).text() };
 			}).get();
 
-			var $newRule = $(
-				'<div class="aips-post-type-rule" data-rule-index="' + nextIndex + '" style="background: #f9f9f9; border: 1px solid #ddd; border-radius: 4px; padding: 12px; margin-bottom: 10px;">' +
-					'<div style="display: grid; grid-template-columns: 1fr 1fr 80px 50px; gap: 10px; align-items: start;">' +
-						'<div>' +
-							'<label>Post Type</label>' +
-							'<select name="post_type_rules[' + nextIndex + '][post_type]" class="regular-text"></select>' +
-						'</div>' +
-						'<div>' +
-							'<label>Prompt Override (Optional)</label>' +
-							'<input type="text" name="post_type_rules[' + nextIndex + '][prompt_override]" class="regular-text" placeholder="Leave empty to use main template">' +
-						'</div>' +
-						'<div>' +
-							'<label>Quantity</label>' +
-							'<input type="number" name="post_type_rules[' + nextIndex + '][quantity]" min="1" max="100" value="1" style="width: 100%;">' +
-						'</div>' +
-						'<div style="padding-top: 20px;">' +
-							'<button type="button" class="button button-small aips-remove-post-type-rule" title="Remove">' +
-								'<span class="dashicons dashicons-no-alt" style="margin-top: 2px;"></span>' +
-							'</button>' +
-						'</div>' +
-					'</div>' +
-				'</div>'
-			);
+			var $newRule = $('<div />', {
+				'class': 'aips-post-type-rule',
+				'data-rule-index': nextIndex
+			});
 
-			var $select = $newRule.find('select');
+			var $grid = $('<div />', { 'class': 'aips-post-type-rule-grid' });
+
+			// Post Type field
+			var $ptCol = $('<div />');
+			$('<label />', { text: (window.aipsCampaignWizardL10n && aipsCampaignWizardL10n.postTypeLabel) || 'Post Type' }).appendTo($ptCol);
+			var $select = $('<select />', {
+				name: 'post_type_rules[' + nextIndex + '][post_type]',
+				'class': 'regular-text'
+			});
 			for (var i = 0; i < postTypesJson.length; i++) {
-				$select.append('<option value="' + postTypesJson[i].value + '">' + postTypesJson[i].label + '</option>');
+				$('<option />', {
+					value: postTypesJson[i].value,
+					text: postTypesJson[i].label
+				}).appendTo($select);
 			}
+			$select.appendTo($ptCol);
+			$ptCol.appendTo($grid);
 
+			// Prompt Override field
+			var $promptCol = $('<div />');
+			$('<label />', { text: (window.aipsCampaignWizardL10n && aipsCampaignWizardL10n.promptOverrideLabel) || 'Prompt Override (Optional)' }).appendTo($promptCol);
+			$('<input />', {
+				type: 'text',
+				name: 'post_type_rules[' + nextIndex + '][prompt_override]',
+				'class': 'regular-text',
+				placeholder: (window.aipsCampaignWizardL10n && aipsCampaignWizardL10n.promptOverridePlaceholder) || 'Leave empty to use main template'
+			}).appendTo($promptCol);
+			$promptCol.appendTo($grid);
+
+			// Quantity field
+			var $qtyCol = $('<div />');
+			$('<label />', { text: (window.aipsCampaignWizardL10n && aipsCampaignWizardL10n.quantityLabel) || 'Quantity' }).appendTo($qtyCol);
+			$('<input />', {
+				type: 'number',
+				name: 'post_type_rules[' + nextIndex + '][quantity]',
+				min: '1',
+				max: '100',
+				value: '1',
+				'class': 'aips-w-full'
+			}).appendTo($qtyCol);
+			$qtyCol.appendTo($grid);
+
+			// Action button
+			var $actionCol = $('<div />', { 'class': 'aips-post-type-rule-action' });
+			var $removeBtn = $('<button />', {
+				type: 'button',
+				'class': 'button button-small aips-remove-post-type-rule',
+				title: (window.aipsCampaignWizardL10n && aipsCampaignWizardL10n.removeRuleTitle) || 'Remove'
+			});
+			$('<span />', { 'class': 'dashicons dashicons-no-alt' }).appendTo($removeBtn);
+			$removeBtn.appendTo($actionCol);
+			$actionCol.appendTo($grid);
+
+			$grid.appendTo($newRule);
 			$container.append($newRule);
 		},
 

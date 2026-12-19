@@ -40,30 +40,34 @@ class AIPS_Settings {
 	 * @return void
 	 */
 	public static function register_runtime_hooks() {
-		static $hooks_registered = false;
+		AIPS_Settings_Manager::register_runtime_hooks();
+	}
 
-		if ($hooks_registered) {
-			return;
-		}
+	/**
+	 * Synchronize the background database prune cron event with current settings.
+	 *
+	 * @return void
+	 */
+	public static function sync_prune_cron_schedule() {
+		AIPS_Settings_Manager::sync_prune_cron_schedule();
+	}
 
-		$hooks_registered = true;
+	/**
+	 * Synchronize the background notification digest cron event with current settings.
+	 *
+	 * @return void
+	 */
+	public static function sync_digest_cron_schedule() {
+		AIPS_Settings_Manager::sync_digest_cron_schedule();
+	}
 
-		$reset_cache_flag = function() {
-			AIPS_Cache::reset_system_enabled_flag();
-		};
-
-		add_action('update_option_aips_enable_cache_system', $reset_cache_flag);
-		add_action('add_option_aips_enable_cache_system', $reset_cache_flag);
-
-		// Turning AI generation back on queues a one-off sweep that resumes any
-		// large batch the setting stopped part-way through. The sweep runs on
-		// cron rather than inline so saving settings stays a cheap request.
-		add_action(
-			'update_option_aips_prevent_scheduled_ai_generation',
-			array(__CLASS__, 'maybe_queue_batch_resume'),
-			10,
-			2
-		);
+	/**
+	 * Synchronize the background missed-run catch-up cron event with current settings.
+	 *
+	 * @return void
+	 */
+	public static function sync_catchup_cron_schedule() {
+		AIPS_Settings_Manager::sync_catchup_cron_schedule();
 	}
 
 	/**
@@ -74,212 +78,25 @@ class AIPS_Settings {
 	 * @return void
 	 */
 	public static function maybe_queue_batch_resume($old_value, $new_value) {
-		// Only on the on -> off transition. Saving settings without changing this
-		// option, or switching it on, must not queue anything.
-		if (!(bool) $old_value || (bool) $new_value) {
-			return;
-		}
-
-		if (wp_next_scheduled('aips_resume_terminated_batches')) {
-			return;
-		}
-
-		wp_schedule_single_event(AIPS_DateTime::now()->timestamp() + 60, 'aips_resume_terminated_batches');
+		AIPS_Settings_Manager::maybe_queue_batch_resume($old_value, $new_value);
 	}
 
 	/**
 	 * Return the canonical registry of registered setting arguments.
 	 *
+	 * Powers legacy callers by delegating to AIPS_Settings_Registry.
+	 *
 	 * @param AIPS_Settings_UI|null $ui Settings UI helper for instance callbacks.
 	 * @return array<string, array<string, mixed>>
 	 */
 	public static function get_registered_settings_args($ui = null) {
-		$ui = $ui ?: new AIPS_Settings_UI();
-		$defaults = AIPS_Config::get_instance()->get_default_options();
+		$registry = AIPS_Settings_Registry::instance();
+		$settings = array();
 
-		$settings = array(
-			'aips_default_post_status' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_default_post_status'],
-			),
-			'aips_default_category' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_default_category'],
-			),
-			'aips_enable_logging' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_enable_logging'],
-			),
-			'aips_developer_mode' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_developer_mode'],
-			),
-			'aips_enable_telemetry' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_enable_telemetry'],
-			),
-			'aips_cache_monitor_enabled' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_cache_monitor_enabled'],
-			),
-			'aips_enable_retry' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_enable_retry'],
-			),
-			'aips_retry_max_attempts' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_retry_max_attempts'],
-			),
-			'aips_retry_initial_delay' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_retry_initial_delay'],
-			),
-			'aips_enable_rate_limiting' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_enable_rate_limiting'],
-			),
-			'aips_rate_limit_requests' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_rate_limit_requests'],
-			),
-			'aips_rate_limit_period' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_rate_limit_period'],
-			),
-			'aips_enable_circuit_breaker' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_enable_circuit_breaker'],
-			),
-			'aips_circuit_breaker_threshold' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_circuit_breaker_threshold'],
-			),
-			'aips_circuit_breaker_timeout' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_circuit_breaker_timeout'],
-			),
-			'aips_ai_provider' => array(
-				'sanitize_callback' => array($ui, 'sanitize_ai_provider'),
-				'default'           => $defaults['aips_ai_provider'],
-			),
-			'aips_wp_ai_connector_mode' => array(
-				'sanitize_callback' => array($ui, 'sanitize_wp_ai_connector_mode'),
-				'default'           => $defaults['aips_wp_ai_connector_mode'],
-			),
-			'aips_wp_ai_connector_ids' => array(
-				'sanitize_callback' => array($ui, 'sanitize_wp_ai_connector_ids'),
-				'default'           => $defaults['aips_wp_ai_connector_ids'],
-			),
-			'aips_wp_ai_connector_failover' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_wp_ai_connector_failover'],
-			),
-			'aips_ai_model' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_ai_model'],
-			),
-			'aips_ai_env_id' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_ai_env_id'],
-			),
-			'aips_prevent_scheduled_ai_generation' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_prevent_scheduled_ai_generation'],
-			),
-			'aips_max_tokens_limit' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_max_tokens_limit'],
-			),
-			'aips_max_tokens_title' => array(
-				'sanitize_callback' => array($ui, 'sanitize_token_budget'),
-				'default'           => $defaults['aips_max_tokens_title'],
-			),
-			'aips_max_tokens_excerpt' => array(
-				'sanitize_callback' => array($ui, 'sanitize_token_budget'),
-				'default'           => $defaults['aips_max_tokens_excerpt'],
-			),
-			'aips_max_tokens_content' => array(
-				'sanitize_callback' => array($ui, 'sanitize_token_budget'),
-				'default'           => $defaults['aips_max_tokens_content'],
-			),
-			'aips_conversational_generation' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_conversational_generation'],
-			),
-			'aips_conversational_metadata_turn' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_conversational_metadata_turn'],
-			),
-			'aips_unsplash_access_key' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_unsplash_access_key'],
-			),
-			'aips_review_notifications_email' => array(
-				'sanitize_callback' => array($ui, 'sanitize_notification_emails'),
-				'default'           => $defaults['aips_review_notifications_email'],
-			),
-			'aips_notification_preferences' => array(
-				'sanitize_callback' => array($ui, 'sanitize_notification_preferences'),
-				'default'           => $defaults['aips_notification_preferences'],
-			),
-			'aips_topic_similarity_threshold' => array(
-				'sanitize_callback' => array($ui, 'sanitize_similarity_threshold'),
-				'default'           => $defaults['aips_topic_similarity_threshold'],
-			),
-			'aips_enable_cache_system' => array(
-				'sanitize_callback' => array($ui, 'sanitize_enable_cache_system'),
-				'default'           => $defaults['aips_enable_cache_system'],
-			),
-			'aips_cache_driver' => array(
-				'sanitize_callback' => array($ui, 'sanitize_cache_driver'),
-				'default'           => $defaults['aips_cache_driver'],
-			),
-			'aips_cache_db_prefix' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_cache_db_prefix'],
-			),
-			'aips_cache_default_ttl' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_cache_default_ttl'],
-			),
-			'aips_embeddings_provider' => array(
-				'sanitize_callback' => 'sanitize_key',
-				'default'           => $defaults['aips_embeddings_provider'],
-			),
-			'aips_embeddings_model' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_embeddings_model'],
-			),
-			'aips_indexer_verbose_history' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_indexer_verbose_history'],
-			),
-			'aips_embeddings_env_id' => array(
-				'sanitize_callback' => 'sanitize_text_field',
-				'default'           => $defaults['aips_embeddings_env_id'],
-			),
-			'aips_embeddings_dimensions' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_embeddings_dimensions'],
-			),
-			'aips_indexer_post_types' => array(
-				'sanitize_callback' => array($ui, 'sanitize_post_types'),
-				'default'           => $defaults['aips_indexer_post_types'],
-			),
-			'aips_indexer_similarity_threshold' => array(
-				'sanitize_callback' => 'floatval',
-				'default'           => $defaults['aips_indexer_similarity_threshold'],
-			),
-			'aips_auto_index_on_publish' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_auto_index_on_publish'],
-			),
-		);
-
-		foreach (self::get_content_strategy_options() as $option_key => $meta) {
-			$settings[$option_key] = array(
-				'sanitize_callback' => $meta['sanitize_callback'],
-				'default'           => $meta['default'],
+		foreach ($registry->get_all_definitions() as $key => $definition) {
+			$settings[$key] = array(
+				'sanitize_callback' => $definition->get_sanitize_callback() ?: array($definition, 'sanitize'),
+				'default'           => $definition->get_default(),
 			);
 		}
 
@@ -293,525 +110,169 @@ class AIPS_Settings {
 	 * @return void
 	 */
 	public static function register_setting_schema($ui = null) {
-		self::register_runtime_hooks();
+		AIPS_Settings_Manager::register_runtime_hooks();
 
 		foreach (self::get_registered_settings_args($ui) as $option_name => $args) {
 			register_setting('aips_settings', $option_name, $args);
 		}
 	}
 
-     /**
-     * Register plugin settings and fields.
-     *
-     * Defines the settings section and fields for general configuration including
-     * post status, category, AI model, retries, and logging.
-     *
-     * @return void
-     */
+	/**
+	 * Register plugin settings, sections, and fields.
+	 *
+	 * Delegates to AIPS_Settings_Manager.
+	 *
+	 * @return void
+	 */
 	public function register_settings() {
-		self::register_setting_schema($this->ui);
-        
-        // -----------------------------------------------------------------------
-        // General section: Default Post Status, Default Category
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_general_section',
-            __('General Settings', 'ai-post-scheduler'),
-            array($this->ui, 'general_section_callback'),
-            'aips-settings'
-        );
+		$container = AIPS_Container::get_instance();
+		$manager   = $container->has(AIPS_Settings_Manager::class)
+			? $container->make(AIPS_Settings_Manager::class)
+			: new AIPS_Settings_Manager();
 
-        add_settings_field(
-            'aips_default_post_status',
-            __('Default Post Status', 'ai-post-scheduler'),
-            array($this->ui, 'post_status_field_callback'),
-            'aips-settings',
-            'aips_general_section'
-        );
+		$manager->register_all();
+	}
 
-        add_settings_field(
-            'aips_default_category',
-            __('Default Category', 'ai-post-scheduler'),
-            array($this->ui, 'category_field_callback'),
-            'aips-settings',
-            'aips_general_section'
-        );
-
-        // -----------------------------------------------------------------------
-        // AI section: AI Model, Environment ID
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_ai_section',
-            __('AI Settings', 'ai-post-scheduler'),
-            array($this->ui, 'ai_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_ai_provider',
-            __('AI Provider', 'ai-post-scheduler'),
-            array($this->ui, 'ai_provider_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-		add_settings_field(
-			'aips_wp_ai_connectors',
-			__('WordPress AI Connectors', 'ai-post-scheduler'),
-			array($this->ui, 'wp_ai_connectors_field_callback'),
-			'aips-settings',
-			'aips_ai_section'
-		);
-
-        add_settings_field(
-            'aips_ai_model',
-            __('AI Model', 'ai-post-scheduler'),
-            array($this->ui, 'ai_model_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        add_settings_field(
-            'aips_ai_env_id',
-            __('Environment ID', 'ai-post-scheduler'),
-            array($this->ui, 'ai_env_id_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-		add_settings_field(
-			'aips_prevent_scheduled_ai_generation',
-			AIPS_Config::get_instance()->get_scheduled_ai_generation_prevention_label(),
-			array($this->ui, 'prevent_scheduled_ai_generation_field_callback'),
-			'aips-settings',
-			'aips_ai_section'
-		);
-
-        add_settings_field(
-            'aips_max_tokens_limit',
-            __('Max Tokens Limit', 'ai-post-scheduler'),
-            array($this->ui, 'max_tokens_limit_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        add_settings_field(
-            'aips_max_tokens_title',
-            __('Max Tokens for Post Titles', 'ai-post-scheduler'),
-            array($this->ui, 'max_tokens_title_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        add_settings_field(
-            'aips_max_tokens_excerpt',
-            __('Max Tokens for Post Excerpts', 'ai-post-scheduler'),
-            array($this->ui, 'max_tokens_excerpt_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        add_settings_field(
-            'aips_max_tokens_content',
-            __('Max Tokens for Post Content', 'ai-post-scheduler'),
-            array($this->ui, 'max_tokens_content_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        add_settings_field(
-            'aips_conversational_generation',
-            __('Conversational Generation', 'ai-post-scheduler'),
-            array($this->ui, 'conversational_generation_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        add_settings_field(
-            'aips_conversational_metadata_turn',
-            __('Combined Metadata Turn', 'ai-post-scheduler'),
-            array($this->ui, 'conversational_metadata_turn_field_callback'),
-            'aips-settings',
-            'aips_ai_section'
-        );
-
-        // -----------------------------------------------------------------------
-        // Feedback section: Topic Similarity Threshold
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_feedback_section',
-            __('Feedback Settings', 'ai-post-scheduler'),
-            array($this->ui, 'feedback_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_topic_similarity_threshold',
-            __('Topic Similarity Threshold', 'ai-post-scheduler'),
-            array($this->ui, 'topic_similarity_threshold_field_callback'),
-            'aips-settings',
-            'aips_feedback_section'
-        );
-
-        // -----------------------------------------------------------------------
-        // Notifications section: Email address + all per-type preferences
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_notifications_section',
-            __('Notifications', 'ai-post-scheduler'),
-            array($this->ui, 'notifications_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_review_notifications_email',
-            __('Notifications Email Address', 'ai-post-scheduler'),
-            array($this->ui, 'review_notifications_email_field_callback'),
-            'aips-settings',
-            'aips_notifications_section'
-        );
-
-        foreach (AIPS_Notifications::get_notification_type_registry() as $type => $meta) {
-            add_settings_field(
-                'aips_notification_preferences_' . $type,
-                $meta['label'],
-                array($this->ui, 'notification_preference_field_callback'),
-                'aips-settings',
-                'aips_notifications_section',
-                array(
-                    'type'        => $type,
-                    'description' => $meta['description'],
-                )
-            );
-        }
-
-        // -----------------------------------------------------------------------
-        // API Keys section: Unsplash Access Key
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_api_keys_section',
-            __('API Keys', 'ai-post-scheduler'),
-            array($this->ui, 'api_keys_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_unsplash_access_key',
-            __('Unsplash Access Key', 'ai-post-scheduler'),
-            array($this->ui, 'unsplash_access_key_field_callback'),
-            'aips-settings',
-            'aips_api_keys_section'
-        );
-
-        // -----------------------------------------------------------------------
-        // Developers section: Enable Logging, Developer Mode
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_developers_section',
-            __('Developer Settings', 'ai-post-scheduler'),
-            array($this->ui, 'developers_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_enable_logging',
-            __('Enable Logging', 'ai-post-scheduler'),
-            array($this->ui, 'logging_field_callback'),
-            'aips-settings',
-            'aips_developers_section'
-        );
-
-        add_settings_field(
-            'aips_developer_mode',
-            __('Developer Mode', 'ai-post-scheduler'),
-            array($this->ui, 'developer_mode_field_callback'),
-            'aips-settings',
-            'aips_developers_section'
-        );
-
-        add_settings_field(
-            'aips_enable_telemetry',
-            __('Enable Telemetry', 'ai-post-scheduler'),
-            array($this->ui, 'enable_telemetry_field_callback'),
-            'aips-settings',
-            'aips_developers_section'
-        );
-
-        add_settings_field(
-            'aips_cache_monitor_enabled',
-            __('Enable Cache Monitor', 'ai-post-scheduler'),
-            array($this->ui, 'cache_monitor_enabled_field_callback'),
-            'aips-settings',
-            'aips_developers_section'
-        );
-
-        add_settings_section(
-            'aips_resilience_section',
-            __('Resilience & Limits', 'ai-post-scheduler'),
-            array($this->ui, 'resilience_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_enable_retry',
-            __('Enable Retry', 'ai-post-scheduler'),
-            array($this->ui, 'enable_retry_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_retry_max_attempts',
-            __('Max Retries on Failure', 'ai-post-scheduler'),
-            array($this->ui, 'max_retries_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_retry_initial_delay',
-            __('Retry Initial Delay (Seconds)', 'ai-post-scheduler'),
-            array($this->ui, 'retry_initial_delay_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_enable_rate_limiting',
-            __('Enable Rate Limiting', 'ai-post-scheduler'),
-            array($this->ui, 'enable_rate_limiting_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_rate_limit_requests',
-            __('Rate Limit Max Requests', 'ai-post-scheduler'),
-            array($this->ui, 'rate_limit_requests_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_rate_limit_period',
-            __('Rate Limit Period (Seconds)', 'ai-post-scheduler'),
-            array($this->ui, 'rate_limit_period_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_enable_circuit_breaker',
-            __('Enable Circuit Breaker', 'ai-post-scheduler'),
-            array($this->ui, 'enable_circuit_breaker_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_circuit_breaker_threshold',
-            __('Circuit Breaker Failure Threshold', 'ai-post-scheduler'),
-            array($this->ui, 'circuit_breaker_threshold_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        add_settings_field(
-            'aips_circuit_breaker_timeout',
-            __('Circuit Breaker Timeout (Seconds)', 'ai-post-scheduler'),
-            array($this->ui, 'circuit_breaker_timeout_field_callback'),
-            'aips-settings',
-            'aips_resilience_section'
-        );
-
-        // -----------------------------------------------------------------------
-        // Site-wide Content Strategy settings
-        //
-        // Options are defined via self::get_content_strategy_options(), so the
-        // full list is maintained in ONE place. Both settings registration here
-        // and AIPS_Site_Context::get() read from that shared list — no duplicates.
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_content_strategy_section',
-            __('Site Content Strategy', 'ai-post-scheduler'),
-            array($this->ui, 'content_strategy_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_site_niche',
-            __('Site Niche / Primary Topic', 'ai-post-scheduler'),
-            array($this->ui, 'site_niche_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-        add_settings_field(
-            'aips_site_target_audience',
-            __('Target Audience', 'ai-post-scheduler'),
-            array($this->ui, 'site_target_audience_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-        add_settings_field(
-            'aips_site_content_goals',
-            __('Content Goals', 'ai-post-scheduler'),
-            array($this->ui, 'site_content_goals_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-		add_settings_field(
-			'aips_default_article_structure_id',
-			__('Default Article Structure', 'ai-post-scheduler'),
-			array($this->ui, 'site_default_article_structure_field_callback'),
-			'aips-settings',
-			'aips_content_strategy_section'
-		);
-
-        add_settings_field(
-            'aips_site_brand_voice',
-            __('Brand Voice / Tone', 'ai-post-scheduler'),
-            array($this->ui, 'site_brand_voice_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-        add_settings_field(
-            'aips_site_content_language',
-            __('Content Language', 'ai-post-scheduler'),
-            array($this->ui, 'site_content_language_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-        add_settings_field(
-            'aips_site_content_guidelines',
-            __('Content Guidelines', 'ai-post-scheduler'),
-            array($this->ui, 'site_content_guidelines_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-        add_settings_field(
-            'aips_site_excluded_topics',
-            __('Excluded Topics (site-wide)', 'ai-post-scheduler'),
-            array($this->ui, 'site_excluded_topics_field_callback'),
-            'aips-settings',
-            'aips_content_strategy_section'
-        );
-
-        // -----------------------------------------------------------------------
-        // Cache section: Driver selection + per-driver configuration.
-        // -----------------------------------------------------------------------
-        add_settings_section(
-            'aips_cache_section',
-            '',
-            array($this->ui, 'cache_section_callback'),
-            'aips-settings'
-        );
-
-        add_settings_field(
-            'aips_enable_cache_system',
-            __('Enable Cache System?', 'ai-post-scheduler'),
-            array($this->ui, 'enable_cache_system_field_callback'),
-            'aips-settings',
-            'aips_cache_section'
-        );
-
-        add_settings_field(
-            'aips_cache_driver',
-            __('Cache Driver', 'ai-post-scheduler'),
-            array($this->ui, 'cache_driver_field_callback'),
-            'aips-settings',
-            'aips_cache_section'
-        );
-
-        add_settings_field(
-            'aips_cache_default_ttl',
-            __('Default TTL (seconds)', 'ai-post-scheduler'),
-            array($this->ui, 'cache_default_ttl_field_callback'),
-            'aips-settings',
-            'aips_cache_section'
-        );
-
-        add_settings_field(
-            'aips_cache_db_prefix',
-            __('DB Cache Key Prefix', 'ai-post-scheduler'),
-            array($this->ui, 'cache_db_prefix_field_callback'),
-            'aips-settings',
-            'aips_cache_section'
-        );
-
-
-
-
-
-
-    }
-
-    /**
-     * Return the canonical registry of site-wide content strategy options.
-     *
-     * This is the single source of truth for every option that belongs to the
-     * "Site Content Strategy" settings group. Adding a new option here
-     * automatically makes it available to AIPS_Site_Context::get() and
-     * AIPS_Prompt_Builder::build_site_context_block() without touching those
-     * classes.
-     *
-     * Each entry has:
-     *   - 'key'               Short key used by AIPS_Site_Context (e.g. 'niche')
-     *   - 'sanitize_callback' Callable used to sanitize the option value on save
-     *   - 'default'           Default value returned when the option is not set
-     *
-     * @return array<string, array{key: string, sanitize_callback: callable, default: mixed}>
-     *     Associative array keyed by the full WordPress option name.
-     */
-    public static function get_content_strategy_options() {
-        $config_defaults = AIPS_Config::get_instance()->get_default_options();
-        return array(
-            'aips_site_niche' => array(
-                'key'               => 'niche',
-                'sanitize_callback' => 'sanitize_text_field',
-                'default'           => $config_defaults['aips_site_niche'],
-            ),
-            'aips_site_target_audience' => array(
-                'key'               => 'target_audience',
-                'sanitize_callback' => 'sanitize_text_field',
-                'default'           => $config_defaults['aips_site_target_audience'],
-            ),
-            'aips_site_content_goals' => array(
-                'key'               => 'content_goals',
-                'sanitize_callback' => 'sanitize_textarea_field',
-                'default'           => $config_defaults['aips_site_content_goals'],
-            ),
+	/**
+	 * Return the canonical registry of site-wide content strategy options.
+	 *
+	 * This is the single source of truth for every option that belongs to the
+	 * "Site Content Strategy" settings group. Adding a new option here
+	 * automatically makes it available to AIPS_Site_Context::get() and
+	 * AIPS_Prompt_Builder::build_site_context_block() without touching those
+	 * classes.
+	 *
+	 * Each entry has:
+	 *   - 'key'               Short key used by AIPS_Site_Context (e.g. 'niche')
+	 *   - 'sanitize_callback' Callable used to sanitize the option value on save
+	 *   - 'default'           Default value returned when the option is not set
+	 *
+	 * @return array<string, array{key: string, sanitize_callback: callable, default: mixed}>
+	 *     Associative array keyed by the full WordPress option name.
+	 */
+	public static function get_content_strategy_options() {
+		$config_defaults = AIPS_Config::get_instance()->get_default_options();
+		return array(
+			'aips_site_niche' => array(
+				'key'               => 'niche',
+				'sanitize_callback' => 'sanitize_text_field',
+				'default'           => $config_defaults['aips_site_niche'],
+			),
+			'aips_site_target_audience' => array(
+				'key'               => 'target_audience',
+				'sanitize_callback' => 'sanitize_text_field',
+				'default'           => $config_defaults['aips_site_target_audience'],
+			),
+			'aips_site_content_goals' => array(
+				'key'               => 'content_goals',
+				'sanitize_callback' => 'sanitize_textarea_field',
+				'default'           => $config_defaults['aips_site_content_goals'],
+			),
 			'aips_default_article_structure_id' => array(
 				'key'               => 'default_article_structure_id',
 				'sanitize_callback' => 'absint',
 				'default'           => $config_defaults['aips_default_article_structure_id'],
 			),
-            'aips_site_brand_voice' => array(
-                'key'               => 'brand_voice',
-                'sanitize_callback' => 'sanitize_text_field',
-                'default'           => $config_defaults['aips_site_brand_voice'],
-            ),
-            'aips_site_content_language' => array(
-                'key'               => 'content_language',
-                'sanitize_callback' => 'sanitize_text_field',
-                'default'           => $config_defaults['aips_site_content_language'],
-            ),
-            'aips_site_content_guidelines' => array(
-                'key'               => 'content_guidelines',
-                'sanitize_callback' => 'sanitize_textarea_field',
-                'default'           => $config_defaults['aips_site_content_guidelines'],
-            ),
-            'aips_site_excluded_topics' => array(
-                'key'               => 'excluded_topics',
-                'sanitize_callback' => 'sanitize_textarea_field',
-                'default'           => $config_defaults['aips_site_excluded_topics'],
-            ),
-        );
-    }
-        
+			'aips_site_brand_voice' => array(
+				'key'               => 'brand_voice',
+				'sanitize_callback' => 'sanitize_text_field',
+				'default'           => $config_defaults['aips_site_brand_voice'],
+			),
+			'aips_site_content_language' => array(
+				'key'               => 'content_language',
+				'sanitize_callback' => 'sanitize_text_field',
+				'default'           => $config_defaults['aips_site_content_language'],
+			),
+			'aips_site_content_guidelines' => array(
+				'key'               => 'content_guidelines',
+				'sanitize_callback' => 'sanitize_textarea_field',
+				'default'           => $config_defaults['aips_site_content_guidelines'],
+			),
+			'aips_site_excluded_topics' => array(
+				'key'               => 'excluded_topics',
+				'sanitize_callback' => 'sanitize_textarea_field',
+				'default'           => $config_defaults['aips_site_excluded_topics'],
+			),
+		);
+	}
+
+	/**
+	 * Return the canonical AI Assistance setting definitions.
+	 *
+	 * @return array<string, array{sanitize_callback: callable|string, default: mixed}>
+	 */
+	public static function get_ai_assistance_options() {
+		$defaults = AIPS_Config::get_instance()->get_default_options();
+
+		return array(
+			'aips_ai_assistance_enabled' => array(
+				'sanitize_callback' => 'absint',
+				'default'           => $defaults['aips_ai_assistance_enabled'],
+			),
+			'aips_ai_assistance_contexts' => array(
+				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_contexts' ),
+				'default'           => $defaults['aips_ai_assistance_contexts'],
+			),
+			'aips_ai_assistance_response_length' => array(
+				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_response_length' ),
+				'default'           => $defaults['aips_ai_assistance_response_length'],
+			),
+			'aips_ai_assistance_guidance' => array(
+				'sanitize_callback' => 'sanitize_textarea_field',
+				'default'           => $defaults['aips_ai_assistance_guidance'],
+			),
+			'aips_ai_assistance_overwrite_mode' => array(
+				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_overwrite_mode' ),
+				'default'           => $defaults['aips_ai_assistance_overwrite_mode'],
+			),
+			'aips_ai_assistance_retention_days' => array(
+				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_retention_days' ),
+				'default'           => $defaults['aips_ai_assistance_retention_days'],
+			),
+		);
+	}
+
+	public static function get_ai_assistance_contexts() {
+		return array( 'authors', 'templates', 'sources', 'content_strategy' );
+	}
+
+	public static function sanitize_ai_assistance_contexts( $contexts ) {
+		$contexts = is_array( $contexts ) ? $contexts : array();
+		return array_values( array_intersect( self::get_ai_assistance_contexts(), array_map( 'sanitize_key', $contexts ) ) );
+	}
+
+	public static function sanitize_ai_assistance_response_length( $value ) {
+		return in_array( $value, array( 'concise', 'standard', 'detailed' ), true ) ? $value : 'standard';
+	}
+
+	public static function sanitize_ai_assistance_overwrite_mode( $value ) {
+		return in_array( $value, array( 'replace', 'preview' ), true ) ? $value : 'preview';
+	}
+
+	public static function sanitize_ai_assistance_retention_days( $value ) {
+		$value = absint( $value );
+		return in_array( $value, array( 0, 7, 30, 90, 365 ), true ) ? $value : 30;
+	}
+
+	public static function is_ai_assistance_enabled_for( $context ) {
+		return (bool) AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_enabled' )
+			&& in_array( $context, self::get_enabled_ai_assistance_contexts(), true );
+	}
+
+	public static function get_enabled_ai_assistance_contexts() {
+		return self::sanitize_ai_assistance_contexts( AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_contexts' ) );
+	}
+
+	public static function get_ai_assistance_policy() {
+		return array(
+			'enabled'        => (bool) AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_enabled' ),
+			'contexts'       => self::get_enabled_ai_assistance_contexts(),
+			'overwriteMode'  => self::sanitize_ai_assistance_overwrite_mode( AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_overwrite_mode' ) ),
+			'responseLength' => self::sanitize_ai_assistance_response_length( AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_response_length' ) ),
+		);
+	}
+
+	public static function get_ai_assistance_retention_days() {
+		return self::sanitize_ai_assistance_retention_days( AIPS_Config::get_instance()->get_option( 'aips_ai_assistance_retention_days' ) );
+	}
 }

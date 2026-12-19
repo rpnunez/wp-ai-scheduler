@@ -667,6 +667,32 @@ class Test_AIPS_Notifications_Service extends WP_UnitTestCase {
 		$this->assertContains('aips_post_generation_incomplete', $hooks);
 	}
 
+	public function test_get_hook_bindings_includes_partial_generation_exhausted_and_dispatches() {
+		$bindings = AIPS_Notifications_Event_Handler::get_hook_bindings();
+		$hooks    = array_column($bindings, 'hook');
+		$this->assertContains('aips_partial_generation_exhausted', $hooks);
+
+		update_option('aips_review_notifications_email', 'admin@example.com');
+		update_option('aips_notification_preferences', array('generation_failed' => 'db'));
+
+		$post_id = wp_insert_post(array(
+			'post_title'  => 'Exhausted Partial Post',
+			'post_status' => 'draft',
+			'post_type'   => 'post',
+		));
+
+		$this->event_handler->handle_partial_generation_exhausted_notification(array(
+			'post_id'       => $post_id,
+			'attempts'      => 3,
+			'last_error'    => 'Title failed 3 times',
+			'dedupe_key'    => 'test_partial_exhausted_' . $post_id,
+			'dedupe_window' => 0,
+		));
+
+		$this->assertGreaterThanOrEqual(1, $this->repository->count_unread());
+		wp_delete_post($post_id, true);
+	}
+
 	public function test_aips_notification_hook_bindings_filter_can_add_binding() {
 		add_filter('aips_notification_hook_bindings', function ( $bindings ) {
 			$bindings[] = array(

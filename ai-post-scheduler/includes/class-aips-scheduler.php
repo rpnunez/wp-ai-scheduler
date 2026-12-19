@@ -61,7 +61,7 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     private $history_repository;
 
     /**
-     * @var AIPS_Schedule_Processor Processor for executing schedules
+     * @var AIPS_Schedule_Generation_Service Processor for executing schedules
      */
     private $processor;
 
@@ -81,12 +81,7 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
         $this->history_service = new AIPS_History_Service($this->history_repository);
         $this->template_type_selector = new AIPS_Template_Type_Selector();
         
-        // Instantiate the processor with dependencies
-        // We pass the generator if it's already set (which it isn't in __construct usually)
-        // or let the processor instantiate its own.
-        // For consistency with current dependency injection pattern, we instantiate the processor
-        // and rely on setters or internal defaults.
-        $this->processor = new AIPS_Schedule_Processor(
+        $this->processor = new AIPS_Schedule_Generation_Service(
             $this->repository,
             $this->template_repository,
             null, // Generator will be lazy loaded or set via set_generator
@@ -135,7 +130,7 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     /**
      * Set a custom processor instance (dependency injection).
      *
-     * @param AIPS_Schedule_Processor $processor
+     * @param AIPS_Schedule_Generation_Service $processor
      */
     public function set_processor($processor) {
         $this->processor = $processor;
@@ -223,14 +218,39 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             'article_structure_id' => isset($data['article_structure_id']) ? absint($data['article_structure_id']) : null,
             'rotation_pattern' => isset($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null,
             'author_id' => isset($data['author_id']) ? absint($data['author_id']) : null,
-            'campaign_id' => !empty($data['campaign_id']) ? absint($data['campaign_id']) : null,
-            'campaign_mode' => isset($data['campaign_mode']) ? sanitize_key($data['campaign_mode']) : 'template',
-            'blackout_dates' => isset($data['blackout_dates']) ? $data['blackout_dates'] : null,
-            'time_window_start' => isset($data['time_window_start']) ? sanitize_text_field($data['time_window_start']) : null,
-            'time_window_end' => isset($data['time_window_end']) ? sanitize_text_field($data['time_window_end']) : null,
-            'day_preferences' => isset($data['day_preferences']) ? sanitize_text_field($data['day_preferences']) : null,
-            'season_end_date' => isset($data['season_end_date']) ? absint($data['season_end_date']) : null,
         );
+
+        // Campaign and timing fields are only written when the caller supplies them,
+        // so saving a schedule from a form that does not show them (the schedules
+        // page) keeps its campaign, blackout dates, time window and season intact.
+        if (array_key_exists('campaign_id', $data)) {
+            $schedule_data['campaign_id'] = !empty($data['campaign_id']) ? absint($data['campaign_id']) : null;
+        }
+        if (array_key_exists('campaign_mode', $data)) {
+            $schedule_data['campaign_mode'] = sanitize_key($data['campaign_mode']);
+        } elseif (empty($data['id'])) {
+            $schedule_data['campaign_mode'] = 'template';
+        }
+        if (array_key_exists('blackout_dates', $data)) {
+            $schedule_data['blackout_dates'] = $data['blackout_dates'];
+        }
+        if (array_key_exists('time_window_start', $data)) {
+            $schedule_data['time_window_start'] = null !== $data['time_window_start'] ? sanitize_text_field($data['time_window_start']) : null;
+        }
+        if (array_key_exists('time_window_end', $data)) {
+            $schedule_data['time_window_end'] = null !== $data['time_window_end'] ? sanitize_text_field($data['time_window_end']) : null;
+        }
+        if (array_key_exists('day_preferences', $data)) {
+            $schedule_data['day_preferences'] = null !== $data['day_preferences'] ? sanitize_text_field($data['day_preferences']) : null;
+        }
+        if (array_key_exists('season_end_date', $data)) {
+            $schedule_data['season_end_date'] = null !== $data['season_end_date'] ? absint($data['season_end_date']) : null;
+        }
+
+        // Only touch the per-schedule Ad-Slot Profile override when the caller supplies it.
+        if (array_key_exists('ad_slot_profile_id', $data)) {
+            $schedule_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+        }
 
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
@@ -457,6 +477,18 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
      */
     public function run_schedule_now($schedule_id, $quantity_override = null, $advance_schedule = true) {
         return $this->processor->process_single_schedule($schedule_id, $quantity_override, $advance_schedule);
+    }
+
+    /**
+     * Run one due schedule queued as a single cron event.
+     *
+     * Called by WordPress cron on the aips_process_single_due_schedule hook.
+     *
+     * @param int $schedule_id Schedule ID.
+     * @return void
+     */
+    public function process_queued_due_schedule($schedule_id) {
+        $this->processor->process_queued_due_schedule((int) $schedule_id);
     }
 
     /**

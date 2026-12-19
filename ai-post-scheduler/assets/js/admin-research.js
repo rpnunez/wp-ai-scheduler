@@ -3,6 +3,7 @@
 
     window.AIPS = window.AIPS || {};
     var AIPS = window.AIPS;
+    var GAP_IDEAS_SUCCESS_TOAST_KEY = 'aipsResearchGapIdeasSuccessToast';
 
     Object.assign(AIPS, {
         /**
@@ -20,6 +21,26 @@
          */
         initResearch: function() {
             AIPS.bindResearchEvents();
+
+            // Restore the one-time success toast after the server-routed redirect.
+            var successMessage = '';
+            try {
+                successMessage = window.sessionStorage.getItem(GAP_IDEAS_SUCCESS_TOAST_KEY) || '';
+                window.sessionStorage.removeItem(GAP_IDEAS_SUCCESS_TOAST_KEY);
+            } catch (error) {
+                // The URL flag below provides a fallback when session storage is unavailable.
+            }
+
+            var currentUrl = new URL(window.location.href);
+            if (!successMessage && currentUrl.searchParams.get('aips_research_notice') === 'gap_ideas_generated') {
+                successMessage = aipsResearchL10n.gapIdeasGenerated || 'New topic ideas were added to Trending Topics.';
+                currentUrl.searchParams.delete('aips_research_notice');
+                window.history.replaceState({}, '', currentUrl.toString());
+            }
+
+            if (successMessage) {
+                AIPS.Utilities.showToast(successMessage, 'success');
+            }
 
             if ($('#load-topics').length) {
                 $('#load-topics').trigger('click');
@@ -68,10 +89,10 @@
             var keywordsStr = $('#research-keywords').val();
             var keywords = keywordsStr ? keywordsStr.split(',').map(function(k) { return k.trim(); }) : [];
 
-            $submit.prop('disabled', true).addClass('is-loading');
+            $submit.addClass('is-loading');
             $spinner.addClass('is-active');
 
-            $.ajax({
+            var req = $.ajax({
                 url: ajaxurl,
                 type: 'POST',
                 data: {
@@ -93,9 +114,14 @@
                     AIPS.Utilities.showToast(aipsResearchL10n.researchError, 'error');
                 },
                 complete: function() {
-                    $submit.prop('disabled', false).removeClass('is-loading');
+                    $submit.removeClass('is-loading');
                     $spinner.removeClass('is-active');
                 }
+            });
+
+            AIPS.Utilities.withLock($submit, req, {
+                loadingText: aipsResearchL10n.researching || 'Researching...',
+                timeout: 120000
             });
         },
 
@@ -120,10 +146,10 @@
                 return $(this).val();
             }).get();
 
-            $submit.prop('disabled', true).addClass('is-loading');
+            $submit.addClass('is-loading');
             $spinner.addClass('is-active');
 
-            $.ajax({
+            var req = $.ajax({
                 url: ajaxurl,
                 type: 'POST',
                 data: {
@@ -145,9 +171,14 @@
                     AIPS.Utilities.showToast(aipsResearchL10n.researchError, 'error');
                 },
                 complete: function() {
-                    $submit.prop('disabled', false).removeClass('is-loading');
+                    $submit.removeClass('is-loading');
                     $spinner.removeClass('is-active');
                 }
+            });
+
+            AIPS.Utilities.withLock($submit, req, {
+                loadingText: aipsResearchL10n.researching || 'Researching...',
+                timeout: 120000
             });
         },
 
@@ -438,7 +469,7 @@
             var topicId = $el.data('id');
 
             AIPS.Utilities.confirm(aipsResearchL10n.deleteTopicConfirm, 'Notice', [
-                { label: 'No, cancel', className: 'aips-btn aips-btn-primary' },
+                { label: 'No, cancel', className: 'aips-btn aips-btn-secondary' },
                 {
                     label: 'Yes, delete',
                     className: 'aips-btn aips-btn-danger-solid',
@@ -481,10 +512,10 @@
             var $submit = $form.find('button[type="submit"]');
             var $spinner = $form.find('.spinner');
 
-            $submit.prop('disabled', true).addClass('is-loading');
+            $submit.addClass('is-loading');
             $spinner.addClass('is-active');
 
-            $.ajax({
+            var req = $.ajax({
                 url: ajaxurl,
                 type: 'POST',
                 data: {
@@ -512,9 +543,14 @@
                     AIPS.Utilities.showToast(aipsResearchL10n.schedulingError, 'error');
                 },
                 complete: function() {
-                    $submit.prop('disabled', false).removeClass('is-loading');
+                    $submit.removeClass('is-loading');
                     $spinner.removeClass('is-active');
                 }
+            });
+
+            AIPS.Utilities.withLock($submit, req, {
+                loadingText: 'Scheduling...',
+                timeout: 30000
             });
         },
 
@@ -572,10 +608,9 @@
                 return;
             }
 
-            $btn.prop('disabled', true);
             $spinner.addClass('is-active');
 
-            $.ajax({
+            var req = $.ajax({
                 url: ajaxurl,
                 type: 'POST',
                 data: {
@@ -594,9 +629,13 @@
                     AIPS.Utilities.showToast('An error occurred during gap analysis.', 'error');
                 },
                 complete: function() {
-                    $btn.prop('disabled', false);
                     $spinner.removeClass('is-active');
                 }
+            });
+
+            AIPS.Utilities.withLock($btn, req, {
+                loadingText: 'Analyzing...',
+                timeout: 60000
             });
         },
 
@@ -661,9 +700,7 @@
             var topic = $btn.data('topic');
             var niche = $('#gap-niche').val();
 
-            AIPS.Utilities.setButtonLoading($btn, aipsResearchL10n.generatingIdeas || 'Generating...');
-
-            $.ajax({
+            var req = $.ajax({
                 url: ajaxurl,
                 type: 'POST',
                 data: {
@@ -674,21 +711,33 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        AIPS.Utilities.showToast(response.data.message, 'success');
-                        $('.aips-tab-link[data-tab="trending"]').trigger('click');
-                        setTimeout(function() {
-                            $('#load-topics').trigger('click');
-                        }, 500);
+                        // Research sections are server-routed (?tab=...); open
+                        // Trending Topics, which loads its list on page init.
+                        var trendingUrl = new URL(window.location.href);
+                        trendingUrl.searchParams.set('tab', 'trending');
+                        trendingUrl.hash = '';
+
+                        // Carry the response toast across the full-page navigation.
+                        try {
+                            window.sessionStorage.setItem(GAP_IDEAS_SUCCESS_TOAST_KEY, response.data.message);
+                        } catch (error) {
+                            // Preserve a translated success notice if session storage is blocked.
+                            trendingUrl.searchParams.set('aips_research_notice', 'gap_ideas_generated');
+                        }
+
+                        window.location.assign(trendingUrl.toString());
                     } else {
                         AIPS.Utilities.showToast('Error: ' + response.data.message, 'error');
                     }
                 },
                 error: function() {
                     AIPS.Utilities.showToast('An error occurred while generating topics.', 'error');
-                },
-                complete: function() {
-                    AIPS.Utilities.resetButton($btn);
                 }
+            });
+
+            AIPS.Utilities.withLock($btn, req, {
+                loadingText: aipsResearchL10n.generatingIdeas || 'Generating...',
+                timeout: 120000
             });
         },
 
@@ -809,7 +858,7 @@
                 (aipsResearchL10n.deleteTopicsConfirm || 'Delete ' + AIPS.researchSelectedTopics.length + ' selected topic(s)?'),
                 'Notice',
                 [
-                    { label: aipsResearchL10n.cancel || 'No, cancel', className: 'aips-btn aips-btn-primary' },
+                    { label: aipsResearchL10n.cancel || 'No, cancel', className: 'aips-btn aips-btn-secondary' },
                     {
                         label: aipsResearchL10n.confirmDelete || 'Yes, delete',
                         className: 'aips-btn aips-btn-danger-solid',

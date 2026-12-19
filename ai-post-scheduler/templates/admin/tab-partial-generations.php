@@ -29,6 +29,7 @@ if (!defined('ABSPATH')) {
 				<div class="aips-filter-bar">
 					<form method="get" class="search-form aips-filter-form">
 						<input type="hidden" name="page" value="aips-generated-posts">
+						<input type="hidden" name="tab" value="aips-partial-generations">
 						<div class="aips-filter-left">
 							<?php if (!empty($authors)): ?>
 							<label class="screen-reader-text" for="aips-filter-author-partial"><?php esc_html_e('Filter by Author:', 'ai-post-scheduler'); ?></label>
@@ -85,12 +86,28 @@ if (!defined('ABSPATH')) {
 					</form>
 				</div>
 
+				<?php if (!empty($partial_posts_data)): ?>
+				<!-- Bulk Actions Toolbar -->
+				<div class="aips-panel-toolbar">
+					<div class="aips-toolbar-left aips-btn-group aips-btn-group-inline">
+						<select id="aips-partial-bulk-action" class="aips-form-select">
+							<option value=""><?php esc_html_e('Bulk actions', 'ai-post-scheduler'); ?></option>
+							<option value="regenerate_missing"><?php esc_html_e('Regenerate Missing', 'ai-post-scheduler'); ?></option>
+							<option value="mark_complete"><?php esc_html_e('Mark as Complete', 'ai-post-scheduler'); ?></option>
+							<option value="delete"><?php esc_html_e('Delete', 'ai-post-scheduler'); ?></option>
+						</select>
+						<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary" id="aips-partial-bulk-apply"><?php esc_html_e('Apply', 'ai-post-scheduler'); ?></button>
+					</div>
+				</div>
+				<?php endif; ?>
+
 				<!-- Partial Generations table -->
 				<div class="aips-panel-body no-padding">
 					<?php if (!empty($partial_posts_data)): ?>
 					<table class="aips-table">
 						<thead>
 							<tr>
+								<th scope="col" class="manage-column column-cb check-column"><input type="checkbox" id="aips-partial-cb-all"></th>
 								<th scope="col"><?php esc_html_e('Title', 'ai-post-scheduler'); ?></th>
 								<th scope="col"><?php esc_html_e('Type', 'ai-post-scheduler'); ?></th>
 								<th scope="col"><?php esc_html_e('Missing Components', 'ai-post-scheduler'); ?></th>
@@ -104,7 +121,8 @@ if (!defined('ABSPATH')) {
 						</thead>
 						<tbody>
 							<?php foreach ($partial_posts_data as $post_data): ?>
-							<tr>
+							<tr data-post-id="<?php echo esc_attr($post_data['post_id']); ?>">
+								<th scope="row" class="check-column"><input type="checkbox" class="aips-partial-cb" value="<?php echo esc_attr(!empty($post_data['post_id']) ? $post_data['post_id'] : (!empty($post_data['id']) ? $post_data['id'] : '')); ?>"></th>
 								<td>
 									<a href="<?php echo esc_url($post_data['edit_link']); ?>" class="cell-primary">
 										<?php echo esc_html($post_data['title']); ?>
@@ -117,7 +135,7 @@ if (!defined('ABSPATH')) {
 										<?php echo esc_html($post_type_obj ? $post_type_obj->labels->singular_name : ($post_data['post_type'] ?: '—')); ?>
 									</span>
 								</td>
-								<td>
+								<td class="aips-partial-missing-cell">
 									<?php if (!empty($post_data['missing_components'])): ?>
 										<?php foreach ($post_data['missing_components'] as $component_label): ?>
 										<span class="aips-badge aips-badge-warning"><?php echo esc_html($component_label); ?></span>
@@ -125,12 +143,62 @@ if (!defined('ABSPATH')) {
 									<?php else: ?>
 										<span class="aips-badge aips-badge-success"><?php esc_html_e('Resolved', 'ai-post-scheduler'); ?></span>
 									<?php endif; ?>
+									<?php if (!empty($post_data['placeholder_components'])): ?>
+										<div class="aips-partial-placeholders" style="margin-top: 4px;">
+											<span class="aips-badge aips-badge-info" title="<?php esc_attr_e('Fallback placeholder used for component(s)', 'ai-post-scheduler'); ?>">
+												<?php
+												echo esc_html(sprintf(
+													/* translators: %s: comma-separated component keys */
+													__('Placeholder: %s', 'ai-post-scheduler'),
+													implode(', ', $post_data['placeholder_components'])
+												));
+												?>
+											</span>
+										</div>
+									<?php endif; ?>
 								</td>
-								<td>
-									<?php if (!empty($post_data['is_currently_incomplete'])): ?>
-										<span class="aips-badge aips-badge-warning"><?php esc_html_e('Incomplete', 'ai-post-scheduler'); ?></span>
-									<?php else: ?>
-										<span class="aips-badge aips-badge-success"><?php esc_html_e('Resolved', 'ai-post-scheduler'); ?></span>
+								<td class="aips-partial-state-cell">
+									<?php
+									$gen_state = !empty($post_data['generation_state']) ? (string) $post_data['generation_state'] : 'partial_retryable';
+									if ('complete' === $gen_state && empty($post_data['is_currently_incomplete'])) :
+									?>
+										<span class="aips-badge aips-badge-success"><?php esc_html_e('Complete', 'ai-post-scheduler'); ?></span>
+									<?php elseif ('partial_exhausted' === $gen_state) : ?>
+										<span class="aips-badge aips-badge-error"><?php esc_html_e('Exhausted', 'ai-post-scheduler'); ?></span>
+									<?php else : ?>
+										<span class="aips-badge aips-badge-warning"><?php esc_html_e('Retryable', 'ai-post-scheduler'); ?></span>
+									<?php endif; ?>
+									<?php if (!empty($post_data['retry_count']) || (!empty($post_data['next_retry_at']) && (int) $post_data['next_retry_at'] > time())) : ?>
+										<div class="cell-meta aips-partial-retry-meta" style="margin-top: 4px;">
+											<?php if (!empty($post_data['retry_count'])) : ?>
+												<span>
+													<?php
+													echo esc_html(sprintf(
+														/* translators: %d: retry attempt count */
+														__('Retries: %d', 'ai-post-scheduler'),
+														(int) $post_data['retry_count']
+													));
+													?>
+												</span>
+											<?php endif; ?>
+											<?php if (!empty($post_data['next_retry_at']) && (int) $post_data['next_retry_at'] > time()) : ?>
+												<?php if (!empty($post_data['retry_count'])) : ?><br><?php endif; ?>
+												<span title="<?php echo esc_attr(AIPS_DateTime::fromTimestamp((int) $post_data['next_retry_at'])->toDisplay()); ?>">
+													<?php
+													echo esc_html(sprintf(
+														/* translators: %s: formatted next retry time */
+														__('Next retry: %s', 'ai-post-scheduler'),
+														AIPS_DateTime::formatRelativeOrAbsolute((int) $post_data['next_retry_at'])
+													));
+													?>
+												</span>
+											<?php endif; ?>
+										</div>
+									<?php endif; ?>
+									<?php if (!empty($post_data['last_error'])) : ?>
+										<div class="cell-meta aips-partial-last-error" style="color: #b32d2e; margin-top: 2px;" title="<?php echo esc_attr($post_data['last_error']); ?>">
+											<?php echo esc_html(wp_html_excerpt($post_data['last_error'], 80, '…')); ?>
+										</div>
 									<?php endif; ?>
 								</td>
 								<td>
@@ -145,6 +213,14 @@ if (!defined('ABSPATH')) {
 								<td>
 									<div class="cell-actions">
 										<div class="aips-row-action-group">
+											<?php if (!empty($post_data['is_currently_incomplete'])): ?>
+											<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-repair-partial-post"
+												data-post-id="<?php echo esc_attr($post_data['post_id']); ?>"
+												title="<?php esc_attr_e('Regenerate missing components for this post', 'ai-post-scheduler'); ?>">
+												<span class="dashicons dashicons-admin-tools" aria-hidden="true"></span>
+												<?php esc_html_e('Repair Missing', 'ai-post-scheduler'); ?>
+											</button>
+											<?php endif; ?>
 											<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-post"
 												data-edit-url="<?php echo esc_url($post_data['edit_link']); ?>"
 												title="<?php esc_attr_e('Edit this post', 'ai-post-scheduler'); ?>">
@@ -169,8 +245,8 @@ if (!defined('ABSPATH')) {
 											<button type="button" class="aips-row-action-item aips-ai-edit-btn"
 												data-post-id="<?php echo esc_attr($post_data['post_id']); ?>"
 												data-history-id="<?php echo esc_attr($post_data['history_id']); ?>"
-												title="<?php esc_attr_e('AI Edit', 'ai-post-scheduler'); ?>">
-												<span class="dashicons dashicons-admin-customizer"></span>
+												title="<?php esc_attr_e('AI Edit — Regenerate post components (title, excerpt, content, image) with AI', 'ai-post-scheduler'); ?>">
+												<span class="dashicons dashicons-update"></span>
 												<span><?php esc_html_e('AI Edit', 'ai-post-scheduler'); ?></span>
 											</button>
 											<button type="button" class="aips-row-action-item aips-view-session"
@@ -239,4 +315,11 @@ if (!defined('ABSPATH')) {
 					</div>
 					<?php endif; ?>
 				</div>
+
+				<script type="text/html" id="aips-tmpl-partial-badge">
+					<span class="aips-badge {{badge_class}}">{{label}}</span>
+				</script>
+				<script type="text/html" id="aips-tmpl-partial-error">
+					<div class="cell-meta aips-partial-last-error" style="color: #b32d2e; margin-top: 2px;" title="{{full_error}}">{{short_error}}</div>
+				</script>
 

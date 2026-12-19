@@ -40,6 +40,15 @@ interface AIPS_Schedule_Repository_Interface {
 	public function get_due_schedules($current_time = null, $limit = 5);
 
 	/**
+	 * Fetch one schedule, merged with its template, only if it is still due.
+	 *
+	 * @param int      $id           Schedule ID.
+	 * @param int|null $current_time Unix timestamp. Defaults to now.
+	 * @return object|null
+	 */
+	public function get_due_schedule_by_id($id, $current_time = null);
+
+	/**
 	 * Create a schedule.
 	 *
 	 * @param array $data Schedule data.
@@ -88,6 +97,15 @@ interface AIPS_Schedule_Repository_Interface {
 	public function update_last_run($id, $timestamp = null);
 
 	/**
+	 * Update last-success-run timestamp.
+	 *
+	 * @param int      $id        Schedule ID.
+	 * @param int|null $timestamp UTC Unix timestamp. Default current time.
+	 * @return bool
+	 */
+	public function update_last_success_run($id, $timestamp = null);
+
+	/**
 	 * Set active/inactive state.
 	 *
 	 * @param int  $id Schedule ID.
@@ -95,6 +113,14 @@ interface AIPS_Schedule_Repository_Interface {
 	 * @return bool
 	 */
 	public function set_active($id, $is_active);
+
+	/**
+	 * Load decoded batch-progress JSON for a schedule.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return array|null
+	 */
+	public function get_batch_progress($id);
 
 	/**
 	 * Update batch progress state.

@@ -42,13 +42,21 @@ class AIPS_History_Service implements AIPS_History_Service_Interface {
 	 * @var AIPS_History_Repository_Interface Repository for database operations
 	 */
 	private $repository;
+
+	/**
+	 * @var AIPS_History_Analytics_Repository|null Activity-feed queries (resolved on first use).
+	 */
+	private $analytics;
 	
 	/**
 	 * Initialize the service
 	 *
 	 * @param AIPS_History_Repository_Interface|null $repository Optional repository instance
+	 * @param AIPS_History_Analytics_Repository|null $analytics  Optional analytics repository instance
 	 */
-	public function __construct(?AIPS_History_Repository_Interface $repository = null) {
+	public function __construct(?AIPS_History_Repository_Interface $repository = null, ?AIPS_History_Analytics_Repository $analytics = null) {
+		$this->analytics = $analytics;
+
 		if ($repository) {
 			$this->repository = $repository;
 			return;
@@ -85,7 +93,11 @@ class AIPS_History_Service implements AIPS_History_Service_Interface {
 	 * @return array Activity entries
 	 */
 	public function get_activity_feed($limit = 50, $offset = 0, $filters = array()) {
-		return $this->repository->get_activity_feed($limit, $offset, $filters);
+		if ($this->analytics === null) {
+			$this->analytics = AIPS_History_Analytics_Repository::instance();
+		}
+
+		return $this->analytics->get_activity_feed($limit, $offset, $filters);
 	}
 	
 	/**
@@ -130,10 +142,15 @@ class AIPS_History_Service implements AIPS_History_Service_Interface {
 		$args = array(
 			'per_page' => 20,
 			'page' => 1,
-			'status' => 'processing',
+			// 'in_progress' includes runs that went idle: a stalled container can still be resumed.
+			'status' => 'in_progress',
 			'orderby' => 'created_at',
 			'order' => 'DESC',
 		);
+
+		if (!empty($type)) {
+			$args['creation_method'] = (string) $type;
+		}
 
 		if (!empty($metadata['author_id'])) {
 			$args['author_id'] = absint($metadata['author_id']);

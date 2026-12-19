@@ -76,6 +76,11 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	private $batch_queue_service;
 
 	/**
+	 * @var bool Whether the most recent generate_topics_for_author() call hit a systemic error.
+	 */
+	private $last_run_was_systemic_error = false;
+
+	/**
 	 * Initialize the scheduler.
 	 */
 	public function __construct() {
@@ -166,6 +171,20 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	 */
 	public function process_topic_generation() {
 		$this->logger->log('Starting scheduled topic generation', 'info');
+
+		$config = AIPS_Config::get_instance();
+		if ($config->is_scheduled_ai_generation_prevented()) {
+			$this->logger->log('Scheduled topic generation paused: AI generation is globally prevented.', 'info');
+			return;
+		}
+
+		$resilience = AIPS_Container::get_instance()->has(AIPS_Resilience_Service::class)
+			? AIPS_Container::get_instance()->make(AIPS_Resilience_Service::class)
+			: new AIPS_Resilience_Service($this->logger, $config);
+		if ($resilience->is_blocking()) {
+			$this->logger->log('Circuit breaker is open; deferring scheduled topic generation.', 'warning');
+			return;
+		}
 		
 		// Get all authors due for topic generation
 		$due_authors = $this->authors_repository->get_due_for_topic_generation();
@@ -194,9 +213,79 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 			} finally {
 				AIPS_Correlation_ID::reset();
 			}
+			if ($this->last_run_was_systemic_error) {
+				$this->logger->log('Stopping inline topic generation batch after system-wide error.', 'warning');
+				break;
+			}
 		}
 		
 		$this->logger->log('Completed scheduled topic generation', 'info');
+	}
+
+	/**
+	 * Job-manager slice for one author. Payload key is author_id.
+	 *
+	 * @param AIPS_Job_Context $context
+	 * @return AIPS_Job_Slice_Result
+	 */
+	public function handle_job_slice( AIPS_Job_Context $context ): AIPS_Job_Slice_Result {
+		$payload   = $context->get_payload();
+		$author_id = isset( $payload['author_id'] ) ? (int) $payload['author_id'] : ( isset( $payload['id'] ) ? (int) $payload['id'] : 0 );
+		if ( $author_id <= 0 ) {
+			return AIPS_Job_Slice_Result::failure( array( 'Author topic slice is missing author_id.' ) );
+		}
+
+		$correlation_id = isset( $payload['correlation_id'] ) ? (string) $payload['correlation_id'] : '';
+		$succeeded      = $this->run_author_slice( $author_id, $correlation_id );
+		if ( ! $succeeded ) {
+			return AIPS_Job_Slice_Result::failure( array( sprintf( 'Topic generation failed for author %d.', $author_id ) ) );
+		}
+
+		return AIPS_Job_Slice_Result::success( 1 );
+	}
+
+	/**
+	 * Execute topic generation for a single author slice.
+	 *
+	 * @param int    $author_id      ID of the author to process.
+	 * @param string $correlation_id Correlation ID for tracing.
+	 * @return bool True on success, false when author is missing, paused, deferred, or generation fails.
+	 */
+	private function run_author_slice( int $author_id, string $correlation_id = '' ): bool {
+		if ( ! empty( $correlation_id ) ) {
+			AIPS_Correlation_ID::set( $correlation_id );
+		} else {
+			AIPS_Correlation_ID::generate();
+		}
+
+		try {
+			$config = AIPS_Config::get_instance();
+			if ( $config->is_scheduled_ai_generation_prevented() ) {
+				$this->logger->log( "Author topics slice {$author_id} paused: AI generation is globally prevented.", 'info' );
+				return false;
+			}
+
+			$resilience = AIPS_Container::get_instance()->has( AIPS_Resilience_Service::class )
+				? AIPS_Container::get_instance()->make( AIPS_Resilience_Service::class )
+				: new AIPS_Resilience_Service( $this->logger, $config );
+			if ( $resilience->is_blocking() ) {
+				$this->logger->log( "Circuit breaker is open; deferring author topics slice {$author_id}.", 'warning' );
+				return false;
+			}
+
+			$author = $this->authors_repository->get_by_id( $author_id );
+			if ( ! $author ) {
+				$this->logger->log(
+					"Author topics slice: author {$author_id} not found — skipping.",
+					'warning'
+				);
+				return false;
+			}
+
+			return (bool) $this->generate_topics_for_author( $author );
+		} finally {
+			AIPS_Correlation_ID::reset();
+		}
 	}
 
 	/**
@@ -209,26 +298,7 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	 * @param string $correlation_id Correlation ID for tracing.
 	 */
 	public function process_author_slice( int $author_id, string $correlation_id = '' ): void {
-		if ( ! empty( $correlation_id ) ) {
-			AIPS_Correlation_ID::set( $correlation_id );
-		} else {
-			AIPS_Correlation_ID::generate();
-		}
-
-		try {
-			$author = $this->authors_repository->get_by_id( $author_id );
-			if ( ! $author ) {
-				$this->logger->log(
-					"Author topics slice: author {$author_id} not found — skipping.",
-					'warning'
-				);
-				return;
-			}
-
-			$this->generate_topics_for_author( $author );
-		} finally {
-			AIPS_Correlation_ID::reset();
-		}
+		$this->run_author_slice( $author_id, $correlation_id );
 	}
 
 	/**
@@ -245,25 +315,45 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	}
 
 	/**
-	 * Generate topics for a specific author.
+	 * Record what triggered an author topic generation history container.
 	 *
-	 * @param object $author Author object from database.
-	 * @return bool True on success, false on failure.
+	 * @param object $history         History container.
+	 * @param object $author          Author object.
+	 * @param string $creation_method Creation method ('scheduled' or 'manual').
+	 * @return void
 	 */
-	public function generate_topics_for_author($author) {
-		$this->logger->log("Generating topics for author: {$author->name} (ID: {$author->id})", 'info');
-		
-		// Generate topics using the generator
-		$result = $this->topics_generator->generate_topics($author);
-		
+	private function record_topic_generation_trigger($history, $author, $creation_method) {
+		AIPS_Generation_Trigger::record(
+			$history,
+			array(
+				'event'       => __('Author topic generation', 'ai-post-scheduler'),
+				'author_id'   => (int) $author->id,
+				'author_name' => isset($author->name) ? (string) $author->name : '',
+			),
+			$creation_method
+		);
+	}
+
+	/**
+	 * Record the outcome of a topic generation run in its own History container.
+	 *
+	 * @param object          $author          Author object.
+	 * @param array|WP_Error  $result          Generator result.
+	 * @param string          $creation_method 'scheduled' or 'manual'.
+	 * @return void
+	 */
+	private function record_topic_generation_history($author, $result, $creation_method) {
+		$history = $this->history_service->create('author_topic_generation', array(
+			'author_id' => $author->id,
+		));
+		if (!$history) {
+			return;
+		}
+		$this->record_topic_generation_trigger($history, $author, $creation_method);
+		$this->record_sources_selection_history($history);
+
 		if (is_wp_error($result)) {
-			$this->logger->log("Failed to generate topics for author {$author->id}: " . $result->get_error_message(), 'error');
-			
-			// Log using History Container
-			$fail_history = $this->history_service->create('author_topic_generation', array(
-				'author_id' => $author->id,
-			));
-			$fail_history->record(
+			$history->record(
 				'activity',
 				sprintf(
 					__('Failed to generate topics for author "%s": %s', 'ai-post-scheduler'),
@@ -283,22 +373,13 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 					'error' => $result->get_error_message(),
 				)
 			);
-			
-			// Still update the schedule to avoid getting stuck
-			$this->update_author_schedule($author);
-			return false;
+			$history->complete_failure($result->get_error_message());
+			return;
 		}
-		
-		// Update the author's next run time
-		$this->update_author_schedule($author);
-		
-		// Log successful topic generation using History Container
+
 		// $result is an array of topic data on success
 		$topic_count = is_array($result) ? count($result) : 0;
-		$success_history = $this->history_service->create('author_topic_generation', array(
-			'author_id' => $author->id,
-		));
-		$success_history->record(
+		$history->record(
 			'activity',
 			sprintf(
 				__('Generated %d topics for author "%s"', 'ai-post-scheduler'),
@@ -318,6 +399,76 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 				'requested_quantity' => $author->topic_generation_quantity,
 			)
 		);
+		$history->complete_success();
+	}
+
+	/** Preserve diagnostics and provenance for successful and failed topic requests. */
+	private function record_sources_selection_history($history) {
+		if (!$this->topics_generator || !method_exists($this->topics_generator, 'get_last_sources_selection')) {
+			return;
+		}
+		$selection = $this->topics_generator->get_last_sources_selection();
+		foreach ($selection['diagnostics'] ?? array() as $diagnostic) {
+			$history->record('warning', __('Source selection needs attention.', 'ai-post-scheduler'), $diagnostic, null, array(
+				'component' => 'topics',
+				'source_selection_diagnostic' => $diagnostic,
+			));
+		}
+		if (!empty($selection['snapshots'])) {
+			$history->record('activity', __('Included source references in topic generation request.', 'ai-post-scheduler'), array('snapshots' => $selection['snapshots']), null, array(
+				'component' => 'topics',
+				'source_snapshots' => $selection['snapshots'],
+				'source_group_ids' => $selection['group_ids'] ?? array(),
+			));
+		}
+	}
+
+	/**
+	 * Generate topics for a specific author.
+	 *
+	 * @param object $author          Author object from database.
+	 * @param string $creation_method Creation method recorded in History. Defaults to 'scheduled'.
+	 * @return bool True on success, false on failure.
+	 */
+	public function generate_topics_for_author($author, $creation_method = 'scheduled') {
+		$this->last_run_was_systemic_error = false;
+		$this->logger->log("Generating topics for author: {$author->name} (ID: {$author->id})", 'info');
+		
+		// Generate topics using the generator
+		$result = $this->topics_generator->generate_topics($author);
+		
+		if (is_wp_error($result)) {
+			$this->logger->log("Failed to generate topics for author {$author->id}: " . $result->get_error_message(), 'error');
+			
+			$this->record_topic_generation_history($author, $result, $creation_method);
+
+			// Quota, rate limit, open breaker or missing connector: the provider
+			// is unavailable, not this author. Keep the due slot so the next
+			// hourly tick retries it; on success, update_author_schedule() catches
+			// up to the next future slot with the phase preserved.
+			if (AIPS_AI_Error_Classifier::is_systemic_generation_error($result)) {
+				$this->last_run_was_systemic_error = true;
+				$this->logger->log(
+					sprintf(
+						'Keeping topic slot for author %d after a system-wide error (%s); it will be retried on the next run.',
+						(int) $author->id,
+						AIPS_AI_Error_Classifier::get_generation_error_cause($result)
+					),
+					'warning'
+				);
+				return false;
+			}
+
+			// Author-specific failure: advance so a bad prompt can't retry forever.
+			$this->update_author_schedule($author);
+			return false;
+		}
+		
+		// Update the author's next run time
+		$this->update_author_schedule($author);
+		
+		$topic_count = is_array($result) ? count($result) : 0;
+		$this->record_topic_generation_history($author, $result, $creation_method);
 		
 		$this->logger->log("Successfully generated topics for author {$author->id}", 'info');
 
@@ -360,10 +511,13 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 
 		$result = $this->topics_generator->generate_topics($author, $apply_auto_approval);
 
-		// Keep manual "Run Now" behavior aligned with cron runs by advancing
-		// schedule timestamps regardless of success/failure to avoid re-running
-		// immediately on the next cron tick.
-		if ($advance_schedule) {
+		// Manual runs get the same History container as cron runs.
+		$this->record_topic_generation_history($author, $result, 'manual');
+
+		// Keep manual "Run Now" behavior aligned with cron runs: preserve the
+		// scheduled slot on system-wide provider errors, while still advancing on
+		// success or author-specific errors.
+		if ($advance_schedule && (!is_wp_error($result) || !AIPS_AI_Error_Classifier::is_systemic_generation_error($result))) {
 			$this->update_author_schedule($author);
 		}
 

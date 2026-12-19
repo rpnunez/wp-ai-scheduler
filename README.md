@@ -1,178 +1,54 @@
 # AI Post Scheduler
 
-AI Post Scheduler is a WordPress plugin that automates editorial workflows with AI-generated content. It integrates with Meow Apps AI Engine to create, schedule, review, and monitor posts through a WordPress admin interface.
+**Plan, generate, review, and publish WordPress content on your schedule.**
 
-## About
+AI Post Scheduler brings repeatable editorial workflows into WordPress. Build reusable content templates, organize topic ideas, automate generation, and keep a clear review path from first draft to publication. Connect an AI provider that fits your site and workflow.
 
-This project is designed for teams that want repeatable, auditable content automation inside WordPress. The plugin supports both template-driven generation and author/topic workflows, with history tracking and scheduled execution via WordPress cron.
+## Make content production repeatable
 
-Core goals:
-- Reduce manual work in content planning and drafting.
-- Keep AI generation configurable through reusable admin tools.
-- Preserve visibility with logs, review flows, and system status checks.
+- **Create with structure.** Combine reusable prompts, writing voices, and article structures to guide each post.
+- **Plan ahead.** Organize topics and authors, then schedule recurring or on-demand generation.
+- **Keep editorial control.** Review generated posts, refine individual components, and choose whether content is saved as drafts or published.
+- **Understand what happened.** Follow generation history, provider activity, and system status from the WordPress admin.
+- **Build a connected library.** Use content indexing and related-content tools to find useful connections across your site.
 
-## Features
+## A typical workflow
 
-- Template-based post generation with reusable prompt variables.
-- Voice and article-structure management for consistent output.
-- AI-assisted topic research and scoring.
-- Flexible scheduling for automated generation workflows.
-- Author and topic pipelines for persona-driven content.
-- Generated-post review and component regeneration tools.
-- History logging and observability for AI calls and lifecycle events.
-- Admin notifications and system-status tooling.
-
-## Dependencies
-
-Runtime dependencies:
-- WordPress.
-- Meow Apps AI Engine plugin (required for generation).
-
-Development dependencies:
-- Composer.
-- PHPUnit.
-- Docker (recommended for local development).
+1. Set your site’s editorial direction and choose an AI provider.
+2. Create templates, voices, and article structures for the content you publish.
+3. Add topics or author workflows and decide when generation should run.
+4. Review the resulting posts, make changes, and publish when they are ready.
 
 ## Requirements
 
-- PHP 8.2+
-- WordPress 5.8+
-- MySQL/MariaDB
+- WordPress 5.8 or later
+- PHP 8.2 or later
+- MySQL or MariaDB
+- A configured AI provider for AI-powered generation
 
-## Project Structure
+The plugin uses a provider abstraction and supports the integrations available in your installation. See [AI provider setup](docs/SETUP.md#ai-provider-setup) for current options and configuration.
 
-The plugin code lives in [ai-post-scheduler/](ai-post-scheduler/).
+## Installation
 
-```text
-ai-post-scheduler/
-├── ai-post-scheduler.php    # Plugin bootstrap
-├── includes/                # Core PHP classes (controllers, services, repositories)
-├── templates/               # Admin templates
-├── assets/                  # Admin CSS/JS
-├── tests/                   # PHPUnit tests
-└── readme.txt               # WordPress plugin readme
-```
+Install the plugin in WordPress, activate it, and configure an available AI provider. Then use the AI Post Scheduler menu to set up your editorial workflow.
 
-## Development
-
-### Quick Start (Docker, Recommended)
-
-> **Requires Bash** — run from Git Bash, WSL2, or a Mac/Linux terminal.
-
-```bash
-./start-dev.sh
-```
-
-This provisions WordPress, database services, the official WordPress **AI plugin**, the **Google AI Connector**, API key credentials from `.env`, and AI Post Scheduler activation.
-
-On first run, `start-dev.sh` automatically creates a `.env` file from `.env.example`. You can edit `.env` to update your `GOOGLE_API_KEY` or select a different default connector.
-
-Local URLs:
-- WordPress: http://localhost:8080
-- Admin: http://localhost:8080/wp-admin (admin/admin)
-- phpMyAdmin: http://localhost:8082
-- AI Connectors: http://localhost:8080/wp-admin/options-general.php?page=connectors
-
-
-See [docs/SETUP.md](docs/SETUP.md) for full setup details.
-
-### Daily Workflow
-
-```bash
-# Start services
-make up
-
-# Follow logs
-make logs
-
-# Open a shell in the app container
-make shell
-
-# Stop services
-make down
-```
-
-### Manual/Non-Docker Setup
-
-- See [ai-post-scheduler/readme.txt](ai-post-scheduler/readme.txt) for plugin installation details.
-- PHPUnit is maintained around the Docker-backed WordPress test environment. See [docs/SETUP.md](docs/SETUP.md) for the supported workflow.
-
-### Debugging (VS Code)
-
-Xdebug is **off by default** for performance. Enable it only when actively debugging:
-
-1. `make xdebug-on` (sets `XDEBUG_MODE=develop,debug` with `trigger`-based startup, rebuilds & restarts `web`).
-2. Press `F5` in VS Code and select `Listen for Xdebug (Docker)`.
-3. Trigger the request (with the Xdebug browser helper, or append `?XDEBUG_TRIGGER=1`).
-4. When finished: `make xdebug-off`.
-
-See [docs/SETUP.md](docs/SETUP.md#xdebug--vs-code-debugging) for the full env-var reference and mode explanations.
-
-## Testing
-
-Run test commands from [ai-post-scheduler/](ai-post-scheduler/):
-
-```bash
-cd ai-post-scheduler
-
-# Full test suite
-composer test
-
-# Verbose output
-composer test:verbose
-
-# Coverage
-composer test:coverage
-
-# Single test file
-vendor/bin/phpunit tests/test-template-processor.php
-```
-
-Canonical Docker-backed workflow:
-
-```bash
-bash scripts/run-wp-tests-docker.sh
-bash scripts/run-wp-tests-docker.sh coverage
-```
-
-For agent-session PHPUnit bootstrap behavior and troubleshooting, see [TESTING.md](TESTING.md).
-
-### Performance Benchmarks
-
-The project includes performance benchmarking to detect regressions:
-
-```bash
-cd ai-post-scheduler
-
-# Run performance benchmark
-php bin/benchmark.php --wp-core-dir=/tmp/wordpress
-
-# Run with baseline comparison
-php bin/benchmark.php \
-  --wp-core-dir=/tmp/wordpress \
-  --baseline-file=../.github/performance-baseline.json \
-  --fail-on-regression
-```
-
-Benchmarks can be run manually; no CI workflow currently enforces them automatically.
+For local development, environment setup, and Docker instructions, see the [development setup guide](docs/SETUP.md).
 
 ## Documentation
 
-- [docs/FEATURE_LIST.md](docs/FEATURE_LIST.md) — complete feature reference
-- [docs/SETUP.md](docs/SETUP.md) — developer setup and environment guide
-- [docs/HOOKS.md](docs/HOOKS.md) — `aips_*` action/filter reference
-- [docs/MIGRATIONS.md](docs/MIGRATIONS.md)
-- [docs/DEVELOPMENT_GUIDELINES.md](docs/DEVELOPMENT_GUIDELINES.md) — coding and architectural guidelines
-- [docs/MCP_BRIDGE.md](docs/MCP_BRIDGE.md) — MCP bridge API reference
-- [ai-post-scheduler/CHANGELOG.md](ai-post-scheduler/CHANGELOG.md)
+- [Feature overview](docs/FEATURE_LIST.md) — product capabilities and workflows
+- [Settings reference](docs/SETTINGS.md) — plugin options and their defaults
+- [Development setup](docs/SETUP.md) — local environment, services, and troubleshooting
+- [Testing guide](TESTING.md) — PHPUnit and the supported test workflow
+- [Hooks reference](docs/HOOKS.md) — actions and filters
+- [Migration guide](docs/MIGRATIONS.md) — database and version migrations
+- [Development guidelines](docs/DEVELOPMENT_GUIDELINES.md) — architecture and contribution conventions
+- [Changelog](ai-post-scheduler/CHANGELOG.md) — release history
 
 ## Contributing
 
-1. Create a branch.
-2. Make focused changes.
-3. Run tests.
-4. Open a pull request.
+Contributions are welcome. Please review the [development guidelines](docs/DEVELOPMENT_GUIDELINES.md), make focused changes, and include tests for behavior changes. Open a pull request with a clear summary of the change.
 
 ## License
 
-GPLv2 or later.
+GPL-2.0-or-later.

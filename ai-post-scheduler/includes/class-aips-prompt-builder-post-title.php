@@ -82,6 +82,8 @@ class AIPS_Prompt_Builder_Post_Title {
 				}
 			}
 
+			$title_instructions = AIPS_Campaign_Context::prepend_title_directives($context, $title_instructions);
+
 			$prompt = $this->build_base_prompt($title_instructions, $content, $context);
 
 			return apply_filters('aips_title_prompt', $prompt, $context, $topic_str, null, $content);
@@ -133,6 +135,8 @@ class AIPS_Prompt_Builder_Post_Title {
 			}
 		}
 
+		$title_instructions = AIPS_Campaign_Context::prepend_title_directives($context, $title_instructions);
+
 		$prompt = 'Now generate a title for the article you just wrote.';
 
 		if (!empty($title_instructions)) {
@@ -160,7 +164,7 @@ class AIPS_Prompt_Builder_Post_Title {
 			$prompt .= " Here are your instructions:\n\n" . $title_instructions;
 		}
 
-		$max_chars = (int) apply_filters('aips_title_context_max_chars', AIPS_Content_Digest::DEFAULT_MAX_CHARS, $subject);
+		$max_chars = (int) apply_filters('aips_title_context_max_chars', 3000, $subject);
 		$content_context = $this->content_digest->build($content, $max_chars);
 		$content_context = str_ireplace(array('<article_data', '</article_data'), array('&lt;article_data', '&lt;/article_data'), $content_context);
 		$prompt .= "\n\n<article_data>\n" . $content_context . "\n</article_data>";
