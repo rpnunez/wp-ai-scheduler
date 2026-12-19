@@ -14,9 +14,12 @@
 - A History page request with `paged=0` now shows page 1.
 - The campaign scope added in #2308 moved with the code: `AIPS_History_Filters` reads `campaign_id`, the History page, reload and export pass it to the repository and the stats, and the campaign detail page's History tab calls `AIPS_History_Page::render()` with `campaign_id` and `is_embedded`.
 
+<<<<<<< HEAD
+=======
 ### Fixed
 - Campaign detail tabs navigate to their server-rendered content while View Session modal tabs continue switching within the modal.
 
+>>>>>>> origin/main
 ### Added - Campaigns as containers (PR #2308)
 - **Campaigns hold templates and schedules.** Templates link to campaigns through the new `aips_campaign_templates` pivot (one template can serve several campaigns), each link can override post status, type, author, categories, tags and article structure, and campaigns carry a content goal, prompt directives and defaults that generation applies after template overrides.
 - **Campaign workspace:** the campaign page has Overview, Templates, Schedules, Directives & Defaults, Generated Posts and History tabs, with pause, resume, duplicate, archive, restore and delete. Duplicating a campaign also copies its templates' integration mappings and images.
@@ -32,6 +35,10 @@
 - AI Assistance history reads apply the retention period themselves, so expired suggestions stay hidden while the hourly cleanup has not run.
 - A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
 - The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
+
+### Changed - History modal builder split into focused classes
+- `AIPS_History_Modal_Builder` (1,509 lines) now only assembles the modal payload; the payload it returns is unchanged. The work moved to `AIPS_History_Display_Logs_Builder` (log normalization, AI request/response pairing, filter counts), `AIPS_History_Trigger_Resolver`, `AIPS_History_Run_Summary_Analyzer`, `AIPS_History_Modal_Overview_Builder` (header, summary, detail cards, metrics, suggested action), `AIPS_History_Timeline_Builder`, `AIPS_History_Json_Tree_Renderer`, and the static helpers `AIPS_History_Ai_Phase` and `AIPS_History_Display_Format`.
+- Removed the modal builder's unused repository constructor argument, its public `build_history_timeline_data()`, `analyze_history_modal_summary()`, `extract_history_trigger_info()` and `format_duration_for_display()`. `AIPS_History_Controller` builds the modal builder with no arguments, and tests use the new classes directly.
 
 ### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
 - **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.

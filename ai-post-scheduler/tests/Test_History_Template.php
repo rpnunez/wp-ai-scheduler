@@ -18,7 +18,7 @@ class Test_History_Template extends WP_UnitTestCase {
     public function setUp(): void {
         parent::setUp();
         $this->renderer      = new AIPS_History_Renderer();
-        $this->modal_builder = new AIPS_History_Modal_Builder(new AIPS_History_Repository());
+        $this->modal_builder = new AIPS_History_Modal_Builder();
     }
 
     public function tearDown(): void {
@@ -172,7 +172,7 @@ class Test_History_Template extends WP_UnitTestCase {
             ),
         );
 
-        $summary = $this->modal_builder->analyze_history_modal_summary($container, $logs);
+        $summary = (new AIPS_History_Run_Summary_Analyzer())->analyze($container, $logs);
 
         $this->assertSame(
             'Generated 1536-dimension vector; Recomputed related posts',
