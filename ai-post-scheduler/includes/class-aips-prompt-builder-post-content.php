@@ -115,6 +115,13 @@ class AIPS_Prompt_Builder_Post_Content {
 			}
 		}
 
+		if ($context instanceof AIPS_Campaign_Context) {
+			$campaign_block = $context->build_content_directives_block();
+			if ($campaign_block !== '') {
+				$processed_prompt = $campaign_block . "\n\n" . $processed_prompt;
+			}
+		}
+
 		$diversity_block = $this->diversity_injector->build_avoid_titles_block($context);
 		if (!empty($diversity_block)) {
 			$processed_prompt .= "\n\n" . $diversity_block;
@@ -135,7 +142,13 @@ class AIPS_Prompt_Builder_Post_Content {
 			$processed_prompt .= "\n\n" . $uniqueness_seed_line_block;
 		}
 
+		$post_images_block = $this->build_post_images_block($context);
+		if (!empty($post_images_block)) {
+			$processed_prompt .= "\n\n" . $post_images_block;
+		}
+
 		$processed_prompt = $this->inject_related_context($processed_prompt, $topic);
+		$processed_prompt = $this->inject_affiliate_instructions($processed_prompt, $context, $topic);
 
 		return apply_filters('aips_content_prompt', $processed_prompt, $context, $topic, $this);
 	}
@@ -177,6 +190,11 @@ class AIPS_Prompt_Builder_Post_Content {
 			$processed_prompt .= "\n\n" . $uniqueness_seed_line_block;
 		}
 
+		$post_images_block = $this->build_post_images_block($template);
+		if (!empty($post_images_block)) {
+			$processed_prompt .= "\n\n" . $post_images_block;
+		}
+
 		$processed_prompt = $this->inject_related_context($processed_prompt, $topic);
 
 		return apply_filters('aips_content_prompt', $processed_prompt, $template, $topic, $this);
@@ -212,5 +230,77 @@ class AIPS_Prompt_Builder_Post_Content {
 		}
 
 		return $prompt . "\n\n" . $rel_context;
+	}
+
+	/**
+	 * Inject affiliate linking requirements into prompt when enabled.
+	 *
+	 * @param string $prompt  Current assembled prompt.
+	 * @param mixed  $context Generation context or template.
+	 * @param string $topic   Target topic.
+	 * @return string Modified prompt.
+	 */
+	private function inject_affiliate_instructions($prompt, $context, $topic) {
+		$service = AIPS_Container::get_instance()->makeIfExists( AIPS_Affiliate_Links_Service::class, AIPS_Affiliate_Links_Service::class );
+		$offers  = $service->resolve_offers_for_context($context, $topic);
+		if (empty($offers)) {
+			return $prompt;
+		}
+
+		$aff_block = $service->format_prompt_instructions($offers);
+		if (!empty($aff_block)) {
+			$prompt .= "\n\n" . $aff_block;
+		}
+
+		return $prompt;
+	}
+
+	/**
+	 * Build post content images instructions block.
+	 *
+	 * @param object|AIPS_Generation_Context $template_or_context
+	 * @return string
+	 */
+	private function build_post_images_block($template_or_context) {
+		$images = array();
+		if ($template_or_context instanceof AIPS_Generation_Context) {
+			if ($template_or_context->has_content_images()) {
+				$images = $template_or_context->get_content_images();
+			}
+		} elseif (is_object($template_or_context)) {
+			if (!empty($template_or_context->post_images) && is_array($template_or_context->post_images)) {
+				$images = $template_or_context->post_images;
+			} elseif (!empty($template_or_context->id)) {
+				$repo = new AIPS_Post_Images_Repository();
+				$images = $repo->get_content_images_for_entity('template', (int) $template_or_context->id);
+			}
+		}
+
+		$images = AIPS_Post_Images_Service::limited_content_images($images);
+
+		if (empty($images)) {
+			return '';
+		}
+
+		$lines = array(
+			'Image Placement Instructions:',
+			'You must include the following image placeholders on their own line between paragraphs or sections in the article body:'
+		);
+
+		foreach ($images as $img) {
+			$img_order = (int) $img->placeholder_index;
+			$placement = !empty($img->placement) ? $img->placement : 'auto';
+			$desc = "Placeholder: [post_image index=\"{$img_order}\"]";
+			if ($placement !== 'auto' && preg_match('/^after_section_(\d+)$/', $placement, $m)) {
+				$desc .= " (place immediately after Section {$m[1]} / Heading {$m[1]})";
+			} else {
+				$desc .= " (place naturally where most relevant within the article)";
+			}
+			$lines[] = "- {$desc}";
+		}
+
+		$lines[] = 'Do not wrap these placeholders in code blocks, quotes, or markdown formatting. Place each on its own separate line.';
+
+		return implode("\n", $lines);
 	}
 }

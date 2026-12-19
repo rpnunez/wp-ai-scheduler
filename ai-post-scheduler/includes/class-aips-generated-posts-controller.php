@@ -63,6 +63,8 @@ class AIPS_Generated_Posts_Controller {
 		add_action('wp_ajax_aips_get_session_json', array($this, 'ajax_get_session_json'));
 		// AJAX endpoint to download the session JSON as a file
 		add_action('wp_ajax_aips_download_session_json', array($this, 'ajax_download_session_json'));
+		add_action('wp_ajax_aips_repair_partial_post', array($this, 'ajax_repair_partial_post'));
+		add_action('wp_ajax_aips_repair_partial_posts_bulk', array($this, 'ajax_repair_partial_posts_bulk'));
 	}
 	
 	/**
@@ -135,6 +137,7 @@ class AIPS_Generated_Posts_Controller {
 			$scheduled_timestamp = ('future' === $post->post_status) ? $post_timestamp : null;
 			
 			$posts_data[] = array(
+				'id' => $item->post_id,
 				'history_id' => $item->id,
 				'post_id' => $item->post_id,
 				'post_type' => $post->post_type,
@@ -186,7 +189,14 @@ class AIPS_Generated_Posts_Controller {
 				continue;
 			}
 
+			$placeholder_raw = get_post_meta($item->post_id, AIPS_Post_Manager::META_PLACEHOLDER_COMPONENTS, true);
+			$placeholders    = is_string($placeholder_raw) && '' !== $placeholder_raw ? json_decode($placeholder_raw, true) : (is_array($placeholder_raw) ? $placeholder_raw : array());
+			$retry_raw       = get_post_meta($item->post_id, '_aips_generation_retry', true);
+			$retry_meta      = is_array($retry_raw) ? $retry_raw : (is_string($retry_raw) && '' !== $retry_raw ? json_decode($retry_raw, true) : array());
+			$gen_state       = (string) get_post_meta($item->post_id, '_aips_generation_state', true);
+
 			$partial_posts_data[] = array(
+				'id' => $item->post_id,
 				'history_id' => $item->id,
 				'post_id' => $item->post_id,
 				'post_type' => $post->post_type,
@@ -198,6 +208,11 @@ class AIPS_Generated_Posts_Controller {
 				'is_currently_incomplete' => ('true' === (string) $item->is_currently_incomplete),
 				'source' => $this->format_source($item),
 				'missing_components' => $this->get_missing_components($item->component_statuses),
+				'placeholder_components' => is_array($placeholders) ? $placeholders : array(),
+				'generation_state' => $gen_state ?: (('true' === (string) $item->is_currently_incomplete) ? 'partial_retryable' : 'complete'),
+				'retry_count' => isset($retry_meta['count']) ? (int) $retry_meta['count'] : 0,
+				'next_retry_at' => isset($retry_meta['next_retry_at']) ? (int) $retry_meta['next_retry_at'] : 0,
+				'last_error' => isset($retry_meta['last_error']) ? (string) $retry_meta['last_error'] : '',
 			);
 		}
 		
@@ -239,6 +254,7 @@ class AIPS_Generated_Posts_Controller {
 			'post_excerpt' => __('Excerpt', 'ai-post-scheduler'),
 			'post_content' => __('Content', 'ai-post-scheduler'),
 			'featured_image' => __('Featured Image', 'ai-post-scheduler'),
+			'post_images' => __('Post Images', 'ai-post-scheduler'),
 		);
 
 		$decoded = json_decode((string) $component_statuses_json, true);
@@ -302,7 +318,18 @@ class AIPS_Generated_Posts_Controller {
 		
 		foreach ($history_item->log as $log_entry) {
 			$details = json_decode($log_entry->details, true);
-			
+
+			// Decode any legacy base64-encoded output up front so every branch below
+			// (AI response, generic logs, debug) shows the real text. New rows are
+			// stored unencoded, so this only touches historical rows.
+			if (is_array($details) && isset($details['output']) && !empty($details['output_encoded']) && is_string($details['output'])) {
+				$decoded = base64_decode($details['output'], true);
+				if ($decoded !== false) {
+					$details['output'] = $decoded;
+					unset($details['output_encoded']);
+				}
+			}
+
 			// Categorize based on history_type_id
 			$type_id = isset($log_entry->history_type_id) ? (int) $log_entry->history_type_id : AIPS_History_Type::LOG;
 			
@@ -324,10 +351,7 @@ class AIPS_Generated_Posts_Controller {
 					if ($type_id === AIPS_History_Type::AI_REQUEST) {
 						$ai_calls[$component_type]['request'] = $details;
 					} else {
-						// Decode base64-encoded AI output if flagged
-						if (isset($details['output']) && !empty($details['output_encoded'])) {
-							$details['output'] = base64_decode($details['output']);
-						}
+						// Output already decoded at the top of the loop (legacy base64).
 						$ai_calls[$component_type]['response'] = $details;
 					}
 					break;
@@ -354,10 +378,14 @@ class AIPS_Generated_Posts_Controller {
 		// Collect regenerations / revisions per component
 		$component_revisions = array();
 		if ($history_item->post_id) {
-			$components = array('title', 'excerpt', 'content', 'featured_image');
+			$components = array('title', 'slug', 'excerpt', 'content', 'featured_image', 'post_images');
+			$post_id = absint($history_item->post_id);
+			foreach ((new AIPS_Post_Images_Generated_Repository())->get_for_post_history($post_id, (int) $history_item->id) as $image_row) {
+				$components[] = 'post_image_' . (int) $image_row->id;
+			}
 			foreach ($components as $component) {
 				$component_revisions[$component] = $this->history_repository->get_component_revisions(
-					absint($history_item->post_id),
+					$post_id,
 					$component,
 					20
 				);
@@ -618,5 +646,74 @@ class AIPS_Generated_Posts_Controller {
 		}
 
 		return __('Scheduled', 'ai-post-scheduler');
+	}
+
+	/**
+	 * AJAX: Repair a single partial post in place.
+	 */
+	public function ajax_repair_partial_post() {
+		if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+			AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+		}
+		if (!current_user_can('manage_options')) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$post_id = isset($_POST['post_id']) ? absint($_POST['post_id']) : 0;
+		if (!$post_id) {
+			AIPS_Ajax_Response::error(__('Invalid post ID.', 'ai-post-scheduler'));
+		}
+
+		$service = new AIPS_Partial_Generation_Repair_Service();
+		$result  = $service->repair($post_id, true);
+		if (is_wp_error($result)) {
+			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+		}
+
+		AIPS_Ajax_Response::success($result);
+	}
+
+	/**
+	 * AJAX: Repair multiple partial posts in bulk.
+	 */
+	public function ajax_repair_partial_posts_bulk() {
+		if ( ! check_ajax_referer('aips_ajax_nonce', 'nonce', false) ) {
+			AIPS_Ajax_Response::error(__('Invalid nonce.', 'ai-post-scheduler'));
+		}
+		if (!current_user_can('manage_options')) {
+			AIPS_Ajax_Response::permission_denied();
+		}
+
+		$post_ids = isset($_POST['post_ids']) && is_array($_POST['post_ids'])
+			? array_filter(array_map('absint', $_POST['post_ids']))
+			: array();
+
+		if (empty($post_ids)) {
+			AIPS_Ajax_Response::error(__('No post IDs provided.', 'ai-post-scheduler'));
+		}
+
+		$service      = new AIPS_Partial_Generation_Repair_Service();
+		$repaired     = 0;
+		$failed       = 0;
+		$repaired_ids = array();
+		$failed_ids   = array();
+
+		foreach ($post_ids as $post_id) {
+			$res = $service->repair($post_id, true);
+			if (is_wp_error($res) || (isset($res['status']) && 'complete' !== $res['status'])) {
+				$failed++;
+				$failed_ids[] = $post_id;
+			} else {
+				$repaired++;
+				$repaired_ids[] = $post_id;
+			}
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'repaired'     => $repaired,
+			'failed'       => $failed,
+			'repaired_ids' => $repaired_ids,
+			'failed_ids'   => $failed_ids,
+		));
 	}
 }

@@ -45,6 +45,8 @@ class AIPS_Redirects_Service {
 	 */
 	const ORIGIN_MANUAL        = 'manual';
 	const ORIGIN_CONSOLIDATION = 'consolidation';
+	const ORIGIN_AFFILIATE     = 'affiliate_cloak';
+	const ORIGIN_AD_SET        = 'ad_set';
 
 	/**
 	 * @var AIPS_Redirects_Repository
@@ -210,7 +212,14 @@ class AIPS_Redirects_Service {
 			return new WP_Error('aips_redirect_exists', __('AI Post Scheduler already has a redirect for this URL.', 'ai-post-scheduler'));
 		}
 
-		list($provider_key, $provider_ref, $provider_error) = $this->push_to_provider($this->get_active_provider(), $source, $target, $code);
+		// Callers that need hits counted by AIPS (cloaked offers, ad-set links) can
+		// require the native provider; third-party redirect plugins serve silently.
+		$provider = $this->get_active_provider();
+		if (!empty($args['provider']) && isset($this->get_providers()[$args['provider']]) && $this->get_providers()[$args['provider']]->is_available()) {
+			$provider = $this->get_providers()[$args['provider']];
+		}
+
+		list($provider_key, $provider_ref, $provider_error) = $this->push_to_provider($provider, $source, $target, $code);
 
 		$id = $this->repository->insert(array(
 			'source_path'    => $source,
@@ -262,6 +271,28 @@ class AIPS_Redirects_Service {
 		$this->refresh_native_index();
 
 		return true;
+	}
+
+	/**
+	 * Deactivate pointing redirects and delete origin redirects for a deleted post.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array{disabled: int, deleted: int}
+	 */
+	public function on_before_delete_post(int $post_id): array {
+		$post_id = absint($post_id);
+		if ($post_id <= 0) {
+			return array('disabled' => 0, 'deleted' => 0);
+		}
+
+		$disabled = $this->repository->disable_target_post($post_id);
+		$deleted  = $this->repository->delete_by_origin_ref($post_id);
+
+		if ($disabled > 0 || $deleted > 0) {
+			$this->refresh_native_index();
+		}
+
+		return array('disabled' => $disabled, 'deleted' => $deleted);
 	}
 
 	/**
@@ -374,6 +405,13 @@ class AIPS_Redirects_Service {
 		}
 
 		$this->repository->record_hit((int) $row->id);
+
+		/**
+		 * Fires when AIPS serves a native redirect (before the visitor is sent on).
+		 *
+		 * @param object $row Redirect row (origin, origin_ref, source_path, target_url).
+		 */
+		do_action('aips_redirect_served', $row);
 
 		if ((int) $row->status_code === 410) {
 			global $wp_query;

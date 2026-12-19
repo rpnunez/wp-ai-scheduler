@@ -56,10 +56,18 @@ class AIPS_Publish_Linking_Service {
 	private $config;
 
 	/**
-	 * @param AIPS_Config|null $config Config.
+	 * @var AIPS_Cron_Manager
 	 */
-	public function __construct(?AIPS_Config $config = null) {
-		$this->config = $config ?: AIPS_Config::get_instance();
+	private $cron_manager;
+
+	/**
+	 * @param AIPS_Config|null       $config       Config.
+	 * @param AIPS_Cron_Manager|null $cron_manager Cron manager.
+	 */
+	public function __construct(?AIPS_Config $config = null, ?AIPS_Cron_Manager $cron_manager = null) {
+		$container          = AIPS_Container::get_instance();
+		$this->config       = $config ?: AIPS_Config::get_instance();
+		$this->cron_manager = $cron_manager ?: ( $container->has( AIPS_Cron_Manager::class ) ? $container->make( AIPS_Cron_Manager::class ) : new AIPS_Cron_Manager() );
 	}
 
 	/**
@@ -148,11 +156,11 @@ class AIPS_Publish_Linking_Service {
 			return false;
 		}
 
-		if (wp_next_scheduled(self::CRON_HOOK, array($post_id))) {
+		if ($this->cron_manager->next_scheduled(self::CRON_HOOK, array($post_id))) {
 			return false;
 		}
 
-		return (bool) wp_schedule_single_event(time() + self::DELAY, self::CRON_HOOK, array($post_id));
+		return (bool) $this->cron_manager->schedule_single(self::CRON_HOOK, time() + self::DELAY, array($post_id));
 	}
 
 	/**
@@ -196,6 +204,8 @@ class AIPS_Publish_Linking_Service {
 				'outbound'   => $outbound,
 			)
 		);
+
+		$this->maybe_queue_campaign_silo_inbound($post_id);
 
 		/**
 		 * Fires after a newly published AIPS post was linked into the site.
@@ -277,5 +287,51 @@ class AIPS_Publish_Linking_Service {
 	 */
 	private function run_service(): AIPS_Autolink_Run_Service {
 		return AIPS_Container::get_instance()->make(AIPS_Autolink_Run_Service::class);
+	}
+
+	/**
+	 * Queue an inbound link suggestion from the Campaign Pillar post to this newly published spoke post.
+	 *
+	 * The campaign is taken only from `_aips_campaign_id`, written when the post
+	 * is generated inside a campaign. Template membership is not provenance: a
+	 * template can belong to several campaigns, and a post generated outside
+	 * those campaigns must not be linked to an arbitrary pillar.
+	 *
+	 * @param int $post_id Published spoke post ID.
+	 * @return void
+	 */
+	private function maybe_queue_campaign_silo_inbound(int $post_id): void {
+		$campaign_id = (int) get_post_meta($post_id, '_aips_campaign_id', true);
+		if ($campaign_id <= 0 || !class_exists('AIPS_Campaigns_Repository')) {
+			return;
+		}
+
+		$campaign = AIPS_Campaigns_Repository::instance()->get_campaign_by_id($campaign_id);
+		if (!$campaign || empty($campaign->silo_enabled) || empty($campaign->pillar_post_id)) {
+			return;
+		}
+
+		$pillar_id = (int) $campaign->pillar_post_id;
+		if ($pillar_id <= 0 || $pillar_id === $post_id) {
+			return;
+		}
+
+		if (get_post_status($pillar_id) !== 'publish') {
+			return;
+		}
+
+		$links_repo = new AIPS_Internal_Links_Repository();
+		$post_title = get_the_title($post_id);
+
+		$links_repo->save_suggestion(array(
+			'source_post_id'   => $pillar_id,
+			'target_post_id'   => $post_id,
+			'similarity_score' => 0.95,
+			'confidence'       => 0.90,
+			'anchor_text'      => $post_title,
+			'anchor_source'    => 'campaign_silo',
+			'origin'           => 'inbound',
+			'match_context'    => sprintf(__('Campaign "%s" spoke article backlink suggestion', 'ai-post-scheduler'), $campaign->name),
+		));
 	}
 }

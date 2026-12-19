@@ -114,7 +114,7 @@ class Test_AIPS_History_Lifecycle_Events extends WP_UnitTestCase {
 
 		// The dashboard and the stats count generation runs only, so lifecycle containers
 		// are never counted there either.
-		$this->assertEmpty(array_intersect($shared, AIPS_History_Repository::generation_run_creation_methods()));
+		$this->assertEmpty(array_intersect($shared, AIPS_History_Record_Kind::generation_run_creation_methods()));
 	}
 
 	public function test_new_event_types_are_registered() {

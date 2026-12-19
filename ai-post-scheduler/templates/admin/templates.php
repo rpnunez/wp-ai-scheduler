@@ -18,6 +18,7 @@ if (!defined('ABSPATH')) {
             foreach ($campaign_options as $campaign_option) {
                 $campaign_map[(int) $campaign_option->id] = $campaign_option;
             }
+            $template_campaign_map = $campaigns_repo->get_template_campaign_mappings();
             $category_name_map = array();
             if (!empty($categories) && is_array($categories)) {
                 foreach ($categories as $category) {
@@ -105,14 +106,23 @@ if (!defined('ABSPATH')) {
                                 <?php if (!empty($template->include_sources) && empty(array_filter((array) json_decode($template->source_group_ids ?? '[]', true)))): ?>
                                     <p class="description"><?php esc_html_e('Sources enabled without a group. Edit this template and select at least one source group.', 'ai-post-scheduler'); ?></p>
                                 <?php endif; ?>
-                                <?php if (!empty($template->campaign_id) && isset($campaign_map[(int) $template->campaign_id])) : ?>
-                                    <?php $campaign = $campaign_map[(int) $template->campaign_id]; ?>
-                                    <div class="cell-meta aips-mt-xs">
-                                        <a class="aips-badge aips-badge-info" href="<?php echo esc_url(add_query_arg(array('page' => 'aips-generated-posts', 'campaign_id' => absint($campaign->id)), admin_url('admin.php'))); ?>">
-                                            <?php echo esc_html($campaign->name); ?>
-                                        </a>
-                                    </div>
-                                <?php endif; ?>
+                                <?php
+                                $linked_cids = isset($template_campaign_map[(int) $template->id]) ? $template_campaign_map[(int) $template->id] : array();
+                                if (!empty($linked_cids)) :
+                                    foreach ($linked_cids as $cid) :
+                                        if (isset($campaign_map[$cid])) :
+                                            $campaign = $campaign_map[$cid];
+                                            ?>
+                                            <div class="cell-meta aips-mt-xs">
+                                                <a class="aips-badge aips-badge-info" href="<?php echo esc_url(add_query_arg(array('page' => AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG, 'campaign_id' => absint($campaign->id)), admin_url('admin.php'))); ?>">
+                                                    <?php echo esc_html($campaign->name); ?>
+                                                </a>
+                                            </div>
+                                            <?php
+                                        endif;
+                                    endforeach;
+                                endif;
+                                ?>
                             </td>
                             <td class="column-category">
                                 <?php 
@@ -207,8 +217,7 @@ if (!defined('ABSPATH')) {
                                             <button type="button"
                                                     class="aips-row-action-item aips-delete-template aips-text-danger"
                                                     data-id="<?php echo esc_attr($template->id); ?>"
-                                                    title="<?php echo !empty($template->campaign_id) ? esc_attr__('This template cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler') : esc_attr__('Delete', 'ai-post-scheduler'); ?>"
-                                                    <?php disabled(!empty($template->campaign_id)); ?>>
+                                                    title="<?php esc_attr_e('Delete', 'ai-post-scheduler'); ?>">
                                                 <span class="dashicons dashicons-trash"></span>
                                                 <?php esc_html_e('Delete', 'ai-post-scheduler'); ?>
                                             </button>
@@ -405,6 +414,34 @@ if (!defined('ABSPATH')) {
                                 </div>
                             </details>
                         </div>
+
+                        <hr style="margin: 20px 0;">
+
+                        <h3>
+                            <?php esc_html_e('Slug Settings', 'ai-post-scheduler'); ?>
+                            <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Configure whether AI generates an SEO-friendly post slug or lets WordPress auto-generate it from the title.', 'ai-post-scheduler'); ?>"></span>
+                        </h3>
+
+                        <div class="aips-form-row">
+                            <label class="aips-checkbox-label">
+                                <input type="checkbox" id="generate_slug" name="generate_slug" value="1">
+                                <?php esc_html_e('Generate Post Slug?', 'ai-post-scheduler'); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e('If checked, AI will generate a concise, SEO-friendly URL slug (3–6 words, no stop words). If unchecked, WordPress will generate the slug from the post title.', 'ai-post-scheduler'); ?></p>
+                        </div>
+
+                        <div class="aips-slug-settings" style="display: none;">
+                            <div class="aips-form-row">
+                                <label for="slug_prompt">
+                                    <?php esc_html_e('Slug Prompt', 'ai-post-scheduler'); ?>
+                                    <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Optional. Instruct the AI how to generate the URL slug. Leave empty to use standard SEO-optimized guidelines.', 'ai-post-scheduler'); ?>"></span>
+                                </label>
+                                <input type="text" id="slug_prompt" name="slug_prompt" class="regular-text aips-ai-var-input" placeholder="<?php esc_attr_e('Leave empty for standard SEO-optimized slug', 'ai-post-scheduler'); ?>">
+                                <p class="description">
+                                    <?php esc_html_e('Optional custom instructions for slug generation. Supports AI variables.', 'ai-post-scheduler'); ?>
+                                </p>
+                            </div>
+                        </div>
                     </div>
                     
                     <!-- Step 2: Content -->
@@ -506,9 +543,49 @@ if (!defined('ABSPATH')) {
                                 ); ?>
                             </p>
                         </div>
+
+                        <?php
+                        $aips_affiliate_repo = AIPS_Container::get_instance()->make( AIPS_Affiliate_Links_Repository::class );
+                        $aips_affiliate_offers = $aips_affiliate_repo->get_all( false );
+                        ?>
+                        <div class="aips-form-row" id="template_affiliate_link_override_row" style="margin-top: 10px;">
+                            <label for="template_affiliate_link_override_id"><strong><?php esc_html_e('Pinned Affiliate Offer (Optional):', 'ai-post-scheduler'); ?></strong></label>
+                            <select id="template_affiliate_link_override_id" name="affiliate_link_override_id" class="aips-form-select" style="max-width: 100%;">
+                                <option value=""><?php esc_html_e('— None (Auto-match via tags/keywords/categories) —', 'ai-post-scheduler'); ?></option>
+                                <?php foreach ($aips_affiliate_offers as $offer): ?>
+                                    <option value="<?php echo esc_attr($offer->id); ?>">
+                                        <?php echo esc_html((!empty($offer->label) ? $offer->label : $offer->tag) . ' (' . $offer->affiliate_url . ')'); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="description"><?php esc_html_e('Pin a specific offer to always be prioritized for posts generated by this template.', 'ai-post-scheduler'); ?></p>
+                        </div>
+
+                        <?php
+                        $aips_ad_slot_profiles = ( new AIPS_Ad_Slot_Profile_Repository() )->get_all( false );
+                        ?>
+                        <div class="aips-form-row" id="template_ad_slot_profile_row" style="margin-top: 10px;">
+                            <label for="template_ad_slot_profile_id"><strong><?php esc_html_e('Ad-slot profile', 'ai-post-scheduler'); ?></strong></label>
+                            <select id="template_ad_slot_profile_id" name="ad_slot_profile_id" class="aips-form-select" style="max-width: 100%;">
+                                <option value="0"><?php esc_html_e('None / inherit', 'ai-post-scheduler'); ?></option>
+                                <?php foreach ($aips_ad_slot_profiles as $aips_ad_slot_profile): ?>
+                                    <option value="<?php echo esc_attr($aips_ad_slot_profile->id); ?>">
+                                        <?php
+                                        echo esc_html(
+                                            empty($aips_ad_slot_profile->is_active)
+                                                /* translators: %s: ad-slot profile name */
+                                                ? sprintf(__('%s (inactive)', 'ai-post-scheduler'), $aips_ad_slot_profile->name)
+                                                : $aips_ad_slot_profile->name
+                                        );
+                                        ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="description"><?php esc_html_e('Places ads from this profile in posts generated by this template. A schedule that sets its own ad-slot profile overrides this one. Manage profiles under Automations > Monetization > Ads.', 'ai-post-scheduler'); ?></p>
+                        </div>
                     </div>
 
-                    <!-- Step 3: Featured Image -->
+                    <!-- Step 3: Featured & Post Images -->
                     <div class="aips-wizard-step-content" data-step="3" style="display: none;">
                         <h3><?php esc_html_e('Featured Image Options', 'ai-post-scheduler'); ?></h3>
                         <p class="description"><?php esc_html_e('Configure whether and how to generate featured images for your posts.', 'ai-post-scheduler'); ?></p>
@@ -522,37 +599,32 @@ if (!defined('ABSPATH')) {
                         </div>
 
                         <div class="aips-featured-image-settings" style="display: none;">
-                            <div class="aips-form-row">
-                                <label for="featured_image_source"><?php esc_html_e('Featured Image Source', 'ai-post-scheduler'); ?></label>
-                                <select id="featured_image_source" name="featured_image_source">
-                                    <option value="ai_prompt"><?php esc_html_e('Generate with AI Prompt', 'ai-post-scheduler'); ?></option>
-                                    <option value="unsplash"><?php esc_html_e('Unsplash (keywords)', 'ai-post-scheduler'); ?></option>
-                                    <option value="media_library"><?php esc_html_e('Media Library (select images)', 'ai-post-scheduler'); ?></option>
-                                </select>
-                                <p class="description"><?php esc_html_e('Choose how the featured image should be sourced for this template.', 'ai-post-scheduler'); ?></p>
-                            </div>
+                            <?php
+                            $image_field_name_prefix = 'featured_image';
+                            $image_field_id_prefix   = 'featured_image';
+                            $image_prompt_field_id   = 'image_prompt';
+                            $image_values            = array();
+                            $is_post_image           = false;
+                            include AIPS_PLUGIN_DIR . 'templates/admin/partials/image-settings-field.php';
+                            ?>
+                        </div>
 
-                            <div class="aips-form-row aips-image-source aips-image-source-ai">
-                                <label for="image_prompt"><?php esc_html_e('Image Prompt', 'ai-post-scheduler'); ?></label>
-                                <textarea id="image_prompt" name="image_prompt" rows="3" class="large-text" placeholder="<?php esc_attr_e('Describe the image you want generated...', 'ai-post-scheduler'); ?>"></textarea>
-                                <p class="description"><?php esc_html_e('Used when generating the image with AI.', 'ai-post-scheduler'); ?></p>
-                            </div>
-
-                            <div class="aips-form-row aips-image-source aips-image-source-unsplash" style="display: none;">
-                                <label for="featured_image_unsplash_keywords"><?php esc_html_e('Unsplash Keywords', 'ai-post-scheduler'); ?></label>
-                                <input type="text" id="featured_image_unsplash_keywords" name="featured_image_unsplash_keywords" class="regular-text" placeholder="<?php esc_attr_e('e.g. sunrise, mountains, drone view', 'ai-post-scheduler'); ?>">
-                                <p class="description"><?php esc_html_e('Unsplash will return a random image that matches these keywords.', 'ai-post-scheduler'); ?></p>
-                            </div>
-
-                            <div class="aips-form-row aips-image-source aips-image-source-media" style="display: none;">
-                                <label><?php esc_html_e('Media Library Images', 'ai-post-scheduler'); ?></label>
-                                <div class="aips-media-library-picker">
-                                    <input type="hidden" id="featured_image_media_ids" name="featured_image_media_ids" value="">
-                                    <button type="button" class="aips-btn aips-btn-secondary" id="featured_image_media_select"><?php esc_html_e('Select Images', 'ai-post-scheduler'); ?></button>
-                                    <button type="button" class="aips-btn aips-btn-ghost" id="featured_image_media_clear"><?php esc_html_e('Clear Selection', 'ai-post-scheduler'); ?></button>
-                                    <div id="featured_image_media_preview" class="description" style="margin-top: 6px;"><?php esc_html_e('No images selected.', 'ai-post-scheduler'); ?></div>
+                        <div class="aips-post-images-section-container">
+                            <div class="aips-post-images-header-row">
+                                <div>
+                                    <h3 style="margin: 0;"><?php esc_html_e('Post Content Images', 'ai-post-scheduler'); ?></h3>
+                                    <p class="description"><?php esc_html_e('Configure images to be generated and distributed throughout your post content.', 'ai-post-scheduler'); ?></p>
                                 </div>
-                                <p class="description"><?php esc_html_e('One image will be chosen at random from the selected media library items.', 'ai-post-scheduler'); ?></p>
+                                <button type="button" class="aips-btn aips-btn-secondary aips-btn-sm aips-add-post-image-btn" id="aips-template-add-post-image-btn" data-container="#aips-template-post-images-list" data-prefix="template_post_images" data-max-limit="<?php echo esc_attr(AIPS_Config::get_instance()->get_max_post_images_limit()); ?>">
+                                    <span class="dashicons dashicons-plus-alt2" style="vertical-align: text-top;"></span>
+                                    <?php esc_html_e('Add Post Image', 'ai-post-scheduler'); ?>
+                                </button>
+                            </div>
+                            <div class="aips-post-images-list" id="aips-template-post-images-list" data-context="template">
+                                <div class="aips-post-images-empty-state">
+                                    <span class="dashicons dashicons-format-image" style="font-size: 32px; width: 32px; height: 32px; color: var(--aips-gray-400); margin-bottom: 8px;"></span>
+                                    <p><?php esc_html_e('No post content images configured. Click "Add Post Image" to generate images within article sections.', 'ai-post-scheduler'); ?></p>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -589,6 +661,10 @@ if (!defined('ABSPATH')) {
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Post Quantity:', 'ai-post-scheduler'); ?></strong>
                                     <span id="summary_quantity">1</span>
+                                </div>
+                                <div class="aips-summary-item">
+                                    <strong><?php esc_html_e('Generate Post Slug:', 'ai-post-scheduler'); ?></strong>
+                                    <span id="summary_generate_slug"><?php esc_html_e('No', 'ai-post-scheduler'); ?></span>
                                 </div>
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Featured Image:', 'ai-post-scheduler'); ?></strong>
@@ -836,6 +912,11 @@ if (!defined('ABSPATH')) {
                         <div id="aips-test-title" class="aips-preview-box" style="background: #f0f0f1; padding: 10px; border: 1px solid #c3c4c7;"></div>
                     </div>
 
+                    <div class="aips-form-row" id="aips-test-slug-row" style="display: none;">
+                        <label><strong><?php esc_html_e('Generated Slug:', 'ai-post-scheduler'); ?></strong></label>
+                        <div id="aips-test-slug" class="aips-preview-box" style="background: #f0f0f1; padding: 10px; border: 1px solid #c3c4c7;"></div>
+                    </div>
+
                     <div class="aips-form-row">
                         <label><strong><?php esc_html_e('Generated Excerpt:', 'ai-post-scheduler'); ?></strong></label>
                         <div id="aips-test-excerpt" class="aips-preview-box" style="background: #f0f0f1; padding: 10px; border: 1px solid #c3c4c7;"></div>
@@ -981,4 +1062,5 @@ if (!defined('ABSPATH')) {
         </tr>
     </script>
 
+    <?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/post-image-card-template.php'; ?>
     <?php include AIPS_PLUGIN_DIR . 'templates/partials/ai-assistance.php'; ?>

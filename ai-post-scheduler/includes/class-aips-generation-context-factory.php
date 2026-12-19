@@ -127,8 +127,43 @@ class AIPS_Generation_Context_Factory {
 			$context['context_type'] = 'topic';
 			$context['context_name'] = $author->name . ': ' . $topic->topic_title;
 
+		} elseif (!empty($history->post_id)) {
+			// Fallback: build a lightweight context from the post itself
+			$post = get_post($history->post_id);
+			if ($post) {
+				$template_obj = (object) array(
+					'id'             => 0,
+					'name'           => $post->post_title ? $post->post_title : __('Standard Post', 'ai-post-scheduler'),
+					'article_prompt' => '',
+					'title_prompt'   => '',
+					'excerpt_prompt' => '',
+					'image_prompt'   => '',
+					'system_prompt'  => '',
+					'model'          => '',
+				);
+				$context['generation_context'] = new AIPS_Template_Context($template_obj, null, $post->post_title);
+				$context['context_type']       = 'post';
+				$context['context_name']       = $post->post_title ? $post->post_title : __('Post Context', 'ai-post-scheduler');
+			} else {
+				return new WP_Error('invalid_context', __('Unable to determine generation context type.', 'ai-post-scheduler'));
+			}
 		} else {
 			return new WP_Error('invalid_context', __('Unable to determine generation context type.', 'ai-post-scheduler'));
+		}
+
+		if (!empty($history->campaign_id) && $context['generation_context'] instanceof AIPS_Generation_Context) {
+			if (class_exists('AIPS_Campaigns_Repository')) {
+				$campaigns_repository = AIPS_Campaigns_Repository::instance();
+				$campaign             = $campaigns_repository->get_campaign_by_id((int) $history->campaign_id);
+				if ($campaign) {
+					// Regenerate with the same per-template campaign overrides the
+					// post was first generated with (post status, author, etc.).
+					$overrides = !empty($history->template_id)
+						? $campaigns_repository->get_template_overrides((int) $history->campaign_id, (int) $history->template_id)
+						: array();
+					$context['generation_context'] = new AIPS_Campaign_Context($context['generation_context'], $campaign, $overrides);
+				}
+			}
 		}
 
 		return $context;

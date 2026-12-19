@@ -1,5 +1,363 @@
 ## [Unreleased]
 
+### Added - Campaigns as containers (PR #2308)
+- **Campaigns hold templates and schedules.** Templates link to campaigns through the new `aips_campaign_templates` pivot (one template can serve several campaigns), each link can override post status, type, author, categories, tags and article structure, and campaigns carry a content goal, prompt directives and defaults that generation applies after template overrides.
+- **Campaign workspace:** the campaign page has Overview, Templates, Schedules, Directives & Defaults, Generated Posts and History tabs, with pause, resume, duplicate, archive, restore and delete. Duplicating a campaign also copies its templates' integration mappings and images.
+- **Campaign schedules:** a schedule can belong to a campaign and either rotate through the campaign's active templates (`campaign_rotate`, one template per run, tracked in `aips_schedule.campaign_template_cursor`) or run all of them (`campaign_all`). Both work for inline runs and large background batches.
+- **Run All Templates Now** generates one post per active campaign template, one template per request, with a per-campaign lock (`aips_run_campaign_all_templates`; error `campaign_run_locked` while a run is in progress).
+- **Topic silos per campaign:** campaigns can name a pillar post; newly published campaign posts queue an inbound link suggestion from it, and the Silos page filters by campaign.
+- **Migration 3.11.0** moves `aips_templates.campaign_id` into the pivot, drops that column, and adds the campaign silo and schedule cursor columns. See `docs/MIGRATIONS.md`.
+
+### Changed - Campaigns
+- Deleting a campaign keeps its history records, so generated posts stay attributed; campaigns with generated posts can only be archived.
+- Linking a template that is already linked returns `already_linked` instead of replacing the link and its overrides.
+- Saving a schedule from the schedules page keeps its campaign, blackout dates, time window, day preferences and season end date unless the form sends them.
+- AI Assistance history reads apply the retention period themselves, so expired suggestions stay hidden while the hourly cleanup has not run.
+- A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
+- The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
+
+### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
+- **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.
+- **Start Scan toggles to Pause Scan** while a scan runs. The Pause button never appeared because jQuery `show()` cannot override the `aips-hidden` class.
+- **Pause keeps its place:** the scan's position is stored on the server (`AIPS_Indexer_Scan_State`), so Resume continues after a pause, a cooldown, a reload or from another tab.
+- **Every open tab follows the scan** over the Heartbeat API (counts, Pause/Resume button, cooldown banner), and only one tab drives it. New AJAX action `aips_indexer_pause_scan` pauses it from any tab.
+- **Vector Model card** shows the configured model and size instead of the first model stored in the table.
+- **Separate rate-limit windows:** embeddings and text generation each get their own window of Max Requests per Window, so a re-index cannot use up text generation's budget. The text window keeps the old transient.
+- Re-index All Content now starts only after the clear finishes, and Clear Index asks for confirmation again (the click event had been read as "skip confirmation").
+
+### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
+- **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.
+- **Statistics modals:** `AIPS.MonetizationAnalytics.openAdSetStats(id, name)` and `openOfferStats(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.
+- **New AJAX actions:** `aips_attribution_offer_stats` (clicks, conversions, revenue, EPC, daily trend for one offer) and `aips_attribution_export_csv` (streamed CSV of the active range, one row per ad set and offer: `type, id, name, impressions, clicks, ctr, conversions, revenue, epc, range_start, range_end, generated_at_utc`; cells starting with `= + - @`, tab or CR are prefixed with `'`).
+- Every attribution endpoint accepts `days` or `start_date` + `end_date` (Y-m-d, UTC, at most 366 days) and returns the resolved `range`. Preset ranges now start at 00:00 UTC, so they line up with the daily buckets.
+
+### Changed - Attribution metrics report unavailable values as null (issue #2507)
+- `aips_attribution_metrics`, `aips_attribution_analytics` and `aips_attribution_ad_set_stats` return `null` instead of `0` for CTR, EPC and RPM when the denominator is zero, and for revenue when no conversion was recorded.
+- CTR is ad-set clicks over ad-set impressions; affiliate clicks are no longer counted against ad impressions. EPC is offer revenue over offer clicks. RPM is ad-set revenue over ad impressions (ad RPM, not page RPM). `total_impressions` counts only impressions tied to an ad set.
+- Totals add `ad_clicks`, `offer_clicks`, `ad_conversions`, `offer_conversions`, `ad_revenue`, `offer_revenue` and `ctr`; ad-set rows add `conversions`, `revenue` and `rpm`; daily rows add `ad_clicks`, `offer_clicks` and `conversions` and cover every day of the range.
+- A failed nonce check on attribution endpoints now answers HTTP 403 with code `invalid_nonce` (it was HTTP 200 with code `403`).
+
+### Added - Ad configuration administration (issue #2499)
+- **Ads view in Monetization:** a new "Ads" sub-view lists ad-slot profiles and lets you add, edit and delete them. The profile form covers every setting, including max uses of one ad set per post (`max_per_set`, 0 = no limit), repeat spacing (`repeat_spacing`, 0 = back-to-back allowed), paragraphs before the first ad, keeping ads away from the post end and from other monetization, and a day-of-month picker for `allowed_days_of_month`. Deleting a profile warns that its ad sets and their tracked links go with it, and also removes those ad sets' click and impression rows from `aips_affiliate_clicks`, as deleting a single ad set does.
+- **Ad sets per profile:** open a profile to manage its ad sets: HTML snippets (saved through `wp_kses_post`, previewed in a sandboxed frame) or Media Library banner images with a destination URL, weight and active switch. Image ads show their tracked `/go/ad-<id>` link with a copy button; a failed redirect sync is shown as a warning. Each row has a Stats button (`.aips-ad-set-stats-btn`) for the ad analytics view.
+- `aips_ad_sets_list` now returns `tracked_url` for each ad set (empty unless a live `/go/ad-<id>` redirect exists).
+- **Template and schedule selectors:** the template wizard and the schedule form have an "Ad-slot profile" select. A schedule's profile overrides its template's; "Use template's profile" keeps the template's. Schedule rows carry `data-ad-slot-profile-id` so editing or cloning keeps the override.
+- New `assets/js/admin-ad-config.js` (`AIPS.AdConfig`) and `assets/css/admin-ad-config.css`, loaded only on the Monetization tab, which now also loads the Media Library.
+- **ads.txt management:** an ads.txt card in the Ads view edits the site's ads.txt, checks it line by line against the IAB ads.txt 1.1 format and serves it at `/ads.txt` once "Serve this file" is switched on (off by default). Errors (fewer than three fields, an advertising-system field that is not a plain domain, a relationship other than DIRECT or RESELLER, an empty `contact` value, an empty or non-domain `subdomain`/`inventorypartnerdomain`/`ownerdomain`/`managerdomain` value, more than 64 KB) block saving; warnings (unknown variables, duplicate sellers, extra fields, no seller records) do not. Line endings are normalized to LF and a UTF-8 BOM is removed.
+- `/ads.txt` is answered on `parse_request` for an exact GET or HEAD request, as `text/plain; charset=utf-8` with `Cache-Control: public, max-age=300`. Nothing is served while the switch is off, when the saved file is empty, or when the site's home URL is not at the domain root (subdirectory installs and subdirectory multisite sub-sites); the card says so. An `ads.txt` file on disk, which the web server sends before WordPress runs, is detected and reported.
+- New `AIPS_Ads_Txt_Service` and `AIPS_Ads_Txt_Controller` with `aips_ads_txt_get`, `aips_ads_txt_validate` and `aips_ads_txt_save`. The content and the switch are stored in the non-autoloaded options `aips_ads_txt_body` and `aips_ads_txt_enabled`.
+- A failed nonce check on the ad configuration and attribution actions now answers with HTTP 403 and code `invalid_nonce`, like a missing capability does. It used to answer HTTP 200 with the number 403 as its code.
+
+### Added - Monetization blocks administration (issue #2499)
+- **Blocks view in Automations > Monetization:** lists monetization blocks with type, placement, category/keyword matching and status, with loading, empty and error states, enable/disable, and delete behind a confirmation.
+- **Create/edit modal:** name, type, placement, active flag, categories and keywords, plus type-specific settings: comparison rows (add, remove, reorder), lead capture heading/text/button, WooCommerce cross-sell product and fallback, and paywall teaser heading/button.
+- **WooCommerce product search:** new read-only `aips_monetization_wc_products` action (uses `wc_get_products()`); without WooCommerce it answers `available: false` and the modal shows a notice and the fallback fields only.
+- **Rendered preview:** new read-only `aips_monetization_block_preview` action renders the unsaved block through `AIPS_Monetization_Block_Service::render_block()` and never saves; the modal shows it in a sandboxed iframe.
+- **Validation:** `aips_monetization_block_save` now rejects unknown block types and placements instead of silently saving a different block.
+- A failed nonce check on the monetization block actions now answers with HTTP 403 and code `invalid_nonce`, like a missing capability does. It used to answer HTTP 200 with the number 403 as its code.
+- New `templates/admin/partials/monetization-blocks.php`, `assets/js/admin-monetization-blocks.js` and `assets/css/admin-monetization-blocks.css`, loaded only on the Monetization tab.
+
+### Added - Monetization lifecycle wiring (issue #2480)
+- **Product JSON-LD on the frontend:** `AIPS_Schema_Jsonld_Service` now prints its `<script type="application/ld+json">` in `wp_head` on singular views of published, non-password-protected posts that have product custom fields. The new `aips_output_product_jsonld` filter (default `true`) turns it off per post. It defaults to `false` on `product` posts when WooCommerce or Yoast WooCommerce SEO is active, and on posts with a Rank Math Product schema, because those plugins print their own. New `aips_product_jsonld_schema` filter adjusts the schema.
+- **JSON-LD fields:** `description` (excerpt, or the start of the content), `image` (featured image), `url`, `availability` (only when the `availability` field maps to a schema.org value) and `priceValidUntil` (from `offer_expires_at`). The JSON is encoded with `JSON_HEX_TAG | JSON_HEX_AMP`, so a value containing `</script>` cannot break out of the tag.
+- **Deal expiration cron:** new hourly `aips_process_offer_expirations` hook in `AIPS_Cron_Registry` (cleared on deactivation with the other plugin hooks). It starts an `offer_expiration` batch job when work is waiting; the job processes published posts whose `offer_expires_at` has passed, 50 rows per slice (`aips_offer_expiration_batch_size`), and keeps its progress in the job payload. Processed posts are marked with `_aips_offer_expired_at` / `_aips_offer_expiry_action`, so repeat runs change nothing. Outcomes are logged. New `aips_offer_expired` action.
+- **Expiry parsing:** digits are a Unix timestamp; `YYYY-MM-DD` is valid through the end of that day in the site timezone; `YYYY-MM-DD HH:MM[:SS]` is site time unless it carries `Z` or an offset. Other values are treated as invalid and never expire a post.
+- **Fallback validation:** `fallback_offer_id` must be an existing, enabled affiliate offer with a URL that is not one of the post's own injected offers. With a valid fallback, links to the retired offers in that post's content are rewritten to the fallback's public (`/go/`) URL and `_aips_affiliate_injected` is updated. An invalid fallback is logged and the no-fallback policy applies.
+- **Expired deals get no new offers:** post-save affiliate injection (`AIPS_Affiliate_Links_Service::inject_for_post()`) and the retroactive suggestion scan skip expired deal posts.
+- **Offer-to-offer replacement rewrites content:** `aips_affiliate_replace_offer` now goes through `AIPS_Affiliate_Links_Service::replace_offer()`. Besides `_aips_affiliate_injected`, it starts the existing affiliate URL replacement job for the source offer's `/go/` and raw URLs (`rewrite_content`, default true), supports `dry_run` for affected counts, and refuses a disabled target offer.
+- New setting `aips_offer_expiry_unpublish` (Settings > Monetization > Deal Expiration, default off).
+- **Offer-level expiry columns:** `aips_affiliate_links` gains `expires_at` (DATETIME, UTC, NULL = never expires), `fallback_offer_id` (NULL = none) and an `expires_at` index. `aips_affiliate_links_create` / `aips_affiliate_links_update` accept `expires_at` (`YYYY-MM-DD`, valid through that day, or `YYYY-MM-DD HH:MM`, both in the site timezone; empty clears) and `fallback_offer_id` (must exist, be enabled, not be the offer itself, and its fallback chain must not lead back to the offer or exceed 10 offers; empty or 0 clears). Each is only changed when sent. List, get, create and update responses return `expires_at` (UTC) plus `expires_at_site`, `expires_at_display`, `is_expired` and `fallback_offer_id`.
+- **Expired offers are not injected:** offers whose `expires_at` has passed are skipped by tag injection, generation-time offer selection, global fallbacks, the retroactive scan and applying staged suggestions. An expired pinned template/author override is replaced by the first usable offer on its fallback chain. Offer replacement refuses an expired target.
+- **Offer expiry in the job:** the same `offer_expiration` job also walks expired offers in bounded slices. Posts that still record an expired offer in `_aips_affiliate_injected` have its links rewritten to the first enabled, non-expired offer on its fallback chain; without one, content is left unchanged and the post is marked in `_aips_expired_offers` (drafted only when `aips_offer_expiry_unpublish` is on). Repeat runs change nothing. New `aips_affiliate_offer_expired_in_post` action. Offers and click attribution are never deleted or rewritten.
+- **Offer form expiry fields:** the offer modal has an **Expires** date and time (site timezone, empty = never) and a **Fallback Offer After Expiry** picker listing the other offers (disabled ones cannot be picked). Saved on `aips_affiliate_links_create` / `_update` as `expires_at` and `fallback_offer_id`; on update each is sent only when changed. Offer rows show an **Expired** or **Expires …** badge.
+
+### Changed - Monetization lifecycle behaviour (issue #2480)
+- **No unpublishing by default:** an expired deal post without a valid fallback is now marked expired and stays published with its content untouched. It is moved to draft only when `aips_offer_expiry_unpublish` is on. Before, `process_post_expiration()` always drafted it.
+- **`offer_expires_at` is kept** after a fallback swap (it was deleted before); the processed marker replaces it as the idempotency guard.
+- **No invented JSON-LD values:** `priceCurrency` no longer defaults to `USD`, so an Offer is emitted only when both a numeric `price` and a 3-letter `currency` are set. `availability` no longer defaults to `InStock`. `aggregateRating` needs both `rating` and `rating_count` (it no longer fakes a count of 1) and no longer asserts `bestRating` 5 / `worstRating` 1. A post with neither an Offer nor a rating gets no Product markup, and an expired deal's Offer is omitted.
+- **Offer Expiration on Background Processes:** the expiry sweep runs on the batch job system (`AIPS_Job_Registry::TYPE_OFFER_EXPIRATION`) instead of options and a lock. It is listed on the Background Processes page and in the admin bar with progress, Start, Pause/Resume and Stop, like the other jobs. Only one job is open at a time, and a paused job holds back the hourly run. An offer whose posts are all handled is recorded in the new `expiry_swept_sig` column, so later runs skip it until its expiry date or fallback changes. The offer pass now pages by rows read rather than matches found, so a post whose meta only looks like the offer no longer ends a pass early.
+- **Version 3.10.0 and migration:** `migrate_to_3_10_0()` confirms the new `aips_affiliate_links` columns (including `expiry_swept_sig`) and index after dbDelta, removes the old `aips_offer_expiration_cursor` and `aips_offer_expiry_state` options, and syncs recurring cron schedules, so sites upgrading in place get the hourly `aips_process_offer_expirations` event.
+- **Expired fallback offers on deal posts:** a deal post whose `fallback_offer_id` has itself expired now uses the first usable offer on that offer's fallback chain; `validate_fallback()` rejects an expired offer (`aips_fallback_expired`).
+- **URL replacement keeps backslashes:** `AIPS_Affiliate_Url_Replace_Process` now slashes content before `wp_update_post()`, so escapes such as `\u0026` in Gutenberg block attributes survive. Its matching logic is exposed as `replace_url_in_content()`.
+
+### Added - Affiliate offer administration (issue #2499, slices 1-3)
+- **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
+- **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).
+- **Orphaned offers:** scan for posts that still reference deleted offers and move them to a live offer, using `aips_affiliate_orphans_scan` and `aips_affiliate_replace_offer`.
+- Ported from the three slice PRs (#2515, #2517, #2518) that were merged into `feat/monetization-admin-2499` but never reached `main`.
+- **Monetization sub-views:** each view in the Monetization tab is now a `.aips-monetization-view` panel with a `data-view`, and switching views fires `aips:monetization:view` so later views (ad configuration, blocks, analytics) can load their own scripts.
+
+### Fixed - Retroactive Suggestions Queue never opened (issue #2499)
+- The Monetization tab's view switcher called `.show()` on panels hidden with `.aips-is-hidden`, which is `display: none !important`, so the Suggestions Queue and its Scan button stayed hidden. The switcher now toggles the class.
+- Offers saved without the optional label showed as "(unnamed #ID)" in the Monetization analytics overview. `AIPS_Attribution_Repository::get_stats_by_offer()` now falls back to the offer's tag when its label is empty.
+
+### Added - Embeddings model picker and re-index warnings (issue #2493)
+- **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
+- **Where embeddings run:** under the model field, a notice says whether embeddings run on a WordPress AI connector, fall back to AI Engine while text uses WordPress AI, or cannot run at all.
+- **Vector size guidance:** Vector Dimensions shows the selected model's supported range and recommended sizes, and warns when the value is out of range.
+- **Model change detection:** Content Intelligence now raises its re-index banner when stored vectors were made with a different model than the active one, not only when dimensions differ. `aips_indexer_get_status` returns `stored_models`, `active_model` and `model_mismatch`.
+- New `AIPS_Embeddings_Model_Catalog` and `AIPS_Embeddings_Model_Field`; filters `aips_embeddings_model_presets` and `aips_embeddings_model_registry`.
+
+### Fixed - Embeddings use WordPress AI connectors natively (issue #2493)
+- **Native WordPress AI embeddings:** `AIPS_WP_AI_Client_Provider::generate_embedding()` now calls `wp_ai_client_embedding()` (WordPress 7.2+) on the first allowed, configured connector that supports the configured embeddings model, with the same failover and connector cooldown rules as text. Before, it probed the prompt builder (which has no embeddings method) with an empty prompt and always fell back to AI Engine, so embeddings kept going to OpenAI after text moved to Gemini.
+- AI Engine is now only a fallback when no connector supports the model natively (for example `text-embedding-3-small` with only the Google connector). A connector that supports the model and then fails throws its error instead of silently switching to AI Engine.
+- `AIPS_Embeddings_Service` passes `aips_embeddings_dimensions` to the provider and includes it in the raw-vector cache key, so a size change cannot return old-size vectors. AI Engine ignores the dimensions parameter.
+- New filter `aips_wp_ai_client_embedding_builder` for supplying a prebuilt embedding builder.
+
+### Fixed - Embedding failures no longer block text generation (issue #2493)
+- **Separate circuit breaker for embeddings:** `AIPS_Resilience_Service` now keeps one breaker per capability (`text` for text/JSON/images, `embedding` for embeddings). An OpenAI 429 or `insufficient_quota` on an embedding call opens only the embeddings breaker, so text generation on another provider (for example Gemini) keeps running. The text breaker keeps the old `aips_circuit_breaker_state` transient, so existing state carries over.
+- `is_blocking()`, `check_circuit_breaker()`, `record_success()`, `record_failure()`, `get_circuit_breaker_status()` take an optional capability (default `text`). `reset_circuit_breaker()` with no argument resets every breaker. New `get_all_circuit_breaker_statuses()`.
+- `aips_circuit_breaker_opened` / `aips_circuit_breaker_closed` payloads include `capability`; embedding events use their own dedupe keys. Closing the embeddings breaker no longer schedules a missed-run catch-up.
+- System Status shows a row per breaker with its own Reset button. Breaker notifications say which requests are blocked.
+- Embedding errors are now parsed by the provider that served the call instead of the text provider.
+
+### Added - Affiliate Marketing Links & Generation-Time Monetization
+- **Generation-Time AI Link Injection:**
+  - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.
+  - Added hybrid safety net in `AIPS_Post_Generation_Strategy` that inspects model content, automatically normalizes `rel="nofollow sponsored"` and `target="_blank"`, injects fallback CTA blocks if omitted by the model, and renders FTC disclosure banners (top or bottom).
+- **Multi-Factor Offer Matching & Pinned Overrides:**
+  - Enhanced `AIPS_Affiliate_Links_Repository` with multi-factor matching across tags, keywords, and category IDs, plus global fallback offers.
+  - Added optional pinned `affiliate_link_override_id` on Templates and Author personas (`AIPS_Template_Context` & `AIPS_Topic_Context`).
+- **Retroactive Suggestions Queue & Background Scan:**
+  - Added `aips_affiliate_link_suggestions` table and repository (`AIPS_Affiliate_Link_Suggestions_Repository`).
+  - Added `AIPS_Affiliate_Scan_Process` background job worker (`AIPS_Job_Manager`) to analyze existing published posts and stage inline link suggestions with review, single-click approve, and bulk actions.
+- **Mass URL Replacement & Link Index Synchronization:**
+  - Added `AIPS_Affiliate_Url_Replace_Process` to batch mass-update published posts and synchronize `aips_link_index` when an affiliate URL changes.
+  - Added in-modal URL change detector that prompts admin when editing an offer with published links.
+- **Content Hub: Monetized Posts List Table:**
+  - Added "Monetized Posts" sub-rail under Content Hub powered by `AIPS_Monetized_Posts_List_Table`, allowing filtering by offer, search, link details, and click metrics.
+- **Monetization Settings Tab:**
+  - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
+
+### Fixed
+- **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
+- **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
+- **Author Topic Generation Skipped Days on Provider Outages:**
+  - `AIPS_Author_Topics_Scheduler::generate_topics_for_author()` no longer advances an author's topic slot when generation fails with a system-wide error (quota exhausted, rate limit, open circuit breaker, missing connector). The due slot is retried on the next hourly `aips_generate_author_topics` tick, and the catch-up in `calculate_next_run()` keeps the time of day once a run succeeds. Author-specific failures still advance the schedule.
+  - `AIPS_Author_Post_Generator::is_systemic_generation_error()` also stops an author post batch when a plain-text provider 429, 5xx or timeout arrives as `generation_failed`, using the same message check as `AIPS_AI_Error_Classifier`.
+- **Template Code Samples Failed the Placeholder Check:**
+  - `AIPS_Generation_Component_Validator::has_unresolved_placeholders()` now ignores `{{ }}` inside `<pre>`, `<code>` and Markdown code, so Blade, Twig and Vue samples in generated posts no longer fail quality validation as `unresolved_placeholders`. A leaked template variable in prose is still flagged.
+  - `AIPS_Template_Processor` now replaces template variables written with spaces inside the braces, such as `{{ topic }}`.
+  - Code stripping applies to post content only; titles, excerpts and slugs keep the strict check. A spaced `{{ title }}` in a custom slug prompt still resolves to the article title.
+- **Affiliate Links Mapping Modal Styling:**
+  - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
+
+### Removed
+- **Telemetry and Cache Monitor:** Removed the Telemetry collection/UI/pruning subsystem and the Cache Monitor admin UI, AJAX, cron, and cache-index tables. Upgrades stamp **3.8.1** and drop `aips_telemetry`, `aips_cache_index`, and `aips_cache_events` (including sites already on 3.8.0); Diagnostics Refresh System no longer lists telemetry prune/purge or cache-monitor maintenance tasks. The remaining database-prune cron now reads `aips_db_prune_interval`.
+
+### Added
+- **Background Jobs panel (issue #2455):**
+  - Diagnostics → Background Processes now lists every background job (`wp_aips_jobs`) in one **Jobs** panel below the Processes table, replacing the two duplicate static "Recent runs" and "Background Jobs (Unified Infrastructure)" tables.
+  - Status pills with counts (All, Open, Running, Pending, Paused, Failed, Completed, Stopped), job type and group filters, search by job ID prefix or error text, and pagination. Filters are kept in the URL.
+  - Per-job **Details** (full error, payload and result JSON), **Retry** for failed jobs and **Stop** for open jobs (same wording as the Processes table). Failed schedule runs (`schedule_post_generation`) get no Retry button: re-running one starts the schedule over and can create duplicate posts (filter: `aips_jobs_non_retryable_types`). Job types not managed by `AIPS_Job_Manager` (such as the Link Index Scan backfill) are read-only and refused server-side.
+  - **View jobs** link on each job-backed process row filters the panel to that process's jobs. Rows update over the existing Heartbeat; no extra polling.
+  - New `AIPS_Background_Jobs_Controller` (`aips_jobs_query`, `aips_jobs_get`, `aips_jobs_cancel`, `aips_jobs_retry`); `AIPS_Job_Repository` filters accept multiple statuses/types, a `search` term, and filtered status counts.
+- **Post generation ceilings:** Added configurable hourly, daily, weekly, and 30-day limits for selected post types and statuses. Atomic in-flight reservations ensure overlapping scheduled runs cannot both consume the final available slot.
+- **Diagnostics Logs Viewer:**
+  - Added dedicated **Logs** rail tab to the Diagnostics Hub (`admin.php?page=aips-diagnostics&tab=logs`) and registered an administrative redirect shortcut (`admin.php?page=aips-logs`).
+  - Implemented a master-detail layout with human-friendly date titles, file sizes, timestamps without seconds, and active status in the sidebar.
+  - Implemented multi-level filtering (All, Error, Warning, Info, Debug) allowing multiple log levels to be viewed simultaneously.
+  - Redesigned toolbar with unified Auto-Refresh button group, compact line limits (100–2,000 entries), native segmented Formatted/Raw switch, live keyword search, clipboard copying, and direct full file download streaming.
+  - Added log management actions with confirmation dialogs supporting both emptying (truncating to 0 bytes) and deleting log files from disk.
+  - Added path traversal guards, strict regex validation, capability checks, and comprehensive unit tests in `Test_AIPS_Diagnostics_Logs.php`.
+
+### Fixed
+- **Background process polish (issue #2439, H-11/H-12/H-15):**
+  - Enforce a per-run AI call budget (`ai_budget` payload) in author topic embeddings and internal links indexing: a slice caps its work to the remaining budget and pauses the job once the budget is reached while items remain, clearing the exhausted budget on explicit resume. Budget consumption counts provider calls (successful items **and** genuine failures), not successes alone, so a run no longer overshoots its budget when items fail; rate-limit/exhaustion stalls never consume budget.
+  - Expose `can_rebuild_all` in the Relationships Recompute snapshot and the Background Processes controller so the "Rebuild all" button stays available when no posts are missing relationships but indexed posts exist.
+  - Harden the Planner's synchronous bulk-generate hard-limit rejection (`ajax_bulk_generate_now()`): the "Too many topics selected" error now also requires that no posts were generated, so a future soft limit mode cannot wrongly report a rejection and discard generated posts.
+- **Template settings persistence:** Template descriptions and affiliate link injection now persist through template creation and updates. Slug generation and its prompt are also forwarded through the template save service.
+- **Background Processes mobile layout:** Stack Processes and Recent runs table cells with translated field labels at widths up to 782px, allowing long text to wrap and keeping action buttons accessible on phones.
+- **Settings dropdowns after the Settings refactor:** restored choices to empty select and multiselect controls, retained saved values when dynamic choices disappear, and kept custom-rendered field descriptions in the shared renderer.
+- **Summarized Notification Digest Batching & Settings Persistence:**
+  - Enabled the summarized digest by default in the settings registry and DevStackTips setup script, batching frequent transactional emails.
+  - Added post ID deduplication and automatic post_generated to post_ready_for_review upgrades for draft posts in AIPS_Notifications::enqueue_digest_notification().
+- **Template voice lost on edit:** the template wizard did not restore the saved voice, so opening a template and saving it reset `voice_id` to "No Voice". The voice is now selected when the template loads, and stays selected when the voice list arrives later or a voice search filters it out.
+- **Failed content runs hide the cause:** when the post content request fails, the History run and the returned `WP_Error` now carry the provider's reason (`cause_code`, `cause_message`, e.g. `rate_limit_exceeded`) instead of only "Post generation failed before a usable Post Content could be created."
+- **Author batches after a system-wide error:** an author post batch stops after `rate_limit_exceeded`, `circuit_breaker_open`, `ai_unavailable` or `no_connector` instead of failing every remaining topic. The remaining topics stay approved for the next run (filter: `aips_author_batch_stop_error_codes`).
+- **Author topic auto-approval stalls:** a topic whose niche relevance cannot be measured (embeddings unavailable) now stays pending even when the fallback is `rejected`. Each topic-generation run re-checks up to 20 pending topics that never got an auto-approval decision, or whose relevance could not be measured (`AIPS_Author_Topics_Generator::recheck_pending_auto_approval()`, filter: `aips_author_topic_approval_recheck_limit`).
+- **Generation Strategy Xray follow-ups (issue #2400 / PR #2413):**
+  - Variant JSON parsing now uses `AIPS_JSON_Extractor` and ignores nested non-scalars instead of calling `trim()` on arrays/objects.
+  - Content regeneration injects the same `build_content_context` AI Engine channel as initial generate.
+  - Internal-link insertion locations use text generation plus JSON extraction for every `AIPS_AI_Service_Interface` implementation.
+  - Universal AI Edit regeneration failures return HTTP 200 with a generic message (details logged).
+  - Admin boot no longer constructs the full generation registry from `AIPS_Editor_Directive_Service`; embeddings/AI component constructors are lazy.
+  - `AIPS_Generation_Pipeline` is no longer bound as a posts-only container singleton.
+  - Planner/topic/taxonomy user-facing generation errors are localized.
+- **Post Components Parity & Conversational Integration:**
+  - Resolved `post_slug` status tracking in `AIPS_Generator::generate_post_from_context()`, ensuring slug failures record properly in component statuses while preventing optional slug failures from inappropriately marking posts as incomplete or forcing draft status.
+  - Eliminated `post_images` key pollution in posts without configured content images by checking `$context->has_content_images()` before status initialization.
+  - Added zero-row guard in `AIPS_Post_Manager::reconcile_generation_status_meta_from_post()` preventing empty image collections from falsely reporting success.
+  - Extended `AIPS_Partial_Generation_State_Reconciler::on_post_components_updated()` with handlers for `slug` and `post_images`, enabling full partial-generation reconciliation when saving updates from AI Edit.
+  - Connected content image prompt resolution into Turn 2 of Conversational Mode and Combined Metadata Turn (`AIPS_Prompt_Builder_Post_Metadata` and `AIPS_Generator::generate_metadata_turn()`).
+  - Added preview parity for Post Slug and Post Images in `AIPS_Generator::generate_preview()`.
+  - Fixed shortcode leakage in `AIPS_Component_Regeneration_Service::regenerate_content()`, ensuring placeholder substitution and stripping of unplaced `[post_image index="N"]` tags during content regeneration.
+- **Slug Prompt Context Cap:** Stateless slug prompts (`AIPS_Prompt_Builder_Post_Slug`) now condense the article to 3,000 characters by default (`AIPS_Prompt_Builder_Post_Slug::CONTEXT_MAX_CHARS`) instead of inheriting the 12,000 character `AIPS_Content_Digest` default, matching the title prompt's cap. A slug is three to six keywords and the title is already in the prompt, so the extra article text only inflated the request. The `aips_slug_context_max_chars` filter still overrides the cap; sites that filtered it are unaffected, and sites that relied on the old default now send at most 3,000 characters of context. Conversational runs are unchanged (issue #2405).
+
+### Added
+- **Refactor Background Callers onto AIPS_Job_Manager (Issue #2390):**
+  - **Slice 1:** Retired `AIPS_Bulk_Batch_Processor` and `AIPS_Bulk_Batch_Job_Store` onto `AIPS_Job_Manager` with registered job types `bulk_post_generation` and `bulk_post_publish`. Migrated bulk generation slice execution and all callers (`AIPS_Autolink_Run_Service`, `AIPS_Link_Index_Service`, `AIPS_System_Totals_Repository`, `AIPS_System_Diagnostics_Service`) to `AIPS_Job_Repository`. Added database migration `migrate_to_3_8_0()` copying in-flight records from `wp_aips_bulk_batch_jobs` into `wp_aips_jobs` while retaining the legacy table for historical data safety.
+  - **Slice 2:** Retired `AIPS_Schedule_Processor` into `AIPS_Schedule_Generation_Service` integrating directly with `AIPS_Job_Manager` slice execution. Updated `AIPS_Scheduler` to dispatch staggered background post generation jobs (`schedule_post_generation` and `schedule_batch_slice`). Moved legacy hook `aips_process_single_due_schedule` to `AIPS_Cron_Registry::get_legacy_hooks()`.
+  - **Slice 3:** Retired legacy `AIPS_Managed_Background_Process` hierarchy and adapters, copying known in-flight `wp_aips_background_processes` records into `wp_aips_jobs` via `migrate_to_3_8_0()` while retaining the legacy table schema. Extracted domain services `AIPS_Author_Embeddings_Service`, `AIPS_Internal_Links_Indexing_Service`, and `AIPS_Relationships_Recompute_Service` as native job slice handlers. Unified background process observability and controls in `AIPS_Background_Processes_Controller` and migrated `AIPS_Author_Topics_Controller`, `AIPS_Internal_Links_Controller`, `AIPS_Similarity_Evaluator`, `AIPS_Admin_Bar`, and Heartbeat handler onto `AIPS_Job_Manager`.
+- **Settings Subsystem Architecture Refactoring (`AIPS_Settings_Registry`, `AIPS_Setting_Definition`, `AIPS_Settings_Form_Renderer`, `AIPS_Settings_Manager`) (issue #2392):**
+  - Introduced `AIPS_Setting_Definition`: strongly typed metadata value object defining option keys, types, defaults, tabs, sections, labels, descriptions, control types, control options, sanitization callbacks, and dependencies.
+  - Introduced `AIPS_Settings_Registry`: single source of truth for all plugin options, tabs, sections, and default values. `AIPS_Config::get_default_options()` now derives directly from the registry without duplicated default arrays. Bound `AIPS_Settings_Registry::class` in `AIPS_Container`.
+  - Introduced `AIPS_Settings_Form_Renderer`: reusable, accessible (ARIA-compliant) component renderer for toggles, text, number, select, multiselect, secret/password with reveal toggle, textarea, and range sliders with coupled indicators.
+  - Introduced `AIPS_Settings_Manager`: orchestrates WordPress Settings API (`register_setting`, `add_settings_section`, `add_settings_field`) via a generic dispatcher callback calling `AIPS_Settings_Form_Renderer`. Bound `AIPS_Settings_Manager::class` in `AIPS_Container`.
+  - Streamlined `AIPS_Settings` (`class-aips-settings.php`) by delegating `register_settings()`, `register_setting_schema()`, and `get_registered_settings_args()` to the registry and manager, reducing procedural boilerplate by ~2,000 lines while preserving 100% backward compatibility.
+  - Updated `templates/admin/settings.php` to derive rail navigation tabs directly from `AIPS_Settings_Registry` and dynamically render tab sections and fields, replacing ~340 lines of redundant markup.
+  - Pruned over 120 repetitive inline HTML field callbacks from `AIPS_Settings_UI`, retaining bespoke callbacks for niche settings (AI connectors priority list, Google Search Console credentials, quota meters, digest actions, composite autolink controls) and delegating legacy callbacks dynamically via magic `__call()` to `AIPS_Settings_Form_Renderer` for backward compatibility.
+  - Updated `AIPS_Settings_AJAX` to validate option keys and data types dynamically via the registry without hardcoded option lists.
+  - Added comprehensive unit tests in `Test_AIPS_Setting_Definition.php`, `Test_AIPS_Settings_Registry.php`, `Test_AIPS_Settings_Form_Renderer.php`, and `Test_AIPS_Settings_Manager.php`.
+- **Universal Generation Strategy & Component Framework — Phase 4 (issue #2400):**
+  - Implemented `AIPS_Internal_Links_Post_Component` (`post_internal_links`) and migrated `AIPS_Editor_Link_Weave_Service` onto it.
+  - Added single-call 3-variant JSON generation (`generate_variants()`) to `AIPS_Title_Post_Component`, `AIPS_Slug_Post_Component`, and `AIPS_Excerpt_Post_Component`, migrating `AIPS_Editor_Directive_Service::generate_component_variants()` onto the unified component registry.
+  - Enabled Universal AI Edit across Post, Author Topic, and Campaign entities via `aips_universal_ai_edit` and `aips_get_editable_components` AJAX endpoints in `AIPS_AI_Edit_Controller` (registered in `AIPS_Ajax_Registry::$map`).
+  - Refactored `AIPS_AI_Edit_Controller::ajax_regenerate_component()` to remove its hardcoded component `switch` and inline sticky-override post-meta handling in favor of `AIPS_Component_Regeneration_Service::regenerate_component()` and `resolve_and_persist_component_overrides()`.
+  - Migrated `AIPS_Taxonomy_Controller::generate_taxonomy_items()` onto `AIPS_Taxonomy_Generation_Strategy` + `AIPS_Taxonomy_Suggestion_Component`, `AIPS_Planner::ajax_generate_topics()` onto `AIPS_Planner_Topic_Strategy` + `AIPS_Planner_Topics_Component`, and `AIPS_Editor_Directive_Service::apply_directive()` onto `AIPS_Content_Post_Component::rewrite_with_directive()`.
+  - Migrated Tier 2 enrichment and audit services onto the unified pipeline: `AIPS_Consolidation_Service` (`AIPS_Consolidation_Generation_Strategy` + `AIPS_Post_Consolidation_Component`), `AIPS_Similarity_Evaluator::generate_gap_suggestions()` (`AIPS_Competitor_Gap_Component` under `AIPS_Research_Generation_Strategy`), `AIPS_Integration_Manager` (`AIPS_Integration_Fields_Post_Component`), `AIPS_Affiliate_Link_Inserter_Service` (`AIPS_Affiliate_Links_Post_Component`), and `AIPS_Content_Auditor_Engine` / `AIPS_Content_Auditor` (`AIPS_Content_Audit_Strategy` + `AIPS_Content_Audit_Pass_Component`).
+  - Marked legacy procedural entry points in `AIPS_Generator` (`generate_title()`, `generate_excerpt()`, and raw template-object `generate_post()` usage) as `@deprecated 3.7.25` in favor of `AIPS_Generation_Pipeline` and registered components.
+- **Universal Generation Strategy & Component Framework — Phase 3 (issue #2400):**
+  - Added `AIPS_Campaign_Generation_Context` and `AIPS_Research_Generation_Context` in `includes/generation/`.
+  - Implemented `AIPS_Campaign_Generation_Strategy`, `AIPS_Campaign_Pillar_Component`, and `AIPS_Campaign_Cluster_Component`, migrating `AIPS_Campaigns_Controller::ajax_ai_generate_campaign()` onto `AIPS_Generation_Pipeline`.
+  - Implemented `AIPS_Research_Generation_Strategy`, `AIPS_Trending_Topics_Component`, `AIPS_Topic_Freshness_Component`, and `AIPS_Topic_Comparison_Component`, migrating `AIPS_Research_Service` onto `AIPS_Generation_Pipeline` with typed `*_result()` methods.
+  - Registered Phase 3 components and strategies in `AIPS_Generation_Component_Registry` and `AIPS_Container`.
+- **Universal Generation Strategy & Component Framework — Phase 2 (issue #2400):**
+  - Added `AIPS_Pipeline_Executable_Strategy_Interface`, `AIPS_Abstract_Generation_Context`, `AIPS_Author_Topic_Generation_Context`, and `AIPS_Author_Persona_Generation_Context` in `includes/generation/` so `AIPS_Generation_Pipeline` dispatches domain strategies polymorphically.
+  - Implemented `AIPS_Topic_Generation_Strategy` and concrete Topic Components (`AIPS_Topic_Title_Component`, `AIPS_Topic_Prompt_Component`, `AIPS_Topic_Keywords_Component`, `AIPS_Topic_Embedding_Component`) with history container tracking (`topic_generation`) and partial-generation status detection.
+  - Implemented `AIPS_Author_Persona_Strategy` and `AIPS_Author_Persona_Component`.
+  - Migrated `AIPS_Author_Topics_Generator` and `AIPS_Author_Suggestions_Service` onto `AIPS_Generation_Pipeline` with full backward compatibility and new typed `*_result()` methods, and registered Phase 2 components/strategies in `AIPS_Generation_Component_Registry` and `AIPS_Container`.
+- **Universal Generation Strategy & Component Framework — Phase 1 (issue #2400):**
+  - Introduced core contracts and pipeline infrastructure in `includes/generation/`: `AIPS_Generation_Strategy_Interface`, `AIPS_Generation_Component_Interface`, `AIPS_Post_Component_Interface`, `AIPS_Abstract_Post_Component`, `AIPS_Generation_Component_Registry`, `AIPS_Generation_Pipeline`, `AIPS_Post_Generation_Strategy`, and `AIPS_Component_Regeneration_Coordinator`.
+  - Implemented 8 concrete Post Components in `includes/generation/components/`: `AIPS_Content_Post_Component`, `AIPS_Title_Post_Component`, `AIPS_Excerpt_Post_Component`, `AIPS_Slug_Post_Component`, `AIPS_Featured_Image_Post_Component`, `AIPS_Content_Images_Post_Component`, `AIPS_Taxonomy_Post_Component`, and `AIPS_Custom_Meta_Post_Component`.
+  - Extended `AIPS_Generation_Result` with universal `$data` / `$history_id` fields, `from_data()` factory, and getters while maintaining full backward compatibility.
+  - Unified `AIPS_Component_Regeneration_Service` to delegate single-component regeneration through `AIPS_Component_Regeneration_Coordinator` and `AIPS_Generation_Component_Registry`, eliminating duplicated generation logic.
+  - Delegated `AIPS_Generator::generate_post_from_context()` and `AIPS_Generator::generate_preview()` through `AIPS_Generation_Pipeline` + `AIPS_Post_Generation_Strategy` with backward-compatible proxy methods, and registered framework singletons in `AIPS_Container` and `AIPS_Autoloader`.
+- **Conversational & Combined Metadata Modes Optimization & Conversation Persistence:**
+  - Registered `AIPS_History_Type::AI_CONVERSATION` and mapped `conversation_transcript` in `AIPS_History_Container` to store serialized multi-turn transcripts in `wp_aips_history_log`.
+  - Persisted the generation transcript in `AIPS_Generator::generate_post_from_context()` before closing the conversational session.
+  - Updated `AIPS_History_Repository::get_conversation_transcript_for_post()` and `AIPS_Component_Regeneration_Service::build_conversation()` to rehydrate original conversational transcripts during component regeneration, eliminating prompt drift from dynamic template variables.
+  - Added graceful standalone excerpt fallback in `AIPS_Generator::resolve_generated_excerpt()` when a combined metadata turn produces a blank excerpt, preventing unwarranted draft downgrades.
+  - Added combined metadata turn evaluation in `AIPS_Generator::generate_preview()` to ensure template previews match production execution.
+  - Harmonized stateless slug prompt context limit in `AIPS_Prompt_Builder_Post_Slug` to 3,000 characters matching the title prompt builder.
+  - Updated History Modal content to include `AI_CONVERSATION` entries in filter counts and AI Calls views, updated misleading setting copy in `AIPS_Settings_UI`, and corrected option keys in `README.md` (issue #2408, parent #2405).
+- **Unified Background Job Infrastructure — Slice 3:** Connected `AIPS_Job_Manager` with `AIPS_Cron_Backend_Interface` and container DI; migrated `AIPS_Job_Dispatcher` and `AIPS_Managed_Background_Process` to `AIPS_Cron_Manager`; enhanced `AIPS_Batch_Queue_Service` and `AIPS_Bulk_Generation_Process` to clear and inspect pending ActionScheduler slices alongside WP-Cron; unified Heartbeat payload and Diagnostics UI to surface active jobs from `AIPS_Job_Manager::get_jobs()`; registered `aips_job_tick` in `AIPS_Cron_Registry` with common dispatch closure and deactivation cleanup; added comprehensive end-to-end integration tests in `Test_AIPS_Job_Integration.php` (issue #2376).
+- **Unified Background Job Infrastructure — Slice 2:** Introduced `AIPS_Job_Manager` (asynchronous, synchronous, batched, and staggered dispatching, lifecycle pause/resume/cancel/retry controls, and runner tick processing with retry backoff), `AIPS_Job_Context` (time and memory budgeting guards), and `AIPS_Job_Slice_Result` (issue #2376). Registered `AIPS_Job_Manager` in `AIPS_Container`.
+- **Unified Background Job Infrastructure — Slice 1:** Introduced the unified `aips_jobs` database schema via `AIPS_DB_Manager`, strongly-typed domain model `AIPS_Job_Record`, specification value object `AIPS_Job_Type`, database repository `AIPS_Job_Repository`, and declarative definition registry `AIPS_Job_Registry` (issue #2376). Registered services in `AIPS_Container`.
+- **Scheduling Backend Deactivation Cleanup & Diagnostics — Slice 3:** Updated `AIPS_Cron_Manager::unschedule_all_plugin_crons()` and `unschedule_all_for_hook()` to clear ActionScheduler actions across all registered hooks and groups on plugin deactivation, guaranteeing zero orphaned actions across both backends (AS-A5). Enhanced `AIPS_System_Diagnostics_Scheduler_Provider` to surface scheduled actions across WP-Cron and ActionScheduler and display the active scheduling backend adapter in system health (AS-A7, issue #2375).
+- **Scheduling Backend Call Sites & AS-A4 Fix — Slice 2:** Migrated `AIPS_Content_Indexer_Service`, `AIPS_Internal_Links_Controller`, and `AIPS_Embeddings_Cron` from opportunistic `function_exists('as_*')` checks and raw `wp_schedule_*` calls to `AIPS_Cron_Backend_Interface` and registry group constants (issue #2375). Fixed AS-A4 argument spreading defect in `AIPS_Embeddings_Cron` so that author embedding batches receive their payload array intact across both backends.
+- **Scheduling Backend Adapter (`AIPS_Cron_Backend_*`) — Slice 1:** Introduced `AIPS_Cron_Backend_Interface`, `AIPS_Cron_Backend_WP_Cron` (delegating to `AIPS_Cron_Manager`), `AIPS_Cron_Backend_ActionScheduler` (ActionScheduler adapter with argument normalization), and `AIPS_Cron_Backend_Resolver` (issue #2375). ActionScheduler groups are declared centrally in `AIPS_Cron_Registry`. Bound `AIPS_Cron_Backend_Interface::class` in `AIPS_Container`.
+
+### Changed
+- **Atlas refactor skill:** open Atlas PR count is advisory (`scheduled` keeps an overridable soft cap). New `propose` mode writes Ask First designs to `.artifacts/atlas/`. Measurement covers templates, magic-number and duplicate-body signals, and `--json-out`. Scheduled runs no-op without targeted PHPUnit. Journal index: `.build/atlas/INDEX.md`. Operator handbook: `docs/ATLAS_REFACTOR.md`.
+- **Unified Conversational Generation with Implied Metadata Turn:** Simplified conversational post generation so that enabling `aips_conversational_generation` automatically implies the Combined Metadata Turn by default. Deprecated the redundant `aips_conversational_metadata_turn` setting field from the settings UI (preventing accidental high-cost separate-turn configurations), while keeping the option default to `true` and filterable via `aips_conversational_metadata_turn` for programmatic customization (issue #2405).
+- **Schedule Controller & Diagnostics Cron Cleanup:** Migrated `AIPS_Schedule_Controller` next-run and queue status lookups to `AIPS_Cron_Manager` and ActionScheduler visibility, updated `AIPS_System_Diagnostics_Logs_Provider` to query `AIPS_Cron_Manager`, and updated `AIPS_System_Diagnostics_Service::repair_legacy_review_notifications()` to clear legacy notifications via `AIPS_Cron_Manager::unschedule_all_for_hook()`.
+- **Pure-Cron Leaf Migration — Slice 2:** Migrated `AIPS_Sources_Cron`, `AIPS_Sources_Maintenance`, and `AIPS_Schedule_Processor` (due schedule singles and batch yields) from direct `wp_schedule_*`, `wp_clear_scheduled_hook`, and `wp_next_scheduled` calls to `AIPS_Cron_Manager` methods (issue #2372).
+- **Pure-Cron Leaf Migration — Slice 1:** Migrated `AIPS_Duplicate_Group_Service`, `AIPS_GSC_Keywords_Service`, and `AIPS_Publish_Linking_Service` from direct `wp_schedule_*` and `wp_clear_scheduled_hook` primitives to `AIPS_Cron_Manager` methods (issue #2372).
+- **WP-Cron Core Layer (`AIPS_Cron_Registry` / `AIPS_Cron_Manager`):** Introduced a declarative registry and a single, testable WP-Cron wrapper as the one layer between the plugin and WordPress cron (issue #2369). The plugin lifecycle (`activate()`, `deactivate()`, `boot_cron()`, `boot_admin()`), `AIPS_Settings`, `AIPS_System_Diagnostics_Service`, the Diagnostics scheduler provider, and `AIPS_DB_Manager` now schedule, reconcile and clear cron hooks through this layer instead of ad-hoc `wp_schedule_*` calls. Deactivation now unschedules **every** recurring, optional, parameterised single-event, and legacy plugin hook (via `wp_unschedule_hook`), eliminating orphaned events. `boot_cron()` registers lazy dispatch closures from the registry, and the per-request `ensure_schedule()` object construction in `boot_admin()` is replaced by a lightweight drift-safety reconcile plus event-driven reconciliation. `AI_Post_Scheduler::get_cron_events()` is retained as a backward-compatible shim over the registry. (Leaf services still self-schedule in this phase; migrating their internal call sites is tracked as a follow-up.)
+- **DevStackTips setup script v3** (`scripts/setup-devstacktips-content.php`): dry run by default, `apply` writes a JSON backup first, `rollback <file>` restores it. Seeds only objects that are missing and changes only v3-managed fields, so live edits are kept. Turns on AI slugs, per-template title prompts, featured and in-content AI images (no Unsplash), per-schedule article structures, template voices, source groups for every sourced template (two new groups with eight feeds), and score-based topic approval with a daily 1-post cadence for the original authors.
+- Added `scripts/export-aips-snapshot.php`, a read-only WP-CLI export of the AIPS configuration and 90-day stats, and `docs/devstacktips/SNAPSHOT_ANALYSIS_2026-11-08.md`.
+- Streamlined Classic and Block Editor AI Edit panels, clarified inserted candidate feedback, and aligned Insights and Internal Links panel controls.
+
+### Performance
+- **AI Prompt Bloat Optimization & Input Token Reduction:**
+  - Pruned redundant `content_format` and `post_slice` diversity blocks in `AIPS_Prompt_Builder_Post_Metadata::append_diversity_blocks()` during metadata follow-up turns on established conversations, saving ~300 input tokens per post.
+  - Eliminated duplicate voice content instructions in `AIPS_Prompt_Builder::build_content_context()` when called for `AIPS_Generation_Context`, avoiding redundant injection across both prompt body and AI Engine context options.
+  - Reduced default article digest size in `AIPS_Prompt_Builder_Post_Title::build_base_prompt()` from 12,000 characters (`DEFAULT_MAX_CHARS`) to 3,000 characters, saving ~1,500–2,500 input tokens per post on stateless title generation requests without compromising headline relevance.
+
+### Added
+- **AI Edit Prompt Steering, Cascading Alignment & Creativity Controls:**
+  - Added Split Button & Quick Steering Popover (`[Re-generate ▾]`) allowing 1-click regeneration or dropdown directive selection with quick preset chips (`Make Punchier`, `SEO Focused`, `Conversational`, `Technical & Precise`, `Concise Summary`) and custom instruction inputs across Classic Editor and Gutenberg.
+  - Added Pre-Accept Checkbox ("Sync Downstream") in the Side-by-Side Diff Comparison footer: accepting a new Title or Content can automatically trigger cascading downstream regeneration of related components (e.g. Title -> Excerpt, Content -> Excerpt & Featured Image) with updated upstream context.
+  - Added Collapsible Accordion ("Advanced Directives & Model") featuring AI Model dropdown selector and Temperature/Creativity slider (0.0 to 1.0) with sticky post-meta persistence per component and 1-click "Reset to Template Default".
+  - Enhanced directive prompt assembly in `AIPS_Component_Regeneration_Service`, `AIPS_Generator`, and `AIPS_Editor_Directive_Service`.
+- **Per-Component AI Edit Meta Boxes & Gutenberg Document Panels:**
+  - Redesigned the Edit Post screen (Classic Editor and Gutenberg Block Editor) with dedicated per-component AI Edit widgets/panels for Title, Excerpt, Content, and Featured Image, replacing the disconnected candidate-only workflow.
+  - Implemented the canonical AI Edit interface across every component: Re-generate action, Side-by-Side comparison slot (Current Version vs Newly Regenerated Draft) with 1-click Accept & Replace and Discard, editable view/preview, and collapsible View Revisions drawer with instant restore.
+  - Retained optional multi-candidate generation ("3 Candidates") for Title and Excerpt.
+- **AI Edit History & Timeline Logging Integrity:**
+  - Resolved and associated post history containers across all AI Edit generation and editing operations, automatically recording discrete `ai_request` and `ai_response` logs so they appear in the post's History modal under "Technical" and "AI Calls" tabs.
+  - Automatically record a `"Post {Component} regenerated via AI Edit"` timeline event upon saving or restoring any component revision, cleanly displayed in the History container "Timeline" tab as `"Post {Component} regenerated"`.
+  - Added graceful fallback resolution in `AIPS_Generation_Context_Factory` for posts without explicit template or author/topic context.
+- **Per-component Post Slug AI Edit:** Classic Editor and Gutenberg each have a Post Slug widget with re-generate, side-by-side compare, accept, discard, and revision restore. Accepting a slug saves `post_name` through `sanitize_title` after script and style blocks are removed, and writes a `Post Slug regenerated via AI Edit` timeline event on the post's generation history container. Regenerate-all still skips slug generation when the template or author has it disabled. An empty draft permalink does not mark an otherwise complete generation as incomplete.
+- **Dedicated post slug generation:**
+  - Templates and authors can opt in to an SEO slug step (`generate_slug`, `slug_prompt`) that runs with metadata generation and falls back to a title-based WordPress slug when the model returns nothing.
+  - AI Edit can revise, regenerate, and restore the post slug. The tabbed modal includes a Post Slug panel with the same comparison, accept/discard, and revision flow as the other components. Gutenberg and Classic Editor AI Edit panels can generate three slug candidates and apply one to the permalink. Session details list slug requests and revisions with the other components.
+  - Migration 3.7.23 adds `generate_slug` and `slug_prompt` to `aips_templates` and `aips_authors`. It is numbered after 3.7.22 so sites already on the index-consolidation release still receive the columns. 3.7.20 remains the history log index migration.
+- **Featured Image for Authors & Post Content Images Component (3.7.24):**
+  - Extended "Generate featured image" into Author Topic Post Generation flow with identical field options (AI Prompt, Unsplash, Media Library).
+  - Extracted featured image options into a reusable partial `image-settings-field.php` and client-side repeater card template `post-image-card-template.php`.
+  - Added "Post Images" as a new core post component allowing both Templates and Authors to configure and generate distributed content images up to configurable limit (`aips_max_post_images_limit`).
+  - Added dedicated database tables `aips_post_images` and `aips_post_images_generated` with ID-preserving sync and cloning support.
+  - Posts with content images stay in draft until every image is injected, then move to their intended status; any failed image leaves the post as a draft and is reported as a missing "Post Images" component.
+  - Featured image generation no longer forces posts to draft on its own: the post keeps its intended status unless the image actually fails.
+  - Implemented AI-guided placeholder injection (`[post_image index="N"]`) and DOM fallback injection for heading sections (`after_section_N`) and natural paragraph distribution.
+  - Added a Post Images tab to the AI Edit modal, alongside Featured Image. Each content image has its own side-by-side comparison, Re-generate action, and View Revisions history. Accepted images are written into the post on Save.
+  - Placeholder index N is the Nth configured content image. A stored order of 0, a duplicate, or a gap cannot make the second image resolve as the third. Regeneration replaces only that image's figure, a failed attempt leaves the generated row unchanged until Save, and each history run only lists its own images.
+  - Migration `3.7.24` adds the author featured-image columns and confirms the post-image tables. It is numbered after 3.7.23 so sites already stamped with the slug release still receive this schema. The slug migration is unchanged.
+- **Comprehensive Post Lifecycle Deletion Cleanup:**
+  - Added `AIPS_Post_Cleanup_Service` orchestrated via WordPress `before_delete_post` hook to reliably clean up plugin data when posts are permanently deleted.
+  - Purges embedding vectors in `wp_aips_embeddings` and bidirectional relationship pairings in `wp_aips_relationships`.
+  - Purges internal link suggestions in `wp_aips_internal_links`, link index records in `wp_aips_link_index`, and link click counts in `wp_aips_link_clicks`.
+  - Purges history containers in `wp_aips_history` and detailed event logs in `wp_aips_history_log`, with automatic history cache invalidation.
+  - Deactivates pointing redirect rules in `wp_aips_redirects` (`enabled = 0`, `target_post_id = 0`) to prevent 404 redirection loops, and deletes origin redirects.
+  - Disassociates author topic generation logs (`wp_aips_author_topic_logs.post_id = NULL`) to preserve audit trails without automatically re-queuing the topic.
+  - Introduced `AIPS_Post_Cleanup_Service::without_history_deletion()` and pre-disassociation in Review Queue post regeneration flows to protect active history containers during regeneration deletions.
+  - Added revision and autosave guards (`wp_is_post_revision`, `wp_is_post_autosave`) to prevent premature cleanup when editing posts.
+  - Added extensibility hooks `aips_before_post_cleanup`, `aips_post_cleanup_executed`, and filter `aips_should_cleanup_post`.
+- **Diagnostics → System Info "Totals & Counts" section:**
+  - New section listing lifetime totals: posts generated, generation runs and success rate, generations by method, history containers by kind, authors, author topics and author posts, logged AI requests, AI Assistance requests, background-job AI calls, embeddings, content relationships, internal link suggestions, indexed links, templates/schedules/campaigns, trending topics, sources and fetched source pages, and bulk batch jobs. Included in the "Copy System Report" Markdown.
+  - New per-provider AI call counter (`AIPS_AI_Call_Counter`, non-autoloaded option `aips_ai_call_counters`) recorded by `AIPS_AI_Service`, shown as "AI Calls (WP AI Connector)" and "AI Calls (Meow AI Engine)" with a by-type breakdown. History logs never recorded the provider, so these counts start from the first AI call after upgrading.
+  - Totals come from the new read-only `AIPS_System_Totals_Repository`, cached for 10 minutes.
+- **Interactive Cards Redesign for Posts Pending Review & Floating Bulk Actions (#2334, #2340):**
+  - Modernized the Content > Pending Review tab from an HTML table into a responsive 3-column card grid with featured image display, fallback banner placeholders, post type badges, and context attribution.
+  - Added instant 1-click publishing without modal confirmation, including smooth card fade-out animation, draft counter synchronization, and toast notification with direct editor links.
+  - Added floating bulk actions bar anchored towards the bottom center of the viewport with dynamic selection counters, mass select/unselect all toggle, action selector, and escape key dismissal.
+  - Implemented live debounced AJAX filtering for post search and template / post type dropdowns.
+  - Added hybrid infinite scrolling that auto-loads subsequent pages on scroll for the initial pages and presents an explicit "Load More Posts" button with loading spinner for deeper queues.
+  - Hydrated draft post queries with excerpt/content snippets, featured images, and pre-primed thumbnail caches.
+  - Constrained list table column widths preventing horizontal layout overflow.
+- **Native Post Editor "AI Edit" Integration (Gutenberg & Classic Editor):**
+  - Expanded AI Edit beyond the list table modal directly into the native WordPress Post Editor canvas.
+  - Added dedicated Gutenberg Document Settings panel (`PluginDocumentSettingPanel`) for post-level Title, Excerpt, and Featured Image variant generation.
+  - Added inline Gutenberg Block Toolbar extension (`BlockControls`) on paragraphs, headings, and lists with floating directive popover, standard presets (Make Punchier, Expand with Examples, Simplify & Clarify, Tone Polish), custom prompt input, and 1-vs-3 candidate toggle.
+  - Added multi-variant candidate selector cards (`[Variant 1] [Variant 2] [Variant 3]`) for 1-click insertion into the active editor block.
+  - Added Context-Aware Internal Linking ("Weave Internal Links") that identifies published site posts and prompts the AI to insert natural contextual links with visual confirmation badges and 1-click accept/dismiss controls.
+  - Added full Classic Editor parity with a dedicated sidebar meta box and custom TinyMCE toolbar button for selection-level rewriting.
+  - Added a Post Images meta box and Gutenberg panel. Each content image can be re-generated, compared, accepted into the matching figure, discarded, or restored from revisions. Save uses the shared post-component endpoint so generated image rows stay in sync, and the history timeline records "Post Images regenerated via AI Edit".
+  - Implemented unified Pure AJAX backend in `AIPS_Editor_Controller`, `AIPS_Editor_Directive_Service`, and `AIPS_Editor_Link_Weave_Service`.
+- **AI Edit Surface Exposure & Modal Upgrades:**
+  - Exposed "AI Edit" link directly on the standard WordPress All Posts list table (`edit.php`) row actions adjacent to "Edit" for all posts generated by AI Post Scheduler.
+  - Promoted the "AI Edit" button on the Generated Posts tab (`aips-generated-posts`) into the primary row action group alongside "Edit" without burying it inside the overflow menu.
+  - Added "AI Edit" action button to the History table row actions and the History Details modal header links for posts with generation history.
+  - Modernized the AI Edit modal with tabbed navigation (`Overview`, `Title`, `Excerpt`, `Content`, `Featured Image`, `Post Images`), component status badges (`Regenerated`, `Modified`), side-by-side comparison with per-component "Accept & Replace", and a batch "Accept All Regenerations" workflow.
+  - Added dynamic in-place DOM row updates on save without requiring a full page reload.
+  - Hardened `AIPS_AI_Edit_Controller::ajax_get_post_components()` to resolve generation context via post ID fallback when `history_id` is omitted.
+  - Preserved backslashes across saves in `AIPS_AI_Edit_Controller::ajax_save_post_components()` using `wp_slash()`.
+- **Summarized Notification Digest & Batch Threshold:**
+  - Added configurable summarized notification digest in Settings > Notifications to batch frequent generation and review emails (e.g. Post Generated, Post Ready For Review) into a single digest email instead of sending individual emails per post.
+  - Exposed customizable batch threshold (clamped 2–50, default 5) to trigger instant digest dispatch when accumulated count is met.
+  - Added maximum delay fallback window (15m, 30m, 1h default, 2h, 6h) via recurring 15-minute WP-Cron check (`aips_notif_digest_cron`) to dispatch pending notifications even if below threshold.
+  - Added "Send Pending Digest Now" admin action for immediate manual queue testing and flush.
+  - Preserved instant database notification logging in the WordPress admin bar and notification center while intercepting only email delivery into the digest.
+
+### Fixed
+- **Content Indexer cooldown banner:** The hub, clusters, and cannibalization pages read `active` and `until` from the embeddings rate limiter, which reports `is_paused` and `paused_until` (`aips_indexer_paused_until`, `aips_indexer_pause_reason`). The banner and countdown now map those fields, including remaining seconds computed from `paused_until` and the pause reason. `process_indexing_batch()` includes a `cooldown` payload (`active`, `until`, `remaining_seconds`, `reason`) while the limiter is paused, which is the shape `admin-content-indexer.js` uses to show the banner and stop the scan. The rate limiter itself is unchanged.
+- **Post slug prompt variables and voice precedence:** Slug instructions now substitute `{{title}}` with the generated article title before the template processor runs, so the processor's topic alias for `{{title}}` no longer replaces the title. A voice `slug_prompt` overrides the template prompt on the legacy builder and on template generation context, matching title and excerpt precedence. Voices still have no `slug_prompt` column, so a stored voice without that property keeps the template prompt. Author slug prompts are unchanged.
+- **AI Edit cascade, featured-image revisions, and timeline output:**
+  - Accepting a title or content draft with Sync Downstream waits for `aips_save_post_components` and sends the accepted text as upstream context, so the cascaded excerpt (including its conversation replay) follows that draft.
+  - Featured-image revision snapshots accept a bare attachment ID from the editor, so the current image is captured before regeneration.
+  - Saving a featured image records the attachment ID in the History timeline output instead of an empty payload.
+- **History stays consistent when a regeneration delete or a history-log delete fails:**
+  - Single and bulk review regeneration restore the history container's status, post association, and error message when `wp_delete_post()` is vetoed (`pre_delete_post`) or otherwise fails, instead of leaving the original draft detached.
+  - `AIPS_History_Repository::delete_by_post_id()` returns false and leaves parent containers in place when deleting child `wp_aips_history_log` rows fails, so a failed log delete cannot orphan those logs.
+  - History updates now persist an explicit `post_id` or `error_message` of null, so regeneration can clear and later restore those fields.
+  - Topic-log disassociation on post delete updates `wp_aips_author_topic_logs` (`$table_name`). The previous `$table` property access aborted cleanup.
+
+### Fixed
+- Pending Review selection count and bulk publish/delete now use the same posts: after Cards → expanded List → Cards, IDs that are no longer rendered are dropped instead of being counted and then skipped.
+- Capped Pending Review `review_per_page` and the cards draft-list AJAX `per_page` at 100. Screen Options above the old 50 limit are still honored up to that ceiling.
+
 ### Sources reliability (3.7.19)
 - Schedule source fetching at the earliest configured due time, preserving independent source intervals and disabled mode. Shared, expiring leases prevent manual and scheduled workers from overlapping; bounded runs continue remaining work after 60 seconds.
 - Reject unusable or potentially truncated responses, bound response bodies to 2 MiB, and track the most recent attempt separately from the last successful fetch. Duplicate content preserves its original fetch time; identical text from a different URL has separate provenance.
@@ -18,12 +376,27 @@
   - Exposed cluster candidate truncation state and candidate metadata (`truncated`, `total_candidates`, `analyzed_candidates`, `max_candidates`) in `AIPS_Content_Indexer_Controller::ajax_get_post_clusters()` and `AIPS_Similarity_Evaluator::get_last_cluster_meta()`.
   - Replaced method-level static caches in `table_exists()` and `topics_table_exists()` with test-resettable class-level static cache and `reset_table_cache()`.
 ### Added
+- **AIPS_Secret_Encryption Test Suite:**
+  - Added unit test suite `Test_AIPS_Secret_Encryption` covering AES-256-CBC encryption, HMAC-SHA256 authenticated decryption, prefix handling, and resistance to tampering and malformed payloads.
 - **History `record_kind` Column:**
   - Every History row now stores what it is: `generation` (a run that produces or regenerates a post), `job` (content indexing, embeddings, bulk slices, source fetches and other background work) or `event` (lifecycle containers, topic-generation wrappers, review actions, notifications). Run lists, run statistics and the status sync filter on the stored kind instead of guessing from `creation_method` names, so a new container type can no longer leak into them: anything unclassified is an event.
   - The generator tags every run as a generation whatever its `creation_method`, and the bulk-generation summary container is a job, which separates it from the Planner's per-post runs that share its name. `AIPS_History_Record_Kind` classifies everything else; the `aips_generation_run_creation_methods` and `aips_history_job_creation_methods` filters extend it.
   - Migration 3.7.17 adds the column (indexed with the status and post), classifies existing rows in batches, and re-runs the `post_type` backfill and the status repair, which select rows by kind. A failed statement leaves the version unstamped so the next request retries, and the log lists any creation methods whose rows with a post were left as events so a misjudged run type can be fixed with the filter and a re-run of `backfill_record_kind()`.
 
 ### Fixed
+- **AI Errors Intelligence Console:**
+  - Exports include every matching error up to 2,000 rows. JSON and CSV report the real match count, the number of rows written, and whether the file was truncated at that bound.
+  - Category totals classify each error once, using the same rules as each row. An error that matches two signatures is counted in the winning category only, and unclassified errors stay in General.
+  - Secret redaction walks nested JSON fields such as `api_key` and `access_token`, including provider keys that do not start with `sk-`.
+- **Capture Original & Current Post Component Values in AI Edit Revisions:**
+  - Resolved an issue in the AI Edit component regeneration flow where the pre-regeneration state (original/current post value) was not recorded as a revision snapshot, leaving only the newly generated draft in "View Revisions".
+  - Updated `AIPS_AI_Edit_Controller::ajax_regenerate_component()` and `ajax_regenerate_all_components()` to capture the current component state (from client payload or falling back to `$post`) before invoking AI regeneration, with intelligent deduplication against recent revisions to avoid duplicate snapshots across multiple regenerations.
+  - Updated `AIPS_Generator::generate_and_resolve_metadata()` to record baseline `ai_response` history entries for `title` and `excerpt` during initial post generation.
+  - Enhanced `admin-ai-edit.js` to transmit `current_value` and `current_source` across single and batch regenerations, refreshed revision panels on regeneration, and added localized "Original Version" revision labels.
+- **Preserve Backslashes on AI Edit Save:**
+  - Resolved an issue in `AIPS_AI_Edit_Controller::ajax_save_post_components()` and `ajax_restore_component_revision()` where post components had their backslashes stripped when saved via `wp_update_post()`, because sanitized components were unslashed and `wp_update_post()` expects slashed data.
+- **Settings Navigation Page Scroll:**
+  - Fixed page scroll position not resetting to top when clicking Settings tabs from the left-hand navigation rail.
 - **Stress Test Modal & History UI Refinements:**
   - Resolved unscrollable modal dialog by enforcing max-height, flex-column constraints, and scrollable body container.
   - Positioned History tab header action buttons side-by-side and disabled "Compare 2 Selected Runs" with clear visual styling and ARIA attributes until exactly two runs are selected.
@@ -41,6 +414,12 @@
 - **History Status Sync Targets the Generation Run:**
   - Moving a post's History status between `completed` and `partial` (when its components become incomplete or are repaired) now updates the post's newest generation run, the row the Pending Review and Partial Generations tabs show. It used to update the post's newest non-event row, which for an indexed post is the `content_indexing` row: that row was marked partial while the real run kept its old status, and a failed indexing row blocked the update entirely.
   - Migration 3.7.16 resets background-job rows that were wrongly marked partial and puts the status back on the generation run.
+
+### Added
+- **Diagnostics — Data & Storage overview:** New "Data Storage" section on the System Info tab showing live row counts and storage size (data + index) for every plugin database table, plus a Total Plugin Storage summary, reusing the same table-status data source as the System Health management tools.
+
+### Fixed
+- **Diagnostics — re-linked table management tools:** The "Database Storage & Table Status" matrix (with its Prune/Purge/Clean Orphans/Optimize buttons, built earlier but accidentally left on an unreachable page) now renders on the System Health & Tools tab, where it's actually visible. Also fixed the per-subsystem Cache Rebuild results container, which had the same problem and never rendered.
 
 ## [3.7.14] - 2026-10-13
 
@@ -230,7 +609,41 @@
 - **Continuous Sync on Publish**: Automatically generates embeddings and updates relationship pairings when posts are published or updated.
 - **Prompt Context Injection**: Injects semantically related published articles directly into AI generation prompts across all context and legacy template flows.
 
-## [Unreleased]
+### Added
+- **AI Edit Surface Exposure & Modal Upgrades:**
+  - Exposed "AI Edit" link directly on the standard WordPress All Posts list table (`edit.php`) row actions adjacent to "Edit" for all posts generated by AI Post Scheduler.
+  - Promoted the "AI Edit" button on the Generated Posts tab (`aips-generated-posts`) into the primary row action group alongside "Edit" without burying it inside the overflow menu.
+  - Added "AI Edit" action button to the History table row actions and the History Details modal header links for posts with generation history.
+  - Modernized the AI Edit modal with tabbed navigation (`Overview`, `Title`, `Excerpt`, `Content`, `Featured Image`, `Post Images`), component status badges (`Regenerated`, `Modified`), side-by-side comparison with per-component "Accept & Replace", and a batch "Accept All Regenerations" workflow.
+  - Added dynamic in-place DOM row updates on save without requiring a full page reload.
+  - Hardened `AIPS_AI_Edit_Controller::ajax_get_post_components()` to resolve generation context via post ID fallback when `history_id` is omitted.
+  - Preserved backslashes across saves in `AIPS_AI_Edit_Controller::ajax_save_post_components()` using `wp_slash()`.
+
+### Added
+- **System Status / Diagnostics maintenance improvements:**
+  - "Rebuild Cache" now shows one status row per subsystem (green check / red X), matching the "Maintenance & Recovery Tasks" results styling, instead of a single concatenated message.
+  - New destructive "Clean Stress Test Data" System Maintenance task, deleting every post/attachment generated by the Stress Test page plus any embeddings left orphaned afterward. The Stress Test page's own "Delete Data" button now calls this same shared endpoint (`aips_status_clean_stress_test_data`) instead of a separate, duplicated cleanup code path.
+- **Database Retention & Telemetry Optimization:**
+  - Strict telemetry disabling: when telemetry collection is toggled off, events are never recorded, buffered in memory, flushed on shutdown, or inserted into MySQL.
+  - Dedicated "Database & Retention" settings section to configure automated pruning intervals and retention age thresholds for telemetry events, generation history logs, orphaned embeddings, and expired topics.
+  - Automated WP-Cron background cleanup runner (`aips_database_prune_cleanup`) that executes chunked retention purges and conditionally defragments tables.
+  - "Database Storage & Table Status" matrix on the System Status diagnostics page displaying real-time records, data size, index size, storage engine, and overhead per plugin table.
+  - Manual maintenance controls on System Status: batched "Prune Old" with automatic defragmentation, "Purge All" (instant table truncation to 0 MB), "Clean Orphans" for post embeddings, and table optimization.
+  - Reusable destructive confirmation modal `AIPS.Utilities.confirmWithWord(options)` requiring users to type a confirmation word (e.g. "PURGE") before executing irreversible operations.
+
+### Fixed
+- **Database Retention & Telemetry Optimization — review follow-ups:**
+  - Added a dedicated `timestamp` index to `aips_history_log` so retention pruning no longer does a full table scan on each batch.
+  - Removed a generic-nonce fallback on the System Status AJAX controller that would have accepted the plugin-wide `aips_ajax_nonce` for destructive maintenance actions (prune, purge, optimize) instead of requiring their own scoped nonces.
+  - Escaped the `message` parameter in `AIPS.Utilities.confirmWithWord()` to prevent a future caller from introducing a DOM XSS via unescaped HTML interpolation.
+  - Fixed a PHP syntax error in the system diagnostics service's refresh-task definitions that would fatal the plugin on load.
+  - "Refresh System" no longer bundles telemetry/history-log pruning and orphaned-embeddings cleanup into its default-selected, unconfirmed bulk action; these destructive tasks are now opt-in, visually flagged, and gated behind an extra confirmation.
+  - Automated background pruning (`run_automated_prune()`) now rotates its task order and stops within a time budget instead of chaining all four cleanup tasks unconditionally, so a slow run defers remaining tasks to the next tick rather than letting them starve indefinitely.
+  - Cascading-delete transactions in the prune repository now check whether `START TRANSACTION` actually succeeded before issuing `COMMIT`/`ROLLBACK`, and no longer abort a batch loop early just because a concurrent cleanup already removed the rows it was about to delete.
+  - The automated database-prune cron is no longer scheduled on plugin activation when automatic pruning is disabled, and the "Database & Retention" settings now read through `AIPS_Config` instead of raw `get_option()` calls.
+  - The System Status table-size matrix now recomputes its grand-totals row immediately after a prune/purge/optimize action instead of only on a full manual refresh.
+  - `AIPS.Utilities.confirmWithWord()`'s dialog markup is now always rendered through `AIPS.Templates` (a new `AIPS.Templates.register()` API backs this) instead of a hand-maintained string-concatenation fallback.
+  - The "Database & Data Retention" settings section (automatic pruning toggle, telemetry/history-log retention windows, prune schedule, orphan-cleanup toggles) was registered with the Settings API but never rendered anywhere — it's now exposed as its own card on the Settings page's Performance tab.
 
 - **Accessibility:** Added missing `aria-label` attributes to checkboxes in the Planner and Research admin templates to improve screen reader accessibility.
 
