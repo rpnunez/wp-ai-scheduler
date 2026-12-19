@@ -78,7 +78,7 @@ $render_campaign_rows = static function($campaigns, $archived = false) use ($cam
 
 $render_campaign_table = static function($campaigns, $archived) use ($render_campaign_rows) {
 	?>
-	<table class="aips-table">
+	<table class="aips-table aips-campaigns-table">
 		<thead>
 			<tr>
 				<th><?php esc_html_e('Campaign', 'ai-post-scheduler'); ?></th>
