@@ -1972,8 +1972,11 @@ class AIPS_Admin_Assets {
 				'allSaved'         => __('All changes saved', 'ai-post-scheduler'),
 				'unsavedPrompt'    => __('You have unsaved settings changes. Leave without saving?', 'ai-post-scheduler'),
 				'unsavedTabSwitch' => __('You have unsaved changes in this tab. Switch tabs and discard them?', 'ai-post-scheduler'),
-				'copied'           => __('Copied!', 'ai-post-scheduler'),
-				'discovering'      => __('Discovering…', 'ai-post-scheduler'),
+				'copied'             => __('Copied!', 'ai-post-scheduler'),
+				'discovering'        => __('Discovering…', 'ai-post-scheduler'),
+				'activeAutoProvider' => class_exists('AIPS_AI_Provider_Factory') ? (string) key(AIPS_AI_Provider_Factory::available_providers()) : '',
+				'modelsRefreshed'    => __('Models refreshed.', 'ai-post-scheduler'),
+				'modelsRefreshError' => __('Failed to refresh models.', 'ai-post-scheduler'),
 			));
             wp_enqueue_script(
                 'aips-admin-gsc',

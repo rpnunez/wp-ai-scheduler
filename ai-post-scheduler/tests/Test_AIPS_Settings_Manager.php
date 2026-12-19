@@ -69,6 +69,9 @@ class Test_AIPS_Settings_Manager extends WP_UnitTestCase {
 
 		$this->assertNotEmpty( has_action( 'update_option_aips_enable_cache_system' ) );
 		$this->assertNotEmpty( has_action( 'update_option_aips_prevent_scheduled_ai_generation' ) );
+		$this->assertNotEmpty( has_action( 'add_option_aips_wp_ai_connector_ids' ) );
+		$this->assertNotEmpty( has_action( 'delete_option_aips_wp_ai_connector_mode' ) );
+		$this->assertNotEmpty( has_action( 'update_option_aips_ai_provider' ) );
 	}
 
 	public function test_render_field_callback_resolves_parent_key() {

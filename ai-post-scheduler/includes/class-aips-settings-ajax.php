@@ -42,6 +42,7 @@ class AIPS_Settings_AJAX {
 		add_action('wp_ajax_aips_reset_settings_tab', array($this, 'ajax_reset_settings_tab'));
 		add_action('wp_ajax_aips_export_settings', array($this, 'ajax_export_settings'));
 		add_action('wp_ajax_aips_import_settings', array($this, 'ajax_import_settings'));
+		add_action('wp_ajax_aips_refresh_ai_models', array($this, 'ajax_refresh_ai_models'));
 	}
 
 	/**
@@ -359,6 +360,26 @@ class AIPS_Settings_AJAX {
 			'imported_count' => count($imported),
 			'skipped_count'  => count($skipped),
 			'imported'       => $imported,
+		));
+	}
+
+	/**
+	 * Refresh the cached WordPress AI Client model catalog.
+	 *
+	 * @return void
+	 */
+	public function ajax_refresh_ai_models() {
+		$this->verify_request();
+
+		$provider = new AIPS_WP_AI_Client_Provider();
+		$models   = array();
+		foreach ( array( 'text', 'json', 'image', 'embeddings' ) as $type ) {
+			$models[ $type ] = $provider->get_available_models_by_connector( 'text' === $type, $type, true );
+		}
+
+		AIPS_Ajax_Response::success(array(
+			'message' => __('AI model catalog refreshed.', 'ai-post-scheduler'),
+			'groups'  => $models,
 		));
 	}
 

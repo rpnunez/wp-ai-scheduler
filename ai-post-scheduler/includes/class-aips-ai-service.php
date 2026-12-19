@@ -137,7 +137,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             return $error;
         }
 
-        $params = $this->prepare_options($options, $prompt);
+        $params = $this->prepare_options($options, $prompt, 'text');
 
         $log_context = array(
             'model' => isset($params['model']) ? $params['model'] : '',
@@ -249,7 +249,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             return $this->fallback_json_generation($prompt, $options + array('_aips_on_submission' => $on_submission));
         }
 
-        $params = $this->prepare_options($options, $prompt);
+        $params = $this->prepare_options($options, $prompt, 'json');
         
         // Execute safely with retry, circuit breaker, and rate limiting.
         // CB state is managed by execute_safely — do NOT call record_failure / record_success
@@ -376,7 +376,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             return $error;
         }
 
-        $params = $this->prepare_options($options, $prompt);
+        $params = $this->prepare_options($options, $prompt, 'json');
 
         $log_context = array(
             'model'         => isset($params['model']) ? $params['model'] : '',
@@ -472,6 +472,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // budgeting), preserving historical behavior. Providers translate the
         // canonical keys they understand.
         $params = is_array($options) ? $options : array();
+        if ($this->provider->get_id() === 'wp_ai_client') {
+            $params['_aips_model_type'] = 'image';
+        }
 
         // Execute safely with retry, circuit breaker, and rate limiting.
         // CB state is managed by execute_safely — do NOT call record_failure / record_success
@@ -616,11 +619,53 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @param string $prompt  The prompt that will be sent to the AI (used for dynamic token calculation).
      * @return array Normalized options array.
      */
-    private function prepare_options($options, $prompt = '') {
+    /**
+     * Resolve the AI model to use for a specific generation type.
+     *
+     * Explicit caller models take precedence. Saved WP AI Client model choices
+     * resolve for the primary connector; Meow receives no WP-specific defaults.
+     *
+     * @param string $type    Generation type: 'text', 'json', 'image', or 'embeddings'.
+     * @param array  $options Caller options array.
+     * @return string Resolved model identifier, or empty string for provider default.
+     */
+    public function resolve_model_for_type($type, $options = array(), $provider_id = null) {
+        if (is_array($options) && !empty($options['model'])) {
+            return (string) $options['model'];
+        }
+
+        $provider_id = $provider_id !== null
+            ? (string) $provider_id
+            : (is_array($options) && !empty($options['provider']) ? (string) $options['provider'] : $this->provider->get_id());
+        if ($provider_id !== 'wp_ai_client') {
+            return '';
+        }
+
+        if (class_exists('AIPS_WP_AI_Client_Provider')) {
+            $provider = AIPS_AI_Provider_Factory::create('wp_ai_client');
+            if (method_exists($provider, 'get_model_for_primary_connector')) {
+                $model = $provider->get_model_for_primary_connector((string) $type);
+                if ($model !== '') {
+                    return $model;
+                }
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Prepare options for AI generation calls.
+     *
+     * @param array  $options         Caller options.
+     * @param string $prompt          Prompt string for token budgeting.
+     * @param string $generation_type Generation type ('text' or 'json').
+     * @return array
+     */
+    private function prepare_options($options, $prompt = '', $generation_type = 'text') {
         $ai_config = AIPS_Config::get_instance()->get_ai_config();
 
         $default_options = array(
-            'model'       => $ai_config['model'],
             'env_id'      => $ai_config['env_id'],
             'temperature' => $ai_config['temperature'],
         );
@@ -637,6 +682,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
         if (!empty($options['model'])) {
             $params['model'] = $options['model'];
+        }
+        if ($this->provider->get_id() === 'wp_ai_client') {
+            $params['_aips_model_type'] = $generation_type;
         }
 
         if (!empty($options['env_id'])) {
@@ -725,6 +773,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         }
 
         $params = is_array($options) ? $options : array();
+        if ($provider->get_id() === 'wp_ai_client') {
+            $params['_aips_model_type'] = 'embeddings';
+        }
 
         $result = $this->resilience_service->execute_safely(function() use ($provider, $text, $params, $options) {
             try {
@@ -788,6 +839,10 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return void
      */
     private function emit_integration_error_notification($request_type, WP_Error $error, $options = array()) {
+        $type_map = array(
+            'embedding' => 'embeddings',
+        );
+        $resolved_type = isset($type_map[$request_type]) ? $type_map[$request_type] : $request_type;
         do_action('aips_integration_error', array(
             'request_type'   => $request_type,
             'error_code'     => $error->get_error_code(),
@@ -795,7 +850,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             'dedupe_key'     => 'integration_error_' . sanitize_key($request_type) . '_' . sanitize_key($error->get_error_code()),
             'dedupe_window'  => 1800,
             'url'            => admin_url('admin.php?page=aips-settings'),
-            'ai_model'       => isset($options['model']) ? $options['model'] : AIPS_Config::get_instance()->get_option('aips_ai_model'),
+            'ai_model'       => $this->resolve_model_for_type($resolved_type, is_array($options) ? $options : array()),
         ));
     }
 
@@ -808,6 +863,10 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return void
      */
     private function emit_quota_alert_notification($request_type, WP_Error $error, $options = array()) {
+        $type_map = array(
+            'embedding' => 'embeddings',
+        );
+        $resolved_type = isset($type_map[$request_type]) ? $type_map[$request_type] : $request_type;
         do_action('aips_quota_alert', array(
             'request_type'   => $request_type,
             'error_code'     => $error->get_error_code(),
@@ -815,7 +874,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             'dedupe_key'     => 'quota_alert_' . sanitize_key($request_type) . '_' . sanitize_key($error->get_error_code()),
             'dedupe_window'  => 1800,
             'url'            => admin_url('admin.php?page=aips-settings'),
-            'ai_model'       => isset($options['model']) ? $options['model'] : AIPS_Config::get_instance()->get_option('aips_ai_model'),
+            'ai_model'       => $this->resolve_model_for_type($resolved_type, is_array($options) ? $options : array()),
         ));
     }
     

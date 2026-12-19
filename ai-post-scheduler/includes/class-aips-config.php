@@ -353,6 +353,10 @@ class AIPS_Config {
         return array(
             'provider'         => (string) $this->get_option('aips_ai_provider'),
             'model'            => (string) $this->get_option('aips_ai_model'),
+            'model_text'       => (string) $this->get_option('aips_ai_model_text'),
+            'model_json'       => (string) $this->get_option('aips_ai_model_json'),
+            'model_image'      => (string) $this->get_option('aips_ai_model_image'),
+            'model_embeddings' => (string) $this->get_option('aips_ai_model_embeddings'),
             'env_id'           => (string) $this->get_option('aips_ai_env_id'),
             'prevent_scheduled_generation' => $this->is_scheduled_ai_generation_prevented(),
             'max_tokens_limit' => (int) $this->get_option('aips_max_tokens_limit'),

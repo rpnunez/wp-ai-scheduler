@@ -34,6 +34,19 @@ class Test_AIPS_AI_Service extends WP_UnitTestCase {
         $this->assertInstanceOf('AIPS_AI_Service', $this->service);
     }
 
+    public function test_wp_model_overrides_are_not_resolved_for_meow_provider() {
+        $config = AIPS_Config::get_instance();
+        $config->set_option('aips_ai_model_text', 'wp-only-model');
+
+        $meow_service = new AIPS_AI_Service(null, null, null, new AIPS_Meow_AI_Provider());
+
+        $this->assertSame('', $meow_service->resolve_model_for_type('text'));
+        $this->assertSame(
+            'explicit-model',
+            $meow_service->resolve_model_for_type('text', array('model' => 'explicit-model'))
+        );
+    }
+
     /**
      * Test is_available returns boolean
      */

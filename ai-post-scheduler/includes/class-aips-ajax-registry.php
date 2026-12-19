@@ -234,6 +234,7 @@ class AIPS_Ajax_Registry {
 		'aips_reset_settings_tab'         => 'AIPS_Settings_AJAX',
 		'aips_export_settings'            => 'AIPS_Settings_AJAX',
 		'aips_import_settings'            => 'AIPS_Settings_AJAX',
+		'aips_refresh_ai_models'          => 'AIPS_Settings_AJAX',
 
 		// Sources Controller
 		'aips_get_sources'                => 'AIPS_Sources_Controller',
