@@ -303,8 +303,16 @@
 		row-gap: var(--aips-space-1);
 	}
 
-	.aips-admin-hub-nav-group {
+	/* No divider on desktop: it can never be full height once groups wrap, so spacing separates them. */
+	.aips-admin-hub-nav {
+		column-gap: var(--aips-space-6);
+	}
+
+	.aips-admin-hub-nav-group,
+	.aips-admin-hub-nav-group + .aips-admin-hub-nav-group {
 		flex-wrap: nowrap;
+		padding-left: 0;
+		border-left: 0;
 	}
 }
 

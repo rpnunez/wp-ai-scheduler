@@ -158,6 +158,8 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 
 		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
 		$this->assertStringContainsString('.aips-table-scroll--auto', $css);
+		$this->assertStringContainsString('.aips-table-scroll--compact', $css, 'Tables with three columns or fewer must not force a minimum width.');
+		$this->assertStringContainsString('record.addedNodes', $js, 'The observer must only look at added nodes, not rescan the whole document.');
 		$this->assertStringContainsString('.aips-schedules-views', $css, 'The Schedules view switcher must scroll inside its card on phones.');
 		$this->assertStringContainsString('.aips-empty-state-actions', $css);
 
@@ -181,6 +183,8 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 
 		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
 		$this->assertStringContainsString('AIPS.HubNav.init()', $js);
+		$this->assertStringContainsString('getBoundingClientRect().left - nav.getBoundingClientRect().left', $js, 'Active pill position must not rely on offsetLeft.');
+		$this->assertStringContainsString('data-aips-scroll-hint', $js, 'Enhancing a nav twice must not double-bind listeners.');
 	}
 
 	/**
@@ -196,6 +200,8 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringContainsString('AIPS.SettingsSections', $js);
 		$this->assertStringContainsString('AIPS.SettingsSections.init()', $js);
 		$this->assertStringContainsString("aria-expanded", $js);
+		$this->assertStringContainsString("addEventListener('invalid'", $js, 'An invalid field in a collapsed section must open it.');
+		$this->assertStringContainsString("hasClass('is-collapsible')", $js, 'Re-applying the phone layout must keep sections the user opened.');
 	}
 
 	/**
@@ -218,6 +224,8 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$base = substr($css, strpos($css, '.aips-admin-hub-nav {'), 400);
 		$this->assertStringNotContainsString('display: none', $base, 'The hub nav must not be hidden by default.');
 		$this->assertStringContainsString('@media screen and (min-width: 783px) and (hover: hover)', $css);
+		$desktop = substr($css, strpos($css, '@media screen and (min-width: 783px) and (hover: hover)'), 900);
+		$this->assertStringContainsString('border-left: 0', $desktop, 'Wrapped desktop groups must not show a stray divider.');
 	}
 
 	/**

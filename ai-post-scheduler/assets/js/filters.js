@@ -346,15 +346,21 @@
 				return;
 			}
 
-			var $parent = $table.parent();
-			var overflowX = $parent.css('overflow-x');
+			var $holder;
+			var overflowX = $table.parent().css('overflow-x');
 			if (overflowX === 'auto' || overflowX === 'scroll') {
 				// Parent already scrolls (for example a legacy table wrapper): just tag it.
-				$parent.addClass('aips-table-scroll aips-table-scroll--auto');
-				return;
+				$holder = $table.parent().addClass('aips-table-scroll aips-table-scroll--auto');
+			} else {
+				$table.wrap('<div class="aips-table-scroll aips-table-scroll--auto"></div>');
+				$holder = $table.parent();
 			}
 
-			$table.wrap('<div class="aips-table-scroll aips-table-scroll--auto"></div>');
+			// Narrow tables (three columns or fewer) fit a phone; only wide ones need a minimum width.
+			var $row = $table.find('thead tr, tr').first();
+			if ($row.children('th, td').length <= 3) {
+				$holder.addClass('aips-table-scroll--compact');
+			}
 		},
 
 		observe: function () {
@@ -362,15 +368,36 @@
 				return;
 			}
 			var self = this;
+			var pending = [];
 			var queued = false;
-			new MutationObserver(function () {
-				if (queued) {
+
+			new MutationObserver(function (records) {
+				records.forEach(function (record) {
+					Array.prototype.forEach.call(record.addedNodes, function (node) {
+						// Only elements that can contain a table; text nodes and our own wrappers are skipped.
+						if (node.nodeType === 1 && !(node.classList && node.classList.contains('aips-table-scroll'))) {
+							pending.push(node);
+						}
+					});
+				});
+
+				if (queued || !pending.length) {
 					return;
 				}
 				queued = true;
 				window.requestAnimationFrame(function () {
+					var nodes = pending;
+					pending = [];
 					queued = false;
-					self.wrapAll(document);
+					nodes.forEach(function (node) {
+						if (!document.body.contains(node)) {
+							return;
+						}
+						if ($(node).is(self.tableSelector)) {
+							self.wrap(node);
+						}
+						self.wrapAll(node);
+					});
 				});
 			}).observe(document.body, { childList: true, subtree: true });
 		}
@@ -393,6 +420,12 @@
 		},
 
 		enhance: function (nav) {
+			// Safe to call again (for example after the nav is injected late): bind once per element.
+			if (nav.getAttribute('data-aips-scroll-hint')) {
+				return;
+			}
+			nav.setAttribute('data-aips-scroll-hint', '1');
+
 			var update = function () {
 				var max = nav.scrollWidth - nav.clientWidth;
 				nav.classList.toggle('has-more-left', nav.scrollLeft > 4);
@@ -401,7 +434,9 @@
 			var active = nav.querySelector('.is-active, .active, .aips-btn-primary');
 
 			if (active && nav.scrollWidth > nav.clientWidth) {
-				nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+				// Measure against the nav itself; offsetLeft is relative to the nearest positioned ancestor.
+				var offset = active.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
+				nav.scrollLeft = Math.max(0, offset - (nav.clientWidth - active.offsetWidth) / 2);
 			}
 
 			nav.addEventListener('scroll', update, { passive: true });

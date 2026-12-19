@@ -152,3 +152,7 @@ test('flyout keeps a hover-flyout WordPress submenu open while in use', function
 	assert.match(source, /addClass\('opensub'\)/);
 	assert.match(source, /releaseMenu: function\(\)/);
 });
+
+test('a late-injected hub nav is given the scroll hint', function() {
+	assert.match(source, /\$host\.prepend\(navHtml\);[\s\S]{0,200}AIPS\.HubNav\.init\(\)/);
+});
