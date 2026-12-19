@@ -218,30 +218,28 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 
 	public function test_event_methods_have_explicit_labels() {
 		foreach (array('post_review_action', 'topic_post_generation', 'bulk_delete', 'settings_connection_test', 'notification_sent') as $method) {
-			$this->assertTrue(AIPS_History::has_creation_method_label($method), $method);
+			$this->assertTrue(AIPS_History_Labels::has_creation_method_label($method), $method);
 		}
-		$this->assertFalse(AIPS_History::has_creation_method_label('something_unknown'));
+		$this->assertFalse(AIPS_History_Labels::has_creation_method_label('something_unknown'));
 
-		$title = AIPS_History::get_display_title((object) array('creation_method' => 'post_review_action'));
+		$title = AIPS_History_Labels::get_display_title((object) array('creation_method' => 'post_review_action'));
 		$this->assertSame('Post Review', $title);
 		$this->assertNotSame('Generation Event', $title);
 	}
 
-	public function test_is_generation_method() {
+	public function test_record_kind_classifies_generation_methods() {
 		foreach (array('post_generation', 'scheduled', 'manual', 'regenerate', 'bulk_generate', 'author_post_gen') as $method) {
-			$this->assertTrue(AIPS_History::is_generation_method($method), $method);
+			$this->assertSame(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::for_creation_method($method), $method);
 		}
 		foreach (array('post_review_action', 'topic_post_generation', 'schedule_lifecycle', 'notification_sent', 'bulk_delete', 'content_indexing', 'author_embeddings', 'manual_generation', 'manual_regeneration', 'mystery_method') as $method) {
-			$this->assertFalse(AIPS_History::is_generation_method($method), $method);
+			$this->assertNotSame(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::for_creation_method($method), $method);
 		}
 	}
 
 	// -- Timeline data ------------------------------------------------------------
 
 	private function timeline_for($creation_method, $post_id, $record_kind = null) {
-		$handler = new AIPS_History();
-		$method  = new ReflectionMethod($handler, 'build_history_timeline_data');
-		$method->setAccessible(true);
+		$builder = new AIPS_History_Modal_Builder(new AIPS_History_Repository());
 
 		$item_data = array('post_id' => $post_id, 'creation_method' => $creation_method, 'post_type' => 'post', 'generated_title' => '', 'error_message' => '');
 		if ($record_kind !== null) {
@@ -249,7 +247,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 		}
 		$item = (object) $item_data;
 
-		return $method->invoke($handler, array('post_id' => $post_id), $item, array());
+		return $builder->build_history_timeline_data(array('post_id' => $post_id), $item, array());
 	}
 
 	public function test_review_action_rows_do_not_show_generation_milestones() {

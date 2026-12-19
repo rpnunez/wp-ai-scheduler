@@ -43,7 +43,7 @@ $post_types = isset($group['post_types']) && is_array($group['post_types']) ? $g
         <?php if (!empty($post_types)): ?>
             <?php foreach ($post_types as $pt_name): ?>
                 <span class="aips-badge aips-badge-neutral">
-                    <?php echo esc_html(AIPS_History::humanize_post_type_label($pt_name)); ?>
+                    <?php echo esc_html(AIPS_History_Labels::humanize_post_type_label($pt_name)); ?>
                 </span>
             <?php endforeach; ?>
         <?php else: ?>

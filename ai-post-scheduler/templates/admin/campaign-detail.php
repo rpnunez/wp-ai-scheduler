@@ -721,8 +721,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 			<div class="aips-tab-pane">
 				<div class="aips-campaign-scoped-history">
 					<?php
-					$history_handler = new AIPS_History();
-					$history_handler->render_page(array(
+					(new AIPS_History_Page())->render(array(
 						'campaign_id' => $campaign->id,
 						'is_embedded' => true,
 					));
