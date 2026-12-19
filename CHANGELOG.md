@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed - Mobile responsiveness for hub and status pages
+- **Hub navigation is one scrollable row on phones:** the Automations / Content / Diagnostics / Campaigns section nav was a ~550px vertical list above every page; it is now a single row of 44px pills (group headings stay for screen readers) that scrolls the current section into view (`AIPS.HubNav`).
+- **System Info rows:** label and status badge share the first line and the value gets the full width below, instead of a ~90px value column.
+
 ### Changed - Mobile responsiveness for list pages
 - **Tables scroll sideways on phones everywhere:** `AIPS.TableScroll` (in `assets/js/filters.js`) wraps every `.aips-table` and core `.wp-list-table` in `.aips-table-scroll`, with a sticky first column at 782px and below. Tables whose first column is a checkbox column, and core tables that use WordPress's own primary-column layout, are left as they are.
 - **Narrow-screen rules for `research.css`, `planner.css` and `campaigns.css`:** stacked layouts, 44px touch targets, wrapping action rows, single-column grids and a scrollable wizard step bar.

@@ -376,9 +376,29 @@
 		}
 	};
 
+	/**
+	 * AIPS.HubNav
+	 *
+	 * On phones the hub section nav is a horizontal strip; scroll the current
+	 * section into view so users do not have to hunt for where they are.
+	 */
+	AIPS.HubNav = {
+		init: function () {
+			var nav = document.querySelector('.aips-admin-hub-nav');
+			var active = nav ? nav.querySelector('.is-active') : null;
+
+			if (!nav || !active || nav.scrollWidth <= nav.clientWidth) {
+				return;
+			}
+
+			nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+		}
+	};
+
 	$(document).ready(function () {
 		AIPS.Filters.init();
 		AIPS.BulkBar.init();
 		AIPS.TableScroll.init();
+		AIPS.HubNav.init();
 	});
 })(jQuery);

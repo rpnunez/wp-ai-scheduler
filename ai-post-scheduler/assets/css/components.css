@@ -782,3 +782,31 @@
 		justify-content: center;
 	}
 }
+
+/* ==========================================================================
+   11. System status key/value rows on phones
+   Label and status badge share the first line; the value gets the full width
+   below instead of a ~90px column.
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-status-kv-row {
+		grid-template-columns: 1fr auto;
+		grid-template-areas:
+			"label status"
+			"value value";
+		row-gap: var(--aips-space-1);
+		padding: var(--aips-space-3) var(--aips-space-4);
+	}
+
+	.wp-admin .aips-status-kv-label {
+		grid-area: label;
+	}
+
+	.wp-admin .aips-status-kv-status {
+		grid-area: status;
+	}
+
+	.wp-admin .aips-status-kv-value {
+		grid-area: value;
+	}
+}
