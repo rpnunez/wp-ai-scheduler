@@ -30,19 +30,8 @@ jobs:
       - name: Validate composer.json
         run: cd ai-post-scheduler && composer validate --no-check-publish
 
-      - name: Cache Composer
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/composer
-          key: ${{ runner.os }}-composer-${{ hashFiles('ai-post-scheduler/composer.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-composer-
-
-      - name: Install Composer dependencies
-        run: cd ai-post-scheduler && composer install --no-interaction --prefer-dist --no-progress --no-scripts
-
       - name: PHP syntax check
         run: find ai-post-scheduler -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
 
       - name: Enforce repository boundary (no direct wpdb in controllers/services)
-        run: cd ai-post-scheduler && composer lint:repository-boundary
+        run: php ai-post-scheduler/tools/check-repository-boundary.php
