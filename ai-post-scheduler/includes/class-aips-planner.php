@@ -48,15 +48,12 @@ class AIPS_Planner {
 
         if ($result->is_failure()) {
             $last_error = $strategy->get_last_error();
-            $message    = ($last_error instanceof WP_Error)
-                ? $last_error->get_error_message()
-                : __('Failed to generate topics.', 'ai-post-scheduler');
 
-            if ($last_error instanceof WP_Error && 'ai_unavailable' === $last_error->get_error_code()) {
-                AIPS_Ajax_Response::error($message);
+            if ($last_error instanceof WP_Error) {
+                AIPS_Ajax_Response::wp_error($last_error);
             }
 
-            AIPS_Ajax_Response::error(array('message' => $message));
+            AIPS_Ajax_Response::error(array('message' => __('Failed to generate topics.', 'ai-post-scheduler')));
         }
 
         $topics = $result->get_data();

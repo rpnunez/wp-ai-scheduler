@@ -1087,17 +1087,14 @@ class AIPS_Campaigns_Controller {
 
 		if ($result->is_failure()) {
 			$last_error = $strategy->get_last_error();
-			$error_code = ($last_error instanceof WP_Error) ? $last_error->get_error_code() : 'ai_generation_failed';
-			$error_msg  = ($last_error instanceof WP_Error) ? $last_error->get_error_message() : __('Campaign generation failed.', 'ai-post-scheduler');
 
-			if ('ai_unavailable' === $error_code) {
-				AIPS_Ajax_Response::error($error_msg, 'ai_unavailable', 503);
-			}
-			if ('invalid_ai_response' === $error_code) {
-				AIPS_Ajax_Response::error($error_msg, 'invalid_ai_response', 500);
+			if ($last_error instanceof WP_Error) {
+				$error_code  = $last_error->get_error_code();
+				$http_status = ('ai_unavailable' === $error_code) ? 503 : 500;
+				AIPS_Ajax_Response::wp_error($last_error, $http_status);
 			}
 
-			AIPS_Ajax_Response::error($error_msg, 'ai_generation_failed', 500);
+			AIPS_Ajax_Response::error(__('Campaign generation failed.', 'ai-post-scheduler'), 'ai_generation_failed', 500);
 		}
 
 		$response = $result->get_data();
