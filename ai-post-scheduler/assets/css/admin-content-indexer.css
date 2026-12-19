@@ -855,7 +855,11 @@
 	.aips-content-clusters-tab .aips-stats-grid,
 	.aips-content-cannibalization-tab .aips-stats-grid,
 	.aips-link-report-tab .aips-stats-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.aips-link-report-tab .aips-stat-card {
+		min-width: 0;
 	}
 }
 

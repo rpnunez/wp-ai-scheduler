@@ -1042,3 +1042,27 @@
 		display: none;
 	}
 }
+
+/* Phone: panel header actions (e.g. Link Report "Review Suggestions" + "Start Auto-Link Run") wrap inside the card instead of spilling past it. */
+@media (max-width: 782px) {
+	.wp-admin .aips-panel-header-actions {
+		flex-wrap: wrap;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.wp-admin .aips-panel-header-actions > .aips-btn {
+		flex: 1 1 auto;
+		justify-content: center;
+		max-width: 100%;
+	}
+}
+
+/* Phone: the Generated Posts title column was squeezed to ~70px (a word per line); the table scrolls, so give it room. */
+@media (max-width: 782px) {
+	.wp-admin .aips-post-review-table .column-title,
+	.wp-admin .aips-post-review-table .column-primary,
+	.wp-admin .aips-generated-posts-table :is(th, td):nth-child(2) {
+		min-width: 190px;
+	}
+}
