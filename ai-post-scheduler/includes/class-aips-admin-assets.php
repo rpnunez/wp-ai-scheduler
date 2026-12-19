@@ -1758,6 +1758,7 @@ class AIPS_Admin_Assets {
               'noTopicsFoundTitle' => __('No Topics Found', 'ai-post-scheduler'),
               'clearFilters' => __('Clear Filters', 'ai-post-scheduler'),
               'libraryEmpty' => __('Your research library is empty.', 'ai-post-scheduler'),
+              'libraryEmptyHint' => __('Run a research above to discover trending topics for your niche.', 'ai-post-scheduler'),
               'startResearch' => __('Start Research', 'ai-post-scheduler'),
               'clearSearch' => __('Clear Search', 'ai-post-scheduler'),
               'deleteTopicConfirm' => __('Delete this topic?', 'ai-post-scheduler'),
