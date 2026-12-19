@@ -314,6 +314,16 @@
 		padding-left: 0;
 		border-left: 0;
 	}
+	/* Compact rows: a mouse does not need 44px touch targets, and WordPress's list-item margin only adds dead space. */
+	.wp-admin .aips-admin-hub-nav .aips-admin-hub-nav-items > li {
+		margin: 0;
+	}
+
+	.wp-admin .aips-admin-hub-nav .aips-admin-hub-nav-item {
+		min-height: 32px;
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
 }
 
 @media screen and (max-width: 782px), (hover: none) and (pointer: coarse) {
