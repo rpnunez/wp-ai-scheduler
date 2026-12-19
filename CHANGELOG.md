@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Added - Content sections for generated posts (issue #2548)
+- **Per-template content sections:** a new "Content sections" group in the template wizard (Content step) turns on an FAQ, a table of contents, pros and cons, a "who should buy" section, short paragraphs (most sentences per paragraph) and a subheading at a regular interval. Everything is off by default, and templates saved before 3.12.0 are unchanged.
+- **Prompt:** turned-on sections add one block to the content prompt (`AIPS_Prompt_Builder_Content_Sections`) with fixed headings, plus guidance read from the new editable prompt sections `faq`, `pros_cons` and `who_should_buy`.
+- **After generation** (`AIPS_Content_Sections_Service`): the FAQ becomes an accordion of native `<details>`/`<summary>` items, pros and cons become a two-column block, "who should buy" becomes a callout, and a table of contents with jump links is built from the H2/H3 headings. Paragraph and subheading rules are checked and reported as run-history warnings; content is not rewritten for them. A small frontend stylesheet loads only on posts that carry these sections. Test generation and the prompt preview include the sections too.
+- **FAQPage JSON-LD:** printed in `wp_head` next to the Product JSON-LD for posts generated with "Add FAQ structured data" on, which is off until turned on per template. It is read from the saved accordion, skipped when Yoast SEO, Rank Math, All in One SEO or SEOPress already print FAQ markup for the post, and can be suppressed with `aips_output_faq_jsonld`.
+- **Migration 3.12.0** adds `aips_templates.content_sections`. See `docs/MIGRATIONS.md`.
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.

@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Content sections (3.12.0)
+
+`aips_templates` gains `content_sections` (`text DEFAULT NULL`): the template's FAQ, table of contents, pros and cons, who should buy and formatting settings as one JSON object (see `AIPS_Content_Sections`). It is in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds it on upgrade; `migrate_to_3_12_0()` then confirms it with `SHOW COLUMNS` and adds it if missing. A failed check restores the previous version gate so the next request retries. Existing templates keep NULL, which reads as every section off, so they generate exactly as before. `install_tables()` also seeds the prompt sections `faq`, `pros_cons` and `who_should_buy` (only keys that do not exist yet), which hold the editable guidance for those sections.
+
 ## Campaign container (3.11.0)
 
 `migrate_to_3_11_0()` runs three idempotent steps and only acknowledges 3.11.0 when all of them succeed; a failed step restores the previous version gate so the next request retries.

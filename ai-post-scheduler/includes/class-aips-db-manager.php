@@ -249,6 +249,7 @@ class AIPS_DB_Manager {
             affiliate_links_enabled tinyint(1) DEFAULT 0,
             affiliate_link_override_id bigint(20) DEFAULT 0,
             ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            content_sections text DEFAULT NULL,
             is_active tinyint(1) DEFAULT 1,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -1594,6 +1595,27 @@ class AIPS_DB_Manager {
                 'section_key' => 'resources',
                 'description' => 'Additional learning materials',
                 'content' => 'Provide links to documentation, further reading, or related resources.',
+            ),
+            // Guidance for the template content sections (3.12.0). The heading
+            // structure is added by AIPS_Prompt_Builder_Content_Sections, so
+            // these only say what to write.
+            array(
+                'name' => 'FAQ',
+                'section_key' => 'faq',
+                'description' => 'Frequently asked questions with short, direct answers',
+                'content' => 'Choose questions real readers search for about the topic, answer each one directly in the first sentence, and keep answers factual and self-contained.',
+            ),
+            array(
+                'name' => 'Pros and Cons',
+                'section_key' => 'pros_cons',
+                'description' => 'Balanced advantages and drawbacks',
+                'content' => 'Give a balanced view: list concrete, specific advantages and drawbacks, and avoid vague or duplicated points.',
+            ),
+            array(
+                'name' => 'Who Should Buy',
+                'section_key' => 'who_should_buy',
+                'description' => 'Who the product or option suits, and who should skip it',
+                'content' => 'Describe the kinds of readers this suits best and the ones who would be better served by an alternative, with a short reason for each.',
             ),
         );
 

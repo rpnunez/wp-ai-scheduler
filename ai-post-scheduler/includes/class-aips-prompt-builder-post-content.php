@@ -49,14 +49,21 @@ class AIPS_Prompt_Builder_Post_Content {
 	private $diversity_injector;
 
 	/**
+	 * @var AIPS_Prompt_Builder_Content_Sections Content sections block builder.
+	 */
+	private $content_sections_builder;
+
+	/**
 	 * @param AIPS_Template_Processor|null                 $template_processor             Optional template processor.
 	 * @param AIPS_Prompt_Builder_Article_Structure_Section|null $article_structure_section_builder Optional section prompt builder.
 	 * @param AIPS_Prompt_Builder_Diversity_Injector|null  $diversity_injector            Optional diversity injector.
+	 * @param AIPS_Prompt_Builder_Content_Sections|null    $content_sections_builder      Optional content sections block builder.
 	 */
-	public function __construct($template_processor = null, $article_structure_section_builder = null, $diversity_injector = null) {
+	public function __construct($template_processor = null, $article_structure_section_builder = null, $diversity_injector = null, $content_sections_builder = null) {
 		$this->template_processor = $template_processor ?: new AIPS_Template_Processor();
 		$this->article_structure_section_builder = $article_structure_section_builder ?: new AIPS_Prompt_Builder_Article_Structure_Section(null, null, $this->template_processor);
 		$this->diversity_injector = $diversity_injector ?: new AIPS_Prompt_Builder_Diversity_Injector();
+		$this->content_sections_builder = $content_sections_builder ?: new AIPS_Prompt_Builder_Content_Sections();
 	}
 
 	/**
@@ -147,6 +154,12 @@ class AIPS_Prompt_Builder_Post_Content {
 			$processed_prompt .= "\n\n" . $post_images_block;
 		}
 
+		// Optional FAQ / TOC / pros-cons sections and formatting rules (issue #2548).
+		$content_sections_block = $this->content_sections_builder->build($context);
+		if ($content_sections_block !== '') {
+			$processed_prompt .= "\n\n" . $content_sections_block;
+		}
+
 		$processed_prompt = $this->inject_related_context($processed_prompt, $topic);
 		$processed_prompt = $this->inject_affiliate_instructions($processed_prompt, $context, $topic);
 
@@ -193,6 +206,11 @@ class AIPS_Prompt_Builder_Post_Content {
 		$post_images_block = $this->build_post_images_block($template);
 		if (!empty($post_images_block)) {
 			$processed_prompt .= "\n\n" . $post_images_block;
+		}
+
+		$content_sections_block = $this->content_sections_builder->build($template);
+		if ($content_sections_block !== '') {
+			$processed_prompt .= "\n\n" . $content_sections_block;
 		}
 
 		$processed_prompt = $this->inject_related_context($processed_prompt, $topic);

@@ -202,4 +202,13 @@ abstract class AIPS_Abstract_Generation_Context implements AIPS_Generation_Conte
 	public function get_ad_slot_profile_id() {
 		return 0;
 	}
+
+	/**
+	 * Content section settings for this generation context (none by default).
+	 *
+	 * @return array
+	 */
+	public function get_content_sections() {
+		return AIPS_Content_Sections::defaults();
+	}
 }

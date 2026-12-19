@@ -161,6 +161,7 @@ class AIPS_Template_Repository {
      *     @type int          $post_author             Post author ID.
      *     @type int          $affiliate_links_enabled Affiliate link injection flag.
      *     @type int          $affiliate_link_override_id Optional pinned affiliate link override ID.
+     *     @type string|array $content_sections        Content section settings (JSON or array; see AIPS_Content_Sections).
      *     @type int          $is_active               Active status flag.
      * }
      * @return int|false The inserted ID on success, false on failure.
@@ -200,9 +201,10 @@ class AIPS_Template_Repository {
             'is_active' => !empty($data['is_active']) ? 1 : 0,
             'created_at' => $now,
             'updated_at' => $now,
+            'content_sections' => AIPS_Content_Sections::to_json(isset($data['content_sections']) ? $data['content_sections'] : null),
         );
 
-        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d');
+        $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%s');
 
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         // Read insert_id before cache invalidation: invalidation can write
@@ -342,6 +344,12 @@ class AIPS_Template_Repository {
         if (isset($data['ad_slot_profile_id'])) {
             $update_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
             $format[] = '%d';
+        }
+
+        // Forwarded only when supplied, so an update without it keeps the saved settings.
+        if (isset($data['content_sections'])) {
+            $update_data['content_sections'] = AIPS_Content_Sections::to_json($data['content_sections']);
+            $format[] = '%s';
         }
 
         if (isset($data['is_active'])) {
