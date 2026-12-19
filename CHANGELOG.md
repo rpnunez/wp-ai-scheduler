@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+### Changed - AIPS_History split into focused classes and removed
+- `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
+  - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.
+  - `AIPS_History_Page`: renders the History admin page.
+  - `AIPS_History_Filters`: reads the list filters once for the page, reload and export, and holds the per-page Screen Option (moved from `AIPS_History_Modal_Builder::get_per_page`).
+  - `AIPS_History_Labels`: creation-method labels, display titles and `humanize_post_type_label` (moved from the modal builder).
+  - `AIPS_History_Retry_Service`: repair-in-place or regenerate for the Retry button.
+  - `AIPS_History_Csv_Exporter`: the CSV export, including formula neutralizing.
+- `AIPS_Ajax_Registry` maps the History actions to `AIPS_History_Controller`.
+- `AIPS_History::is_generation_method()` is gone; callers compare `AIPS_History_Record_Kind::for_creation_method()` with `AIPS_History_Record_Kind::GENERATION`.
+- Templates receive `$history_renderer` (an `AIPS_History_Renderer`) instead of `$history_handler`. The Templates page reads template stats from `AIPS_History_Analytics_Repository`.
+- A History page request with `paged=0` now shows page 1.
+- The campaign scope added in #2308 moved with the code: `AIPS_History_Filters` reads `campaign_id`, the History page, reload and export pass it to the repository and the stats, and the campaign detail page's History tab calls `AIPS_History_Page::render()` with `campaign_id` and `is_embedded`.
+
 ### Fixed
 - Campaign detail tabs navigate to their server-rendered content while View Session modal tabs continue switching within the modal.
 

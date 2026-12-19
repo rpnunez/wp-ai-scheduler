@@ -2,7 +2,7 @@
 /**
  * Class Test_AIPS_History_Grouping
  *
- * Unit tests for AIPS_History::group_contiguous_items().
+ * Unit tests for AIPS_History_Renderer::group_contiguous_items().
  *
  * @package AI_Post_Scheduler
  */
@@ -13,7 +13,7 @@ class Test_AIPS_History_Grouping extends WP_UnitTestCase {
 
     public function setUp(): void {
         parent::setUp();
-        $this->history = new AIPS_History();
+        $this->history = new AIPS_History_Renderer();
     }
 
     private function make_item(int $id, string $method, string $status = 'completed', string $relative_date = '2 min ago', $post_type = 'post') {
