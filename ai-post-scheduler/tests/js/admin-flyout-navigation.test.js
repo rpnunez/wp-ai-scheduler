@@ -52,8 +52,9 @@ test('flyout includes hover intent, keyboard, responsive, and cleanup behavior',
 	assert.match(source, /isOpen: function\(\)/);
 });
 
-test('compact and touch layouts retain in-page hub navigation', function() {
-	assert.match(source, /if \(this\.isDisabled\(\)\) \{[\s\S]{0,180}ensureFallbackNav\(\);[\s\S]{0,30}return;/);
+test('in-page hub navigation is built on every device, not only compact or touch layouts', function() {
+	// ensureFallbackNav() runs before the compact/touch check so desktop users never need to hover the admin menu.
+	assert.match(source, /this\.unbindFlyout\(\);[\s\S]{0,300}this\.ensureFallbackNav\(\);[\s\S]{0,60}if \(this\.isDisabled\(\)\) \{[\s\S]{0,30}return;/);
 	assert.match(source, /ensureFallbackNav: function\(\)[\s\S]*?\.aips-admin-hub-nav/);
 	assert.match(source, /AIPS\.Templates\.render\('aips-tmpl-admin-hub-nav-item'/);
 });

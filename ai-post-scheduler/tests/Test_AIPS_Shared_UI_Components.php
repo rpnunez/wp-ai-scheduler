@@ -209,4 +209,14 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
 		$this->assertStringContainsString('.aips-afl-subnav-bar > .aips-btn-group', $js);
 	}
+
+	/**
+	 * The hub section nav is visible on desktop as well as phones.
+	 */
+	public function test_hub_nav_is_visible_on_desktop() {
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/admin-flyout-navigation.css');
+		$base = substr($css, strpos($css, '.aips-admin-hub-nav {'), 400);
+		$this->assertStringNotContainsString('display: none', $base, 'The hub nav must not be hidden by default.');
+		$this->assertStringContainsString('@media screen and (min-width: 783px) and (hover: hover)', $css);
+	}
 }

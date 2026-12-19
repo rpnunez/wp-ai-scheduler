@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed - Hub section navigation on desktop
+- **The hub nav is now shown on desktop too**, not only on phones. Users no longer have to hover the AI Post Scheduler admin menu to see sibling pages and tabs. The in-page nav is built on every device (`ensureFallbackNav()` runs before the compact/touch check); the hover flyout is unchanged.
+- Desktop layout: grouped pills with their group headings; whole groups wrap onto a second line when a hub is too wide (Content, Diagnostics). On phones it stays a single scrollable row with edge fades.
+
 ### Changed - Mobile responsiveness for Monetization
 - **View switcher is one scrollable row on phones** (Affiliate Offers / Suggestions / Ads / Blocks / Analytics wrapped into three rows before), with the edge-fade hint and the active view scrolled into view.
 - **Retroactive Suggestions view no longer stretches the page sideways:** the "Scan Published Posts" button stacks under the switcher at full width.
