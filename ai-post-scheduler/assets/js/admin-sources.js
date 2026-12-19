@@ -24,6 +24,9 @@
 		/** @type {number} ID of the source currently being edited (0 = new). */
 		currentSourceId: 0,
 
+		/** @type {boolean} Whether the source data modal is explicitly in edit mode. */
+		sourceDataEditMode: false,
+
 		/**
 		 * Bootstrap the Sources page.
 		 *
@@ -64,9 +67,10 @@
 			// Source data modal.
 			$(document).on('click', '.aips-view-source-data', this.openSourceDataModal.bind(this));
 			$(document).on('click', '.aips-delete-source-data', this.deleteSourceData.bind(this));
+			$(document).on('click', '#aips-edit-source-data-btn', this.enableSourceDataEditMode.bind(this));
 			$(document).on('click', '#aips-save-source-data-btn', this.saveSourceData.bind(this));
 			$(document).on('click', '#aips-source-data-modal-close-header', this.closeSourceDataModal.bind(this));
-			$(document).on('click', '#aips-source-data-modal-close-footer', this.closeSourceDataModal.bind(this));
+			$(document).on('click', '#aips-close-source-data-btn', this.closeSourceDataModal.bind(this));
 			$(document).on('click', '#aips-source-data-modal', this.onSourceDataOverlayClick.bind(this));
 
 			// Source Groups modal.
@@ -365,6 +369,7 @@
 				$('#aips-source-data-created-at').val(row.created_at_display || '');
 				$('#aips-source-data-updated-at').val(row.updated_at_display || '');
 				self.renderSourceDataUsage(response.data.usage || []);
+				self.setSourceDataEditMode(false);
 				$modal.show();
 			}).fail(function () {
 				AIPS.Utilities.showToast(aipsSourcesL10n.viewDataFailed, 'error');
@@ -406,6 +411,46 @@
 		},
 
 		/**
+		 * Enable edit mode for the currently loaded source-data row, after
+		 * confirming with the user that editing affects future generation.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		enableSourceDataEditMode: function (e) {
+			e.preventDefault();
+
+			var message = aipsSourcesL10n.editDataWarning || 'Editing this snapshot changes the source content available to future content generation. Continue?';
+			if (!confirm(message)) {
+				return;
+			}
+
+			this.setSourceDataEditMode(true);
+		},
+
+		/**
+		 * Toggle the Source Data modal between its default read-only view
+		 * and an explicit edit mode. Edit mode is only ever enabled for
+		 * users who can edit source data; everyone else stays read-only.
+		 *
+		 * @param {boolean} isEditMode Whether to switch into edit mode.
+		 * @return {void}
+		 */
+		setSourceDataEditMode: function (isEditMode) {
+			var canEdit = $('#aips-source-data-modal').data('can-edit') === 1 || $('#aips-source-data-modal').data('can-edit') === '1';
+			var editableSelector = '#aips-source-data-page-title, #aips-source-data-meta-description, #aips-source-data-extracted-text, #aips-source-data-raw-html';
+
+			this.sourceDataEditMode = !!(isEditMode && canEdit);
+			$(editableSelector).prop('readonly', !this.sourceDataEditMode);
+			$('#aips-source-data-form').toggleClass('aips-source-data-readonly', !this.sourceDataEditMode);
+			$('#aips-source-data-view-notice').toggle(!this.sourceDataEditMode);
+			$('#aips-source-data-edit-warning').toggle(this.sourceDataEditMode);
+			$('#aips-edit-source-data-btn').toggle(canEdit && !this.sourceDataEditMode);
+			$('#aips-close-source-data-btn').toggle(!this.sourceDataEditMode).text(aipsSourcesL10n.close || 'Close');
+			$('#aips-save-source-data-btn').toggle(this.sourceDataEditMode).text(aipsSourcesL10n.saveData || 'Save Source Data').prop('disabled', false);
+		},
+
+		/**
 		 * Save changes to the currently loaded source-data row.
 		 *
 		 * @param {Event} e Click event.
@@ -413,6 +458,11 @@
 		 */
 		saveSourceData: function (e) {
 			e.preventDefault();
+			if (!this.sourceDataEditMode) {
+				this.closeSourceDataModal(e);
+				return;
+			}
+
 			var data = {
 				action:           'aips_save_source_data',
 				nonce:            aipsSourcesL10n.sourceDataNonces.save,
@@ -497,6 +547,7 @@
 		 */
 		closeSourceDataModal: function (e) {
 			e.preventDefault();
+			this.setSourceDataEditMode(false);
 			$('#aips-source-data-modal').hide();
 		},
 
@@ -508,6 +559,7 @@
 		 */
 		onSourceDataOverlayClick: function (e) {
 			if ($(e.target).is('#aips-source-data-modal')) {
+				this.setSourceDataEditMode(false);
 				$('#aips-source-data-modal').hide();
 			}
 		},
