@@ -2,6 +2,7 @@
 
 ### Changed - Mobile responsiveness for hub and status pages
 - **Hub navigation is one scrollable row on phones:** the Automations / Content / Diagnostics / Campaigns section nav was a ~550px vertical list above every page; it is now a single row of 44px pills (group headings stay for screen readers) that scrolls the current section into view (`AIPS.HubNav`).
+- The nav row fades the edge that has more sections beyond it (and the left edge once scrolled), so it is obvious that it scrolls.
 - **System Info rows:** label and status badge share the first line and the value gets the full width below, instead of a ~90px value column.
 
 ### Changed - Mobile responsiveness for list pages

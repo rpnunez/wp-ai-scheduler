@@ -385,13 +385,25 @@
 	AIPS.HubNav = {
 		init: function () {
 			var nav = document.querySelector('.aips-admin-hub-nav');
-			var active = nav ? nav.querySelector('.is-active') : null;
 
-			if (!nav || !active || nav.scrollWidth <= nav.clientWidth) {
+			if (!nav) {
 				return;
 			}
 
-			nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+			var update = function () {
+				var max = nav.scrollWidth - nav.clientWidth;
+				nav.classList.toggle('has-more-left', nav.scrollLeft > 4);
+				nav.classList.toggle('has-more-right', max > 4 && nav.scrollLeft < max - 4);
+			};
+			var active = nav.querySelector('.is-active');
+
+			if (active && nav.scrollWidth > nav.clientWidth) {
+				nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+			}
+
+			nav.addEventListener('scroll', update, { passive: true });
+			window.addEventListener('resize', update);
+			update();
 		}
 	};
 
