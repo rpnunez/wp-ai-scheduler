@@ -86,7 +86,14 @@ class AIPS_Settings_Manager {
 			}
 		};
 		add_action( 'update_option_aips_wp_ai_connector_mode', $clear_models_cache );
+		add_action( 'add_option_aips_wp_ai_connector_mode', $clear_models_cache );
+		add_action( 'delete_option_aips_wp_ai_connector_mode', $clear_models_cache );
 		add_action( 'update_option_aips_wp_ai_connector_ids', $clear_models_cache );
+		add_action( 'add_option_aips_wp_ai_connector_ids', $clear_models_cache );
+		add_action( 'delete_option_aips_wp_ai_connector_ids', $clear_models_cache );
+		add_action( 'update_option_aips_ai_provider', $clear_models_cache );
+		add_action( 'add_option_aips_ai_provider', $clear_models_cache );
+		add_action( 'delete_option_aips_ai_provider', $clear_models_cache );
 
 		// Clear legacy merged similarity options when primary option is explicitly updated.
 		add_action( 'update_option_aips_topic_similarity_threshold', function() {

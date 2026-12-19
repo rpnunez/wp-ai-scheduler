@@ -137,7 +137,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             return $error;
         }
 
-        $params = $this->prepare_options($options, $prompt, 'json');
+        $params = $this->prepare_options($options, $prompt, 'text');
 
         $log_context = array(
             'model' => isset($params['model']) ? $params['model'] : '',
@@ -472,11 +472,8 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // budgeting), preserving historical behavior. Providers translate the
         // canonical keys they understand.
         $params = is_array($options) ? $options : array();
-        if (empty($params['model'])) {
-            $resolved_model = $this->resolve_model_for_type('image', $params);
-            if ($resolved_model !== '') {
-                $params['model'] = $resolved_model;
-            }
+        if ($this->provider->get_id() === 'wp_ai_client') {
+            $params['_aips_model_type'] = 'image';
         }
 
         // Execute safely with retry, circuit breaker, and rate limiting.
@@ -625,28 +622,36 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     /**
      * Resolve the AI model to use for a specific generation type.
      *
-     * Resolution order:
-     * 1. Explicit $options['model'] passed by the caller.
-     * 2. Per-type setting (aips_ai_model_{text|json|image|embeddings}).
-     * 3. Global fallback setting (aips_ai_model).
+     * Explicit caller models take precedence. Saved WP AI Client model choices
+     * resolve for the primary connector; Meow receives no WP-specific defaults.
      *
      * @param string $type    Generation type: 'text', 'json', 'image', or 'embeddings'.
      * @param array  $options Caller options array.
      * @return string Resolved model identifier, or empty string for provider default.
      */
-    public function resolve_model_for_type($type, $options = array()) {
+    public function resolve_model_for_type($type, $options = array(), $provider_id = null) {
         if (is_array($options) && !empty($options['model'])) {
             return (string) $options['model'];
         }
 
-        $ai_config = AIPS_Config::get_instance()->get_ai_config();
-        $type_key  = 'model_' . $type;
-
-        if (!empty($ai_config[$type_key])) {
-            return (string) $ai_config[$type_key];
+        $provider_id = $provider_id !== null
+            ? (string) $provider_id
+            : (is_array($options) && !empty($options['provider']) ? (string) $options['provider'] : $this->provider->get_id());
+        if ($provider_id !== 'wp_ai_client') {
+            return '';
         }
 
-        return isset($ai_config['model']) ? (string) $ai_config['model'] : '';
+        if (class_exists('AIPS_WP_AI_Client_Provider')) {
+            $provider = AIPS_AI_Provider_Factory::create('wp_ai_client');
+            if (method_exists($provider, 'get_model_for_primary_connector')) {
+                $model = $provider->get_model_for_primary_connector((string) $type);
+                if ($model !== '') {
+                    return $model;
+                }
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -661,7 +666,6 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         $ai_config = AIPS_Config::get_instance()->get_ai_config();
 
         $default_options = array(
-            'model'       => $this->resolve_model_for_type($generation_type, is_array($options) ? $options : array()),
             'env_id'      => $ai_config['env_id'],
             'temperature' => $ai_config['temperature'],
         );
@@ -678,6 +682,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
         if (!empty($options['model'])) {
             $params['model'] = $options['model'];
+        }
+        if ($this->provider->get_id() === 'wp_ai_client') {
+            $params['_aips_model_type'] = $generation_type;
         }
 
         if (!empty($options['env_id'])) {
@@ -766,11 +773,8 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         }
 
         $params = is_array($options) ? $options : array();
-        if (empty($params['model'])) {
-            $resolved_model = $this->resolve_model_for_type('embeddings', $params);
-            if ($resolved_model !== '') {
-                $params['model'] = $resolved_model;
-            }
+        if ($provider->get_id() === 'wp_ai_client') {
+            $params['_aips_model_type'] = 'embeddings';
         }
 
         $result = $this->resilience_service->execute_safely(function() use ($provider, $text, $params, $options) {

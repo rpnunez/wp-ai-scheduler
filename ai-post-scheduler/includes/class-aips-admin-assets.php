@@ -1974,7 +1974,7 @@ class AIPS_Admin_Assets {
 				'unsavedTabSwitch' => __('You have unsaved changes in this tab. Switch tabs and discard them?', 'ai-post-scheduler'),
 				'copied'             => __('Copied!', 'ai-post-scheduler'),
 				'discovering'        => __('Discovering…', 'ai-post-scheduler'),
-				'activeAutoProvider' => class_exists('AIPS_AI_Provider_Factory') ? AIPS_AI_Provider_Factory::create()->get_id() : '',
+				'activeAutoProvider' => class_exists('AIPS_AI_Provider_Factory') ? (string) key(AIPS_AI_Provider_Factory::available_providers()) : '',
 				'modelsRefreshed'    => __('Models refreshed.', 'ai-post-scheduler'),
 				'modelsRefreshError' => __('Failed to refresh models.', 'ai-post-scheduler'),
 			));

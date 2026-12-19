@@ -1209,7 +1209,7 @@
 			$spinner.addClass('is-active');
 			$result.text('');
 
-			$.post(ajaxurl, {
+			$.post((window.aipsAjax && aipsAjax.ajaxUrl) ? aipsAjax.ajaxUrl : ajaxurl, {
 				action: 'aips_refresh_ai_models',
 				nonce: (window.aipsAjax && aipsAjax.nonce) ? aipsAjax.nonce : ''
 			}).done(function(response) {
@@ -1218,14 +1218,19 @@
 					$('.aips-model-select').each(function() {
 						var $select = $(this);
 						var targetId = $select.attr('data-aips-model-target');
+						var modelType = $select.attr('data-model-type') || 'text';
 						var currentVal = targetId ? String($('#' + targetId).val() || '') : '';
+						var connectorGroups = groups[modelType] || {};
 						var $defaultOpt = $select.find('option[value=""]').first().clone();
 						var $customOpt = $select.find('option[value="__custom__"]').first().clone();
+						var $input = targetId ? $('#' + targetId) : $();
+						$defaultOpt.prop('selected', false).removeAttr('selected');
+						$customOpt.prop('selected', false).removeAttr('selected');
 
 						$select.empty().append($defaultOpt);
 						var matched = (currentVal === '');
 
-						$.each(groups, function(connectorId, group) {
+						$.each(connectorGroups, function(connectorId, group) {
 							var $optgroup = $('<optgroup>').attr('label', group.label || connectorId).attr('data-connector-id', connectorId);
 							$.each(group.models || {}, function(modelId, modelLabel) {
 								var $opt = $('<option>').val(modelId).text(modelLabel);
@@ -1242,6 +1247,8 @@
 							$customOpt.prop('selected', true);
 						}
 						$select.append($customOpt);
+						$select.val(matched ? currentVal : '__custom__');
+						$input.val(currentVal).toggle(!matched && currentVal !== '');
 					});
 					$result.text((window.aipsSettingsL10n && aipsSettingsL10n.modelsRefreshed) ? aipsSettingsL10n.modelsRefreshed : 'Models refreshed.');
 				} else {

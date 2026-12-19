@@ -372,7 +372,10 @@ class AIPS_Settings_AJAX {
 		$this->verify_request();
 
 		$provider = new AIPS_WP_AI_Client_Provider();
-		$models   = $provider->get_available_models_by_connector(true);
+		$models   = array();
+		foreach ( array( 'text', 'json', 'image', 'embeddings' ) as $type ) {
+			$models[ $type ] = $provider->get_available_models_by_connector( 'text' === $type, $type, true );
+		}
 
 		AIPS_Ajax_Response::success(array(
 			'message' => __('AI model catalog refreshed.', 'ai-post-scheduler'),

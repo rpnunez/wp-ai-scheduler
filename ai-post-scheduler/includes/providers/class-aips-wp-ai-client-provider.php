@@ -666,9 +666,18 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
             }
         }
 
-        // model may be a comma-separated preference list (primary, fallback, ...).
-        if (!empty($params['model'])) {
-            $preferences = array_filter(array_map('trim', explode(',', (string) $params['model'])));
+        // Explicit request models take precedence; otherwise resolve the model
+        // for the connector currently being attempted.
+        $model = !empty($params['model'])
+            ? (string) $params['model']
+            : $this->get_model_for_connector(
+                (string) $connector_id,
+                isset($params['_aips_model_type']) ? (string) $params['_aips_model_type'] : 'text'
+            );
+
+        // Model IDs may be a comma-separated preference list.
+        if ($model !== '') {
+            $preferences = array_filter(array_map('trim', explode(',', $model)));
 
             if (!empty($preferences)) {
                 $builder = $this->chain($builder, 'using_model_preference', ...array_values($preferences));
@@ -881,15 +890,24 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * {@inheritDoc}
      */
     public function generate_embedding(string $text, array $params): array {
-        // 1. Check if the active connector or builder exposes a native embeddings method
-        if ($this->is_available()) {
-            $builder = $this->create_prompt_builder($text);
-            if (is_object($builder) && is_callable(array($builder, 'generate_embedding'))) {
-                $result = $builder->generate_embedding();
+        // 1. Check if the active connector or builder exposes a native embeddings method.
+        if ($this->is_available() && $this->supports_native_embeddings()) {
+            $params['_aips_model_type'] = 'embeddings';
+
+            return $this->execute_with_connector_failover(function($connector_id) use ($text, $params) {
+                $builder = $this->build_prompt($text, $params, $connector_id);
+                $result  = $builder->generate_embedding();
+
+                if (is_wp_error($result)) {
+                    $this->throw_from_wp_error($result);
+                }
+
                 if (is_array($result) && !empty($result)) {
                     return $result;
                 }
-            }
+
+                throw new Exception('empty_response: ' . __('AI provider returned an empty embedding response.', 'ai-post-scheduler'));
+            });
         }
 
         // 2. If Meow AI Engine is available on the site, fallback gracefully
@@ -914,13 +932,23 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * {@inheritDoc}
      */
     public function supports_embeddings(): bool {
-        $builder = $this->create_prompt_builder();
-        if (is_object($builder) && is_callable(array($builder, 'generate_embedding'))) {
+        if ($this->supports_native_embeddings()) {
             return true;
         }
 
         $meow = new AIPS_Meow_AI_Provider();
         return $meow->is_available() && $meow->supports_embeddings();
+    }
+
+    /**
+     * Whether the native WordPress AI Client builder supports embeddings.
+     *
+     * @return bool
+     */
+    public function supports_native_embeddings(): bool {
+        $builder = $this->create_prompt_builder();
+
+        return is_object($builder) && is_callable(array($builder, 'generate_embedding'));
     }
 
     /**
@@ -950,7 +978,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
     /**
      * Transient key for caching discovered WP AI Client models.
      */
-    private const MODELS_CACHE_TRANSIENT = 'aips_wp_ai_available_models';
+    private const MODELS_CACHE_TRANSIENT = 'aips_wp_ai_available_models_v2';
 
     /**
      * Clear the cached WP AI Client model catalog.
@@ -967,53 +995,72 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * @param bool $force_refresh Whether to bypass the transient cache.
      * @return array<string,array{label:string,models:array<string,string>}>
      */
-    public function get_available_models_by_connector(bool $force_refresh = false): array {
-        if (!$force_refresh) {
-            $cached = get_transient(self::MODELS_CACHE_TRANSIENT);
-            if (is_array($cached)) {
-                return $cached;
+    public function get_available_models_by_connector(bool $force_refresh = false, ?string $generation_type = null, bool $include_disallowed = false): array {
+        $connectors = $this->get_active_ai_connectors();
+        $catalog = !$force_refresh ? get_transient(self::MODELS_CACHE_TRANSIENT) : false;
+        $catalog_ids = is_array($catalog) ? array_keys($catalog) : array();
+        $connector_ids = array_keys($connectors);
+
+        if (!is_array($catalog)
+            || array_diff($connector_ids, $catalog_ids)
+            || array_diff($catalog_ids, $connector_ids)) {
+            $catalog   = array();
+
+            foreach ($connectors as $connector_id => $connector) {
+                $label = isset($connector['name']) && is_string($connector['name']) && $connector['name'] !== ''
+                    ? $connector['name']
+                    : ucfirst((string) $connector_id);
+                $catalog[(string) $connector_id] = array(
+                    'label'  => $label,
+                    'models' => $this->discover_models_for_connector((string) $connector_id),
+                );
+            }
+
+            if (!empty($catalog)) {
+                set_transient(self::MODELS_CACHE_TRANSIENT, $catalog, 12 * HOUR_IN_SECONDS);
+            } else {
+                delete_transient(self::MODELS_CACHE_TRANSIENT);
             }
         }
 
-        $connectors = $this->get_active_ai_connectors();
-        if (empty($connectors)) {
-            return array();
-        }
-
-        $config   = AIPS_Config::get_instance();
-        $mode     = (string) $config->get_option('aips_wp_ai_connector_mode', 'all');
-        $selected = (array) $config->get_option('aips_wp_ai_connector_ids', array());
-
+        $allowed = $include_disallowed
+            ? array_keys($catalog)
+            : array_keys($this->apply_connector_selection($this->get_active_ai_connectors()));
+        $capability = $this->model_capability_for_type($generation_type);
         $grouped = array();
 
-        foreach ($connectors as $connector_id => $connector) {
-            if ($mode === 'selected' && !in_array($connector_id, $selected, true)) {
+        foreach ($catalog as $connector_id => $group) {
+            if (!in_array($connector_id, $allowed, true)) {
                 continue;
             }
 
-            $label  = isset($connector['name']) && is_string($connector['name']) && $connector['name'] !== ''
-                ? $connector['name']
-                : ucfirst((string) $connector_id);
-            $models = $this->discover_models_for_connector((string) $connector_id);
+            $models = array();
+            foreach ((array) ($group['models'] ?? array()) as $model_id => $metadata) {
+                $capabilities = isset($metadata['capabilities']) && is_array($metadata['capabilities'])
+                    ? $metadata['capabilities']
+                    : array();
 
-            if (!empty($models)) {
-                $grouped[(string) $connector_id] = array(
-                    'label'  => $label,
-                    'models' => $models,
-                );
+                if ($capability !== '' && !in_array($capability, $capabilities, true)) {
+                    continue;
+                }
+
+                $models[(string) $model_id] = isset($metadata['label']) ? (string) $metadata['label'] : (string) $model_id;
             }
-        }
 
-        set_transient(self::MODELS_CACHE_TRANSIENT, $grouped, 12 * HOUR_IN_SECONDS);
+            $grouped[$connector_id] = array(
+                'label'  => isset($group['label']) ? (string) $group['label'] : ucfirst((string) $connector_id),
+                'models' => $models,
+            );
+        }
 
         return $grouped;
     }
 
     /**
-     * Discover models for a single WP AI Client connector, with curated fallback.
+     * Discover model metadata for a single WP AI Client connector, with curated fallback.
      *
      * @param string $connector_id Connector identifier (e.g. 'openai', 'anthropic', 'google').
-     * @return array<string,string> Map of model_id => display_label.
+     * @return array<string,array{label:string,capabilities:array<int,string>}> Model metadata keyed by ID.
      */
     private function discover_models_for_connector(string $connector_id): array {
         $models = array();
@@ -1021,22 +1068,65 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
         if (class_exists('WordPress\AiClient\AiClient') && method_exists('WordPress\AiClient\AiClient', 'defaultRegistry')) {
             try {
                 $registry = \WordPress\AiClient\AiClient::defaultRegistry();
-                if (is_object($registry) && method_exists($registry, 'getProviderModels')) {
+                if (is_object($registry) && method_exists($registry, 'findProviderModelsMetadataForSupport')) {
+                    $requirements_class = 'WordPress\\AiClient\\Providers\\Models\\DTO\\ModelRequirements';
+                    $capability_class   = 'WordPress\\AiClient\\Providers\\Models\\Enums\\CapabilityEnum';
+                    $requirements_map   = array(
+                        'text_generation'      => 'textGeneration',
+                        'image_generation'     => 'imageGeneration',
+                        'embedding_generation' => 'embeddingGeneration',
+                    );
+
+                    if (class_exists($requirements_class) && class_exists($capability_class)) {
+                        foreach ($requirements_map as $capability => $method) {
+                            if (!is_callable(array($capability_class, $method))) {
+                                continue;
+                            }
+
+                            $requirements = new $requirements_class(
+                                array(call_user_func(array($capability_class, $method))),
+                                array()
+                            );
+                            $provider_models = $registry->findProviderModelsMetadataForSupport($connector_id, $requirements);
+
+                            foreach ((array) $provider_models as $model_meta) {
+                                if (!is_object($model_meta) || !method_exists($model_meta, 'getId')) {
+                                    continue;
+                                }
+                                $id = (string) $model_meta->getId();
+                                if ($id === '') {
+                                    continue;
+                                }
+                                $name = method_exists($model_meta, 'getName') ? (string) $model_meta->getName() : $id;
+                                $models[$id]['label'] = $name !== '' ? $name : $id;
+                                $models[$id]['capabilities'] = array_values(array_unique(array_merge(
+                                    $models[$id]['capabilities'] ?? array(),
+                                    array($capability)
+                                )));
+                            }
+                        }
+                    }
+                } elseif (is_object($registry) && method_exists($registry, 'getProviderModels')) {
                     $provider_models = $registry->getProviderModels($connector_id);
                     if (is_array($provider_models)) {
                         foreach ($provider_models as $model_id => $model_meta) {
-                            if (is_string($model_id) && $model_id !== '') {
-                                $models[$model_id] = is_string($model_meta) && $model_meta !== '' ? $model_meta : $model_id;
-                            } elseif (is_object($model_meta) && method_exists($model_meta, 'getId')) {
-                                $id             = (string) $model_meta->getId();
-                                $name           = method_exists($model_meta, 'getName') ? (string) $model_meta->getName() : $id;
-                                $models[$id]    = $name !== '' ? $name : $id;
+                            $id = is_string($model_id) ? $model_id : '';
+                            if ($id === '' && is_object($model_meta) && method_exists($model_meta, 'getId')) {
+                                $id = (string) $model_meta->getId();
+                            }
+                            if ($id !== '') {
+                                $models[$id] = array(
+                                    'label' => is_object($model_meta) && method_exists($model_meta, 'getName')
+                                        ? (string) $model_meta->getName()
+                                        : (is_string($model_meta) && $model_meta !== '' ? $model_meta : $id),
+                                    'capabilities' => array('text_generation'),
+                                );
                             }
                         }
                     }
                 }
             } catch (\Throwable $e) {
-                // Fall back to curated defaults below if remote catalog lookup fails.
+                // Fall back to curated defaults if the registry lookup fails.
             }
         }
 
@@ -1051,36 +1141,178 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * Curated fallback models when a connector does not expose a live catalog.
      *
      * @param string $connector_id Connector identifier.
-     * @return array<string,string>
+     * @return array<string,array{label:string,capabilities:array<int,string>}>
      */
     private function get_fallback_models_for_connector(string $connector_id): array {
         $catalog = array(
             'openai' => array(
-                'gpt-4o'                 => 'GPT-4o',
-                'gpt-4o-mini'            => 'GPT-4o mini',
-                'gpt-4.1'                => 'GPT-4.1',
-                'gpt-4.1-mini'           => 'GPT-4.1 mini',
-                'o3-mini'                => 'o3-mini',
-                'gpt-image-1'            => 'GPT Image 1',
-                'dall-e-3'               => 'DALL-E 3',
-                'text-embedding-3-small' => 'text-embedding-3-small',
-                'text-embedding-3-large' => 'text-embedding-3-large',
+                'gpt-4o'                 => array('GPT-4o', 'text_generation'),
+                'gpt-4o-mini'            => array('GPT-4o mini', 'text_generation'),
+                'gpt-4.1'                => array('GPT-4.1', 'text_generation'),
+                'gpt-4.1-mini'           => array('GPT-4.1 mini', 'text_generation'),
+                'o3-mini'                => array('o3-mini', 'text_generation'),
+                'gpt-image-1'            => array('GPT Image 1', 'image_generation'),
+                'dall-e-3'               => array('DALL-E 3', 'image_generation'),
+                'text-embedding-3-small' => array('text-embedding-3-small', 'embedding_generation'),
+                'text-embedding-3-large' => array('text-embedding-3-large', 'embedding_generation'),
             ),
             'anthropic' => array(
-                'claude-sonnet-4-20250514'   => 'Claude Sonnet 4',
-                'claude-3-7-sonnet-latest'   => 'Claude 3.7 Sonnet',
-                'claude-3-5-sonnet-latest'   => 'Claude 3.5 Sonnet',
-                'claude-3-5-haiku-latest'    => 'Claude 3.5 Haiku',
+                'claude-sonnet-4-20250514'   => array('Claude Sonnet 4', 'text_generation'),
+                'claude-3-7-sonnet-latest'   => array('Claude 3.7 Sonnet', 'text_generation'),
+                'claude-3-5-sonnet-latest'   => array('Claude 3.5 Sonnet', 'text_generation'),
+                'claude-3-5-haiku-latest'    => array('Claude 3.5 Haiku', 'text_generation'),
             ),
             'google' => array(
-                'gemini-2.5-pro'         => 'Gemini 2.5 Pro',
-                'gemini-2.5-flash'       => 'Gemini 2.5 Flash',
-                'gemini-2.0-flash'       => 'Gemini 2.0 Flash',
-                'imagen-3.0-generate-002' => 'Imagen 3',
-                'text-embedding-004'     => 'text-embedding-004',
+                'gemini-2.5-pro'          => array('Gemini 2.5 Pro', 'text_generation'),
+                'gemini-2.5-flash'        => array('Gemini 2.5 Flash', 'text_generation'),
+                'gemini-2.0-flash'        => array('Gemini 2.0 Flash', 'text_generation'),
+                'imagen-3.0-generate-002' => array('Imagen 3', 'image_generation'),
+                'text-embedding-004'      => array('text-embedding-004', 'embedding_generation'),
             ),
         );
 
-        return isset($catalog[$connector_id]) ? $catalog[$connector_id] : array();
+        $models = array();
+        foreach (($catalog[$connector_id] ?? array()) as $model_id => $metadata) {
+            $models[$model_id] = array(
+                'label'        => $metadata[0],
+                'capabilities' => array($metadata[1]),
+            );
+        }
+
+        return $models;
+    }
+
+    /**
+     * Map a generation type to its WordPress AI Client model capability.
+     *
+     * @param string|null $generation_type Generation type.
+     * @return string Capability value, or an empty string when unrestricted.
+     */
+    private function model_capability_for_type(?string $generation_type): string {
+        $capabilities = array(
+            'text'       => 'text_generation',
+            'json'       => 'text_generation',
+            'image'      => 'image_generation',
+            'embeddings' => 'embedding_generation',
+        );
+
+        return isset($capabilities[$generation_type]) ? $capabilities[$generation_type] : '';
+    }
+
+    /**
+     * Resolve the model for one connector attempt, falling back to legacy shared
+     * overrides only for the first allowed, locally configured connector.
+     *
+     * @param string $connector_id Connector currently being attempted.
+     * @param string $type         Request type.
+     * @return string Model preference, or empty string for connector default.
+     */
+    private function get_model_for_connector(string $connector_id, string $type): string {
+        $models = AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_models', array());
+        if (isset($models[$connector_id][$type]) && is_string($models[$connector_id][$type]) && $models[$connector_id][$type] !== '') {
+            return $models[$connector_id][$type];
+        }
+
+        if ($connector_id !== $this->get_primary_connector_id()) {
+            return '';
+        }
+
+        $config = AIPS_Config::get_instance();
+        $typed  = (string) $config->get_option('aips_ai_model_' . $type, '');
+        if ($typed !== '') {
+            return $typed;
+        }
+
+        if (in_array($type, array('text', 'json'), true)) {
+            return (string) $config->get_option('aips_ai_model', '');
+        }
+
+        return '';
+    }
+
+    /**
+     * Return the first allowed, locally configured connector before cooldown filtering.
+     *
+     * @return string|null Connector ID, or null when none is configured.
+     */
+    public function get_primary_connector_id(): ?string {
+        $connectors = $this->apply_connector_selection($this->get_active_ai_connectors());
+        foreach ($connectors as $connector_id => $connector) {
+            if (is_array($connector) && $this->is_connector_configured($connector)) {
+                return (string) $connector_id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Get the model selected for the primary connector.
+     *
+     * @param string $type Generation type.
+     * @return string Model preference, or empty for the connector default.
+     */
+    public function get_model_for_primary_connector(string $type): string {
+        $connector_id = $this->get_primary_connector_id();
+
+        return $connector_id !== null ? $this->get_model_for_connector($connector_id, $type) : '';
+    }
+
+    /**
+     * Create a stable model-routing signature for cache identity.
+     *
+     * @param string $type Generation type.
+     * @return string Routing signature across the allowed connector order.
+     */
+    public function get_model_selection_signature(string $type): string {
+        $routes = $this->get_model_routing_data($type);
+
+        return empty($routes) ? '' : hash('sha256', wp_json_encode($routes));
+    }
+
+    /**
+     * Return a readable label for the configured connector model routes.
+     *
+     * @param string $type Generation type.
+     * @return string Routing label.
+     */
+    public function get_model_routing_label(string $type): string {
+        $routes = $this->get_model_routing_data($type);
+        $labels = array();
+
+        foreach ($routes as $connector_id => $model) {
+            $labels[] = $connector_id . ':' . $model;
+        }
+
+        return implode(', ', $labels);
+    }
+
+    /**
+     * Count allowed, locally configured connectors that may be tried.
+     *
+     * @return int Connector count.
+     */
+    public function get_routing_connector_count(): int {
+        return count($this->get_model_routing_data('embeddings'));
+    }
+
+    /**
+     * Get models for each configured connector in routing order.
+     *
+     * @param string $type Generation type.
+     * @return array<string,string> Connector ID to model ID or "default".
+     */
+    private function get_model_routing_data(string $type): array {
+        $connectors = $this->apply_connector_selection($this->get_active_ai_connectors());
+        $routes     = array();
+
+        foreach ($connectors as $connector_id => $connector) {
+            if (!is_array($connector) || !$this->is_connector_configured($connector)) {
+                continue;
+            }
+            $routes[(string) $connector_id] = $this->get_model_for_connector((string) $connector_id, $type) ?: 'default';
+        }
+
+        return $routes;
     }
 }

@@ -142,12 +142,7 @@ class AIPS_Content_Indexer_Service {
 		}
 
 		$start_time = microtime(true);
-		$ai_config  = $this->config->get_ai_config();
-		$configured_model = (string) $this->config->get_option('aips_embeddings_model');
-		if ($configured_model === '') {
-			$configured_model = !empty($ai_config['model']) ? (string) $ai_config['model'] : 'text-embedding-3-small';
-		}
-		$model    = $configured_model;
+		$model    = $this->embeddings_service->get_active_model();
 		$provider = (string) $this->config->get_option('aips_embeddings_provider');
 		if ($provider === '') {
 			$provider = 'default';
