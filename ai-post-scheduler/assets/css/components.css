@@ -988,3 +988,10 @@
 .wp-admin .aips-checkbox-group > br {
 	display: none;
 }
+
+/* Wide enough that the Offers search placeholder is not clipped. */
+@media (min-width: 783px) {
+	.wp-admin .aips-afl-search-input {
+		min-width: 300px;
+	}
+}
