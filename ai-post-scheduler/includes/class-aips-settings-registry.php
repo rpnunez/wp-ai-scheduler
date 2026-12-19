@@ -1528,8 +1528,15 @@ class AIPS_Settings_Registry {
 						'all'        => __( 'All Published Posts', 'ai-post-scheduler' ),
 					),
 				),
+				'render_callback' => static function( AIPS_Setting_Definition $def, $value ) {
+					$renderer = new AIPS_Settings_Form_Renderer();
+					return $renderer->render_select( $def, 'all_posts' === $value ? 'all' : $value );
+				},
 				'sanitize_callback' => static function( $v ) {
 					$v = sanitize_key( (string) $v );
+					if ( 'all_posts' === $v ) {
+						$v = 'all';
+					}
 					return in_array( $v, array( 'aips_only', 'date_range', 'all' ), true ) ? $v : 'aips_only';
 				},
 			),

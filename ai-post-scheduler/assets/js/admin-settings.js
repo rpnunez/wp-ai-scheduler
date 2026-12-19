@@ -344,7 +344,11 @@
 				}
 			}).done(function(response) {
 				if (response && response.success) {
-					self.setDirty(false);
+					var $currentTab = $form.find('.aips-tab-content:visible').first();
+					if ($currentTab.get(0) === $activeTab.get(0) &&
+						JSON.stringify(self.collectSettingsPayload($activeTab)) === JSON.stringify(settings)) {
+						self.setDirty(false);
+					}
 					var successMsg = (response.data && response.data.message) ? response.data.message : (l10n.saveSuccess || 'Settings saved successfully.');
 					AIPS.Utilities.showToast(successMsg, 'success');
 					return;
