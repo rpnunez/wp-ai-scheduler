@@ -16,7 +16,10 @@
 
 	AIPS.Settings = {
 		saving: false,
+		isDirty: false,
+		suppressScrollTop: false,
 		eventsBound: false,
+		searchIndex: [],
 
 		/**
 		 * Initialize settings page behavior.
@@ -27,6 +30,47 @@
 			this.redirectLegacyHashRoute();
 			this.bindEvents();
 			this.initConditionalFields();
+			this.buildSearchIndex();
+		},
+
+		/**
+		 * Normalize legacy/short tab aliases to canonical tab keys.
+		 *
+		 * @param {string} tabId Raw tab identifier.
+		 * @return {string}
+		 */
+		normalizeTabId: function(tabId) {
+			var aliases = {
+				'general': 'settings-general',
+				'engine': 'settings-ai',
+				'settings-engine': 'settings-ai',
+				'ai': 'settings-ai',
+				'embeddings': 'settings-embeddings',
+				'indexing': 'settings-embeddings',
+				'ai-assistance': 'settings-ai-assistance',
+				'assistance': 'settings-ai-assistance',
+				'linking': 'settings-linking',
+				'internal-linking': 'settings-linking',
+				'feedback': 'settings-feedback',
+				'topics': 'settings-feedback',
+				'deduplication': 'settings-feedback',
+				'notifications': 'settings-notifications',
+				'resilience': 'settings-resilience',
+				'limits': 'settings-resilience',
+				'content-strategy': 'settings-content-strategy',
+				'strategy': 'settings-content-strategy',
+				'cache': 'settings-cache',
+				'performance': 'settings-cache',
+				'api-keys': 'settings-api-keys',
+				'api': 'settings-api-keys',
+				'keys': 'settings-api-keys',
+				'integrations': 'settings-api-keys',
+				'aips_api_keys_section': 'settings-api-keys',
+				'developers': 'settings-developers',
+				'dev': 'settings-developers',
+				'debug': 'settings-developers'
+			};
+			return aliases[tabId] || tabId;
 		},
 
 		/**
@@ -71,34 +115,43 @@
 			}
 			this.eventsBound = true;
 
-			// --- 1. Form Submission & Navigation ---
+			// --- 1. Form Submission, Dirty Tracking & Navigation ---
 			$('#aips-settings-form').on('submit.aipsSettings', this.onFormSubmit.bind(this));
+			$('#aips-settings-form').on('input.aipsDirty change.aipsDirty', ':input[name]:not([type="file"]):not([type="button"]):not([type="submit"])', this.onFieldModified.bind(this));
+			$(document).on('aips:tabSwitch.aipsSettings', this.onTabSwitch.bind(this));
 			$(document).on(
 				'click.aipsSettingsTab',
-				'#aips-settings-tab-nav .aips-rail-item, #aips-settings-tab-nav .aips-tab-link',
+				'.aips-rail-item, .aips-tab-link',
 				this.onRailTabClick.bind(this)
 			);
+			$(window).on('beforeunload.aipsSettings', this.onBeforeUnload.bind(this));
+			$(document).on('keydown.aipsSettingsSave', this.onKeyDown.bind(this));
 
-			// --- 2. Interactive Form Controls ---
+			// --- 2. Sticky Bar Actions, Export/Import & Cross-Tab Search ---
+			$(document).on('click.aipsResetTab', '#aips-reset-tab-btn', this.onResetTab.bind(this));
+			$(document).on('click.aipsExportSettings', '#aips-export-settings-btn', this.onExportSettings.bind(this));
+			$(document).on('change.aipsImportSettings', '#aips-import-settings-file', this.onImportSettings.bind(this));
+			$(document).on('input.aipsSettingsSearch', '#aips-settings-search-input', this.onSearchInput.bind(this));
+			$(document).on('keydown.aipsSettingsSearchKey', '#aips-settings-search-input, #aips-settings-search-results', this.onSearchKeyDown.bind(this));
+			$(document).on('click.aipsSettingsSearchClear', '#aips-settings-search-clear', this.clearSearch.bind(this));
+			$(document).on('click.aipsSettingsSearchItem', '.aips-settings-search-item', this.onSearchResultClick.bind(this));
+			$(document).on('click.aipsSettingsSearchOutside', this.onDocumentClickForSearch.bind(this));
+
+			// --- 3. Interactive Form Controls & Generic Dependencies ---
 			$(document).on('click.aipsSecretToggle', '.aips-secret-toggle', this.onSecretToggle.bind(this));
 			$(document).on('change.aipsSwitch', '.aips-switch input[role="switch"]', this.onSwitchChange.bind(this));
 			$(document).on('input.aipsSlider', '.aips-slider-input', this.onSliderInput.bind(this));
 			$(document).on('click.aipsCopyShortcode', '#aips-copy-shortcode-btn', this.onCopyShortcode.bind(this));
+			$('#aips-settings-form').on('change.aipsDeps', 'input, select', this.evaluateDependencies.bind(this));
 
-			// --- 3. Meow AI Engine & Embeddings Controls ---
+			// --- 4. Meow AI Engine & Embeddings Controls ---
 			$(document).on('click.aipsFetchMeowEnvs', '#aips-fetch-meow-envs-btn', this.onFetchMeowEnvironments.bind(this));
 			$(document).on('change.aipsMeowEnvSelect', '#aips-meow-envs-select', this.onMeowEnvSelect.bind(this));
-			$(document).on('change.aipsEmbeddingsScope', 'input[name="aips_embeddings_scope"], #aips_embeddings_scope', this.onEmbeddingsScopeChange.bind(this));
-			$(document).on('change.aipsAuthorApproval', '#aips_author_topic_auto_approval_mode', this.updateAuthorApprovalFields.bind(this));
+			$(document).on('change.aipsAuthorApproval', '#aips_author_topic_auto_approval_mode, #aips_embeddings_enabled', this.updateAuthorApprovalFields.bind(this));
 
-			// --- 4. Connectors & Cache System Controls ---
+			// --- 5. Connectors & Digest Controls ---
 			$(document).on('click.aipsConnectorMove', '[data-aips-connector-move]', this.onConnectorMove.bind(this));
 			$(document).on('click.aipsFlushDigest', '#aips-flush-digest-btn', this.onFlushNotificationDigest.bind(this));
-			if (typeof AIPS.testConnection === 'function') {
-				$(document).on('click.aipsTestConn', '#aips-test-connection', AIPS.testConnection);
-			}
-			$(document).on('change.aipsCacheSystem', 'input[name="aips_enable_cache_system"]', this.updateCacheSystemFields.bind(this));
-			$(document).on('change.aipsCacheDriver', '#aips_cache_driver', this.updateCacheDriverFields.bind(this));
 		},
 
 		/**
@@ -107,23 +160,141 @@
 		 * @return {void}
 		 */
 		initConditionalFields: function() {
+			this.evaluateDependencies();
 			this.updateAuthorApprovalFields();
-			if ($('input[name="aips_enable_cache_system"]').length) {
-				this.updateCacheSystemFields();
+		},
+
+		/**
+		 * Evaluate declarative [data-aips-depends-on] field dependencies across the form.
+		 *
+		 * Supports single values, comma-separated multi-values, and chained dependencies.
+		 *
+		 * @return {void}
+		 */
+		evaluateDependencies: function() {
+			var self = this;
+			var $wrappers = $('#aips-settings-form [data-aips-depends-on]');
+			if (!$wrappers.length) {
+				return;
 			}
-			if ($('#aips_cache_driver').length) {
-				this.updateCacheDriverFields();
+
+			var getFieldValue = function(fieldKey) {
+				var $el = $('#aips-settings-form').find('#' + fieldKey + ', [name="' + fieldKey + '"]').not('input[type="hidden"]');
+				if (!$el.length) {
+					return '';
+				}
+				if ($el.is(':checkbox')) {
+					return $el.is(':checked') ? '1' : '0';
+				}
+				if ($el.is(':radio')) {
+					var $checked = $el.filter(':checked');
+					return $checked.length ? String($checked.val()) : '';
+				}
+				return String($el.val() || '');
+			};
+
+			// Two passes handle chained dependencies (e.g. cache_system -> cache_driver -> cache_db_prefix).
+			for (var pass = 0; pass < 2; pass++) {
+				$wrappers.each(function() {
+					var $wrap = $(this);
+					var parentKey = $wrap.attr('data-aips-depends-on');
+					var expectedRaw = $wrap.attr('data-aips-depends-value');
+					if (!parentKey) {
+						return;
+					}
+
+					var $parentRow = $('#aips-settings-form').find('#' + parentKey + ', [name="' + parentKey + '"]').not('input[type="hidden"]').first().closest('tr');
+					var parentVisible = !$parentRow.length || !$parentRow.hasClass('aips-dep-hidden');
+					var currentVal = getFieldValue(parentKey);
+					var expectedList = typeof expectedRaw === 'string' ? expectedRaw.split(',') : ['1'];
+					var matched = parentVisible && expectedList.indexOf(currentVal) !== -1;
+
+					$wrap.closest('tr').toggleClass('aips-dep-hidden', !matched).toggle(matched);
+				});
 			}
 		},
 
 		/**
-		 * Scroll to top on rail or tab navigation item click.
+		 * Update dirty-state indicator when any setting input is modified.
+		 *
+		 * @return {void}
+		 */
+		onFieldModified: function() {
+			this.setDirty(true);
+		},
+
+		/**
+		 * Set or clear the unsaved-changes state for the active tab.
+		 *
+		 * @param {boolean} dirty Whether the active tab has unsaved changes.
+		 * @return {void}
+		 */
+		setDirty: function(dirty) {
+			this.isDirty = !!dirty;
+			var $bar = $('#aips-settings-sticky-bar');
+			var $text = $('#aips-settings-dirty-status .aips-status-text');
+			$bar.toggleClass('is-dirty', this.isDirty);
+			if ($text.length) {
+				$text.text(this.isDirty
+					? (l10n.unsavedChanges || 'Unsaved changes in this tab')
+					: (l10n.allSaved || 'All changes saved')
+				);
+			}
+		},
+
+		/**
+		 * Guard browser unload when unsaved changes exist.
+		 *
+		 * @param {Event} e BeforeUnload event.
+		 * @return {string|undefined}
+		 */
+		onBeforeUnload: function(e) {
+			if (!this.isDirty) {
+				return undefined;
+			}
+			var msg = l10n.unsavedPrompt || 'You have unsaved settings changes. Leave without saving?';
+			e.preventDefault();
+			e.returnValue = msg;
+			return msg;
+		},
+
+		/**
+		 * Handle Ctrl+S / Cmd+S shortcut to save the active tab.
+		 *
+		 * @param {Event} e Keydown event.
+		 * @return {void}
+		 */
+		onKeyDown: function(e) {
+			if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+				if ($('#aips-settings-form').length) {
+					e.preventDefault();
+					$('#aips-settings-form').trigger('submit');
+				}
+			}
+		},
+
+		/**
+		 * Guard tab switches when unsaved changes exist, then scroll to top.
 		 *
 		 * @param {Event} e Click event.
 		 * @return {void}
 		 */
 		onRailTabClick: function(e) {
-			this.scrollToTop();
+			var $clicked = $(e.currentTarget);
+			if (this.isDirty && !$clicked.hasClass('active')) {
+				var ok = window.confirm(l10n.unsavedTabSwitch || 'You have unsaved changes in this tab. Switch tabs and discard them?');
+				if (!ok) {
+					e.preventDefault();
+					e.stopPropagation();
+					e.stopImmediatePropagation();
+					return false;
+				}
+				this.resetTabInputs($('#aips-settings-form .aips-tab-content:visible').first());
+				this.setDirty(false);
+			}
+			if (!this.suppressScrollTop) {
+				this.scrollToTop();
+			}
 		},
 
 		/**
@@ -168,6 +339,12 @@
 				}
 			}).done(function(response) {
 				if (response && response.success) {
+					var $currentTab = $form.find('.aips-tab-content:visible').first();
+					if ($currentTab.get(0) === $activeTab.get(0) &&
+						JSON.stringify(self.collectSettingsPayload($activeTab)) === JSON.stringify(settings)) {
+						self.commitTabDefaults($activeTab);
+						self.setDirty(false);
+					}
 					var successMsg = (response.data && response.data.message) ? response.data.message : (l10n.saveSuccess || 'Settings saved successfully.');
 					AIPS.Utilities.showToast(successMsg, 'success');
 					return;
@@ -185,6 +362,54 @@
 			});
 
 			AIPS.Utilities.withLock($submit, req, { loadingText: savingLabel });
+		},
+
+		/**
+		 * Restore inputs in a tab panel to their last-saved default values.
+		 *
+		 * @param {jQuery} $tab Tab panel element.
+		 * @return {void}
+		 */
+		resetTabInputs: function($tab) {
+			if (!$tab || !$tab.length) {
+				return;
+			}
+			$tab.find(':input[name]').each(function() {
+				var el = this;
+				if (el.type === 'checkbox' || el.type === 'radio') {
+					el.checked = el.defaultChecked;
+				} else if (el.tagName === 'SELECT') {
+					for (var i = 0; i < el.options.length; i++) {
+						el.options[i].selected = el.options[i].defaultSelected;
+					}
+				} else {
+					el.value = el.defaultValue;
+				}
+			});
+		},
+
+		/**
+		 * Update default values in a tab panel to match the currently saved inputs.
+		 *
+		 * @param {jQuery} $tab Tab panel element.
+		 * @return {void}
+		 */
+		commitTabDefaults: function($tab) {
+			if (!$tab || !$tab.length) {
+				return;
+			}
+			$tab.find(':input[name]').each(function() {
+				var el = this;
+				if (el.type === 'checkbox' || el.type === 'radio') {
+					el.defaultChecked = el.checked;
+				} else if (el.tagName === 'SELECT') {
+					for (var i = 0; i < el.options.length; i++) {
+						el.options[i].defaultSelected = el.options[i].selected;
+					}
+				} else {
+					el.defaultValue = el.value;
+				}
+			});
 		},
 
 		/**
@@ -266,6 +491,9 @@
 		 * @return {void}
 		 */
 		scrollToTop: function(smooth) {
+			if (this.suppressScrollTop) {
+				return;
+			}
 			if (typeof smooth === 'undefined') {
 				smooth = true;
 			}
@@ -477,46 +705,23 @@
 			if (selected.data('dimensions')) {
 				$('#aips_embeddings_dimensions').val(selected.data('dimensions'));
 			}
+			this.setDirty(true);
 		},
 
 		/**
-		 * Toggle date range fields when embeddings scope changes.
-		 *
-		 * @param {Event} e Change event.
-		 * @return {void}
-		 */
-		onEmbeddingsScopeChange: function(e) {
-			var $target = $(e.currentTarget);
-			var val = $target.val();
-			if ($target.is(':radio')) {
-				val = $('input[name="aips_embeddings_scope"]:checked').val();
-			}
-			var isDateRange = val === 'date_range';
-			var $box = $('#aips-scope-date-range-fields');
-			$box.toggleClass('aips-hidden', !isDateRange);
-			if (isDateRange) {
-				$box.show();
-			} else {
-				$box.hide();
-			}
-		},
-
-		/**
-		 * Toggle visibility of author topic auto-approval setting fields.
+		 * Toggle visibility of the embeddings-disabled warning for author topic auto-approval.
 		 *
 		 * @return {void}
 		 */
 		updateAuthorApprovalFields: function() {
 			var mode = $('#aips_author_topic_auto_approval_mode').val();
-			var isScore = mode === 'score';
 			var isSimilarity = mode === 'similarity';
-			var hasFallback = isScore || isSimilarity;
-			$('#aips_author_topic_auto_approval_min_score').closest('tr').toggle(isScore);
-			$('#aips_author_topic_auto_approval_min_relevance, #aips_author_topic_auto_approval_max_similarity')
-				.closest('tr')
-				.toggle(isSimilarity);
-			$('#aips_author_topic_auto_approval_fallback').closest('tr').toggle(hasFallback);
-			$('#aips-auto-approval-embeddings-warning').toggle(isSimilarity);
+			var $emb = $('#aips_embeddings_enabled');
+			var embeddingsDisabled = $emb.length ? !$emb.is(':checked') : false;
+			var showWarning = isSimilarity && embeddingsDisabled;
+			$('#aips-auto-approval-embeddings-warning')
+				.toggleClass('aips-hidden', !showWarning)
+				.toggle(showWarning);
 		},
 
 		/**
@@ -534,20 +739,29 @@
 
 			var direction = $(e.currentTarget).attr('data-aips-connector-move');
 			var options = Array.prototype.slice.call(field.options);
+			var moved = false;
 			if (direction === 'up') {
 				options.forEach(function(option) {
 					if (option.selected && option.previousElementSibling && !option.previousElementSibling.selected) {
 						field.insertBefore(option, option.previousElementSibling);
+						moved = true;
 					}
 				});
+				if (moved) {
+					this.setDirty(true);
+				}
 				return;
 			}
 
 			options.reverse().forEach(function(option) {
 				if (option.selected && option.nextElementSibling && !option.nextElementSibling.selected) {
 					field.insertBefore(option.nextElementSibling, option);
+					moved = true;
 				}
 			});
+			if (moved) {
+				this.setDirty(true);
+			}
 		},
 
 		/**
@@ -591,37 +805,361 @@
 		},
 
 		/**
-		 * Toggle visibility of cache-system-specific setting rows.
+		 * Reset all persisted, non-secret settings on the active tab to defaults.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onResetTab: function(e) {
+			e.preventDefault();
+			var self = this;
+			var $activeTab = $('#aips-settings-form .aips-tab-content:visible').first();
+			var tabKey = $activeTab.attr('data-tab-key') || $('#aips_active_tab').val() || 'settings-general';
+			var tabLabel = $activeTab.attr('data-tab-label') || tabKey;
+
+			if (!window.confirm('Reset all settings in "' + tabLabel + '" back to their default values? Secret keys are never reset.')) {
+				return;
+			}
+
+			var $btn = $(e.currentTarget);
+			$btn.prop('disabled', true);
+
+			$.ajax({
+				url: aipsAjax.ajaxUrl,
+				type: 'POST',
+				dataType: 'json',
+				data: {
+					action: 'aips_reset_settings_tab',
+					nonce: aipsAjax.nonce,
+					tab: tabKey
+				}
+			}).done(function(response) {
+				if (response && response.success) {
+					self.setDirty(false);
+					var msg = (response.data && response.data.message) ? response.data.message : 'Tab settings reset to defaults.';
+					AIPS.Utilities.showToast(msg, 'success');
+					setTimeout(function() {
+						window.location.reload();
+					}, 600);
+					return;
+				}
+				var errMsg = (response && response.data && response.data.message) ? response.data.message : 'Failed to reset settings.';
+				AIPS.Utilities.showToast(errMsg, 'error');
+			}).fail(function(xhr) {
+				var message = (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
+					? xhr.responseJSON.data.message
+					: 'Network error while resetting settings.';
+				AIPS.Utilities.showToast(message, 'error');
+			}).always(function() {
+				$btn.prop('disabled', false);
+			});
+		},
+
+		/**
+		 * Export all non-secret AIPS settings as a downloadable JSON file.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onExportSettings: function(e) {
+			e.preventDefault();
+			var $btn = $(e.currentTarget);
+			$btn.prop('disabled', true);
+
+			$.ajax({
+				url: aipsAjax.ajaxUrl,
+				type: 'POST',
+				dataType: 'json',
+				data: {
+					action: 'aips_export_settings',
+					nonce: aipsAjax.nonce
+				}
+			}).done(function(response) {
+				if (response && response.success && response.data && response.data.payload) {
+					var jsonStr = JSON.stringify(response.data.payload, null, 2);
+					var blob = new Blob([jsonStr], { type: 'application/json' });
+					var url = URL.createObjectURL(blob);
+					var a = document.createElement('a');
+					a.href = url;
+					a.download = response.data.filename || 'aips-settings.json';
+					document.body.appendChild(a);
+					a.click();
+					document.body.removeChild(a);
+					URL.revokeObjectURL(url);
+					AIPS.Utilities.showToast('Settings exported successfully (secrets excluded).', 'success');
+					return;
+				}
+				AIPS.Utilities.showToast('Failed to export settings.', 'error');
+			}).fail(function(xhr) {
+				var message = (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
+					? xhr.responseJSON.data.message
+					: 'Network error while exporting settings.';
+				AIPS.Utilities.showToast(message, 'error');
+			}).always(function() {
+				$btn.prop('disabled', false);
+			});
+		},
+
+		/**
+		 * Import AIPS settings from a user-selected JSON file.
+		 *
+		 * @param {Event} e File input change event.
+		 * @return {void}
+		 */
+		onImportSettings: function(e) {
+			var self = this;
+			var input = e.currentTarget;
+			if (!input.files || !input.files.length) {
+				return;
+			}
+			var file = input.files[0];
+			var reader = new FileReader();
+			reader.onload = function(evt) {
+				var text = evt.target && evt.target.result ? String(evt.target.result) : '';
+				try {
+					var parsed = JSON.parse(text);
+					if (!parsed || typeof parsed !== 'object' || !parsed.settings) {
+						throw new Error('Missing settings object');
+					}
+				} catch (err) {
+					AIPS.Utilities.showToast('Invalid JSON file. Please select a valid AIPS settings export.', 'error');
+					input.value = '';
+					return;
+				}
+
+				if (!window.confirm('Import settings from "' + file.name + '"? Existing non-secret settings will be overwritten.')) {
+					input.value = '';
+					return;
+				}
+
+				$.ajax({
+					url: aipsAjax.ajaxUrl,
+					type: 'POST',
+					dataType: 'json',
+					data: {
+						action: 'aips_import_settings',
+						nonce: aipsAjax.nonce,
+						payload: text
+					}
+				}).done(function(response) {
+					if (response && response.success) {
+						self.setDirty(false);
+						var msg = (response.data && response.data.message) ? response.data.message : 'Settings imported successfully.';
+						AIPS.Utilities.showToast(msg, 'success');
+						setTimeout(function() {
+							window.location.reload();
+						}, 700);
+						return;
+					}
+					var errMsg = (response && response.data && response.data.message) ? response.data.message : 'Failed to import settings.';
+					AIPS.Utilities.showToast(errMsg, 'error');
+				}).fail(function(xhr) {
+					var message = (xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
+						? xhr.responseJSON.data.message
+						: 'Network error while importing settings.';
+					AIPS.Utilities.showToast(message, 'error');
+				}).always(function() {
+					input.value = '';
+				});
+			};
+			reader.readAsText(file);
+		},
+
+		/**
+		 * Build an in-memory search index of every setting row across all tabs.
 		 *
 		 * @return {void}
 		 */
-		updateCacheSystemFields: function() {
-			var enabled = $('input[name="aips_enable_cache_system"]:checked').val() === '1';
+		buildSearchIndex: function() {
+			var index = [];
+			$('#aips-settings-form .aips-tab-content').each(function() {
+				var $tab = $(this);
+				var tabKey = $tab.attr('data-tab-key') || '';
+				var tabLabel = $tab.attr('data-tab-label') || tabKey;
 
-			$('.aips-cache-system-fields').each(function() {
-				$(this).closest('tr').toggle(enabled);
-			});
+				$tab.find('.aips-settings-section-card').each(function() {
+					var $card = $(this);
+					var sectionTitle = $card.attr('data-section-title') || $card.find('.aips-settings-card-title').text().trim();
 
-			if (enabled) {
-				this.updateCacheDriverFields();
-			} else {
-				$('.aips-cache-db-fields').each(function() {
-					$(this).closest('tr').hide();
+					$card.find('table.form-table > tbody > tr').each(function() {
+						var $row = $(this);
+						var label = $row.find('th').text().trim();
+						var desc = $row.find('td .description').first().text().trim();
+						var key = $row.find('th label').attr('for') || $row.find('td :input[id]').first().attr('id') || '';
+						if (!label) {
+							return;
+						}
+						index.push({
+							tabKey: tabKey,
+							tabLabel: tabLabel,
+							sectionTitle: sectionTitle,
+							label: label,
+							description: desc,
+							key: key,
+							haystack: (label + ' ' + desc + ' ' + sectionTitle + ' ' + tabLabel + ' ' + key).toLowerCase(),
+							$row: $row
+						});
+					});
 				});
+			});
+			this.searchIndex = index;
+		},
+
+		/**
+		 * Filter settings across all tabs as the user types in the search bar.
+		 *
+		 * @param {Event} e Input event.
+		 * @return {void}
+		 */
+		onSearchInput: function(e) {
+			var query = $(e.currentTarget).val().trim().toLowerCase();
+			var $clear = $('#aips-settings-search-clear');
+			var $results = $('#aips-settings-search-results');
+
+			$clear.toggleClass('aips-hidden', !query);
+			if (!query) {
+				$results.addClass('aips-hidden').empty();
+				return;
+			}
+
+			var terms = query.split(/\s+/).filter(Boolean);
+			var matches = this.searchIndex.filter(function(item) {
+				return terms.every(function(term) {
+					return item.haystack.indexOf(term) !== -1;
+				});
+			}).slice(0, 15);
+
+			$results.empty();
+			if (!matches.length) {
+				$results.append($('<div>', {
+					'class': 'aips-settings-search-empty',
+					text: 'No matching settings found.'
+				}));
+			} else {
+				matches.forEach(function(item, idx) {
+					var $btn = $('<button>', {
+						type: 'button',
+						'class': 'aips-settings-search-item',
+						role: 'option',
+						'data-search-idx': idx
+					}).data('searchItem', item);
+
+					$btn.append($('<div>', { 'class': 'aips-settings-search-item-title', text: item.label }));
+					$btn.append($('<div>', { 'class': 'aips-settings-search-item-meta', text: item.tabLabel + ' → ' + item.sectionTitle }));
+					if (item.description) {
+						$btn.append($('<div>', { 'class': 'aips-settings-search-item-desc', text: item.description }));
+					}
+					$results.append($btn);
+				});
+			}
+
+			$results.removeClass('aips-hidden');
+			$('#aips-settings-search-input').attr('aria-expanded', 'true');
+		},
+
+		/**
+		 * Support ArrowDown/ArrowUp/Enter/Escape keyboard navigation in search results.
+		 *
+		 * @param {Event} e Keydown event.
+		 * @return {void}
+		 */
+		onSearchKeyDown: function(e) {
+			var $results = $('#aips-settings-search-results');
+			if ($results.hasClass('aips-hidden')) {
+				return;
+			}
+			var $items = $results.find('.aips-settings-search-item');
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				this.clearSearch();
+				$('#aips-settings-search-input').focus();
+				return;
+			}
+			if (!$items.length) {
+				return;
+			}
+			var $focused = $items.filter(':focus');
+			var idx = $focused.length ? $items.index($focused) : -1;
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				$items.eq((idx + 1) % $items.length).focus();
+			} else if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				$items.eq(idx <= 0 ? $items.length - 1 : idx - 1).focus();
+			} else if (e.key === 'Enter' && idx === -1) {
+				e.preventDefault();
+				$items.first().trigger('click');
 			}
 		},
 
 		/**
-		 * Toggle visibility of driver-specific cache setting rows.
+		 * Jump to the selected setting row from the cross-tab search dropdown.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onSearchResultClick: function(e) {
+			e.preventDefault();
+			var self = this;
+			var item = $(e.currentTarget).data('searchItem');
+			if (!item) {
+				return;
+			}
+
+			var $link = $('#aips-settings-tab-nav .aips-rail-item, #aips-settings-tab-nav .aips-tab-link').filter(function() {
+				return $(this).attr('data-tab') === item.tabKey || $(this).data('tab') === item.tabKey;
+			});
+
+			if ($link.length && !$link.hasClass('active')) {
+				this.suppressScrollTop = true;
+				$link.trigger('click');
+				this.suppressScrollTop = false;
+				// If the unsaved-changes guard was cancelled, abort jump cleanly.
+				if (!$link.hasClass('active')) {
+					return;
+				}
+			}
+
+			this.clearSearch();
+
+			if (item.$row && item.$row.length) {
+				if (item.$row.is(':hidden')) {
+					item.$row.show();
+				}
+				setTimeout(function() {
+					var el = item.$row.get(0);
+					if (el && typeof el.scrollIntoView === 'function') {
+						el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+					}
+					item.$row.removeClass('aips-setting-highlight');
+					void item.$row.get(0).offsetWidth;
+					item.$row.addClass('aips-setting-highlight');
+				}, 80);
+			}
+		},
+
+		/**
+		 * Clear the settings search input and hide the results dropdown.
 		 *
 		 * @return {void}
 		 */
-		updateCacheDriverFields: function() {
-			var driver = $('#aips_cache_driver').val();
+		clearSearch: function() {
+			$('#aips-settings-search-input').val('').attr('aria-expanded', 'false');
+			$('#aips-settings-search-clear').addClass('aips-hidden');
+			$('#aips-settings-search-results').addClass('aips-hidden').empty();
+		},
 
-			$('.aips-cache-db-fields').each(function() {
-				$(this).closest('tr').toggle(driver === 'db');
-			});
+		/**
+		 * Hide search results when clicking outside the search bar.
+		 *
+		 * @param {Event} e Document click event.
+		 * @return {void}
+		 */
+		onDocumentClickForSearch: function(e) {
+			if (!$(e.target).closest('.aips-settings-search-bar').length) {
+				$('#aips-settings-search-results').addClass('aips-hidden');
+				$('#aips-settings-search-input').attr('aria-expanded', 'false');
+			}
 		}
 	};
 

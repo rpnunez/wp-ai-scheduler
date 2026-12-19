@@ -2214,7 +2214,7 @@ class AIPS_DevStackTips_Setup {
 				'title' => 'Log Management',
 				'options' => array(
 					array(
-						'option_name' => 'aips_log_retention_days',
+						'option_name' => 'aips_history_log_retention_value',
 						'value' => 60,
 					),
 				),

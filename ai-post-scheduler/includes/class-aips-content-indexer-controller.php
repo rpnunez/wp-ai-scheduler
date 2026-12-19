@@ -220,7 +220,7 @@ class AIPS_Content_Indexer_Controller {
 			'error_pause_duration'           => (int) $this->config->get_option('aips_indexer_error_pause_duration', 30),
 			'error_pause_unit'               => (string) $this->config->get_option('aips_indexer_error_pause_unit', 'minutes'),
 			'consecutive_error_threshold'    => (int) $this->config->get_option('aips_indexer_consecutive_error_threshold', 2),
-			'post_cluster_threshold'         => (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65),
+			'post_cluster_threshold'         => $this->resolve_cluster_threshold(),
 			'scan_entity_scope'              => (string) $this->config->get_option('aips_indexer_scan_entity_scope', 'all'),
 			'topics_continuous_sync'         => (bool) $this->config->get_option('aips_indexer_topics_continuous_sync', true),
 			'topics_execution_timing'        => (string) $this->config->get_option('aips_indexer_topics_execution_timing', 'immediate'),
@@ -861,7 +861,9 @@ class AIPS_Content_Indexer_Controller {
 		}
 
 		if (isset($_POST['post_cluster_threshold'])) {
-			$this->config->set_option('aips_indexer_post_cluster_threshold', max(0.1, min(0.99, (float) $_POST['post_cluster_threshold'])));
+			$clamped_threshold = max(0.1, min(0.99, (float) $_POST['post_cluster_threshold']));
+			$this->config->set_option('aips_indexer_similarity_threshold', $clamped_threshold);
+			delete_option('aips_indexer_post_cluster_threshold');
 		}
 
 		if (isset($_POST['embeddings_scope'])) {
@@ -905,12 +907,27 @@ class AIPS_Content_Indexer_Controller {
 	}
 
 	/**
+	 * Resolve effective semantic/cluster threshold with backward-compatible legacy fallback.
+	 *
+	 * @return float
+	 */
+	private function resolve_cluster_threshold(): float {
+		$primary = (float) $this->config->get_option('aips_indexer_similarity_threshold', 0.65);
+		$legacy  = $this->config->has_option('aips_indexer_post_cluster_threshold')
+			? (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65)
+			: null;
+		return ($legacy !== null && abs($primary - 0.65) < 0.0001 && abs($legacy - 0.65) >= 0.0001)
+			? $legacy
+			: $primary;
+	}
+
+	/**
 	 * AJAX: Get post clusters and orphan posts.
 	 */
 	public function ajax_get_post_clusters() {
 		$this->verify_request();
 
-		$threshold = isset($_POST['threshold']) ? (float) $_POST['threshold'] : (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65);
+		$threshold = isset($_POST['threshold']) ? (float) $_POST['threshold'] : $this->resolve_cluster_threshold();
 		$min_size  = isset($_POST['min_size']) ? max(2, absint($_POST['min_size'])) : 2;
 		$clusters  = $this->similarity_evaluator->detect_post_clusters($threshold, $min_size);
 

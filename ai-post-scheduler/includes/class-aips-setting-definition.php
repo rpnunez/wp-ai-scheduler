@@ -38,6 +38,7 @@ class AIPS_Setting_Definition {
 	const CONTROL_SECRET      = 'secret';
 	const CONTROL_SLIDER      = 'slider';
 	const CONTROL_ACTION      = 'action';
+	const CONTROL_DURATION    = 'duration';
 
 	/**
 	 * Option key stored in WordPress options table.
@@ -362,7 +363,17 @@ class AIPS_Setting_Definition {
 
 			case self::TYPE_ARRAY:
 				if ( is_array( $value ) ) {
-					return $value;
+					if ( ! array_is_list( $value ) ) {
+						return $value;
+					}
+					return array_values(
+						array_filter(
+							$value,
+							static function( $item ) {
+								return '' !== $item && null !== $item;
+							}
+						)
+					);
 				}
 				if ( empty( $value ) ) {
 					return array();

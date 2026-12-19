@@ -240,9 +240,12 @@ class AIPS_Ajax_Registry {
 		'aips_search_posts'               => 'AIPS_Taxonomy_Controller',
 
 		// Settings Ajax
-		'aips_save_settings'              => 'AIPS_Settings_Ajax',
-		'aips_test_connection'            => 'AIPS_Settings_Ajax',
-		'aips_flush_notification_digest' => 'AIPS_Settings_Ajax',
+		'aips_save_settings'              => 'AIPS_Settings_AJAX',
+		'aips_test_connection'            => 'AIPS_Settings_AJAX',
+		'aips_flush_notification_digest'  => 'AIPS_Settings_AJAX',
+		'aips_reset_settings_tab'         => 'AIPS_Settings_AJAX',
+		'aips_export_settings'            => 'AIPS_Settings_AJAX',
+		'aips_import_settings'            => 'AIPS_Settings_AJAX',
 
 		// Sources Controller
 		'aips_get_sources'                => 'AIPS_Sources_Controller',

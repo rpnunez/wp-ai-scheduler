@@ -282,6 +282,68 @@ class Test_AIPS_Settings_Ajax extends WP_UnitTestCase {
 		$this->assertArrayHasKey('aips_notification_preferences_daily_digest', $wp_settings_fields['aips-settings']['aips_notifications_digests_section']);
 	}
 
+	public function test_ajax_reset_settings_tab_restores_defaults_and_preserves_secrets() {
+		AIPS_Config::get_instance()->set_option('aips_retry_max_attempts', 9);
+		AIPS_Config::get_instance()->set_option('aips_unsplash_access_key', 'super-secret-key');
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$_POST['tab'] = 'settings-resilience';
+
+		$controller = new AIPS_Settings_AJAX();
+		$response = $this->capture_ajax(array($controller, 'ajax_reset_settings_tab'));
+
+		$this->assertTrue($response['success']);
+		$this->assertContains('aips_retry_max_attempts', $response['data']['reset']);
+		$this->assertSame(3, (int) get_option('aips_retry_max_attempts'));
+		$this->assertSame('super-secret-key', get_option('aips_unsplash_access_key'));
+
+		delete_option('aips_retry_max_attempts');
+		delete_option('aips_unsplash_access_key');
+	}
+
+	public function test_ajax_export_and_import_settings_exclude_secrets() {
+		AIPS_Config::get_instance()->set_option('aips_retry_max_attempts', 7);
+		AIPS_Config::get_instance()->set_option('aips_unsplash_access_key', 'top-secret-key');
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+
+		$controller = new AIPS_Settings_AJAX();
+		$export_response = $this->capture_ajax(array($controller, 'ajax_export_settings'));
+
+		$this->assertTrue($export_response['success']);
+		$exported_settings = $export_response['data']['payload']['settings'];
+		$this->assertSame(7, (int) $exported_settings['aips_retry_max_attempts']);
+		$this->assertArrayNotHasKey('aips_unsplash_access_key', $exported_settings);
+		$this->assertArrayNotHasKey('aips_gsc_service_account', $exported_settings);
+		$this->assertArrayNotHasKey('aips_log_secret', $exported_settings);
+
+		// Import modified payload attempting to overwrite a secret, a null value, a sub-key, and an unknown option.
+		$_POST['payload'] = wp_json_encode(array(
+			'settings' => array(
+				'aips_retry_max_attempts'                          => 5,
+				'aips_unsplash_access_key'                         => 'hacked-key',
+				'aips_cache_default_ttl'                           => null,
+				'aips_notification_preferences_generation_failed'  => 'email',
+				'aips_unknown_option_xyz'                          => 'ignored',
+			),
+		));
+		$import_response = $this->capture_ajax(array($controller, 'ajax_import_settings'));
+
+		$this->assertTrue($import_response['success']);
+		$this->assertSame(1, (int) $import_response['data']['imported_count']);
+		$this->assertSame(4, (int) $import_response['data']['skipped_count']);
+		$this->assertSame(5, (int) get_option('aips_retry_max_attempts'));
+		$this->assertSame('top-secret-key', get_option('aips_unsplash_access_key'));
+		$this->assertFalse(get_option('aips_notification_preferences_generation_failed'));
+
+		delete_option('aips_retry_max_attempts');
+		delete_option('aips_unsplash_access_key');
+	}
+
 	public function test_ajax_save_settings_persists_notif_digest_types() {
 		$settings = new AIPS_Settings();
 		$settings->register_settings();

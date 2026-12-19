@@ -2291,10 +2291,16 @@ class AIPS_Admin_Assets {
             );
 
 			wp_localize_script('aips-admin-settings', 'aipsSettingsL10n', array(
-				'saving'        => __('Saving…', 'ai-post-scheduler'),
-				'saveSuccess'   => __('Settings saved successfully.', 'ai-post-scheduler'),
-				'saveError'     => __('Failed to save settings.', 'ai-post-scheduler'),
-				'payloadError'  => __('No settings were found to save.', 'ai-post-scheduler'),
+				'saving'           => __('Saving…', 'ai-post-scheduler'),
+				'saveSuccess'      => __('Settings saved successfully.', 'ai-post-scheduler'),
+				'saveError'        => __('Failed to save settings.', 'ai-post-scheduler'),
+				'payloadError'     => __('No settings were found to save.', 'ai-post-scheduler'),
+				'unsavedChanges'   => __('Unsaved changes in this tab', 'ai-post-scheduler'),
+				'allSaved'         => __('All changes saved', 'ai-post-scheduler'),
+				'unsavedPrompt'    => __('You have unsaved settings changes. Leave without saving?', 'ai-post-scheduler'),
+				'unsavedTabSwitch' => __('You have unsaved changes in this tab. Switch tabs and discard them?', 'ai-post-scheduler'),
+				'copied'           => __('Copied!', 'ai-post-scheduler'),
+				'discovering'      => __('Discovering…', 'ai-post-scheduler'),
 			));
             wp_enqueue_script(
                 'aips-admin-gsc',
