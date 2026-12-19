@@ -296,6 +296,92 @@ class Test_AIPS_Content_Sections extends WP_UnitTestCase {
 		$this->assertSame( '1', (string) get_post_meta( $on, AIPS_Content_Sections::META_FAQ_SCHEMA, true ) );
 	}
 
+	public function test_faq_intro_text_stays_above_the_accordion() {
+		$html   = '<p>Intro.</p><h2>Frequently Asked Questions</h2><p>Quick answers below.</p><h3>Does it fold?</h3><p>Yes.</p><h2>End</h2><p>Bye.</p>';
+		$result = ( new AIPS_Content_Sections_Service() )->process( $html, array( 'faq' => 1 ) );
+
+		$this->assertStringContainsString( '<h2>Frequently Asked Questions</h2><p>Quick answers below.</p><div class="aips-faq">', $result['content'] );
+		$this->assertStringContainsString( '</details></div><h2>End</h2><p>Bye.</p>', $result['content'] );
+	}
+
+	public function test_pros_cons_columns_take_only_their_lists() {
+		$html   = '<h2>Pros and Cons</h2><p>Quick view.</p><h3>Pros</h3><ul><li>Fast</li></ul><h3>Cons</h3><ul><li>Loud</li></ul><p>Overall a good buy.</p><h2>Next</h2>';
+		$result = ( new AIPS_Content_Sections_Service() )->process( $html, array( 'pros_cons' => 1 ) );
+
+		$this->assertSame( array( 'pros_cons' ), $result['applied'] );
+		$this->assertStringContainsString( '<h2>Pros and Cons</h2><p>Quick view.</p><div class="aips-pros-cons">', $result['content'] );
+		$this->assertStringContainsString( '<h3>Cons</h3><ul><li>Loud</li></ul></div></div><p>Overall a good buy.</p><h2>Next</h2>', $result['content'] );
+	}
+
+	public function test_pros_cons_without_lists_is_left_alone() {
+		$html   = '<h2>Pros and Cons</h2><h3>Pros</h3><p>Fast.</p><h3>Cons</h3><p>Loud.</p>';
+		$result = ( new AIPS_Content_Sections_Service() )->process( $html, array( 'pros_cons' => 1 ) );
+
+		$this->assertSame( array( 'pros_cons' ), $result['missing'] );
+		$this->assertSame( $html, $result['content'] );
+	}
+
+	public function test_held_paragraphs_keep_ad_injection_out_of_sections() {
+		$service = new AIPS_Content_Sections_Service();
+		$held    = $service->process( $this->article_html(), $this->all_on(), array( 'skip_toc' => true, 'hold_paragraphs' => true ) );
+
+		$this->assertNotContains( 'toc', $held['applied'] );
+		$this->assertStringNotContainsString( 'aips-toc', $held['content'] );
+		$this->assertStringContainsString( '<aips-hold-p>At elbow height.</aips-hold-p>', $held['content'] );
+
+		// Injectors split on </p>: only the article's own four paragraphs are slots.
+		$this->assertSame( 4, substr_count( $held['content'], '</p>' ) );
+
+		$released = AIPS_Content_Sections_Service::release_paragraphs( $held['content'] );
+		$this->assertStringNotContainsString( 'aips-hold-p', $released );
+		$this->assertStringContainsString( '<div class="aips-faq__answer"><p>At elbow height.</p><p>Keep wrists straight.</p></div>', $released );
+		$this->assertSame( $released, AIPS_Content_Sections_Service::release_paragraphs( $released ) );
+	}
+
+	public function test_toc_pass_after_injection_skips_injected_headings() {
+		$service  = new AIPS_Content_Sections_Service();
+		$held     = $service->process( $this->article_html(), $this->all_on(), array( 'skip_toc' => true, 'hold_paragraphs' => true ) );
+		$injected = AIPS_Content_Sections_Service::release_paragraphs( $held['content'] )
+			. '<div class="aips-ad-slot" data-ad-set-id="1"><h2>Sponsored</h2></div>'
+			. '<div class="aips-monetization-block"><h3>Deal</h3></div>';
+
+		$toc = $service->process( $injected, $this->all_on(), array( 'only_toc' => true ) );
+
+		$this->assertSame( array( 'toc' ), $toc['applied'] );
+		$this->assertStringContainsString( '<div class="aips-toc__title">Contents</div>', $toc['content'] );
+		$this->assertStringNotContainsString( '>Sponsored</a>', $toc['content'] );
+		$this->assertStringNotContainsString( '>Deal</a>', $toc['content'] );
+		$this->assertSame( 1, substr_count( $toc['content'], 'class="aips-faq"' ) );
+	}
+
+	public function test_content_regeneration_applies_sections() {
+		$generator = $this->getMockBuilder( AIPS_Generator::class )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'set_conversation', 'prepare_content_prompt', 'generate_content', 'normalize_generated_content_for_wordpress' ) )
+			->getMock();
+		$generator->method( 'prepare_content_prompt' )->willReturnArgument( 0 );
+		$generator->method( 'generate_content' )->willReturn( $this->article_html() );
+		$generator->method( 'normalize_generated_content_for_wordpress' )->willReturnArgument( 0 );
+
+		$template = (object) array(
+			'id'                   => 0,
+			'prompt_template'      => 'Write about desks.',
+			'article_structure_id' => null,
+			'post_status'          => 'draft',
+			'content_sections'     => AIPS_Content_Sections::to_json( array( 'faq' => 1, 'faq_schema' => 1, 'toc' => 1 ) ),
+		);
+		$context = new AIPS_Template_Context( $template, null, 'Standing desks' );
+		$post_id = self::factory()->post->create();
+
+		$component = new AIPS_Content_Post_Component( $generator );
+		$result    = $component->regenerate( $post_id, $context, null, '', array( 'preserve_placeholders' => true ) );
+
+		$this->assertIsString( $result );
+		$this->assertStringContainsString( 'class="aips-faq"', $result );
+		$this->assertStringContainsString( 'class="aips-toc"', $result );
+		$this->assertSame( '1', (string) get_post_meta( $post_id, AIPS_Content_Sections::META_FAQ_SCHEMA, true ) );
+	}
+
 	// -------------------------------------------------------------------------
 	// FAQPage JSON-LD
 	// -------------------------------------------------------------------------

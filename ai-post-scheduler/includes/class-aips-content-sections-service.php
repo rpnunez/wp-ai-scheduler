@@ -39,6 +39,30 @@ class AIPS_Content_Sections_Service {
 	const STYLE_HANDLE = 'aips-content-sections';
 
 	/**
+	 * Stand-in tag for paragraphs inside the section wrappers while ads,
+	 * monetization blocks and affiliate CTAs are injected. Those injectors
+	 * place content after `</p>`, so without it they could land inside an
+	 * FAQ answer, the pros/cons columns or the "who should buy" callout.
+	 */
+	const HOLD_TAG = 'aips-hold-p';
+
+	/**
+	 * Wrapper classes whose paragraphs are held during injection.
+	 *
+	 * @var string[]
+	 */
+	const SECTION_CLASSES = array('aips-faq', 'aips-pros-cons', 'aips-who-should-buy', 'aips-toc');
+
+	/**
+	 * Classes whose headings stay out of the table of contents: the FAQ and
+	 * pros/cons headings, and headings inside injected ads, monetization
+	 * blocks and the affiliate disclosure.
+	 *
+	 * @var string[]
+	 */
+	const TOC_EXCLUDED_CLASSES = array('aips-faq', 'aips-pros-cons', 'aips-ad-slot', 'aips-monetization-block', 'aips-affiliate-disclosure');
+
+	/**
 	 * Register the frontend stylesheet for posts that carry sections.
 	 *
 	 * @return void
@@ -73,12 +97,30 @@ class AIPS_Content_Sections_Service {
 	/**
 	 * Apply content sections to generated HTML.
 	 *
+	 * The generation pipeline runs this in two passes around ad, block and
+	 * affiliate injection: first with `skip_toc` and `hold_paragraphs`
+	 * (sections and the formatting check), then, after release_paragraphs(),
+	 * with `only_toc`, so the table of contents is built last and injected
+	 * content never lands inside it. Previews and regeneration use one pass.
+	 *
 	 * @param string $html     Generated post content (HTML).
 	 * @param mixed  $settings Content section settings.
+	 * @param array  $options  {
+	 *     @type bool $skip_toc        Leave the table of contents for a later pass.
+	 *     @type bool $only_toc        Build only the table of contents.
+	 *     @type bool $hold_paragraphs Swap paragraphs inside the section wrappers for HOLD_TAG.
+	 * }
 	 * @return array{content:string,applied:string[],missing:string[],faq:array,report:array}
 	 */
-	public function process($html, $settings) {
+	public function process($html, $settings, array $options = array()) {
 		$settings = AIPS_Content_Sections::normalize($settings);
+		$only_toc = !empty($options['only_toc']);
+		if ($only_toc) {
+			$settings = array_merge(AIPS_Content_Sections::defaults(), array('toc' => $settings['toc']));
+		} elseif (!empty($options['skip_toc'])) {
+			$settings['toc'] = false;
+		}
+
 		$result   = array(
 			'content' => (string) $html,
 			'applied' => array(),
@@ -142,11 +184,65 @@ class AIPS_Content_Sections_Service {
 			$result['report'] = $this->check_formatting($root, $settings);
 		}
 
+		if (!empty($options['hold_paragraphs']) && $this->hold_section_paragraphs($doc, $root)) {
+			$changed = true;
+		}
+
 		if ($changed) {
 			$result['content'] = $this->inner_html($doc, $root);
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Restore the paragraphs held by process( ..., array( 'hold_paragraphs' => true ) ).
+	 *
+	 * @param string $html Content.
+	 * @return string
+	 */
+	public static function release_paragraphs($html) {
+		if (false === stripos((string) $html, self::HOLD_TAG)) {
+			return (string) $html;
+		}
+
+		return str_ireplace(
+			array('<' . self::HOLD_TAG, '</' . self::HOLD_TAG . '>'),
+			array('<p', '</p>'),
+			(string) $html
+		);
+	}
+
+	/**
+	 * Swap paragraphs inside the section wrappers for HOLD_TAG.
+	 *
+	 * @param DOMDocument $doc  Document.
+	 * @param DOMElement  $root Root element.
+	 * @return bool Whether anything was swapped.
+	 */
+	private function hold_section_paragraphs(DOMDocument $doc, DOMElement $root) {
+		$paragraphs = array();
+		foreach ($root->getElementsByTagName('p') as $paragraph) {
+			foreach (self::SECTION_CLASSES as $class) {
+				if ($this->inside_class($paragraph, $root, $class)) {
+					$paragraphs[] = $paragraph;
+					break;
+				}
+			}
+		}
+
+		foreach ($paragraphs as $paragraph) {
+			$held = $doc->createElement(self::HOLD_TAG);
+			foreach ($paragraph->attributes as $attribute) {
+				$held->setAttribute($attribute->nodeName, $attribute->nodeValue);
+			}
+			while ($paragraph->firstChild) {
+				$held->appendChild($paragraph->firstChild);
+			}
+			$paragraph->parentNode->replaceChild($held, $paragraph);
+		}
+
+		return !empty($paragraphs);
 	}
 
 	/**
@@ -311,6 +407,11 @@ class AIPS_Content_Sections_Service {
 			return array();
 		}
 
+		// The accordion takes the place of the first question, so any text
+		// between the FAQ heading and the first question stays above it.
+		$first_question = $items[0]['heading'];
+		$first_question->parentNode->insertBefore($container, $first_question);
+
 		// Remove the original question headings (answers were moved).
 		foreach ($items as $item) {
 			if ($item['heading']->parentNode) {
@@ -323,8 +424,6 @@ class AIPS_Content_Sections_Service {
 				$node->parentNode->removeChild($node);
 			}
 		}
-
-		$this->insert_after($heading, $container);
 
 		return $pairs;
 	}
@@ -365,14 +464,37 @@ class AIPS_Content_Sections_Service {
 				}
 				continue;
 			}
-			if (null !== $current) {
-				$groups[ $current ][] = $node;
+			if (null === $current) {
+				continue;
 			}
+			// Each column takes its heading and the lists right after it;
+			// anything else (a summary paragraph) ends the column and stays
+			// where it is.
+			if ($node instanceof DOMText && '' === trim($node->nodeValue)) {
+				$groups[ $current ][] = $node;
+				continue;
+			}
+			if ($node instanceof DOMElement && in_array(strtolower($node->nodeName), array('ul', 'ol'), true)) {
+				$groups[ $current ][] = $node;
+				continue;
+			}
+			$current = null;
 		}
 
-		if (empty($groups['pros']) || empty($groups['cons']) || count($groups['pros']) < 2 || count($groups['cons']) < 2) {
+		if (!$this->group_has_list($groups['pros']) || !$this->group_has_list($groups['cons'])) {
 			return false;
 		}
+
+		// The block takes the place of whichever column heading comes first.
+		$first = $groups['pros'][0];
+		foreach ($body as $node) {
+			if ($node->isSameNode($groups['pros'][0]) || $node->isSameNode($groups['cons'][0])) {
+				$first = $node;
+				break;
+			}
+		}
+		$placeholder = $doc->createComment('aips-pros-cons');
+		$first->parentNode->insertBefore($placeholder, $first);
 
 		$wrapper = $doc->createElement('div');
 		$wrapper->setAttribute('class', 'aips-pros-cons');
@@ -386,9 +508,27 @@ class AIPS_Content_Sections_Service {
 			$wrapper->appendChild($column);
 		}
 
-		$this->insert_after($heading, $wrapper);
+		$placeholder->parentNode->replaceChild($wrapper, $placeholder);
 
 		return true;
+	}
+
+	/**
+	 * Whether a pros/cons group holds a list after its heading.
+	 *
+	 * @param DOMNode[]|null $group Heading followed by its nodes.
+	 * @return bool
+	 */
+	private function group_has_list($group) {
+		if (empty($group)) {
+			return false;
+		}
+		foreach ($group as $node) {
+			if ($node instanceof DOMElement && in_array(strtolower($node->nodeName), array('ul', 'ol'), true)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -449,8 +589,16 @@ class AIPS_Content_Sections_Service {
 		$headings = array();
 
 		foreach ($nodes as $node) {
-			// FAQ questions and the Pros/Cons column headings would only crowd the list.
-			if ($this->inside_class($node, $root, 'aips-faq') || $this->inside_class($node, $root, 'aips-pros-cons')) {
+			// FAQ questions and Pros/Cons column headings would only crowd the
+			// list, and injected ads or blocks are not part of the article.
+			$excluded = false;
+			foreach (self::TOC_EXCLUDED_CLASSES as $class) {
+				if ($this->inside_class($node, $root, $class)) {
+					$excluded = true;
+					break;
+				}
+			}
+			if ($excluded) {
 				continue;
 			}
 			$text = $this->clean_text($node->textContent);
@@ -485,7 +633,8 @@ class AIPS_Content_Sections_Service {
 		$nav->setAttribute('class', 'aips-toc');
 		$nav->setAttribute('aria-label', __('Table of contents', 'ai-post-scheduler'));
 
-		$title = $doc->createElement('p');
+		// A div, not a paragraph: ad and block injection counts paragraphs.
+		$title = $doc->createElement('div');
 		$title->setAttribute('class', 'aips-toc__title');
 		$title->appendChild($doc->createTextNode(__('Contents', 'ai-post-scheduler')));
 		$nav->appendChild($title);

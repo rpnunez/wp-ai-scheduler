@@ -275,15 +275,21 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$hold_for_post_images = !$pre_image_incomplete && $context->has_content_images();
 		$initial_post_status  = ($pre_image_incomplete || $hold_for_post_images) ? 'draft' : $intended_post_status;
 
-		// Content sections (issue #2548): FAQ accordion, pros and cons, who
-		// should buy, table of contents and the formatting check. Runs before
-		// affiliate, ad and monetization-block injection so the table of
-		// contents lists only the article's own headings.
+		// Content sections (issue #2548), first pass: FAQ accordion, pros and
+		// cons, who should buy and the formatting check. Paragraphs inside
+		// those sections are held while affiliate CTAs, ads and monetization
+		// blocks are injected, so nothing lands inside them; the table of
+		// contents is built after injection (second pass below).
 		$content_sections_settings = AIPS_Content_Sections::for_subject($context);
 		$content_sections_result   = null;
+		$content_sections_service  = null;
 		if (AIPS_Content_Sections::any_enabled($content_sections_settings) && !empty($content)) {
-			$content_sections_result = $this->apply_content_sections($content, $content_sections_settings, $history);
-			$content                 = $content_sections_result['content'];
+			$content_sections_service = new AIPS_Content_Sections_Service();
+			$content_sections_result  = $content_sections_service->process($content, $content_sections_settings, array(
+				'skip_toc'        => true,
+				'hold_paragraphs' => true,
+			));
+			$content                  = $content_sections_result['content'];
 		}
 
 		// Generation-time affiliate link injection & hybrid fallback guardrail.
@@ -382,6 +388,19 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			);
 		}
 
+		// Content sections, second pass: release the held paragraphs and build
+		// the table of contents from the final headings.
+		if (null !== $content_sections_result) {
+			$content = AIPS_Content_Sections_Service::release_paragraphs($content);
+			if ($content_sections_settings['toc'] && !empty($content)) {
+				$toc_result = $content_sections_service->process($content, $content_sections_settings, array('only_toc' => true));
+				$content    = $toc_result['content'];
+				$content_sections_result['applied'] = array_merge($content_sections_result['applied'], $toc_result['applied']);
+				$content_sections_result['missing'] = array_merge($content_sections_result['missing'], $toc_result['missing']);
+			}
+			$this->record_content_sections($content_sections_result, $history);
+		}
+
 		$placeholder_components = array();
 		if (empty($component_statuses['post_title'])) {
 			$placeholder_components[] = 'post_title';
@@ -440,7 +459,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		}
 
 		if (null !== $content_sections_result) {
-			(new AIPS_Content_Sections_Service())->save_post_meta((int) $post_id, $content_sections_result, $content_sections_settings);
+			$content_sections_service->save_post_meta((int) $post_id, $content_sections_result, $content_sections_settings);
 		}
 
 		// Stage 4 & 5: Custom Meta & Media components.
@@ -663,22 +682,18 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 	}
 
 	/**
-	 * Apply a template's content sections to generated content and record
-	 * what happened on the run's history.
+	 * Record what the content sections passes did on the run's history.
 	 *
 	 * Sections the model left out and formatting rules it broke are logged
 	 * as warnings; the post is still created.
 	 *
-	 * @param string                       $content  Generated content.
-	 * @param array                        $settings Normalised content section settings.
-	 * @param AIPS_History_Container|mixed $history  History container for this run.
-	 * @return array Result of AIPS_Content_Sections_Service::process().
+	 * @param array                        $result  Merged result of AIPS_Content_Sections_Service::process().
+	 * @param AIPS_History_Container|mixed $history History container for this run.
+	 * @return void
 	 */
-	private function apply_content_sections($content, array $settings, $history) {
-		$result = (new AIPS_Content_Sections_Service())->process($content, $settings);
-
+	private function record_content_sections(array $result, $history) {
 		if (!is_object($history) || !method_exists($history, 'record')) {
-			return $result;
+			return;
 		}
 
 		if (!empty($result['applied'])) {
@@ -703,8 +718,6 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		if (!empty($problems)) {
 			$history->record('warning', 'Formatting check: ' . implode('; ', $problems) . '.', $report);
 		}
-
-		return $result;
 	}
 
 	/**
