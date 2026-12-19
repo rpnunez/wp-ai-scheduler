@@ -27,7 +27,7 @@
 		 * @return {void}
 		 */
 		init: function() {
-			this.activateTabFromHash();
+			this.redirectLegacyHashRoute();
 			this.bindEvents();
 			this.initConditionalFields();
 			this.buildSearchIndex();
@@ -74,40 +74,34 @@
 		},
 
 		/**
-		 * Activate a settings tab from the current URL hash, query parameter, or localStorage if one exists.
+		 * Redirect legacy `#<hash>` deep-links to canonical `?tab=` URLs
+		 * when no `tab` query parameter is present.
 		 *
 		 * @return {void}
 		 */
-		activateTabFromHash: function() {
-			var tabId = '';
-			var hash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
-			if (hash) {
-				tabId = hash;
-			} else {
-				try {
-					var params = new URLSearchParams(window.location.search);
-					tabId = params.get('tab') || '';
-				} catch (e) {}
-			}
-
-			if (!tabId) {
-				try {
-					tabId = localStorage.getItem('aips_active_tab_aips-settings') || '';
-				} catch (e) {}
-			}
-
-			tabId = this.normalizeTabId(tabId);
-
-			if (!tabId) {
+		redirectLegacyHashRoute: function() {
+			if (!window.location.hash) {
 				return;
 			}
-
-			var $link = $('#aips-settings-tab-nav .aips-tab-link, #aips-settings-tab-nav .aips-rail-item').filter(function() {
-				return $(this).attr('data-tab') === tabId || $(this).data('tab') === tabId;
-			});
-			if ($link.length) {
-				$link.trigger('click');
+			var url = new URL(window.location.href);
+			if (url.searchParams.get('tab')) {
+				return;
 			}
+			var hash = window.location.hash.replace(/^#/, '');
+			var legacyMap = {
+				'aips_api_keys_section': 'settings-api-keys',
+				'content-strategy': 'settings-content-strategy'
+			};
+			var targetTab = legacyMap[hash] || (hash.indexOf('settings-') === 0 ? hash : '');
+			if (!targetTab) {
+				return;
+			}
+			if (!$('#aips-settings-tab-nav .aips-rail-item[data-tab="' + targetTab + '"]').length) {
+				return;
+			}
+			url.searchParams.set('tab', targetTab);
+			url.hash = '';
+			window.location.replace(url.toString());
 		},
 
 		/**
@@ -125,7 +119,7 @@
 			$('#aips-settings-form').on('submit.aipsSettings', this.onFormSubmit.bind(this));
 			$('#aips-settings-form').on('input.aipsDirty change.aipsDirty', ':input[name]:not([type="file"]):not([type="button"]):not([type="submit"])', this.onFieldModified.bind(this));
 			$(document).on('aips:tabSwitch.aipsSettings', this.onTabSwitch.bind(this));
-			$('#aips-settings-tab-nav').on(
+			$(document).on(
 				'click.aipsSettingsTab',
 				'.aips-rail-item, .aips-tab-link',
 				this.onRailTabClick.bind(this)
@@ -138,7 +132,7 @@
 			$(document).on('click.aipsExportSettings', '#aips-export-settings-btn', this.onExportSettings.bind(this));
 			$(document).on('change.aipsImportSettings', '#aips-import-settings-file', this.onImportSettings.bind(this));
 			$(document).on('input.aipsSettingsSearch', '#aips-settings-search-input', this.onSearchInput.bind(this));
-			$(document).on('keydown.aipsSettingsSearchKey', '#aips-settings-search-input', this.onSearchKeyDown.bind(this));
+			$(document).on('keydown.aipsSettingsSearchKey', '#aips-settings-search-input, #aips-settings-search-results', this.onSearchKeyDown.bind(this));
 			$(document).on('click.aipsSettingsSearchClear', '#aips-settings-search-clear', this.clearSearch.bind(this));
 			$(document).on('click.aipsSettingsSearchItem', '.aips-settings-search-item', this.onSearchResultClick.bind(this));
 			$(document).on('click.aipsSettingsSearchOutside', this.onDocumentClickForSearch.bind(this));
@@ -301,6 +295,7 @@
 					e.stopImmediatePropagation();
 					return false;
 				}
+				this.resetTabInputs($('#aips-settings-form .aips-tab-content:visible').first());
 				this.setDirty(false);
 			}
 			if (!this.suppressScrollTop) {
@@ -350,7 +345,12 @@
 				}
 			}).done(function(response) {
 				if (response && response.success) {
-					self.setDirty(false);
+					var $currentTab = $form.find('.aips-tab-content:visible').first();
+					if ($currentTab.get(0) === $activeTab.get(0) &&
+						JSON.stringify(self.collectSettingsPayload($activeTab)) === JSON.stringify(settings)) {
+						self.commitTabDefaults($activeTab);
+						self.setDirty(false);
+					}
 					var successMsg = (response.data && response.data.message) ? response.data.message : (l10n.saveSuccess || 'Settings saved successfully.');
 					AIPS.Utilities.showToast(successMsg, 'success');
 					return;
@@ -368,6 +368,54 @@
 			});
 
 			AIPS.Utilities.withLock($submit, req, { loadingText: savingLabel });
+		},
+
+		/**
+		 * Restore inputs in a tab panel to their last-saved default values.
+		 *
+		 * @param {jQuery} $tab Tab panel element.
+		 * @return {void}
+		 */
+		resetTabInputs: function($tab) {
+			if (!$tab || !$tab.length) {
+				return;
+			}
+			$tab.find(':input[name]').each(function() {
+				var el = this;
+				if (el.type === 'checkbox' || el.type === 'radio') {
+					el.checked = el.defaultChecked;
+				} else if (el.tagName === 'SELECT') {
+					for (var i = 0; i < el.options.length; i++) {
+						el.options[i].selected = el.options[i].defaultSelected;
+					}
+				} else {
+					el.value = el.defaultValue;
+				}
+			});
+		},
+
+		/**
+		 * Update default values in a tab panel to match the currently saved inputs.
+		 *
+		 * @param {jQuery} $tab Tab panel element.
+		 * @return {void}
+		 */
+		commitTabDefaults: function($tab) {
+			if (!$tab || !$tab.length) {
+				return;
+			}
+			$tab.find(':input[name]').each(function() {
+				var el = this;
+				if (el.type === 'checkbox' || el.type === 'radio') {
+					el.defaultChecked = el.checked;
+				} else if (el.tagName === 'SELECT') {
+					for (var i = 0; i < el.options.length; i++) {
+						el.options[i].defaultSelected = el.options[i].selected;
+					}
+				} else {
+					el.defaultValue = el.value;
+				}
+			});
 		},
 
 		/**
@@ -440,59 +488,6 @@
 
 				cursor = cursor[key];
 			});
-		},
-
-		/**
-		 * Update the URL, hidden fields, and referer to reflect the newly active settings tab.
-		 *
-		 * @param {Event}  e     Custom jQuery event.
-		 * @param {string} tabId The ID of the tab that was just activated.
-		 * @return {void}
-		 */
-		onTabSwitch: function(e, tabId) {
-			if ($('#aips-settings-tab-nav').length) {
-				if (history.replaceState) {
-					try {
-						var url = new URL(window.location.href);
-						url.searchParams.set('tab', tabId);
-						url.hash = tabId;
-						history.replaceState(null, '', url.toString());
-					} catch (err) {
-						history.replaceState(null, '', '#' + tabId);
-					}
-				} else {
-					window.location.hash = tabId;
-				}
-
-				$('#aips_active_tab').val(tabId);
-
-				var $referer = $('input[name="_wp_http_referer"]');
-				if ($referer.length) {
-					$referer.each(function() {
-						var refVal = $(this).val();
-						if (refVal) {
-							try {
-								var refUrl = new URL(refVal, window.location.origin);
-								refUrl.searchParams.set('tab', tabId);
-								$(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
-							} catch (err) {
-								if (refVal.indexOf('tab=') > -1) {
-									refVal = refVal.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(tabId));
-								} else {
-									refVal += (refVal.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(tabId);
-								}
-								$(this).val(refVal);
-							}
-						}
-					});
-				}
-
-				try {
-					localStorage.setItem('aips_active_tab_aips-settings', tabId);
-				} catch (err) {}
-
-				this.scrollToTop();
-			}
 		},
 
 		/**
@@ -716,6 +711,7 @@
 			if (selected.data('dimensions')) {
 				$('#aips_embeddings_dimensions').val(selected.data('dimensions'));
 			}
+			this.setDirty(true);
 		},
 
 		/**
@@ -1082,6 +1078,7 @@
 			if (e.key === 'Escape') {
 				e.preventDefault();
 				this.clearSearch();
+				$('#aips-settings-search-input').focus();
 				return;
 			}
 			if (!$items.length) {

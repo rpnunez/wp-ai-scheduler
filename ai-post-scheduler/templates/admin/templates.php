@@ -10,7 +10,6 @@ if (!defined('ABSPATH')) {
 }
 ?>
         <?php if (!empty($templates)):
-            $history_service = new AIPS_History();
             $templates_class = new AIPS_Templates();
             $campaigns_repo = AIPS_Campaigns_Repository::instance();
             $campaign_options = $campaigns_repo->get_campaign_filter_options();
@@ -18,6 +17,7 @@ if (!defined('ABSPATH')) {
             foreach ($campaign_options as $campaign_option) {
                 $campaign_map[(int) $campaign_option->id] = $campaign_option;
             }
+            $template_campaign_map = $campaigns_repo->get_template_campaign_mappings();
             $category_name_map = array();
             if (!empty($categories) && is_array($categories)) {
                 foreach ($categories as $category) {
@@ -26,7 +26,7 @@ if (!defined('ABSPATH')) {
             }
 
             // Pre-fetch stats to avoid N+1 queries
-            $all_generated_counts = $history_service->get_all_template_stats();
+            $all_generated_counts = AIPS_History_Analytics_Repository::instance()->get_all_template_stats();
             $all_pending_stats = $templates_class->get_all_pending_stats();
         ?>
         <!-- Content Panel with Filter Bar -->
@@ -105,14 +105,23 @@ if (!defined('ABSPATH')) {
                                 <?php if (!empty($template->include_sources) && empty(array_filter((array) json_decode($template->source_group_ids ?? '[]', true)))): ?>
                                     <p class="description"><?php esc_html_e('Sources enabled without a group. Edit this template and select at least one source group.', 'ai-post-scheduler'); ?></p>
                                 <?php endif; ?>
-                                <?php if (!empty($template->campaign_id) && isset($campaign_map[(int) $template->campaign_id])) : ?>
-                                    <?php $campaign = $campaign_map[(int) $template->campaign_id]; ?>
-                                    <div class="cell-meta aips-mt-xs">
-                                        <a class="aips-badge aips-badge-info" href="<?php echo esc_url(add_query_arg(array('page' => 'aips-generated-posts', 'campaign_id' => absint($campaign->id)), admin_url('admin.php'))); ?>">
-                                            <?php echo esc_html($campaign->name); ?>
-                                        </a>
-                                    </div>
-                                <?php endif; ?>
+                                <?php
+                                $linked_cids = isset($template_campaign_map[(int) $template->id]) ? $template_campaign_map[(int) $template->id] : array();
+                                if (!empty($linked_cids)) :
+                                    foreach ($linked_cids as $cid) :
+                                        if (isset($campaign_map[$cid])) :
+                                            $campaign = $campaign_map[$cid];
+                                            ?>
+                                            <div class="cell-meta aips-mt-xs">
+                                                <a class="aips-badge aips-badge-info" href="<?php echo esc_url(add_query_arg(array('page' => AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG, 'campaign_id' => absint($campaign->id)), admin_url('admin.php'))); ?>">
+                                                    <?php echo esc_html($campaign->name); ?>
+                                                </a>
+                                            </div>
+                                            <?php
+                                        endif;
+                                    endforeach;
+                                endif;
+                                ?>
                             </td>
                             <td class="column-category">
                                 <?php 
@@ -207,8 +216,7 @@ if (!defined('ABSPATH')) {
                                             <button type="button"
                                                     class="aips-row-action-item aips-delete-template aips-text-danger"
                                                     data-id="<?php echo esc_attr($template->id); ?>"
-                                                    title="<?php echo !empty($template->campaign_id) ? esc_attr__('This template cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler') : esc_attr__('Delete', 'ai-post-scheduler'); ?>"
-                                                    <?php disabled(!empty($template->campaign_id)); ?>>
+                                                    title="<?php esc_attr_e('Delete', 'ai-post-scheduler'); ?>">
                                                 <span class="dashicons dashicons-trash"></span>
                                                 <?php esc_html_e('Delete', 'ai-post-scheduler'); ?>
                                             </button>
@@ -533,6 +541,46 @@ if (!defined('ABSPATH')) {
                                     )
                                 ); ?>
                             </p>
+                        </div>
+
+                        <?php
+                        $aips_affiliate_repo = AIPS_Container::get_instance()->make( AIPS_Affiliate_Links_Repository::class );
+                        $aips_affiliate_offers = $aips_affiliate_repo->get_all( false );
+                        ?>
+                        <div class="aips-form-row" id="template_affiliate_link_override_row" style="margin-top: 10px;">
+                            <label for="template_affiliate_link_override_id"><strong><?php esc_html_e('Pinned Affiliate Offer (Optional):', 'ai-post-scheduler'); ?></strong></label>
+                            <select id="template_affiliate_link_override_id" name="affiliate_link_override_id" class="aips-form-select" style="max-width: 100%;">
+                                <option value=""><?php esc_html_e('— None (Auto-match via tags/keywords/categories) —', 'ai-post-scheduler'); ?></option>
+                                <?php foreach ($aips_affiliate_offers as $offer): ?>
+                                    <option value="<?php echo esc_attr($offer->id); ?>">
+                                        <?php echo esc_html((!empty($offer->label) ? $offer->label : $offer->tag) . ' (' . $offer->affiliate_url . ')'); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="description"><?php esc_html_e('Pin a specific offer to always be prioritized for posts generated by this template.', 'ai-post-scheduler'); ?></p>
+                        </div>
+
+                        <?php
+                        $aips_ad_slot_profiles = ( new AIPS_Ad_Slot_Profile_Repository() )->get_all( false );
+                        ?>
+                        <div class="aips-form-row" id="template_ad_slot_profile_row" style="margin-top: 10px;">
+                            <label for="template_ad_slot_profile_id"><strong><?php esc_html_e('Ad-slot profile', 'ai-post-scheduler'); ?></strong></label>
+                            <select id="template_ad_slot_profile_id" name="ad_slot_profile_id" class="aips-form-select" style="max-width: 100%;">
+                                <option value="0"><?php esc_html_e('None / inherit', 'ai-post-scheduler'); ?></option>
+                                <?php foreach ($aips_ad_slot_profiles as $aips_ad_slot_profile): ?>
+                                    <option value="<?php echo esc_attr($aips_ad_slot_profile->id); ?>">
+                                        <?php
+                                        echo esc_html(
+                                            empty($aips_ad_slot_profile->is_active)
+                                                /* translators: %s: ad-slot profile name */
+                                                ? sprintf(__('%s (inactive)', 'ai-post-scheduler'), $aips_ad_slot_profile->name)
+                                                : $aips_ad_slot_profile->name
+                                        );
+                                        ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="description"><?php esc_html_e('Places ads from this profile in posts generated by this template. A schedule that sets its own ad-slot profile overrides this one. Manage profiles under Automations > Monetization > Ads.', 'ai-post-scheduler'); ?></p>
                         </div>
                     </div>
 

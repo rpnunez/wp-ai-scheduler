@@ -1,0 +1,183 @@
+<?php
+/**
+ * Campaign schedule plan.
+ *
+ * Works out which campaign templates a campaign-driven schedule run generates
+ * from: one template per run for `campaign_rotate`, every active template for
+ * `campaign_all`. The plan is a plain array so it can be stored in a schedule's
+ * run_state and read back by the background batch slices of the same run.
+ *
+ * @package AI_Post_Scheduler
+ * @since   3.11.0
+ */
+
+if (!defined('ABSPATH')) {
+	exit;
+}
+
+/**
+ * Class AIPS_Campaign_Schedule_Plan
+ */
+class AIPS_Campaign_Schedule_Plan {
+
+	/**
+	 * Rotation pattern: each run uses the next campaign template in sort order.
+	 */
+	const ROTATE = 'campaign_rotate';
+
+	/**
+	 * Rotation pattern: each run generates the schedule quantity for every campaign template.
+	 */
+	const ALL = 'campaign_all';
+
+	/**
+	 * @var AIPS_Campaigns_Repository
+	 */
+	private $campaigns;
+
+	/**
+	 * @param AIPS_Campaigns_Repository|null $campaigns Campaigns repository.
+	 */
+	public function __construct($campaigns = null) {
+		$this->campaigns = $campaigns ? $campaigns : AIPS_Campaigns_Repository::instance();
+	}
+
+	/**
+	 * Whether a rotation pattern runs campaign templates instead of the schedule's own template.
+	 *
+	 * @param string|null $pattern Rotation pattern.
+	 * @return bool
+	 */
+	public static function is_campaign_pattern($pattern) {
+		return in_array((string) $pattern, array(self::ROTATE, self::ALL), true);
+	}
+
+	/**
+	 * Build the plan for one run of a schedule.
+	 *
+	 * @param object $schedule      Schedule row (raw or merged with its template).
+	 * @param int    $post_quantity Posts per template for this run.
+	 * @return array|null|WP_Error Plan array, null when the schedule is not campaign-driven,
+	 *                             or WP_Error when the campaign has no active templates.
+	 */
+	public function build($schedule, $post_quantity) {
+		$pattern     = isset($schedule->rotation_pattern) ? (string) $schedule->rotation_pattern : '';
+		$campaign_id = !empty($schedule->campaign_id) ? absint($schedule->campaign_id) : 0;
+
+		if (!self::is_campaign_pattern($pattern) || !$campaign_id) {
+			return null;
+		}
+
+		$template_ids = array();
+		foreach ($this->get_active_template_rows($campaign_id) as $row) {
+			$template_ids[] = (int) $row->id;
+		}
+
+		if (empty($template_ids)) {
+			return new WP_Error(
+				'no_campaign_templates',
+				__('This schedule runs its campaign\'s templates, but the campaign has no active templates linked.', 'ai-post-scheduler'),
+				array('campaign_id' => $campaign_id)
+			);
+		}
+
+		$post_quantity = max(1, (int) $post_quantity);
+
+		if (self::ROTATE === $pattern) {
+			$cursor = isset($schedule->campaign_template_cursor) ? absint($schedule->campaign_template_cursor) : 0;
+			$index  = $cursor % count($template_ids);
+
+			return array(
+				'mode'         => self::ROTATE,
+				'campaign_id'  => $campaign_id,
+				'template_ids' => array($template_ids[$index]),
+				'per_template' => $post_quantity,
+				'total'        => $post_quantity,
+				'next_cursor'  => ($index + 1) % count($template_ids),
+			);
+		}
+
+		return array(
+			'mode'         => self::ALL,
+			'campaign_id'  => $campaign_id,
+			'template_ids' => $template_ids,
+			'per_template' => $post_quantity,
+			'total'        => $post_quantity * count($template_ids),
+			'next_cursor'  => null,
+		);
+	}
+
+	/**
+	 * Validate a plan read back from a schedule's run_state.
+	 *
+	 * @param mixed $plan Stored plan.
+	 * @return array|null The plan, or null when it is missing or malformed.
+	 */
+	public static function from_run_state($plan) {
+		if (!is_array($plan) || empty($plan['template_ids']) || !is_array($plan['template_ids']) || empty($plan['campaign_id'])) {
+			return null;
+		}
+
+		$plan['template_ids'] = array_values(array_filter(array_map('absint', $plan['template_ids'])));
+		$plan['campaign_id']  = absint($plan['campaign_id']);
+		$plan['per_template'] = max(1, isset($plan['per_template']) ? (int) $plan['per_template'] : 1);
+
+		return empty($plan['template_ids']) ? null : $plan;
+	}
+
+	/**
+	 * Template that generates the post at a zero-based index of the run.
+	 *
+	 * Posts are grouped by template: indexes 0..per_template-1 use the first
+	 * template, the next block the second, and so on.
+	 *
+	 * @param array $plan  Plan array.
+	 * @param int   $index Zero-based post index within the whole run.
+	 * @return int Template ID.
+	 */
+	public static function template_id_for_index(array $plan, $index) {
+		$ids      = $plan['template_ids'];
+		$position = intdiv(max(0, (int) $index), max(1, (int) $plan['per_template']));
+
+		return (int) $ids[min(count($ids) - 1, $position)];
+	}
+
+	/**
+	 * Load the campaign template rows a plan refers to, keyed by template ID.
+	 *
+	 * Rows carry the link's `campaign_overrides`. A template that was unlinked or
+	 * paused since the plan was made is left out.
+	 *
+	 * @param array $plan Plan array.
+	 * @return array<int, object>
+	 */
+	public function load_template_rows(array $plan) {
+		$wanted = array_flip($plan['template_ids']);
+		$rows   = array();
+
+		foreach ($this->get_active_template_rows($plan['campaign_id']) as $row) {
+			if (isset($wanted[(int) $row->id])) {
+				$rows[(int) $row->id] = $row;
+			}
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Active templates linked to a campaign, in the campaign's sort order.
+	 *
+	 * @param int $campaign_id Campaign ID.
+	 * @return object[]
+	 */
+	private function get_active_template_rows($campaign_id) {
+		$rows = $this->campaigns->get_templates_by_campaign($campaign_id);
+		if (empty($rows)) {
+			return array();
+		}
+
+		return array_values(array_filter($rows, function($row) {
+			return !isset($row->is_active) || (int) $row->is_active === 1;
+		}));
+	}
+}

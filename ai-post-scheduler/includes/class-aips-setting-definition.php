@@ -363,6 +363,9 @@ class AIPS_Setting_Definition {
 
 			case self::TYPE_ARRAY:
 				if ( is_array( $value ) ) {
+					if ( ! array_is_list( $value ) ) {
+						return $value;
+					}
 					return array_values(
 						array_filter(
 							$value,

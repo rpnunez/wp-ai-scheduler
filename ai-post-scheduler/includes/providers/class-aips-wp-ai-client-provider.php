@@ -49,7 +49,24 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 		'context_length_exceeded',
 		'invalid_request_error',
 		'json_query_unavailable',
+		'output_token_limit_reached',
+		'ai_output_budget_invalid',
 	);
+
+	/** @var array<string,bool> Embeddings support per "connector|model|dimensions". */
+	private $embedding_support_cache = array();
+
+	/** @var array<string,mixed> Diagnostics for the latest text or JSON request. */
+	private $last_request_metadata = array();
+
+	/**
+	 * Return safe diagnostics for the latest text or JSON request.
+	 *
+	 * @return array<string,mixed> Request diagnostics.
+	 */
+	public function get_last_request_metadata(): array {
+		return $this->last_request_metadata;
+	}
 
     /**
      * {@inheritDoc}
@@ -518,10 +535,11 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * builder is constructed. Registering and removing the filter around that
      * call avoids changing requests made by other plugins.
      *
-     * @param string $prompt Prompt text.
+     * @param string      $prompt  Prompt text.
+     * @param object|null $message Original message object for a scoped model event.
      * @return object|WP_Error Prompt builder or client error.
      */
-    private function create_client_builder(string $prompt) {
+    private function create_client_builder(string $prompt, ?object $message = null) {
 		/**
 		 * Filters an optional prebuilt WordPress AI prompt builder.
 		 *
@@ -530,8 +548,9 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 		 * @param object|WP_Error|null       $builder  Replacement builder.
 		 * @param string                     $prompt   Prompt text.
 		 * @param AIPS_WP_AI_Client_Provider $provider Current provider adapter.
+		 * @param object|null                $message  Original message for scoped model events.
 		 */
-		$builder = apply_filters('aips_wp_ai_client_prompt_builder', null, $prompt, $this);
+		$builder = apply_filters('aips_wp_ai_client_prompt_builder', null, $prompt, $this, $message);
 
 		if ($builder !== null) {
 			if (is_object($builder) && method_exists($builder, 'set_prompt')) {
@@ -554,7 +573,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
         add_filter('wp_ai_client_default_request_timeout', $timeout_filter, PHP_INT_MAX);
 
         try {
-            return wp_ai_client_prompt($prompt);
+            return wp_ai_client_prompt($message === null ? $prompt : array($message));
         } finally {
             remove_filter('wp_ai_client_default_request_timeout', $timeout_filter, PHP_INT_MAX);
         }
@@ -632,11 +651,12 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * @param string $prompt Prompt text.
      * @param array       $params       Canonical parameters.
      * @param string|null $connector_id Connector/provider ID, or null for automatic routing.
+     * @param object|null $message      Original message for a scoped model event.
      * @return object The Prompt_Builder_With_WP_Error instance.
      * @throws Exception When the AI Client rejects the prompt or a configuration step.
      */
-    private function build_prompt(string $prompt, array $params, ?string $connector_id = null) {
-        $builder = $this->create_client_builder($prompt);
+    private function build_prompt(string $prompt, array $params, ?string $connector_id = null, ?object $message = null) {
+        $builder = $this->create_client_builder($prompt, $message);
 
         if (is_wp_error($builder)) {
             $this->throw_from_wp_error($builder);
@@ -808,19 +828,256 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
         throw new Exception($code ? $code . ': ' . $message : $message);
     }
 
+	/**
+	 * Generate text on one connector while observing the model chosen by WordPress.
+	 *
+	 * Applying optional sampling after model selection preserves the eligible
+	 * model set and also works when a preference or connector falls back.
+	 *
+	 * @param string      $prompt       Prompt text.
+	 * @param array       $params       Canonical parameters.
+	 * @param string|null $connector_id Connector selected for this attempt.
+	 * @param array|null  $schema       Requested JSON schema, if any.
+	 * @return string|array|null Text, legacy decoded JSON, or a JSON fallback signal.
+	 * @throws Exception When the connector or selected model cannot serve the request.
+	 */
+	private function run_text_attempt(string $prompt, array $params, ?string $connector_id, ?array $schema = null) {
+		$submitted = !empty($this->last_request_metadata['submitted']);
+		$post_generation = !empty($params['post_generation']);
+		$temperature = isset($params['temperature']) ? (float) $params['temperature'] : null;
+		$max_tokens = $params['max_tokens'] ?? $params['maxTokens'] ?? null;
+		$this->last_request_metadata = array(
+			'route'           => $connector_id === null ? null : 'wp_ai_client:' . $connector_id,
+			'model'           => null,
+			'max_tokens'      => $max_tokens === null ? null : (int) $max_tokens,
+			'temperature'     => $post_generation ? null : $temperature,
+			'omitted_options' => $post_generation && $temperature !== null
+				? array('temperature' => 'model_support_unknown')
+				: array(),
+			'usage'           => null,
+			'finish_reason'   => null,
+			'submitted'       => $submitted,
+		);
+
+		$message = null;
+		if ($prompt !== '' && $this->has_message_dtos()) {
+			$user_class = self::DTO_USER_MESSAGE;
+			$part_class = self::DTO_MESSAGE_PART;
+			$message = new $user_class(array(new $part_class($prompt)));
+		}
+		if ($post_generation) {
+			unset($params['temperature']);
+		}
+		$builder = $this->build_prompt($prompt, $params, $connector_id, $message);
+		if ($schema !== null) {
+			if (!is_callable(array($builder, 'as_json_response'))) {
+				return null;
+			}
+			$builder = $this->chain($builder, 'as_json_response', $schema);
+		}
+
+		$schema_unavailable = false;
+		$budget_error = null;
+		$managed = false;
+		$selected_model = null;
+		$original_config = null;
+		$observe_model = function($event) use ($message, $post_generation, $temperature, $schema, &$managed, &$schema_unavailable, &$budget_error, &$selected_model, &$original_config) {
+			// Other plugins may generate in WordPress hooks while our request is
+			// pending. Only act on the original AIPS message in the model event.
+			if (!is_object($event) || !method_exists($event, 'getMessages') || !method_exists($event, 'getModel')
+				|| !in_array($message, $event->getMessages(), true)) {
+				return;
+			}
+			$model = $event->getModel();
+			$provider_id = $model->providerMetadata()->getId();
+			$metadata = $model->metadata();
+			$model_id = $metadata->getId();
+			$managed = is_a($model, 'Meow_MWAI_Labs_WPAI_Gateway_Model');
+			$this->last_request_metadata['route'] = ($managed ? 'wp_ai_client:meow_managed:' : 'wp_ai_client:') . $provider_id;
+			$this->last_request_metadata['model'] = $model_id;
+			$config = $model->getConfig();
+			$this->last_request_metadata['max_tokens'] = $config->getMaxTokens();
+			$this->last_request_metadata['temperature'] = $config->getTemperature();
+
+			if ($post_generation && $managed && $schema !== null) {
+				$schema_unavailable = true;
+				throw new Exception('json_query_unavailable: ' . __('The Meow-managed connector does not enforce JSON schemas.', 'ai-post-scheduler'));
+			}
+			if ($post_generation && $this->uses_standard_openai_responses($model)
+				&& isset($this->last_request_metadata['max_tokens']) && $this->last_request_metadata['max_tokens'] < 16) {
+				$budget_error = new Exception('ai_output_budget_invalid: ' . __('OpenAI Responses requires at least 16 output tokens.', 'ai-post-scheduler'));
+				throw $budget_error;
+			}
+			$this->last_request_metadata['submitted'] = true;
+			if (!$post_generation || $temperature === null) {
+				return;
+			}
+
+			$reason = $this->get_temperature_omission_reason($model, $model_id, $metadata, $config, $temperature);
+			if ($reason !== null) {
+				$this->last_request_metadata['omitted_options']['temperature'] = $reason;
+				return;
+			}
+			$selected_model = $model;
+			$original_config = $config;
+			$config = clone $config;
+			$config->setTemperature($temperature);
+			$model->setConfig($config);
+			$this->last_request_metadata['temperature'] = $temperature;
+			unset($this->last_request_metadata['omitted_options']['temperature']);
+		};
+
+		$hook = 'wp_ai_client_before_generate_result';
+		if ($message !== null) {
+			add_action($hook, $observe_model, PHP_INT_MAX);
+		}
+		try {
+			$uses_core_builder = is_a($builder, 'WP_AI_Client_Prompt_Builder');
+			if (!$uses_core_builder || $message === null) {
+				$this->last_request_metadata['submitted'] = true;
+			}
+			$has_rich_result = method_exists($builder, 'generate_text_result')
+				|| ($uses_core_builder
+					&& method_exists('WordPress\AiClient\Builders\PromptBuilder', 'generateTextResult'));
+			$result = $has_rich_result ? $builder->generate_text_result() : $builder->generate_text();
+		} catch (Throwable $error) {
+			$result = $error;
+		} finally {
+			if ($message !== null) {
+				remove_action($hook, $observe_model, PHP_INT_MAX);
+			}
+			if ($selected_model !== null) {
+				$selected_model->setConfig($original_config);
+			}
+		}
+
+		if ($schema_unavailable || $budget_error !== null) {
+			$this->last_request_metadata['submitted'] = $submitted;
+			if ($budget_error !== null) {
+				throw $budget_error;
+			}
+			return null;
+		}
+		if ($result instanceof Throwable) {
+			throw $result;
+		}
+		if (is_wp_error($result)) {
+			if ($result->get_error_code() === 'prompt_token_limit_reached') {
+				$this->last_request_metadata['finish_reason'] = 'length';
+				if ($post_generation) {
+					throw new Exception('output_token_limit_reached: ' . $result->get_error_message());
+				}
+			}
+			$this->throw_from_wp_error($result);
+		}
+		$this->last_request_metadata['submitted'] = true;
+		if (is_object($result) && method_exists($result, 'toText')) {
+			$this->read_text_result_metadata($result, $managed);
+			if ($post_generation && $this->last_request_metadata['finish_reason'] === 'length') {
+				throw new Exception('output_token_limit_reached: ' . __('The model reached its output-token limit.', 'ai-post-scheduler'));
+			}
+			return $result->toText();
+		}
+		return is_array($result) ? $result : (string) $result;
+	}
+
+	/**
+	 * Check both the known connector mapping and the resolved model's option metadata.
+	 *
+	 * @param object $model       Resolved model instance.
+	 * @param string $model_id    Resolved model identifier.
+	 * @param object $metadata    SDK model metadata.
+	 * @param object $config      SDK model configuration.
+	 * @param float  $temperature Requested temperature.
+	 * @return string|null A safe omission reason, or null when supported.
+	 */
+	private function get_temperature_omission_reason($model, string $model_id, $metadata, $config, float $temperature): ?string {
+		if ($this->uses_standard_openai_responses($model)) {
+			$effort = $config->getCustomOptions()['reasoning']['effort'] ?? 'none';
+			if ($effort !== 'none'
+				|| !preg_match('/^gpt-(?:4o(?:-mini)?|4\.1(?:-mini|-nano)?|5\.[24](?:-mini|-nano)?)(?:-\d{4}-\d{2}-\d{2})?$/D', $model_id)) {
+				return 'model_sampling_unverified';
+			}
+		} elseif (is_a($model, 'WordPress\GoogleAiProvider\Models\GoogleTextGenerationModel')) {
+			// Older Gemini aliases can resolve to newer sampling-free models.
+			// Use only model IDs qualified with a supported, explicit version.
+			if (str_ends_with($model_id, '-latest')
+				|| !preg_match('/^gemini-3\.[01]-(?:flash|pro)(?:-[a-z0-9]+)*$/D', $model_id)) {
+				return 'model_sampling_unverified';
+			}
+		} else {
+			return 'connector_sampling_unverified';
+		}
+
+		foreach ($metadata->getSupportedOptions() as $option) {
+			if (($option->getName()->value ?? null) === 'temperature' && $option->isSupportedValue($temperature)) {
+				return null;
+			}
+		}
+		return 'model_option_unsupported';
+	}
+
+	/**
+	 * Whether the official OpenAI connector has its standard Responses transport.
+	 *
+	 * API profiles can replace the endpoint and rewrite the payload. A profile
+	 * filter is therefore enough to mark this route unverified.
+	 *
+	 * @param object $model Resolved model.
+	 * @return bool
+	 */
+	private function uses_standard_openai_responses($model): bool {
+		if (!is_a($model, 'WordPress\OpenAiAiProvider\Models\OpenAiTextGenerationModel')
+			|| has_filter('ai_provider_for_openai_api_profile') !== false) {
+			return false;
+		}
+		return !is_a($model->getRequestAuthentication(), 'WordPress\OpenAiAiProvider\Contracts\OpenAiApiProfileAwareAuthenticationInterface');
+	}
+
+	/**
+	 * Add metadata supplied by a rich WordPress text result.
+	 *
+	 * @param object $result  WordPress AI result.
+	 * @param bool   $managed Whether a Meow gateway supplied the result.
+	 * @return void
+	 */
+	private function read_text_result_metadata($result, bool $managed): void {
+		if (method_exists($result, 'getProviderMetadata')) {
+			$provider_id = $result->getProviderMetadata()->getId();
+			$this->last_request_metadata['route'] = ($managed ? 'wp_ai_client:meow_managed:' : 'wp_ai_client:') . $provider_id;
+		}
+		if (method_exists($result, 'getModelMetadata')) {
+			$this->last_request_metadata['model'] = $result->getModelMetadata()->getId();
+		}
+		if (method_exists($result, 'getTokenUsage')) {
+			$usage = $result->getTokenUsage();
+			if (is_object($usage)) {
+				foreach (array(
+					'input_tokens' => 'getPromptTokens',
+					'output_tokens' => 'getCompletionTokens',
+					'reasoning_tokens' => 'getThoughtTokens',
+					'total_tokens' => 'getTotalTokens',
+				) as $key => $getter) {
+					$this->last_request_metadata['usage'][$key] = method_exists($usage, $getter) ? $usage->$getter() : null;
+				}
+			}
+		}
+		if (!$managed && method_exists($result, 'getCandidates')) {
+			$candidate = $result->getCandidates()[0] ?? null;
+			if (is_object($candidate) && method_exists($candidate, 'getFinishReason')) {
+				$reason = $candidate->getFinishReason();
+				$this->last_request_metadata['finish_reason'] = is_string($reason) ? $reason : ($reason->value ?? null);
+			}
+		}
+	}
+
     /**
      * {@inheritDoc}
      */
     public function generate_text(string $prompt, array $params): string {
-		return $this->execute_with_connector_failover(function($connector_id) use ($prompt, $params) {
-			$builder = $this->build_prompt($prompt, $params, $connector_id);
-			$result  = $builder->generate_text();
-
-			if (is_wp_error($result)) {
-				$this->throw_from_wp_error($result);
-			}
-
-			return (string) $result;
+		$this->last_request_metadata = array('submitted' => false);
+		return (string) $this->execute_with_connector_failover(function($connector_id) use ($prompt, $params) {
+			return $this->run_text_attempt($prompt, $params, $connector_id);
 		});
     }
 
@@ -828,6 +1085,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * {@inheritDoc}
      */
     public function generate_json(?string $prompt, array $params): ?array {
+        $this->last_request_metadata = array('submitted' => false);
         // Native structured JSON requires a schema; without one, fall back to the
         // service's text-based JSON extraction.
         if (empty($params['json_schema']) || !is_array($params['json_schema'])) {
@@ -835,22 +1093,9 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
         }
 
 		return $this->execute_with_connector_failover(function($connector_id) use ($prompt, $params) {
-			$builder = $this->build_prompt((string) $prompt, $params, $connector_id);
-
-			// Structural unavailability (a duck-typed builder without a JSON API)
-			// requests the service's text-based fallback. Connector/model/network
-			// failures are left to generate_text(), which returns a precise WP_Error.
-			if (!is_callable([$builder, 'as_json_response'])) {
+			$result = $this->run_text_attempt((string) $prompt, $params, $connector_id, $params['json_schema']);
+			if ($result === null) {
 				return null;
-			}
-
-			// A real connector error mid-chain must throw (reaching the resilience
-			// layer), not silently trigger the fallback.
-			$builder = $this->chain($builder, 'as_json_response', $params['json_schema']);
-			$result  = $builder->generate_text();
-
-			if (is_wp_error($result)) {
-				$this->throw_from_wp_error($result);
 			}
 
 			$decoded = is_array($result) ? $result : json_decode((string) $result, true);
@@ -888,35 +1133,265 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 
     /**
      * {@inheritDoc}
+     *
+     * Uses WordPress's native embeddings API (wp_ai_client_embedding(), WordPress 7.2+)
+     * on the first configured connector that supports the requested model. Meow
+     * Apps AI Engine is used only when no connector can serve the model natively
+     * (for example the native API is missing, or the model is an OpenAI model and
+     * only the Google connector is configured), which keeps existing installs working.
+     *
+     * Embedding vectors are only comparable within one model, so the model is
+     * always explicit: params['model'] (AIPS_Embeddings_Service fills it from
+     * aips_embeddings_model).
      */
     public function generate_embedding(string $text, array $params): array {
-        // 1. Check if the active connector or builder exposes a native embeddings method.
-        if ($this->is_available() && $this->supports_native_embeddings()) {
-            $params['_aips_model_type'] = 'embeddings';
+        $model      = isset($params['model']) ? trim((string) $params['model']) : '';
+        $dimensions = isset($params['dimensions']) ? (int) $params['dimensions'] : 0;
 
+        $native = $this->generate_native_embedding($text, $model, $dimensions);
+        if ($native !== null) {
+            return $native;
+        }
+
+        // Compatibility with AI Client versions exposing embeddings on the prompt builder.
+        if (!function_exists('wp_ai_client_embedding') && !has_filter('aips_wp_ai_client_embedding_builder') && $this->is_available() && $this->supports_native_embeddings()) {
+            $params['_aips_model_type'] = 'embeddings';
             return $this->execute_with_connector_failover(function($connector_id) use ($text, $params) {
                 $builder = $this->build_prompt($text, $params, $connector_id);
-                $result  = $builder->generate_embedding();
-
-                if (is_wp_error($result)) {
-                    $this->throw_from_wp_error($result);
-                }
-
-                if (is_array($result) && !empty($result)) {
-                    return $result;
-                }
-
+                $result = $builder->generate_embedding();
+                if (is_wp_error($result)) { $this->throw_from_wp_error($result); }
+                if (is_array($result) && !empty($result)) { return $result; }
                 throw new Exception('empty_response: ' . __('AI provider returned an empty embedding response.', 'ai-post-scheduler'));
             });
         }
 
-        // 2. If Meow AI Engine is available on the site, fallback gracefully
         $meow = new AIPS_Meow_AI_Provider();
         if ($meow->is_available() && $meow->supports_embeddings()) {
             return $meow->generate_embedding($text, $params);
         }
 
-        throw new Exception('embeddings_not_supported: ' . __('The active WordPress AI Client connector does not support vector embeddings, and Meow Apps AI Engine is not available.', 'ai-post-scheduler'));
+        throw new Exception('embeddings_not_supported: ' . __('No WordPress AI connector supports the configured embeddings model, and Meow Apps AI Engine is not available.', 'ai-post-scheduler'));
+    }
+
+    /**
+     * Generate an embedding through wp_ai_client_embedding() on a supporting connector.
+     *
+     * Connectors that do not support the model are skipped without counting as
+     * failures. Once a connector supports the model, its errors are real provider
+     * errors: they follow the same failover rules as text and are thrown, never
+     * silently routed to AI Engine.
+     *
+     * @param string $text       Text to embed.
+     * @param string $model      Embeddings model ID.
+     * @param int    $dimensions Requested vector size, or 0 for the model default.
+     * @return array|null Embedding vector, or null when no connector supports the model natively.
+     * @throws Exception When a supporting connector fails.
+     */
+    private function generate_native_embedding(string $text, string $model, int $dimensions): ?array {
+        $connector_ids = $this->get_embedding_connector_ids();
+
+        if (empty($connector_ids)) {
+            return null;
+        }
+
+        $failover_enabled = (bool) AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_failover');
+        $last_exception   = null;
+        $supported_ids    = array();
+
+        foreach ($connector_ids as $connector_id) {
+            $connector_model = $model !== '' ? $model : $this->get_model_for_connector((string) $connector_id, 'embeddings');
+            $builder = $connector_model !== '' ? $this->build_embedding_request($text, $connector_id, $connector_model, $dimensions) : null;
+            if ($builder !== null) {
+                $supported_ids[$connector_id] = $builder;
+            }
+        }
+
+        if (empty($supported_ids)) {
+            return null;
+        }
+
+        // Once a connector supports the model, embeddings stay native: a cooldown
+        // must never send them to AI Engine, whose vectors live in another space.
+        if (!$failover_enabled) {
+            $supported_ids = array_slice($supported_ids, 0, 1, true);
+        }
+
+        foreach (array_keys($supported_ids) as $connector_id) {
+            if ($this->is_connector_cooling_down((string) $connector_id)) {
+                unset($supported_ids[$connector_id]);
+            }
+        }
+
+        if (empty($supported_ids)) {
+            throw new Exception('no_connector: ' . __('Every WordPress AI connector that supports the embeddings model is cooling down after recent failures.', 'ai-post-scheduler'));
+        }
+
+        $remaining = count($supported_ids);
+
+        foreach ($supported_ids as $connector_id => $builder) {
+            $remaining--;
+
+            try {
+                $result = $builder->generate_embedding();
+
+                if (is_wp_error($result)) {
+                    $this->throw_from_wp_error($result);
+                }
+
+                $vector = $this->embedding_to_array($result);
+                if (empty($vector)) {
+                    throw new Exception('empty_response: ' . __('The WordPress AI connector returned an empty embedding.', 'ai-post-scheduler'));
+                }
+
+                $this->record_connector_success($connector_id);
+                return $vector;
+            } catch (Throwable $e) {
+                $last_exception   = $e instanceof Exception ? $e : new Exception($e->getMessage(), 0, $e);
+                $error_code       = $this->extract_error_code($e->getMessage());
+                $should_fail_over = $this->should_fail_over($error_code, $e->getMessage());
+
+                if ($should_fail_over) {
+                    $this->record_connector_failure($connector_id, $error_code);
+                }
+
+                if (!$failover_enabled || $remaining < 1 || !$should_fail_over) {
+                    break;
+                }
+            }
+        }
+
+        throw $last_exception;
+    }
+
+    /**
+     * Allowed, configured connectors to check for embeddings, in priority order.
+     *
+     * Unlike text routing, every allowed connector is considered even when failover
+     * is off: a connector that cannot serve the embeddings model is not a failure.
+     * Cooldown is applied later, after model support is known, so a cooling
+     * connector neither hides embeddings support nor triggers an AI Engine fallback.
+     *
+     * @return string[]
+     */
+    public function get_embedding_connector_ids(): array {
+        if (!function_exists('wp_ai_client_embedding') && !has_filter('aips_wp_ai_client_embedding_builder')) {
+            return array();
+        }
+
+        $connectors = $this->apply_connector_selection($this->get_active_ai_connectors());
+        $ids        = array();
+
+        foreach ($connectors as $connector_id => $connector) {
+            $connector_id = (string) $connector_id;
+            if (is_array($connector) && $this->is_connector_configured($connector)) {
+                $ids[] = $connector_id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Build an embeddings request for one connector, or null when it cannot serve it.
+     *
+     * Support checks can query the connector's model catalog, so results are
+     * memoized for the lifetime of this provider instance.
+     *
+     * @param string $text         Text to embed.
+     * @param string $connector_id Connector (provider) ID.
+     * @param string $model        Embeddings model ID.
+     * @param int    $dimensions   Requested vector size, or 0 for the model default.
+     * @return object|null Configured builder, or null when unsupported.
+     */
+    private function build_embedding_request(string $text, string $connector_id, string $model, int $dimensions) {
+        $support_key = $connector_id . '|' . $model . '|' . $dimensions;
+        $supported   = &$this->embedding_support_cache;
+        if (isset($supported[$support_key]) && false === $supported[$support_key]) {
+            return null;
+        }
+
+        try {
+            $builder = $this->create_embedding_builder($text);
+            if (!is_object($builder) || is_wp_error($builder)) {
+                return null;
+            }
+
+            $builder = $this->chain($builder, 'using_provider_model', $connector_id, $model);
+            if ($dimensions > 0) {
+                $builder = $this->chain($builder, 'using_dimensions', $dimensions);
+            }
+
+            if (!isset($supported[$support_key])) {
+                $supported[$support_key] = !is_callable(array($builder, 'is_supported')) || (bool) $builder->is_supported();
+            }
+
+            return $supported[$support_key] ? $builder : null;
+        } catch (Throwable $e) {
+            // Unknown model for this provider, or a configuration error: not a provider failure.
+            $supported[$support_key] = false;
+            return null;
+        }
+    }
+
+    /**
+     * Create a WordPress AI Client embedding builder for one input text.
+     *
+     * Embeddings get their own builder from wp_ai_client_embedding(); the prompt
+     * builder has no embeddings method.
+     *
+     * @param string $text Text to embed.
+     * @return object|WP_Error|null Embedding builder, client error, or null when unavailable.
+     */
+    private function create_embedding_builder(string $text) {
+        /**
+         * Filters an optional prebuilt WordPress AI embedding builder.
+         *
+         * Returning null delegates builder creation to wp_ai_client_embedding().
+         *
+         * @param object|WP_Error|null       $builder  Replacement builder.
+         * @param string                     $text     Text to embed.
+         * @param AIPS_WP_AI_Client_Provider $provider Current provider adapter.
+         */
+        $builder = apply_filters('aips_wp_ai_client_embedding_builder', null, $text, $this);
+
+        if ($builder !== null) {
+            return $builder;
+        }
+
+        if (!function_exists('wp_ai_client_embedding')) {
+            return null;
+        }
+
+        $minimum_timeout = max(0.0, (float) apply_filters('aips_wp_ai_client_request_timeout', self::REQUEST_TIMEOUT_SECONDS));
+        $timeout_filter  = static function($default_timeout) use ($minimum_timeout) {
+            return max((float) $default_timeout, $minimum_timeout);
+        };
+
+        add_filter('wp_ai_client_default_request_timeout', $timeout_filter, PHP_INT_MAX);
+
+        try {
+            return wp_ai_client_embedding($text);
+        } finally {
+            remove_filter('wp_ai_client_default_request_timeout', $timeout_filter, PHP_INT_MAX);
+        }
+    }
+
+    /**
+     * Convert an AI Client embedding result into a list of floats.
+     *
+     * @param mixed $embedding Embedding DTO, or an array of floats.
+     * @return float[]
+     */
+    private function embedding_to_array($embedding): array {
+        if (is_object($embedding) && method_exists($embedding, 'getValues')) {
+            $embedding = $embedding->getValues();
+        }
+
+        if (!is_array($embedding)) {
+            return array();
+        }
+
+        return array_map('floatval', array_values($embedding));
     }
 
     /**
@@ -932,7 +1407,10 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * {@inheritDoc}
      */
     public function supports_embeddings(): bool {
-        if ($this->supports_native_embeddings()) {
+        // Local check only: whether a connector can serve the configured model is
+        // decided per request, with AI Engine as the fallback.
+        if (!empty($this->get_embedding_connector_ids())) {
+
             return true;
         }
 

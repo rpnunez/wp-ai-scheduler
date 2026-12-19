@@ -34,7 +34,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 	}
 
 	public function test_group_contiguous_items_respects_cap() {
-		$history = new AIPS_History();
+		$history = new AIPS_History_Renderer();
 		$items   = array();
 		for ($i = 1; $i <= 7; $i++) {
 			$item = new stdClass();
@@ -99,7 +99,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 
 		// Page 1: 2 groups (100 rows) + 48 singles.
 		$this->assertCount(148, $page1['items']);
-		$grouped = (new AIPS_History())->group_contiguous_items($page1['items'], $page1['group_max_rows']);
+		$grouped = (new AIPS_History_Renderer())->group_contiguous_items($page1['items'], $page1['group_max_rows']);
 		$this->assertCount(50, $grouped);
 		$this->assertTrue($grouped[0]['is_group']);
 		$this->assertTrue($grouped[1]['is_group']);
@@ -107,7 +107,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 
 		// Page 2: the remaining 12 singles.
 		$this->assertCount(12, $page2['items']);
-		$this->assertCount(12, (new AIPS_History())->group_contiguous_items($page2['items'], $page2['group_max_rows']));
+		$this->assertCount(12, (new AIPS_History_Renderer())->group_contiguous_items($page2['items'], $page2['group_max_rows']));
 
 		// No overlap between pages.
 		$ids1 = wp_list_pluck($page1['items'], 'id');
@@ -133,7 +133,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 			return $item;
 		};
 
-		$grouped = (new AIPS_History())->group_contiguous_items(array($make(1, '0'), $make(2, ''), $make(3, '')));
+		$grouped = (new AIPS_History_Renderer())->group_contiguous_items(array($make(1, '0'), $make(2, ''), $make(3, '')));
 
 		$this->assertCount(2, $grouped);
 		$this->assertFalse($grouped[0]['is_group']);

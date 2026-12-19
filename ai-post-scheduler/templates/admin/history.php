@@ -3,8 +3,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// This template is included by AIPS_History::render_page() which passes
-// $history_handler, $history, and $stats. Ensure default variables are set.
+// This template is included by AIPS_History_Page::render() which passes
+// $history_renderer, $history, $stats and the active filters. Ensure default variables are set.
 $current_page  = isset($current_page) ? absint($current_page) : (isset($_GET['paged']) ? absint($_GET['paged']) : 1);
 $status_filter = isset($status_filter) ? $status_filter : (isset($_GET['status']) ? sanitize_text_field(wp_unslash($_GET['status'])) : '');
 $search_query  = isset($search_query) ? $search_query : (isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '');
@@ -45,6 +45,7 @@ if ($total_items > 0) {
 	$summary_items[] = array('label' => __('Logged Sessions', 'ai-post-scheduler'), 'value' => $total_items, 'type' => 'neutral', 'icon' => 'dashicons-backup');
 }
 
+$is_embedded = !empty($is_embedded) || !empty($is_campaign_detail);
 $page_context = AIPS_Admin_Page_Context::resolve(
 	'aips-history',
 	null,
@@ -52,10 +53,18 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	array('summary_items' => $summary_items)
 );
 ?>
-<div class="wrap aips-wrap aips-history-page">
-    <div class="aips-page-container">
+<?php if ($is_embedded) : ?>
+<div class="aips-history-page aips-history-embedded"><div class="aips-page-container">
+<?php else : ?>
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-history-page'); ?>
+<?php endif; ?>
+    <?php if (!empty($campaign_id)) : ?>
+        <input type="hidden" id="aips-history-campaign-id" value="<?php echo esc_attr((int) $campaign_id); ?>">
+    <?php endif; ?>
+        <?php if (!$is_embedded): ?>
         <!-- Page Header -->
         <?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
+        <?php endif; ?>
 
         <?php
         $has_active_filter = !empty($status_filter) || !empty($search_query) || !empty($domain_filter) || !empty($actor_filter) || !empty($post_type_filter) || !empty($correlation_filter) || !empty($date_from) || !empty($date_to);
@@ -203,8 +212,8 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                 </div>
                 <div class="aips-toolbar-right aips-history-pagination-cell">
                     <div id="aips-history-pagination-wrap">
-                        <?php if (isset($history_handler)): ?>
-                            <?php $history_handler->render_pagination_html($history, $status_filter, $search_query); ?>
+                        <?php if (isset($history_renderer)): ?>
+                            <?php $history_renderer->render_pagination_html($history, $status_filter, $search_query); ?>
                         <?php elseif ($total_items > 0): ?>
                             <span class="aips-history-pagination-info"><?php printf(esc_html__('%d items', 'ai-post-scheduler'), $total_items); ?></span>
                         <?php endif; ?>
@@ -231,7 +240,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                             </thead>
                             <tbody id="aips-history-tbody">
                                 <?php if (!empty($items)): ?>
-                                    <?php echo isset($history_handler) ? $history_handler->render_table_rows_html($items, $status_filter) : ''; ?>
+                                    <?php echo isset($history_renderer) ? $history_renderer->render_table_rows_html($items, $status_filter) : ''; ?>
                                 <?php else: ?>
                                     <tr>
                                         <td colspan="6" style="text-align:center;padding:40px;">
@@ -279,8 +288,11 @@ $page_context = AIPS_Admin_Page_Context::resolve(
         </div>
         <?php endif; ?>
 
-    </div><!-- .aips-page-container -->
-</div><!-- .wrap.aips-wrap -->
+    <?php if ($is_embedded) : ?>
+    </div></div>
+    <?php else : ?>
+    <?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
+    <?php endif; ?>
 
 <!-- History Logs Modal -->
 <div id="aips-history-logs-modal" class="aips-modal aips-history-drawer" style="display: none;">
@@ -295,7 +307,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                     <div id="aips-history-logs-modal-status"></div>
                     <button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
                 </div>
-                <div class="aips-history-modal-header-diagnostic"></div>
             </div>
         </div>
         <div class="aips-modal-body aips-modal-content-body" style="white-space: normal;">
@@ -374,9 +385,8 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	<table class="aips-table aips-history-logs-table" style="width:100%;">
 		<thead>
 			<tr>
-				<th style="width:150px;">{{colTimestamp}}</th>
-				<th style="width:130px;">{{colType}}</th>
-				<th style="width:150px;">{{colLogType}}</th>
+				<th style="width:180px;">{{colTimestamp}}</th>
+				<th style="width:140px;">{{colType}}</th>
 				<th>{{colDetails}}</th>
 			</tr>
 		</thead>
@@ -387,9 +397,8 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 <!-- Template: a single log table row; {{detailsHtml}} is raw, all others are pre-escaped -->
 <script type="text/html" id="aips-tmpl-history-log-row">
 	<tr data-type-ids="{{typeIds}}">
-		<td style="white-space:nowrap;font-size:12px;">{{timestamp}}</td>
-		<td><span class="aips-badge {{typeClass}}">{{typeLabel}}</span></td>
-		<td style="font-size:12px;font-family:monospace;">{{logType}}</td>
+		<td class="aips-history-log-timestamp" style="white-space:nowrap;font-size:12px;vertical-align:middle;">{{timestamp}}</td>
+		<td class="aips-history-log-type-cell" style="vertical-align:middle;"><span class="aips-badge {{typeClass}}">{{typeLabel}}</span></td>
 		<td>{{detailsHtml}}</td>
 	</tr>
 </script>

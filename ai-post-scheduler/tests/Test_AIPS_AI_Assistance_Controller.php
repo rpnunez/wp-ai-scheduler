@@ -474,4 +474,48 @@ class Test_AIPS_AI_Assistance_Controller extends WP_UnitTestCase {
 		$this->assertTrue( (bool) has_action( 'wp_ajax_aips_ai_field_assist' ) );
 		$this->assertTrue( (bool) has_action( 'wp_ajax_aips_get_field_assist_history' ) );
 	}
+	public function test_reads_hide_records_older_than_retention_even_when_pruning_is_throttled() {
+		global $wpdb;
+
+		update_option( 'aips_ai_assistance_retention_days', 7 );
+		set_transient( 'aips_ai_assist_pruned', 1, HOUR_IN_SECONDS );
+
+		$wpdb->insert(
+			$wpdb->prefix . 'aips_ai_assistance',
+			array(
+				'session_id'     => 'retention-session',
+				'user_id'        => $this->admin_user_id,
+				'form_context'   => 'authors',
+				'field_key'      => 'author_name',
+				'request_object' => '',
+				'prompt'         => 'old prompt',
+				'response'       => 'old response',
+				'created_at'     => AIPS_DateTime::now()->timestamp() - ( 30 * DAY_IN_SECONDS ),
+			)
+		);
+		$wpdb->insert(
+			$wpdb->prefix . 'aips_ai_assistance',
+			array(
+				'session_id'     => 'retention-session',
+				'user_id'        => $this->admin_user_id,
+				'form_context'   => 'authors',
+				'field_key'      => 'author_name',
+				'request_object' => '',
+				'prompt'         => 'new prompt',
+				'response'       => 'new response',
+				'created_at'     => AIPS_DateTime::now()->timestamp(),
+			)
+		);
+
+		$session_rows = $this->repository->get_by_session_and_field( 'retention-session', 'authors', 'author_name' );
+		$field_rows   = $this->repository->get_by_field( 'authors', 'author_name' );
+
+		delete_transient( 'aips_ai_assist_pruned' );
+
+		$this->assertCount( 1, $session_rows );
+		$this->assertSame( 'new response', $session_rows[0]->response );
+		foreach ( $field_rows as $row ) {
+			$this->assertNotSame( 'old response', $row->response );
+		}
+	}
 }

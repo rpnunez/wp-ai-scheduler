@@ -166,7 +166,15 @@ Respond with ONLY one lowercase hyphenated slug, nothing else.";
 		$sentinel = '';
 		if (null !== $title && '' !== (string) $title) {
 			$sentinel    = "\x00AIPS_SLUG_ARTICLE_TITLE\x00";
-			$slug_prompt = str_replace('{{title}}', $sentinel, $slug_prompt);
+			// Match `{{ title }}` too: process() now normalizes spaced names and
+			// would otherwise fill it with the topic instead of the article title.
+			$slug_prompt = (string) preg_replace_callback(
+				'/\{\{\s*title\s*\}\}/',
+				static function () use ($sentinel) {
+					return $sentinel;
+				},
+				$slug_prompt
+			);
 		}
 
 		$processed = $this->template_processor->process($slug_prompt, $topic);

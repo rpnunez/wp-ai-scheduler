@@ -9,6 +9,9 @@
  */
 
 class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	/** @var AIPS_History_Repository */
 	private $repository;
@@ -19,6 +22,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->service    = new AIPS_History_Service($this->repository);
 	}
 
@@ -55,22 +59,22 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 	public function test_resolve_effective_status_only_changes_processing() {
 		$now = 10000;
 
-		$this->assertSame('processing', AIPS_History_Repository::resolve_effective_status('processing', 'post_generation', $now - 60, $now));
-		$this->assertSame('stalled', AIPS_History_Repository::resolve_effective_status('processing', 'post_generation', $now - 901, $now));
-		$this->assertSame('completed', AIPS_History_Repository::resolve_effective_status('completed', 'post_generation', 0, $now));
-		$this->assertSame('failed', AIPS_History_Repository::resolve_effective_status('failed', 'post_generation', 0, $now));
+		$this->assertSame('processing', AIPS_History_Stalled_Policy::resolve_effective_status('processing', 'post_generation', $now - 60, $now));
+		$this->assertSame('stalled', AIPS_History_Stalled_Policy::resolve_effective_status('processing', 'post_generation', $now - 901, $now));
+		$this->assertSame('completed', AIPS_History_Stalled_Policy::resolve_effective_status('completed', 'post_generation', 0, $now));
+		$this->assertSame('failed', AIPS_History_Stalled_Policy::resolve_effective_status('failed', 'post_generation', 0, $now));
 	}
 
 	public function test_chained_jobs_get_a_longer_stalled_threshold() {
 		$now = 100000;
 
 		foreach (array('content_indexing', 'author_embeddings', 'bulk_generation', 'planner_batch') as $method) {
-			$this->assertTrue(AIPS_History_Repository::is_chain_method($method), $method);
-			$this->assertSame('processing', AIPS_History_Repository::resolve_effective_status('processing', $method, $now - HOUR_IN_SECONDS, $now), $method);
-			$this->assertSame('stalled', AIPS_History_Repository::resolve_effective_status('processing', $method, $now - 7 * HOUR_IN_SECONDS, $now), $method);
+			$this->assertTrue(AIPS_History_Record_Kind::is_chain_method($method), $method);
+			$this->assertSame('processing', AIPS_History_Stalled_Policy::resolve_effective_status('processing', $method, $now - HOUR_IN_SECONDS, $now), $method);
+			$this->assertSame('stalled', AIPS_History_Stalled_Policy::resolve_effective_status('processing', $method, $now - 7 * HOUR_IN_SECONDS, $now), $method);
 		}
 
-		$this->assertFalse(AIPS_History_Repository::is_chain_method('post_generation'));
+		$this->assertFalse(AIPS_History_Record_Kind::is_chain_method('post_generation'));
 	}
 
 	public function test_stalled_threshold_is_filterable_and_clamped() {
@@ -78,7 +82,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 			return 5;
 		});
 
-		$this->assertSame(60, AIPS_History_Repository::stalled_threshold_seconds('post_generation'));
+		$this->assertSame(60, AIPS_History_Stalled_Policy::threshold_seconds('post_generation'));
 	}
 
 	// -- Repository queries -------------------------------------------------------
@@ -133,7 +137,7 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 		$this->open_run('post_generation', 2 * HOUR_IN_SECONDS);
 		$this->open_run('post_generation', 3 * HOUR_IN_SECONDS);
 
-		$stats = $this->repository->get_stats();
+		$stats = $this->history_analytics->get_stats();
 
 		$this->assertSame(1, $stats['processing']);
 		$this->assertSame(2, $stats['stalled']);
@@ -154,8 +158,8 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 
 		$this->assertContains($id, $this->listed_ids('processing'));
 		$this->assertNotContains($id, $this->listed_ids('stalled'));
-		$this->assertSame(1, $this->repository->get_stats()['processing']);
-		$this->assertSame(0, $this->repository->get_stats()['stalled']);
+		$this->assertSame(1, $this->history_analytics->get_stats()['processing']);
+		$this->assertSame(0, $this->history_analytics->get_stats()['stalled']);
 		$this->assertSame('processing', $this->repository->get_by_id($id)->effective_status);
 	}
 
@@ -163,14 +167,14 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 		global $wpdb;
 
 		$id = $this->open_run('post_generation', 0);
-		$this->assertSame(1, $this->repository->get_stats()['processing']);
+		$this->assertSame(1, $this->history_analytics->get_stats()['processing']);
 
 		// Time passes with no History write, so nothing invalidates the stats cache.
 		$then = AIPS_DateTime::now()->timestamp() - 2 * HOUR_IN_SECONDS;
 		$wpdb->update($wpdb->prefix . 'aips_history', array('created_at' => $then), array('id' => $id));
 		$wpdb->update($wpdb->prefix . 'aips_history_log', array('timestamp' => $then), array('history_id' => $id));
 
-		$stats = $this->repository->get_stats();
+		$stats = $this->history_analytics->get_stats();
 		$this->assertSame(0, $stats['processing']);
 		$this->assertSame(1, $stats['stalled']);
 	}
@@ -214,30 +218,28 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 
 	public function test_event_methods_have_explicit_labels() {
 		foreach (array('post_review_action', 'topic_post_generation', 'bulk_delete', 'settings_connection_test', 'notification_sent') as $method) {
-			$this->assertTrue(AIPS_History::has_creation_method_label($method), $method);
+			$this->assertTrue(AIPS_History_Labels::has_creation_method_label($method), $method);
 		}
-		$this->assertFalse(AIPS_History::has_creation_method_label('something_unknown'));
+		$this->assertFalse(AIPS_History_Labels::has_creation_method_label('something_unknown'));
 
-		$title = AIPS_History::get_display_title((object) array('creation_method' => 'post_review_action'));
+		$title = AIPS_History_Labels::get_display_title((object) array('creation_method' => 'post_review_action'));
 		$this->assertSame('Post Review', $title);
 		$this->assertNotSame('Generation Event', $title);
 	}
 
-	public function test_is_generation_method() {
+	public function test_record_kind_classifies_generation_methods() {
 		foreach (array('post_generation', 'scheduled', 'manual', 'regenerate', 'bulk_generate', 'author_post_gen') as $method) {
-			$this->assertTrue(AIPS_History::is_generation_method($method), $method);
+			$this->assertSame(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::for_creation_method($method), $method);
 		}
 		foreach (array('post_review_action', 'topic_post_generation', 'schedule_lifecycle', 'notification_sent', 'bulk_delete', 'content_indexing', 'author_embeddings', 'manual_generation', 'manual_regeneration', 'mystery_method') as $method) {
-			$this->assertFalse(AIPS_History::is_generation_method($method), $method);
+			$this->assertNotSame(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::for_creation_method($method), $method);
 		}
 	}
 
 	// -- Timeline data ------------------------------------------------------------
 
 	private function timeline_for($creation_method, $post_id, $record_kind = null) {
-		$handler = new AIPS_History();
-		$method  = new ReflectionMethod($handler, 'build_history_timeline_data');
-		$method->setAccessible(true);
+		$builder = new AIPS_History_Modal_Builder(new AIPS_History_Repository());
 
 		$item_data = array('post_id' => $post_id, 'creation_method' => $creation_method, 'post_type' => 'post', 'generated_title' => '', 'error_message' => '');
 		if ($record_kind !== null) {
@@ -245,11 +247,11 @@ class Test_AIPS_History_Stalled_Status extends WP_UnitTestCase {
 		}
 		$item = (object) $item_data;
 
-		return $method->invoke($handler, array('post_id' => $post_id), $item, array());
+		return $builder->build_history_timeline_data(array('post_id' => $post_id), $item, array());
 	}
 
 	public function test_review_action_rows_do_not_show_generation_milestones() {
-		$post_id = self::factory()->post->create(array('post_title' => 'Telemetry post', 'post_content' => 'Body'));
+		$post_id = self::factory()->post->create(array('post_title' => 'History post', 'post_content' => 'Body'));
 
 		$this->assertFalse($this->timeline_for('post_review_action', $post_id)['show_milestones']);
 		$this->assertFalse($this->timeline_for('content_indexing', $post_id)['show_milestones'], 'Background jobs must not show generation milestones.');

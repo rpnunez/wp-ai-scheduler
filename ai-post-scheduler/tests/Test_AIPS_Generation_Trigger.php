@@ -56,6 +56,7 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 			'author topic generation' => array('author_topic_generation', 'scheduled'),
 			'author post generation' => array('author_post_generation', 'scheduled'),
 			'author embeddings'      => array('author_embeddings', 'scheduled'),
+			'catchup'                => array('catchup', 'scheduled'),
 			'content indexing'       => array('content_indexing', 'unknown'),
 			'notification sent'      => array('notification_sent', 'unknown'),
 			'unrecognised'           => array('something_new', 'unknown'),
@@ -209,11 +210,9 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 	// -- History modal (Overview) ------------------------------------------------
 
 	private function extract_trigger_info(array $logs, $history_item, array $container) {
-		$history = new AIPS_History();
-		$method  = new ReflectionMethod($history, 'extract_history_trigger_info');
-		$method->setAccessible(true);
+		$builder = new AIPS_History_Modal_Builder(new AIPS_History_Repository());
 
-		return $method->invoke($history, $logs, $history_item, $container);
+		return $builder->extract_history_trigger_info($logs, $history_item, $container);
 	}
 
 	private function make_log($log_type, $message, array $input) {

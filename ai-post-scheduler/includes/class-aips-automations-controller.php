@@ -38,7 +38,6 @@ class AIPS_Automations_Controller {
 		}
 
 		$active_tab             = self::get_active_tab_key();
-		$tabs                   = $this->get_tabs($active_tab);
 		$tab_actions            = $this->get_tab_actions($active_tab);
 		$page_context           = $this->get_page_context($active_tab);
 		$automations_controller = $this;
@@ -120,60 +119,26 @@ class AIPS_Automations_Controller {
 	}
 
 	/**
-	 * Get available Automations tabs with metadata for the vertical rail.
+	 * Get Automations tabs with metadata, derived from the canonical hub registry.
+	 *
+	 * The contextual Author's Topics view is included only while it is active.
 	 *
 	 * @param string $active_tab Active tab key.
-	 * @return array<string, array{label:string, icon:string, description?:string, special?:bool}>
+	 * @return array<string, array{label:string, icon:string, description:string}>
 	 */
 	public function get_tabs($active_tab = '') {
-		$tabs = array(
-			'schedules' => array(
-				'label'       => __('Schedules', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-clock',
-				'description' => __('Recurring generation schedules', 'ai-post-scheduler'),
-			),
-			'campaigns' => array(
-				'label'       => __('Campaigns', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-calendar-alt',
-				'description' => __('Goal-oriented post campaigns', 'ai-post-scheduler'),
-			),
-			'authors' => array(
-				'label'       => __('Authors', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-users',
-				'description' => __('Content author personas', 'ai-post-scheduler'),
-			),
-			'sources' => array(
-				'label'       => __('Sources', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-rss',
-				'description' => __('External RSS & curated data feeds', 'ai-post-scheduler'),
-			),
-			'monetization' => array(
-				'label'       => __('Monetization', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-money-alt',
-				'description' => __('Affiliate links & CTA injection', 'ai-post-scheduler'),
-			),
-			'internal-links' => array(
-				'label'       => __('Internal Links', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-admin-links',
-				'description' => __('Automated internal cross-linking', 'ai-post-scheduler'),
-			),
-			'taxonomy' => array(
-				'label'       => __('Taxonomy', 'ai-post-scheduler'),
-				'icon'        => 'dashicons-tag',
-				'description' => __('Category and tag rules', 'ai-post-scheduler'),
-			),
-		);
+		$tabs = AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_AUTOMATIONS);
 
 		if (self::TAB_AUTHOR_TOPICS === $active_tab) {
-			$tabs = array_merge(
+			$hubs    = AIPS_Admin_Page_Context::get_canonical_hubs();
+			$section = $hubs[AIPS_Admin_Page_Context::HUB_AUTOMATIONS]['sections'][self::TAB_AUTHOR_TOPICS];
+			$tabs    = array_merge(
 				array_slice($tabs, 0, 3, true),
 				array(
 					self::TAB_AUTHOR_TOPICS => array(
-						'label'       => __("Author's Topics", 'ai-post-scheduler'),
-						'icon'        => 'dashicons-arrow-right-alt2',
-						'description' => __('Manage generated topic ideas', 'ai-post-scheduler'),
-						'is_child'    => true,
-						'special'     => true,
+						'label'       => $section['label'],
+						'icon'        => $section['icon'],
+						'description' => $section['description'],
 					),
 				),
 				array_slice($tabs, 3, null, true)

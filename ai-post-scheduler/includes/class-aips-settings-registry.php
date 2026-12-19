@@ -1455,7 +1455,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Hard Maximum Token Cap', 'ai-post-scheduler' ),
 				'description'  => __( 'Absolute ceiling on total tokens AIPS will ever request in a single AI call. Prevents unexpectedly large or costly completions.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 100, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1469,7 +1469,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Title Token Budget', 'ai-post-scheduler' ),
 				'description'  => __( 'Output token budget allocated when generating a post title (default: 150).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 10, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1483,7 +1483,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Excerpt Token Budget', 'ai-post-scheduler' ),
 				'description'  => __( 'Output token budget allocated when generating a post excerpt or meta summary (default: 300).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 25, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1497,7 +1497,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Article Content Token Budget', 'ai-post-scheduler' ),
 				'description'  => __( 'Target output token budget for generating the full article body (default: 4000, roughly 2,800–3,200 words).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 1, 'step' => 100, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
@@ -1656,8 +1656,15 @@ class AIPS_Settings_Registry {
 						'all'        => __( 'All Published Posts', 'ai-post-scheduler' ),
 					),
 				),
+				'render_callback' => static function( AIPS_Setting_Definition $def, $value ) {
+					$renderer = new AIPS_Settings_Form_Renderer();
+					return $renderer->render_select( $def, 'all_posts' === $value ? 'all' : $value );
+				},
 				'sanitize_callback' => static function( $v ) {
 					$v = sanitize_key( (string) $v );
+					if ( 'all_posts' === $v ) {
+						$v = 'all';
+					}
 					return in_array( $v, array( 'aips_only', 'date_range', 'all' ), true ) ? $v : 'aips_only';
 				},
 			),
@@ -3153,7 +3160,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-feedback',
 				'section'      => 'aips_feedback_section',
 				'label'        => __( 'Topic Duplicate Similarity Threshold', 'ai-post-scheduler' ),
-				'description'  => __( 'Maximum cosine similarity (0.50–0.99, default 0.85) allowed before a newly generated topic is treated as a duplicate in topic queues and the auto-approval semantic gate.', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum cosine similarity (0.10–1.00, default 0.85) allowed before a newly generated topic is treated as a duplicate in topic queues and the auto-approval semantic gate.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SLIDER,
 				'control_options' => array( 'min' => 0.10, 'max' => 1.00, 'step' => 0.05 ),
 				'sanitize_callback' => static function( $value ) {
@@ -3210,7 +3217,6 @@ class AIPS_Settings_Registry {
 				),
 				'sanitize_callback' => static function( $value ) {
 					$preferences   = is_array( $value ) ? $value : array();
-					$defaults      = AIPS_Config::get_instance()->get_option( 'aips_notification_preferences' );
 					$allowed_modes = class_exists( 'AIPS_Notifications' )
 						? array_keys( AIPS_Notifications::get_channel_mode_options() )
 						: array( 'both', 'email', 'db', 'off' );
@@ -3220,7 +3226,7 @@ class AIPS_Settings_Registry {
 					$sanitized     = array();
 
 					foreach ( $registry as $type => $meta ) {
-						$fallback_mode = isset( $defaults[ $type ] ) ? $defaults[ $type ] : ( isset( $meta['default_mode'] ) ? $meta['default_mode'] : 'both' );
+						$fallback_mode = isset( $meta['default_mode'] ) ? $meta['default_mode'] : 'both';
 						$mode          = isset( $preferences[ $type ] ) ? sanitize_key( $preferences[ $type ] ) : $fallback_mode;
 
 						if ( ! in_array( $mode, $allowed_modes, true ) ) {
@@ -4187,7 +4193,7 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Max Indexed Cache Keys', 'ai-post-scheduler' ),
 				'description'  => __( 'Maximum number of cache key metadata entries tracked by the Cache Monitor index (100–100,000, default 10,000).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
-				'control_options' => array( 'min' => 100, 'max' => 100000, 'step' => 500, 'unit' => __( 'entries', 'ai-post-scheduler' ) ),
+				'control_options' => array( 'min' => 100, 'max' => 100000, 'step' => 1, 'unit' => __( 'entries', 'ai-post-scheduler' ) ),
 				'dependencies' => array( 'field' => 'aips_cache_monitor_enabled', 'value' => '1' ),
 				'sanitize_callback' => static function( $v ) {
 					return min( 100000, max( 100, absint( $v ) ) );

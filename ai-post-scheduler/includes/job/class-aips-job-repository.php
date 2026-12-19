@@ -97,6 +97,48 @@ class AIPS_Job_Repository {
 			return true;
 		}
 
+		$result = $this->write_fields( $job_id, $fields, array( 'job_id' => $job_id ) );
+
+		return false !== $result;
+	}
+
+	/**
+	 * Update a job only while it still has the expected status.
+	 *
+	 * The status in the WHERE clause is the guard. If another request changed the
+	 * job after it was read (an admin Stop or Pause, say), no row matches and nothing
+	 * is written. Use it for writes that must not overwrite a newer decision.
+	 *
+	 * @param string $job_id          Job ID.
+	 * @param string $expected_status Status the row must still have.
+	 * @param array  $fields          Columns to set.
+	 * @return int|false Rows updated. 0 means the status guard matched no row;
+	 *                   false means a database error.
+	 */
+	public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+		if ( empty( $fields ) ) {
+			return 0;
+		}
+
+		return $this->write_fields(
+			$job_id,
+			$fields,
+			array(
+				'job_id' => $job_id,
+				'status' => $expected_status,
+			)
+		);
+	}
+
+	/**
+	 * Normalize the fields and run the UPDATE with the given WHERE columns.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param array  $fields Columns to set.
+	 * @param array  $where  Column => value pairs to match.
+	 * @return int|false Rows matched, or false on a database error.
+	 */
+	private function write_fields( string $job_id, array $fields, array $where ) {
 		if ( ! isset( $fields['updated_at'] ) ) {
 			$fields['updated_at'] = AIPS_DateTime::now()->timestamp();
 		}
@@ -111,13 +153,7 @@ class AIPS_Job_Repository {
 			unset( $fields['result'] );
 		}
 
-		$result = $this->wpdb->update(
-			$this->table_name,
-			$fields,
-			array( 'job_id' => $job_id )
-		);
-
-		return false !== $result;
+		return $this->wpdb->update( $this->table_name, $fields, $where );
 	}
 
 	/**
@@ -129,29 +165,68 @@ class AIPS_Job_Repository {
 	 * @param int    $cursor_id
 	 * @return bool
 	 */
-	public function increment_progress( string $job_id, int $processed_inc, int $failed_inc = 0, int $cursor_id = 0 ): bool {
-		$now = AIPS_DateTime::now()->timestamp();
-		$sql = "UPDATE {$this->table_name} SET
-			processed = processed + %d,
-			failed = failed + %d,
-			cursor_id = %d,
-			last_tick_at = %d,
-			updated_at = %d
-			WHERE job_id = %s";
+	public function increment_progress( string $job_id, int $processed_inc, int $failed_inc = 0, ?int $cursor_id = null ): bool {
+		$now    = AIPS_DateTime::now()->timestamp();
+		$sets   = array(
+			'processed = processed + %d',
+			'failed = failed + %d',
+			'last_tick_at = %d',
+			'updated_at = %d',
+		);
+		$params = array( $processed_inc, $failed_inc, $now, $now );
+
+		if ( null !== $cursor_id ) {
+			$sets[]   = 'cursor_id = %d';
+			$params[] = $cursor_id;
+		}
+
+		$params[] = $job_id;
+		$sql      = "UPDATE {$this->table_name} SET " . implode( ', ', $sets ) . ' WHERE job_id = %s';
+
+		$result = $this->wpdb->query( $this->wpdb->prepare( $sql, $params ) );
+
+		return false !== $result;
+	}
+
+	/**
+	 * Claim a pending job, or a running job whose last tick is older than $stale_seconds.
+	 *
+	 * The UPDATE is the lock: a second runner sees status running with a fresh
+	 * last_tick_at and updates zero rows.
+	 *
+	 * @param string $job_id
+	 * @param int    $stale_seconds How long a running tick may stay silent before it can be reclaimed.
+	 * @return bool True when this caller owns the tick.
+	 */
+	public function claim( string $job_id, int $stale_seconds ): bool {
+		$now          = AIPS_DateTime::now()->timestamp();
+		$stale_before = $now - max( 1, $stale_seconds );
+		$sql          = "UPDATE {$this->table_name}
+			SET status = %s,
+				last_tick_at = %d,
+				started_at = IF(started_at = 0, %d, started_at),
+				updated_at = %d
+			WHERE job_id = %s
+				AND (
+					status = %s
+					OR (status = %s AND last_tick_at > 0 AND last_tick_at < %d)
+				)";
 
 		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
 				$sql,
-				$processed_inc,
-				$failed_inc,
-				$cursor_id,
+				AIPS_Job_Record::STATUS_RUNNING,
 				$now,
 				$now,
-				$job_id
+				$now,
+				$job_id,
+				AIPS_Job_Record::STATUS_PENDING,
+				AIPS_Job_Record::STATUS_RUNNING,
+				$stale_before
 			)
 		);
 
-		return false !== $result;
+		return is_int( $result ) && $result > 0;
 	}
 
 	/**
@@ -170,36 +245,99 @@ class AIPS_Job_Repository {
 	}
 
 	/**
-	 * Query job records with filtering and pagination.
+	 * Maximum length of a search term, in characters.
+	 */
+	const SEARCH_MAX_LENGTH = 100;
+
+	/**
+	 * Build the WHERE clause shared by query(), count() and get_status_counts().
 	 *
-	 * @param array $filters (job_type, status, group_name, search)
+	 * Supported filters:
+	 * - `job_type`   string|string[] Exact job type slug(s).
+	 * - `status`     string|string[] Exact status value(s).
+	 * - `group_name` string          Exact group name.
+	 * - `search`     string          Matches a job_id prefix or any part of error_message.
+	 *
+	 * Values are not validated against the registry or the status constants here;
+	 * callers that take user input validate first. An empty string or an array
+	 * with no non-empty values means "no filter" for that key.
+	 *
+	 * @param array $filters Filters.
+	 * @return array{0:string,1:array} SQL fragment (without WHERE) and its prepare() params.
+	 */
+	private function build_where( array $filters ): array {
+		$where  = array( '1=1' );
+		$params = array();
+
+		foreach ( array( 'job_type', 'status' ) as $column ) {
+			$values = isset( $filters[ $column ] ) ? $this->normalize_filter_values( $filters[ $column ] ) : array();
+			if ( empty( $values ) ) {
+				continue;
+			}
+
+			if ( 1 === count( $values ) ) {
+				$where[]  = "{$column} = %s";
+				$params[] = $values[0];
+			} else {
+				$where[] = "{$column} IN (" . implode( ',', array_fill( 0, count( $values ), '%s' ) ) . ')';
+				$params  = array_merge( $params, $values );
+			}
+		}
+
+		if ( isset( $filters['group_name'] ) && is_scalar( $filters['group_name'] ) && '' !== (string) $filters['group_name'] ) {
+			$where[]  = 'group_name = %s';
+			$params[] = (string) $filters['group_name'];
+		}
+
+		$search = isset( $filters['search'] ) && is_scalar( $filters['search'] ) ? trim( (string) $filters['search'] ) : '';
+		if ( '' !== $search ) {
+			$search   = function_exists( 'mb_substr' ) ? mb_substr( $search, 0, self::SEARCH_MAX_LENGTH ) : substr( $search, 0, self::SEARCH_MAX_LENGTH );
+			$escaped  = $this->wpdb->esc_like( $search );
+			$where[]  = '(job_id LIKE %s OR error_message LIKE %s)';
+			$params[] = $escaped . '%';
+			$params[] = '%' . $escaped . '%';
+		}
+
+		return array( implode( ' AND ', $where ), $params );
+	}
+
+	/**
+	 * Normalize a string-or-array filter value into a list of unique non-empty strings.
+	 *
+	 * @param mixed $value Raw filter value.
+	 * @return string[]
+	 */
+	private function normalize_filter_values( $value ): array {
+		$values = is_array( $value ) ? $value : array( $value );
+		$clean  = array();
+
+		foreach ( $values as $item ) {
+			if ( ! is_scalar( $item ) ) {
+				continue;
+			}
+			$item = (string) $item;
+			if ( '' !== $item ) {
+				$clean[ $item ] = $item;
+			}
+		}
+
+		return array_values( $clean );
+	}
+
+	/**
+	 * Query job records with filtering and pagination, newest first.
+	 *
+	 * @param array $filters See build_where() for the supported keys.
 	 * @param int   $limit
 	 * @param int   $offset
 	 * @return AIPS_Job_Record[]
 	 */
 	public function query( array $filters = array(), int $limit = 50, int $offset = 0 ): array {
-		$where  = array( '1=1' );
-		$params = array();
+		list( $where_clause, $params ) = $this->build_where( $filters );
 
-		if ( ! empty( $filters['job_type'] ) ) {
-			$where[]  = 'job_type = %s';
-			$params[] = (string) $filters['job_type'];
-		}
-
-		if ( ! empty( $filters['status'] ) ) {
-			$where[]  = 'status = %s';
-			$params[] = (string) $filters['status'];
-		}
-
-		if ( ! empty( $filters['group_name'] ) ) {
-			$where[]  = 'group_name = %s';
-			$params[] = (string) $filters['group_name'];
-		}
-
-		$where_clause = implode( ' AND ', $where );
-		$query        = "SELECT * FROM {$this->table_name} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d OFFSET %d";
-		$params[]     = $limit;
-		$params[]     = $offset;
+		$query    = "SELECT * FROM {$this->table_name} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d OFFSET %d";
+		$params[] = max( 0, $limit );
+		$params[] = max( 0, $offset );
 
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare( $query, $params ),
@@ -219,14 +357,32 @@ class AIPS_Job_Repository {
 	}
 
 	/**
-	 * Retrieve all active jobs (pending or running).
+	 * Jobs that still occupy a process slot, including paused ones.
 	 *
 	 * @param string|null $job_type Optional job type filter.
 	 * @return AIPS_Job_Record[]
 	 */
+	public function get_open_jobs( ?string $job_type = null ): array {
+		return $this->get_jobs_by_statuses( array( 'pending', 'running', 'paused' ), $job_type );
+	}
+
 	public function get_active_jobs( ?string $job_type = null ): array {
-		$sql    = "SELECT * FROM {$this->table_name} WHERE status IN ('pending', 'running')";
-		$params = array();
+		return $this->get_jobs_by_statuses( array( 'pending', 'running' ), $job_type );
+	}
+
+	/**
+	 * @param string[]    $statuses
+	 * @param string|null $job_type
+	 * @return AIPS_Job_Record[]
+	 */
+	private function get_jobs_by_statuses( array $statuses, ?string $job_type = null ): array {
+		if ( empty( $statuses ) ) {
+			return array();
+		}
+
+		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+		$sql          = "SELECT * FROM {$this->table_name} WHERE status IN ($placeholders)";
+		$params       = $statuses;
 
 		if ( null !== $job_type && '' !== $job_type ) {
 			$sql     .= ' AND job_type = %s';
@@ -235,11 +391,7 @@ class AIPS_Job_Repository {
 
 		$sql .= ' ORDER BY created_at ASC';
 
-		if ( ! empty( $params ) ) {
-			$sql = $this->wpdb->prepare( $sql, $params );
-		}
-
-		$rows = $this->wpdb->get_results( $sql, ARRAY_A );
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare( $sql, $params ), ARRAY_A );
 		if ( ! is_array( $rows ) ) {
 			return array();
 		}
@@ -255,30 +407,13 @@ class AIPS_Job_Repository {
 	/**
 	 * Count jobs matching filters.
 	 *
-	 * @param array $filters
+	 * @param array $filters See build_where() for the supported keys.
 	 * @return int
 	 */
 	public function count( array $filters = array() ): int {
-		$where  = array( '1=1' );
-		$params = array();
+		list( $where_clause, $params ) = $this->build_where( $filters );
 
-		if ( ! empty( $filters['job_type'] ) ) {
-			$where[]  = 'job_type = %s';
-			$params[] = (string) $filters['job_type'];
-		}
-
-		if ( ! empty( $filters['status'] ) ) {
-			$where[]  = 'status = %s';
-			$params[] = (string) $filters['status'];
-		}
-
-		if ( ! empty( $filters['group_name'] ) ) {
-			$where[]  = 'group_name = %s';
-			$params[] = (string) $filters['group_name'];
-		}
-
-		$where_clause = implode( ' AND ', $where );
-		$query        = "SELECT COUNT(*) FROM {$this->table_name} WHERE {$where_clause}";
+		$query = "SELECT COUNT(*) FROM {$this->table_name} WHERE {$where_clause}";
 
 		if ( ! empty( $params ) ) {
 			$query = $this->wpdb->prepare( $query, $params );
@@ -303,5 +438,74 @@ class AIPS_Job_Repository {
 		);
 
 		return false !== $deleted ? (int) $deleted : 0;
+	}
+
+	/**
+	 * Return count of jobs grouped by status for given statuses.
+	 *
+	 * Any `status` key in $filters is ignored so the counts can power status
+	 * filter pills that respect the other active filters (type, group, search).
+	 *
+	 * @param string[] $statuses Statuses to count; each is returned, zero when absent.
+	 * @param array    $filters  Optional filters, see build_where().
+	 * @return array<string,int>
+	 */
+	public function get_status_counts( array $statuses = array( 'pending', 'running', 'failed' ), array $filters = array() ): array {
+		$statuses = $this->normalize_filter_values( $statuses );
+		$counts   = array_fill_keys( $statuses, 0 );
+		if ( empty( $statuses ) ) {
+			return $counts;
+		}
+
+		unset( $filters['status'] );
+		list( $where_clause, $params ) = $this->build_where( $filters );
+
+		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+		$sql          = "SELECT status, COUNT(*) as cnt FROM {$this->table_name} WHERE {$where_clause} AND status IN ($placeholders) GROUP BY status";
+		$rows         = $this->wpdb->get_results( $this->wpdb->prepare( $sql, array_merge( $params, $statuses ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( is_array( $rows ) ) {
+			foreach ( $rows as $row ) {
+				$counts[ $row['status'] ] = (int) $row['cnt'];
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Aggregate job count and items processed, optionally scoped to job types.
+	 *
+	 * Replaces the raw aggregate queries that previously lived in
+	 * AIPS_System_Totals_Repository, keeping all wp_aips_jobs SQL in this
+	 * repository.
+	 *
+	 * @param string[] $job_types Job types to include. Empty = every job type.
+	 * @return array{total:int, processed:int}
+	 */
+	public function get_totals( array $job_types = array() ): array {
+		$job_types = array_values( array_filter( array_map( 'strval', $job_types ), 'strlen' ) );
+
+		$where  = '';
+		$params = array();
+
+		if ( ! empty( $job_types ) ) {
+			$placeholders = implode( ',', array_fill( 0, count( $job_types ), '%s' ) );
+			$where        = " WHERE job_type IN ($placeholders)";
+			$params       = $job_types;
+		}
+
+		$sql = "SELECT COUNT(*) AS total, COALESCE(SUM(processed), 0) AS processed FROM {$this->table_name}{$where}";
+
+		if ( ! empty( $params ) ) {
+			$sql = $this->wpdb->prepare( $sql, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		$row = $this->wpdb->get_row( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return array(
+			'total'     => isset( $row['total'] ) ? (int) $row['total'] : 0,
+			'processed' => isset( $row['processed'] ) ? (int) $row['processed'] : 0,
+		);
 	}
 }

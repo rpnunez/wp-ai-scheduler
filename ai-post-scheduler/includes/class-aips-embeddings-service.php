@@ -143,6 +143,13 @@ class AIPS_Embeddings_Service {
 	 * @return AIPS_Embeddings_Rate_Limiter
 	 */
 	public function get_rate_limiter(): AIPS_Embeddings_Rate_Limiter {
+		if ( $this->rate_limiter === null ) {
+			$container          = class_exists( 'AIPS_Container' ) ? AIPS_Container::get_instance() : null;
+			$this->rate_limiter = ( $container && $container->has( AIPS_Embeddings_Rate_Limiter::class ) )
+				? $container->make( AIPS_Embeddings_Rate_Limiter::class )
+				: new AIPS_Embeddings_Rate_Limiter( $this->config, $this->logger );
+		}
+
 		return $this->rate_limiter;
 	}
 
@@ -206,6 +213,7 @@ class AIPS_Embeddings_Service {
 		$is_wp_ai_client = 'wp_ai_client' === $provider_id;
 		$default_model   = $is_wp_ai_client ? '' : (string) $this->config->get_option('aips_embeddings_model');
 
+
 		if (!empty($default_env_id) && !isset($options['embeddings_env_id'])) {
 			$options['embeddings_env_id'] = $default_env_id;
 		}
@@ -217,30 +225,45 @@ class AIPS_Embeddings_Service {
 			$options['model'] = $default_model;
 		}
 
-		$model = !empty($options['model']) ? (string) $options['model'] : $this->get_active_model();
+		// Native WordPress AI embeddings honor the stored vector size so new vectors
+		// match existing ones (AI Engine ignores this parameter).
+		if (!isset($options['dimensions'])) {
+			$default_dimensions = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
+			if ($default_dimensions > 0) {
+				$options['dimensions'] = $default_dimensions;
+			}
+		}
+
+		if ( $is_wp_ai_client && empty( $options['model'] ) ) {
+			$wp_provider = new AIPS_WP_AI_Client_Provider();
+			if ( $wp_provider->get_routing_connector_count() <= 1 || '' === $wp_provider->get_model_selection_signature( 'embeddings' ) ) {
+				$options['model'] = $wp_provider->get_model_for_primary_connector( 'embeddings' );
+				if ( '' === $options['model'] ) {
+					$options['model'] = (string) $this->config->get_option( 'aips_embeddings_model', 'text-embedding-3-small' );
+					if ( '' === $options['model'] ) { $options['model'] = 'text-embedding-3-small'; }
+				}
+			}
+		}
+		$model = !empty($options['model']) ? (string) $options['model'] : ($is_wp_ai_client ? '' : $this->get_active_model());
+		if ( ! $is_wp_ai_client && empty( $options['model'] ) ) {
+			$options['model'] = $model;
+		}
+		$dimensions = isset($options['dimensions']) ? max(0, (int) $options['dimensions']) : 0;
 		$cache_model = $model;
 		if ( $is_wp_ai_client && empty( $options['model'] ) ) {
 			$wp_provider = new AIPS_WP_AI_Client_Provider();
 			$cache_model = $wp_provider->get_model_selection_signature( 'embeddings' );
-			if ( '' === $cache_model ) {
-				$cache_model = 'wp_ai_client:connector-default';
-			}
+			if ( '' === $cache_model ) { $cache_model = 'wp_ai_client:connector-default'; }
 		}
 		$wp_provider = $is_wp_ai_client ? new AIPS_WP_AI_Client_Provider() : null;
 		$route_signature = $is_wp_ai_client && empty( $options['model'] ) ? $cache_model : '';
-		// A failover can produce vectors with a different connector model; without
-		// knowing which connector succeeded, a multi-connector result is not cache-safe.
 		$route_cache_safe = ( ! $is_wp_ai_client || ( $wp_provider->is_available() && $wp_provider->supports_native_embeddings() ) )
 			&& ( '' === $route_signature || $wp_provider->get_routing_connector_count() <= 1 );
-		$persistent_cache_enabled = (bool) $this->config->get_option( 'aips_embeddings_persistent_cache_enabled', true )
-			&& $route_cache_safe;
-		$mem_key = md5( $text . '_' . $cache_model );
-		if ( $route_cache_safe && isset( $this->embedding_cache[ $mem_key ] ) ) {
-			return $this->embedding_cache[ $mem_key ];
-		}
+		$persistent_cache_enabled = (bool) $this->config->get_option( 'aips_embeddings_persistent_cache_enabled', true ) && $route_cache_safe;
+		$mem_key = md5( $text . '_' . $cache_model . '_' . $dimensions );
+		if ( $route_cache_safe && isset( $this->embedding_cache[ $mem_key ] ) ) { return $this->embedding_cache[ $mem_key ]; }
+		$transient_key = 'aips_raw_emb_' . $mem_key;
 
-		// Check persistent vector cache (transients / object cache)
-		$transient_key            = 'aips_raw_emb_' . md5($text . '_' . $cache_model);
 
 		if ($persistent_cache_enabled) {
 			$cached_transient = get_transient($transient_key);
