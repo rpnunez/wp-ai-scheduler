@@ -250,3 +250,11 @@
 		min-width: 200px;
 	}
 }
+
+/* Phone: the table scrolls horizontally, so keep the name column readable instead of squeezing it to ~120px. */
+@media (max-width: 782px) {
+	.wp-admin .aips-campaigns-table th:first-child,
+	.wp-admin .aips-campaigns-table td:first-child {
+		min-width: 190px;
+	}
+}

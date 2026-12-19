@@ -5789,6 +5789,14 @@ li.toplevel_page_ai-post-scheduler li:has(> a[href*="aips-author-topics"]) {
     color: var(--aips-gray-700);
 }
 
+@media (max-width: 782px) {
+    .aips-refresh-task-list .aips-checkbox-label,
+    .aips-cache-subsystem-list .aips-checkbox-label {
+        min-width: 0;
+        flex: 1 1 100%;
+    }
+}
+
 .aips-health-section-action,
 .aips-refresh-system-action {
     display: flex;
@@ -11310,4 +11318,11 @@ a.aips-sched-recent-title:focus {
 	display: inline-flex;
 	align-items: center;
 	margin-left: auto;
+}
+
+/* Phone: the AI Errors table scrolls horizontally, so keep category chips on one line rather than wrapping into tall pills. */
+@media (max-width: 782px) {
+	.aips-ai-errors-table-wrap .aips-ai-error-row td .aips-badge {
+		white-space: nowrap;
+	}
 }

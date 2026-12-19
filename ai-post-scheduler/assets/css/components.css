@@ -797,15 +797,15 @@
 	}
 
 	.wp-admin .aips-schedules-views {
+		display: flex;
+		flex-wrap: wrap;
 		max-width: 100%;
 		min-width: 0;
-		overflow-x: auto;
-		-webkit-overflow-scrolling: touch;
-		scrollbar-width: none;
 	}
 
 	.wp-admin .aips-schedules-view {
-		flex-shrink: 0;
+		flex: 1 1 auto;
+		justify-content: center;
 		white-space: nowrap;
 		min-height: var(--aips-touch-target, 44px);
 	}

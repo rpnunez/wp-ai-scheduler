@@ -738,7 +738,11 @@
 
 @media (max-width: 680px) {
 	.aips-pending-posts-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.aips-post-card {
+		min-width: 0;
 	}
 
 	.aips-card-banner {
