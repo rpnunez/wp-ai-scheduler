@@ -113,7 +113,7 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringContainsString('position: fixed;', $css);
 		$this->assertStringContainsString('AIPS.BulkBar', $js);
 		$this->assertStringContainsString('.aips-status-card .aips-panel-header h2::before', $css);
-		$this->assertStringContainsString('.aips-ai-errors-table :is(th, td):first-child', $css);
+		$this->assertStringContainsString('.aips-table-scroll > table:not(:has(> thead > tr > .check-column)) :is(th, td):first-child', $css);
 	}
 
 	public function test_card_variant_and_state_borders_are_restated_after_the_shared_surface() {
@@ -144,5 +144,26 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 			$css,
 			'Error messages must wrap instead of being truncated.'
 		);
+	}
+
+	/**
+	 * Data tables on every page are wrapped in a scroller by JS, and the three page
+	 * stylesheets that had no narrow-screen rules now have them.
+	 */
+	public function test_tables_auto_wrap_and_page_stylesheets_have_mobile_rules() {
+		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
+		$this->assertStringContainsString('AIPS.TableScroll', $js);
+		$this->assertStringContainsString('AIPS.TableScroll.init()', $js);
+		$this->assertStringContainsString("column-primary", $js, 'Core list tables with a primary column keep their own responsive layout.');
+
+		$css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/components.css');
+		$this->assertStringContainsString('.aips-table-scroll--auto', $css);
+		$this->assertStringContainsString('.aips-schedules-views', $css, 'The Schedules view switcher must scroll inside its card on phones.');
+		$this->assertStringContainsString('.aips-empty-state-actions', $css);
+
+		foreach (array('research.css', 'planner.css', 'campaigns.css') as $file) {
+			$content = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/' . $file);
+			$this->assertMatchesRegularExpression('/@media \(max-width: 782px\)/', $content, $file . ' needs narrow-screen rules.');
+		}
 	}
 }

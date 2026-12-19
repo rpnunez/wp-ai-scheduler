@@ -259,3 +259,58 @@
 #aips-trending-topic-posts-content .button {
     margin-right: 5px;
 }
+
+/* ==========================================================================
+   Mobile (WordPress admin breakpoint)
+   ========================================================================== */
+@media (max-width: 782px) {
+    .wp-admin .aips-research-table th,
+    .wp-admin .aips-research-table td {
+        padding: 12px 10px;
+    }
+
+    .wp-admin .research-actions {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .wp-admin .research-actions button {
+        min-height: var(--aips-touch-target, 44px);
+        padding: 8px 12px;
+    }
+
+    .wp-admin .aips-research-pagination {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        text-align: center;
+    }
+
+    .wp-admin .aips-research-pagination .page-numbers {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .wp-admin .aips-research-pagination .page-numbers a,
+    .wp-admin .aips-research-pagination .page-numbers span {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: var(--aips-touch-target, 44px);
+        min-height: var(--aips-touch-target, 44px);
+    }
+
+    .wp-admin .aips-gap-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .wp-admin .aips-gap-analysis-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .wp-admin .aips-gap-analysis-controls input {
+        min-width: 0;
+        width: 100%;
+    }
+}

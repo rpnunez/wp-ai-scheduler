@@ -309,8 +309,76 @@
 		}
 	};
 
+	/**
+	 * AIPS.TableScroll
+	 *
+	 * Wraps data tables in a horizontal scroller (.aips-table-scroll) so wide
+	 * tables scroll sideways on phones instead of being clipped. Server-rendered
+	 * tables that already have a scroller, tables inside one, and core list tables
+	 * that use WordPress's own responsive "primary column" layout are left alone.
+	 */
+	AIPS.TableScroll = {
+		tableSelector: 'table.aips-table, table.wp-list-table',
+		rootSelector: '.aips-wrap, .aips-page-container, .wrap',
+
+		init: function () {
+			this.wrapAll(document);
+			this.observe();
+		},
+
+		wrapAll: function (root) {
+			var self = this;
+			$(root).find(this.tableSelector).each(function () {
+				self.wrap(this);
+			});
+		},
+
+		wrap: function (table) {
+			var $table = $(table);
+
+			if (!$table.closest(this.rootSelector).length) {
+				return;
+			}
+			if ($table.closest('.aips-table-scroll').length || $table.data('aipsNoScroll') !== undefined) {
+				return;
+			}
+			if ($table.hasClass('wp-list-table') && $table.find('.column-primary').length) {
+				return;
+			}
+
+			var $parent = $table.parent();
+			var overflowX = $parent.css('overflow-x');
+			if (overflowX === 'auto' || overflowX === 'scroll') {
+				// Parent already scrolls (for example a legacy table wrapper): just tag it.
+				$parent.addClass('aips-table-scroll aips-table-scroll--auto');
+				return;
+			}
+
+			$table.wrap('<div class="aips-table-scroll aips-table-scroll--auto"></div>');
+		},
+
+		observe: function () {
+			if (!window.MutationObserver || !document.body) {
+				return;
+			}
+			var self = this;
+			var queued = false;
+			new MutationObserver(function () {
+				if (queued) {
+					return;
+				}
+				queued = true;
+				window.requestAnimationFrame(function () {
+					queued = false;
+					self.wrapAll(document);
+				});
+			}).observe(document.body, { childList: true, subtree: true });
+		}
+	};
+
 	$(document).ready(function () {
 		AIPS.Filters.init();
 		AIPS.BulkBar.init();
+		AIPS.TableScroll.init();
 	});
 })(jQuery);
