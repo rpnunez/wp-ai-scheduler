@@ -31,7 +31,7 @@ class AIPS_History_Renderer {
     public function render_timeline_html(array $items) {
         $timeline_items = array_slice($items, 0, self::TIMELINE_MAX_ITEMS);
         $now_timestamp = current_time('timestamp', true);
-        $history_handler = $this;
+        $history_renderer = $this;
 
         ob_start();
         include AIPS_PLUGIN_DIR . 'templates/partials/history-timeline.php';
@@ -199,7 +199,7 @@ class AIPS_History_Renderer {
                     'is_group'        => true,
                     'group_id'        => 'grp_' . $group_index . '_' . $first_item->id,
                     'method'          => $current_method,
-                    'label'           => AIPS_History::get_creation_method_label( $current_method ),
+                    'label'           => AIPS_History_Labels::get_creation_method_label( $current_method ),
                     'count'           => $run_length,
                     'items'           => $slice,
                     'completed_count' => $completed,

@@ -3,8 +3,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// This template is included by AIPS_History::render_page() which passes
-// $history_handler, $history, and $stats. Ensure default variables are set.
+// This template is included by AIPS_History_Page::render() which passes
+// $history_renderer, $history, $stats and the active filters. Ensure default variables are set.
 $current_page  = isset($current_page) ? absint($current_page) : (isset($_GET['paged']) ? absint($_GET['paged']) : 1);
 $status_filter = isset($status_filter) ? $status_filter : (isset($_GET['status']) ? sanitize_text_field(wp_unslash($_GET['status'])) : '');
 $search_query  = isset($search_query) ? $search_query : (isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '');
@@ -212,8 +212,8 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                 </div>
                 <div class="aips-toolbar-right aips-history-pagination-cell">
                     <div id="aips-history-pagination-wrap">
-                        <?php if (isset($history_handler)): ?>
-                            <?php $history_handler->render_pagination_html($history, $status_filter, $search_query); ?>
+                        <?php if (isset($history_renderer)): ?>
+                            <?php $history_renderer->render_pagination_html($history, $status_filter, $search_query); ?>
                         <?php elseif ($total_items > 0): ?>
                             <span class="aips-history-pagination-info"><?php printf(esc_html__('%d items', 'ai-post-scheduler'), $total_items); ?></span>
                         <?php endif; ?>
@@ -240,7 +240,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                             </thead>
                             <tbody id="aips-history-tbody">
                                 <?php if (!empty($items)): ?>
-                                    <?php echo isset($history_handler) ? $history_handler->render_table_rows_html($items, $status_filter) : ''; ?>
+                                    <?php echo isset($history_renderer) ? $history_renderer->render_table_rows_html($items, $status_filter) : ''; ?>
                                 <?php else: ?>
                                     <tr>
                                         <td colspan="6" style="text-align:center;padding:40px;">
