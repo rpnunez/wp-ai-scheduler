@@ -743,3 +743,42 @@
 	border-color: var(--aips-primary);
 	box-shadow: 0 0 0 2px var(--aips-primary);
 }
+
+/* ==========================================================================
+   10. Segmented view switchers on phones
+   Found by rendering real pages at 360px: the Schedules view switcher was wider
+   than its card and stretched the whole page sideways.
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-schedules-toolbar {
+		min-width: 0;
+	}
+
+	.wp-admin .aips-schedules-views {
+		max-width: 100%;
+		min-width: 0;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.wp-admin .aips-schedules-view {
+		flex-shrink: 0;
+		white-space: nowrap;
+		min-height: var(--aips-touch-target, 44px);
+	}
+}
+
+/* Empty-state action buttons wrap and fill the width instead of spilling out of the box. */
+@media (max-width: 782px) {
+	.wp-admin .aips-empty-state-actions {
+		flex-wrap: wrap;
+		align-items: stretch;
+	}
+
+	.wp-admin .aips-empty-state-actions > .aips-btn {
+		flex: 1 1 100%;
+		min-height: var(--aips-touch-target, 44px);
+		justify-content: center;
+	}
+}
