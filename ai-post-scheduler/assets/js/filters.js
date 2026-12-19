@@ -346,15 +346,21 @@
 				return;
 			}
 
-			var $parent = $table.parent();
-			var overflowX = $parent.css('overflow-x');
+			var $holder;
+			var overflowX = $table.parent().css('overflow-x');
 			if (overflowX === 'auto' || overflowX === 'scroll') {
 				// Parent already scrolls (for example a legacy table wrapper): just tag it.
-				$parent.addClass('aips-table-scroll aips-table-scroll--auto');
-				return;
+				$holder = $table.parent().addClass('aips-table-scroll aips-table-scroll--auto');
+			} else {
+				$table.wrap('<div class="aips-table-scroll aips-table-scroll--auto"></div>');
+				$holder = $table.parent();
 			}
 
-			$table.wrap('<div class="aips-table-scroll aips-table-scroll--auto"></div>');
+			// Narrow tables (three columns or fewer) fit a phone; only wide ones need a minimum width.
+			var $row = $table.find('thead tr, tr').first();
+			if ($row.children('th, td').length <= 3) {
+				$holder.addClass('aips-table-scroll--compact');
+			}
 		},
 
 		observe: function () {
@@ -362,15 +368,36 @@
 				return;
 			}
 			var self = this;
+			var pending = [];
 			var queued = false;
-			new MutationObserver(function () {
-				if (queued) {
+
+			new MutationObserver(function (records) {
+				records.forEach(function (record) {
+					Array.prototype.forEach.call(record.addedNodes, function (node) {
+						// Only elements that can contain a table; text nodes and our own wrappers are skipped.
+						if (node.nodeType === 1 && !(node.classList && node.classList.contains('aips-table-scroll'))) {
+							pending.push(node);
+						}
+					});
+				});
+
+				if (queued || !pending.length) {
 					return;
 				}
 				queued = true;
 				window.requestAnimationFrame(function () {
+					var nodes = pending;
+					pending = [];
 					queued = false;
-					self.wrapAll(document);
+					nodes.forEach(function (node) {
+						if (!document.body.contains(node)) {
+							return;
+						}
+						if ($(node).is(self.tableSelector)) {
+							self.wrap(node);
+						}
+						self.wrapAll(node);
+					});
 				});
 			}).observe(document.body, { childList: true, subtree: true });
 		}

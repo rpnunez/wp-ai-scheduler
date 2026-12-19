@@ -622,6 +622,11 @@
 	white-space: nowrap;
 }
 
+/* Narrow tables fit a phone, so they do not need to scroll. */
+.wp-admin .aips-table-scroll--auto.aips-table-scroll--compact > table {
+	min-width: 0;
+}
+
 /* Long log / error text wraps instead of being cut off. */
 .aips-log-text {
 	font-family: var(--aips-font-mono);
