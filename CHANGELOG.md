@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+- Campaign detail tabs navigate to their server-rendered content while View Session modal tabs continue switching within the modal.
+
 ### Added - Campaigns as containers (PR #2308)
 - **Campaigns hold templates and schedules.** Templates link to campaigns through the new `aips_campaign_templates` pivot (one template can serve several campaigns), each link can override post status, type, author, categories, tags and article structure, and campaigns carry a content goal, prompt directives and defaults that generation applies after template overrides.
 - **Campaign workspace:** the campaign page has Overview, Templates, Schedules, Directives & Defaults, Generated Posts and History tabs, with pause, resume, duplicate, archive, restore and delete. Duplicating a campaign also copies its templates' integration mappings and images.
