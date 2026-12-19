@@ -1,36 +1,16 @@
+---
+name: admin-ui-changes
+description: Implement or modify WordPress admin pages, menus, PHP templates, localization strings, and admin JS or CSS assets in wp-ai-scheduler following AIPS_Admin_Menu, AIPS.Templates, and AIPS.Utilities conventions.
+---
+
 # Admin UI Changes Skill
 
-Use this skill when changing WordPress admin pages, menus, templates, and admin JS/CSS.
+Canonical skill definition: [`.agents/skills/admin-ui-changes/SKILL.md`](../../../.agents/skills/admin-ui-changes/SKILL.md)
 
-## Scope
-- Admin menus/routes and admin-facing rendering.
-- `ai-post-scheduler/templates/admin/`, `ai-post-scheduler/assets/js/`, `ai-post-scheduler/assets/css/`, and admin controllers.
+Read and follow [`.agents/skills/admin-ui-changes/SKILL.md`](../../../.agents/skills/admin-ui-changes/SKILL.md) without duplicating or diverging from its workflow:
+1. Map routes in `AIPS_Admin_Menu::add_menu_pages()`, keep business logic in controllers/services and SQL in repositories, and escape all output in `templates/admin/*.php`.
+2. Follow the `window.AIPS.ModuleName` IIFE pattern, render dynamic HTML via `AIPS.Templates.render()` / `renderRaw()`, use `AIPS.Utilities.showToast()` / `confirm()` without `location.reload()`, wrap pages in `div.wrap.aips-wrap` -> `div.aips-page-container`, and verify via `php -l` and `make test-session ARGS="..."` per `TESTING.md`.
 
-## Required workflow
-1. **Map page ownership**
-   - Verify route/menu source in `AIPS_Admin_Menu::add_menu_pages()`.
-   - Identify the controller that provides data to the template.
-2. **Separate concerns**
-   - Put business logic in `ai-post-scheduler/includes/` service/controller classes.
-   - Keep templates in `ai-post-scheduler/templates/admin/` primarily for rendering.
-3. **Security + hygiene**
-   - Escape all output (`esc_html`, `esc_attr`, `esc_url`, `wp_kses_post`).
-   - Verify nonce/capability for state-changing actions.
-4. **Asset updates**
-   - Place admin interactions in `ai-post-scheduler/assets/js/`.
-   - Keep styles in `ai-post-scheduler/assets/css/` and reuse existing classes when possible.
-5. **Validation**
-   - Exercise affected admin pages.
-   - Run relevant PHPUnit tests for touched controllers/services.
-
-## Guardrails
-- Do not register menu pages in `AIPS_Settings`; use `AIPS_Admin_Menu`.
-- Avoid render-time controller reinstantiation patterns.
-- Follow plugin style conventions (tabs, `array()`).
-
-## Useful files
-- `ai-post-scheduler/includes/class-aips-admin-menu.php`
-- `ai-post-scheduler/includes/class-aips-admin-assets.php`
-- `ai-post-scheduler/templates/admin/`
-- `ai-post-scheduler/assets/js/`
-- `ai-post-scheduler/assets/css/`
+## Useful agents
+- `.codex/agents/wordpress-reviewer.toml` — WordPress escaping, capability, and hygiene review
+- `.codex/agents/l10n-reviewer.toml` — translation and localization review

@@ -27,7 +27,7 @@
 		 * @return {void}
 		 */
 		init: function() {
-			this.activateTabFromHash();
+			this.redirectLegacyHashRoute();
 			this.bindEvents();
 			this.initConditionalFields();
 			this.buildSearchIndex();
@@ -74,40 +74,34 @@
 		},
 
 		/**
-		 * Activate a settings tab from the current URL hash, query parameter, or localStorage if one exists.
+		 * Redirect legacy `#<hash>` deep-links to canonical `?tab=` URLs
+		 * when no `tab` query parameter is present.
 		 *
 		 * @return {void}
 		 */
-		activateTabFromHash: function() {
-			var tabId = '';
-			var hash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
-			if (hash) {
-				tabId = hash;
-			} else {
-				try {
-					var params = new URLSearchParams(window.location.search);
-					tabId = params.get('tab') || '';
-				} catch (e) {}
-			}
-
-			if (!tabId) {
-				try {
-					tabId = localStorage.getItem('aips_active_tab_aips-settings') || '';
-				} catch (e) {}
-			}
-
-			tabId = this.normalizeTabId(tabId);
-
-			if (!tabId) {
+		redirectLegacyHashRoute: function() {
+			if (!window.location.hash) {
 				return;
 			}
-
-			var $link = $('#aips-settings-tab-nav .aips-tab-link, #aips-settings-tab-nav .aips-rail-item').filter(function() {
-				return $(this).attr('data-tab') === tabId || $(this).data('tab') === tabId;
-			});
-			if ($link.length) {
-				$link.trigger('click');
+			var url = new URL(window.location.href);
+			if (url.searchParams.get('tab')) {
+				return;
 			}
+			var hash = window.location.hash.replace(/^#/, '');
+			var legacyMap = {
+				'aips_api_keys_section': 'settings-api-keys',
+				'content-strategy': 'settings-content-strategy'
+			};
+			var targetTab = legacyMap[hash] || (hash.indexOf('settings-') === 0 ? hash : '');
+			if (!targetTab) {
+				return;
+			}
+			if (!$('#aips-settings-tab-nav .aips-rail-item[data-tab="' + targetTab + '"]').length) {
+				return;
+			}
+			url.searchParams.set('tab', targetTab);
+			url.hash = '';
+			window.location.replace(url.toString());
 		},
 
 		/**
@@ -125,7 +119,7 @@
 			$('#aips-settings-form').on('submit.aipsSettings', this.onFormSubmit.bind(this));
 			$('#aips-settings-form').on('input.aipsDirty change.aipsDirty', ':input[name]:not([type="file"]):not([type="button"]):not([type="submit"])', this.onFieldModified.bind(this));
 			$(document).on('aips:tabSwitch.aipsSettings', this.onTabSwitch.bind(this));
-			$('#aips-settings-tab-nav').on(
+			$(document).on(
 				'click.aipsSettingsTab',
 				'.aips-rail-item, .aips-tab-link',
 				this.onRailTabClick.bind(this)
@@ -438,59 +432,6 @@
 
 				cursor = cursor[key];
 			});
-		},
-
-		/**
-		 * Update the URL, hidden fields, and referer to reflect the newly active settings tab.
-		 *
-		 * @param {Event}  e     Custom jQuery event.
-		 * @param {string} tabId The ID of the tab that was just activated.
-		 * @return {void}
-		 */
-		onTabSwitch: function(e, tabId) {
-			if ($('#aips-settings-tab-nav').length) {
-				if (history.replaceState) {
-					try {
-						var url = new URL(window.location.href);
-						url.searchParams.set('tab', tabId);
-						url.hash = tabId;
-						history.replaceState(null, '', url.toString());
-					} catch (err) {
-						history.replaceState(null, '', '#' + tabId);
-					}
-				} else {
-					window.location.hash = tabId;
-				}
-
-				$('#aips_active_tab').val(tabId);
-
-				var $referer = $('input[name="_wp_http_referer"]');
-				if ($referer.length) {
-					$referer.each(function() {
-						var refVal = $(this).val();
-						if (refVal) {
-							try {
-								var refUrl = new URL(refVal, window.location.origin);
-								refUrl.searchParams.set('tab', tabId);
-								$(this).val(refUrl.pathname + refUrl.search + refUrl.hash);
-							} catch (err) {
-								if (refVal.indexOf('tab=') > -1) {
-									refVal = refVal.replace(/([?&])tab=[^&#]*/, '$1tab=' + encodeURIComponent(tabId));
-								} else {
-									refVal += (refVal.indexOf('?') > -1 ? '&' : '?') + 'tab=' + encodeURIComponent(tabId);
-								}
-								$(this).val(refVal);
-							}
-						}
-					});
-				}
-
-				try {
-					localStorage.setItem('aips_active_tab_aips-settings', tabId);
-				} catch (err) {}
-
-				this.scrollToTop();
-			}
 		},
 
 		/**

@@ -126,4 +126,110 @@ class Test_AIPS_Scheduler_Save extends WP_UnitTestCase {
 
 		update_option( 'timezone_string', $original_timezone_string );
 	}
+	public function test_save_schedule_update_keeps_campaign_and_timing_fields_when_not_supplied() {
+		$this->repository->method( 'get_by_id' )->willReturn( null );
+
+		$this->repository->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				78,
+				$this->callback(
+					function ( $data ) {
+						foreach ( array( 'campaign_id', 'campaign_mode', 'blackout_dates', 'time_window_start', 'time_window_end', 'day_preferences', 'season_end_date' ) as $key ) {
+							if ( array_key_exists( $key, $data ) ) {
+								return false;
+							}
+						}
+						return true;
+					}
+				)
+			)
+			->willReturn( true );
+
+		$this->scheduler->save_schedule(
+			array(
+				'id'          => 78,
+				'template_id' => 15,
+				'frequency'   => 'daily',
+				'start_time'  => '2026-03-20 10:00:00',
+				'is_active'   => 1,
+			)
+		);
+	}
+
+	public function test_save_schedule_update_writes_campaign_when_supplied() {
+		$this->repository->method( 'get_by_id' )->willReturn( null );
+
+		$this->repository->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				79,
+				$this->callback(
+					function ( $data ) {
+						return array_key_exists( 'campaign_id', $data ) && 12 === $data['campaign_id'];
+					}
+				)
+			)
+			->willReturn( true );
+
+		$this->scheduler->save_schedule(
+			array(
+				'id'          => 79,
+				'template_id' => 15,
+				'frequency'   => 'daily',
+				'start_time'  => '2026-03-20 10:00:00',
+				'is_active'   => 1,
+				'campaign_id' => 12,
+			)
+		);
+	}
+
+	public function test_save_schedule_update_detaches_campaign_when_zero_is_supplied() {
+		$this->repository->method( 'get_by_id' )->willReturn( null );
+
+		$this->repository->expects( $this->once() )
+			->method( 'update' )
+			->with(
+				80,
+				$this->callback(
+					function ( $data ) {
+						return array_key_exists( 'campaign_id', $data ) && null === $data['campaign_id'];
+					}
+				)
+			)
+			->willReturn( true );
+
+		$this->scheduler->save_schedule(
+			array(
+				'id'          => 80,
+				'template_id' => 15,
+				'frequency'   => 'daily',
+				'start_time'  => '2026-03-20 10:00:00',
+				'is_active'   => 1,
+				'campaign_id' => 0,
+			)
+		);
+	}
+
+	public function test_save_schedule_create_defaults_campaign_mode_to_template() {
+		$this->repository->expects( $this->once() )
+			->method( 'create' )
+			->with(
+				$this->callback(
+					function ( $data ) {
+						return isset( $data['campaign_mode'] ) && 'template' === $data['campaign_mode'];
+					}
+				)
+			)
+			->willReturn( false );
+
+		$this->scheduler->save_schedule(
+			array(
+				'template_id' => 15,
+				'frequency'   => 'daily',
+				'start_time'  => '2026-03-20 09:00:00',
+				'is_active'   => 1,
+			)
+		);
+	}
 }

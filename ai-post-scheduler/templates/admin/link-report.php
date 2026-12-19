@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-$backfill_running = is_array($backfill) && in_array($backfill['status'], array('pending', 'processing'), true);
+$backfill_running = is_array($backfill) && in_array($backfill['status'], array('pending', 'running', 'processing'), true);
 $backfill_paused  = is_array($backfill) && $backfill['status'] === AIPS_Link_Index_Service::STATUS_PAUSED;
 $never_indexed    = empty($is_built);
 

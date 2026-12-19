@@ -104,6 +104,16 @@ class AIPS_Content_Indexer_Controller {
 		add_action('wp_ajax_aips_indexer_generate_gap_ideas', array($this, 'ajax_generate_gap_ideas'));
 		add_action('wp_ajax_aips_indexer_commit_gap_topics', array($this, 'ajax_commit_gap_topics'));
 		add_action('wp_ajax_aips_indexer_resume_cooldown', array($this, 'ajax_resume_cooldown'));
+		add_action('wp_ajax_aips_indexer_pause_scan', array($this, 'ajax_pause_scan'));
+	}
+
+	/**
+	 * Scan state shared by every open Content Intelligence tab.
+	 *
+	 * @return AIPS_Indexer_Scan_State
+	 */
+	private function scan_state(): AIPS_Indexer_Scan_State {
+		return new AIPS_Indexer_Scan_State();
 	}
 
 	/**
@@ -173,6 +183,10 @@ class AIPS_Content_Indexer_Controller {
 			$queue_status = array('is_running' => false, 'pending_count' => 0);
 		}
 
+		$model_state        = $this->get_model_mismatch_state();
+		$stored_models      = $model_state['stored_models'];
+		$active_model       = $model_state['active_model'];
+		$model_mismatch     = $model_state['mismatch'];
 		$dimension_mismatch = (!empty($stored_dims) && (count($stored_dims) > 1 || !in_array($active_dims, $stored_dims, true)));
 
 		$settings = array(
@@ -214,16 +228,25 @@ class AIPS_Content_Indexer_Controller {
 			'queue_status'                   => $queue_status,
 		);
 
-		// Format Dimension Mismatch Message
-		$dim_mismatch_message = '';
+		// Format Dimension / Model Mismatch Message
+		$mismatch_messages = array();
 		if ($dimension_mismatch) {
-			$dim_mismatch_message = sprintf(
+			$mismatch_messages[] = sprintf(
 				/* translators: 1: stored dimensions, 2: active dimensions */
 				esc_html__('Stored vector embeddings use %1$s dimensions, but your active environment is configured for %2$s dimensions. Cosine similarity comparisons cannot cross mismatched dimensions.', 'ai-post-scheduler'),
 				'<strong>' . esc_html(implode(', ', (array) $stored_dims)) . '</strong>',
 				'<strong>' . esc_html((string) $active_dims) . '</strong>'
 			);
 		}
+		if ($model_mismatch) {
+			$mismatch_messages[] = sprintf(
+				/* translators: 1: stored model IDs, 2: active model ID */
+				esc_html__('Stored vector embeddings were made with %1$s, but the active embeddings model is %2$s. Vectors from different models cannot be compared, so similarity, duplicate checks, and internal links are unreliable until you re-index.', 'ai-post-scheduler'),
+				'<strong>' . esc_html(implode(', ', $stored_models)) . '</strong>',
+				'<strong>' . esc_html($active_model) . '</strong>'
+			);
+		}
+		$dim_mismatch_message = implode(' ', $mismatch_messages);
 
 		// Format Rate Limit Message
 		$rate_limits_info   = isset($status['rate_limits']) ? $status['rate_limits'] : array();
@@ -249,10 +272,13 @@ class AIPS_Content_Indexer_Controller {
 		$banners = array(
 			'embeddings_disabled' => empty($settings['embeddings_enabled']),
 			'dimension_mismatch'  => array(
-				'active'      => $dimension_mismatch,
-				'stored_dims' => $stored_dims,
-				'active_dims' => $active_dims,
-				'message'     => $dim_mismatch_message,
+				'active'         => $dimension_mismatch || $model_mismatch,
+				'stored_dims'    => $stored_dims,
+				'active_dims'    => $active_dims,
+				'model_mismatch' => $model_mismatch,
+				'stored_models'  => $stored_models,
+				'active_model'   => $active_model,
+				'message'        => $dim_mismatch_message,
 			),
 			'rate_limit'          => array(
 				'active'         => $is_rate_limited,
@@ -272,6 +298,27 @@ class AIPS_Content_Indexer_Controller {
 			'dimension_mismatch',
 			'settings',
 			'banners'
+		);
+	}
+
+	/**
+	 * Compare the models in stored vectors with the active embeddings model.
+	 *
+	 * @return array{stored_models:string[],active_model:string,mismatch:bool}
+	 */
+	private function get_model_mismatch_state() {
+		try {
+			$stored_models = array_values(array_filter(array_map('strval', (array) $this->embeddings_repo->get_stored_models())));
+		} catch (\Throwable $e) {
+			$stored_models = array();
+		}
+
+		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+
+		return array(
+			'stored_models' => $stored_models,
+			'active_model'  => $active_model,
+			'mismatch'      => !empty($stored_models) && (count($stored_models) > 1 || !in_array($active_model, $stored_models, true)),
 		);
 	}
 
@@ -333,8 +380,10 @@ class AIPS_Content_Indexer_Controller {
 		$topics_percent     = isset($status['topics_percent']) ? (int) $status['topics_percent'] : 0;
 		$combined_unindexed = $unindexed + $unindexed_topics;
 
-		$active_model = !empty($stats['models']) ? $stats['models'][0]->model : 'Default (AI Engine)';
-		$active_dims  = !empty($stats['models']) ? (int) $stats['models'][0]->dimensions : $active_dims;
+		// The card shows the configured model and size (what new embeddings use),
+		// not whichever model happens to be stored first in the table.
+		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_dims  = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
 
 		$metrics = array(
 			'total_posts'               => $total_posts,
@@ -476,8 +525,12 @@ class AIPS_Content_Indexer_Controller {
 		$active_dims = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
 
 		$dimension_mismatch = (!empty($stored_dims) && (count($stored_dims) > 1 || !in_array($active_dims, $stored_dims, true)));
+		$model_state        = $this->get_model_mismatch_state();
 
 		AIPS_Ajax_Response::success(array(
+			'stored_models'      => $model_state['stored_models'],
+			'active_model'       => $model_state['active_model'],
+			'model_mismatch'     => $model_state['mismatch'],
 			'embeddings_enabled' => (bool) $this->config->get_option('aips_embeddings_enabled', true),
 			'status'             => $status,
 			'stats'              => $stats,
@@ -486,6 +539,7 @@ class AIPS_Content_Indexer_Controller {
 			'dimension_mismatch' => $dimension_mismatch,
 			'cooldown'           => $this->rate_limiter->get_cooldown_status(),
 			'queue_status'       => $this->indexer_service->get_queue_status(),
+			'scan'               => $this->scan_state()->get(),
 		));
 	}
 
@@ -503,10 +557,44 @@ class AIPS_Content_Indexer_Controller {
 		$last_post_id = isset($_POST['last_post_id']) ? absint($_POST['last_post_id']) : 0;
 		$entity_scope = isset($_POST['entity_scope']) ? sanitize_key($_POST['entity_scope']) : (string) $this->config->get_option('aips_indexer_scan_entity_scope', 'all');
 		$post_types   = (array) $this->config->get_option('aips_indexer_post_types', array('post'));
+		$owner        = isset($_POST['scan_owner']) ? sanitize_key(wp_unslash($_POST['scan_owner'])) : '';
+		$is_start     = !empty($_POST['scan_start']);
+
+		$scan_state = $this->scan_state();
+
+		if ($owner !== '') {
+			$claim = $scan_state->claim($owner, $entity_scope, $last_post_id, $is_start);
+			if (!$claim['allowed']) {
+				// Paused from another tab, or another tab is running the scan.
+				AIPS_Ajax_Response::success(array(
+					'scan_stopped' => true,
+					'stop_reason'  => $claim['reason'],
+					'last_post_id' => $claim['last_post_id'],
+					'scan'         => $scan_state->get(),
+				));
+			}
+			$last_post_id = $claim['last_post_id'];
+		}
 
 		$result = $this->indexer_service->process_indexing_batch($batch_size, $last_post_id, $post_types, 'publish', $entity_scope);
 
+		if ($owner !== '') {
+			$scan_state->record_batch($owner, $result);
+			$result['scan'] = $scan_state->get();
+		}
+
 		AIPS_Ajax_Response::success($result);
+	}
+
+	/**
+	 * AJAX: Pause the scan from any tab, keeping its position.
+	 */
+	public function ajax_pause_scan() {
+		$this->verify_request();
+
+		AIPS_Ajax_Response::success(array(
+			'scan' => $this->scan_state()->pause(),
+		));
 	}
 
 	/**
@@ -516,6 +604,7 @@ class AIPS_Content_Indexer_Controller {
 		$this->verify_request();
 
 		$this->indexer_service->clear_index();
+		$this->scan_state()->reset();
 
 		AIPS_History_Event_Recorder::instance()->record_simple(
 			AIPS_History_Event_Type::CONTENT_INDEX_CLEARED,

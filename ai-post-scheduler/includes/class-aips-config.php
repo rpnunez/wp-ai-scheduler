@@ -420,6 +420,22 @@ class AIPS_Config {
             'timeout' => (int) $this->get_option('aips_circuit_breaker_timeout'),
         );
     }
+
+    /**
+     * Get post generation limiter configuration.
+     *
+     * @return array<string, mixed>
+     */
+    public function get_post_generation_limiter_config() {
+        return array(
+            'disabled'      => (bool) $this->get_option('aips_disable_generation_limiter', false),
+            'bypass_manual' => (bool) $this->get_option('aips_generation_limiter_bypass_manual', true),
+            'hourly_limit'  => (int) $this->get_option('aips_generation_limit_hourly', 50),
+            'daily_limit'   => (int) $this->get_option('aips_generation_limit_daily', 200),
+            'weekly_limit'  => (int) $this->get_option('aips_generation_limit_weekly', 1000),
+            'monthly_limit' => (int) $this->get_option('aips_generation_limit_monthly', 3500),
+        );
+    }
     
     /**
      * Get logging configuration.

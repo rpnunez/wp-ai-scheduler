@@ -12,6 +12,9 @@
  */
 
 class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	/** @var AIPS_History_Repository */
 	private $history_repo;
@@ -26,6 +29,7 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		parent::setUp();
 
 		$this->history_repo = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->admin_id     = $this->factory->user->create(array('role' => 'administrator'));
 		wp_set_current_user($this->admin_id);
 
@@ -73,7 +77,7 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 	/**
 	 * Create a template schedule linked to a fresh history container.
 	 *
-	 * @return array{schedule_id:int, history_id:int}
+	 * @return array{schedule_id:int, history_id:int, template_id:int}
 	 */
 	private function create_template_schedule() {
 		$history_id = $this->history_repo->create(array(
@@ -81,9 +85,10 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 			'creation_method' => 'scheduled',
 		));
 
+		$template_id   = 0;
 		$schedule_repo = new AIPS_Schedule_Repository();
 		$schedule_id   = $schedule_repo->create(array(
-			'template_id' => 0,
+			'template_id' => $template_id,
 			'title'       => 'Details Test Schedule',
 			'frequency'   => 'daily',
 			'next_run'    => time() + DAY_IN_SECONDS,
@@ -91,7 +96,11 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		));
 		$schedule_repo->update($schedule_id, array('schedule_history_id' => $history_id));
 
-		return array('schedule_id' => (int) $schedule_id, 'history_id' => (int) $history_id);
+		return array(
+			'schedule_id' => (int) $schedule_id,
+			'history_id'  => (int) $history_id,
+			'template_id' => $template_id,
+		);
 	}
 
 	/**
@@ -173,7 +182,7 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		// Not a post-producing event: must be ignored.
 		$this->insert_log($history_id, 'schedule_enabled', $now, array());
 
-		$logs = $this->history_repo->get_recent_schedule_post_logs($history_id, 2);
+		$logs = $this->history_analytics->get_recent_schedule_post_logs($history_id, 2);
 
 		$this->assertCount(2, $logs);
 		$this->assertSame($now - 100, (int) $logs[0]->timestamp);
@@ -181,8 +190,8 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 	}
 
 	public function test_recent_schedule_post_logs_rejects_invalid_input() {
-		$this->assertSame(array(), $this->history_repo->get_recent_schedule_post_logs(0, 10));
-		$this->assertSame(array(), $this->history_repo->get_recent_schedule_post_logs(5, 0));
+		$this->assertSame(array(), $this->history_analytics->get_recent_schedule_post_logs(0, 10));
+		$this->assertSame(array(), $this->history_analytics->get_recent_schedule_post_logs(5, 0));
 	}
 
 	public function test_recent_generated_posts_by_author_filters_and_orders() {
@@ -279,6 +288,20 @@ class Test_AIPS_Schedule_Details extends WP_UnitTestCase {
 		$this->assertSame('error', $details['health']['state']);
 		$this->assertContains('reset_circuit', $details['health']['actions']);
 		$this->assertSame('Provider timed out', $details['health']['last_error']['message']);
+	}
+
+	public function test_get_details_for_template_reports_half_open_circuit_recovery() {
+		$fixture = $this->create_template_schedule();
+
+		$schedule_repo = new AIPS_Schedule_Repository();
+		$schedule_repo->update($fixture['schedule_id'], array('circuit_state' => 'half_open'));
+
+		$service = new AIPS_Unified_Schedule_Service();
+		$details = $service->get_details($fixture['schedule_id'], AIPS_Unified_Schedule_Service::TYPE_TEMPLATE);
+
+		$this->assertSame('warning', $details['health']['state']);
+		$this->assertSame('Recovering', $details['health']['label']);
+		$this->assertNotContains('reset_circuit', $details['health']['actions']);
 	}
 
 	public function test_get_details_hides_old_error_when_schedule_is_healthy() {

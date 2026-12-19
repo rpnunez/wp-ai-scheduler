@@ -10,8 +10,11 @@ $structure_manager      = new AIPS_Article_Structure_Manager();
 $article_structures     = $structure_manager->get_active_structures();
 $template_type_selector = new AIPS_Template_Type_Selector();
 $rotation_patterns      = $template_type_selector->get_rotation_patterns();
+$campaign_options       = class_exists('AIPS_Campaigns_Repository') ? AIPS_Campaigns_Repository::instance()->get_campaign_filter_options() : array();
+$ad_slot_profiles       = ( new AIPS_Ad_Slot_Profile_Repository() )->get_all( false );
 
 $preselect_template_id  = isset($_GET['schedule_template']) ? absint($_GET['schedule_template']) : 0;
+$preselect_campaign_id  = isset($_GET['campaign_id']) ? absint($_GET['campaign_id']) : 0;
 $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['schedule_structure']) : 0;
 ?>
 		<div id="aips-schedule-status-strip" class="aips-content-panel aips-schedule-status-strip">
@@ -20,6 +23,55 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 				<div id="aips-schedule-status-warnings" class="aips-schedule-status-warnings"></div>
 			</div>
 		</div>
+
+		<?php
+		$catchup_preview = class_exists('AIPS_Schedule_Catchup_Service')
+			? (new AIPS_Schedule_Catchup_Service())->preview()
+			: array('slots' => 0, 'posts' => 0, 'estimated_ai_calls' => 0);
+		$catchup_mode = sanitize_key((string) AIPS_Config::get_instance()->get_option('aips_catchup_mode', 'off'));
+		$catchup_off  = ('off' === $catchup_mode);
+		if (!empty($catchup_preview['slots'])) :
+		?>
+		<div id="aips-catchup-banner" class="notice notice-info aips-catchup-banner" data-catchup-mode="<?php echo esc_attr($catchup_mode); ?>" style="padding: 12px 16px; margin: 12px 0;">
+			<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+				<div>
+					<strong><?php esc_html_e('Missed Schedule Runs Detected:', 'ai-post-scheduler'); ?></strong>
+					<span class="aips-catchup-summary">
+						<?php
+						echo esc_html(sprintf(
+							/* translators: 1: missed slot count, 2: missed post count, 3: estimated AI calls */
+							_n('%1$d missed slot (%2$d post, ~%3$d AI calls)', '%1$d missed slots (%2$d posts, ~%3$d AI calls)', (int) $catchup_preview['slots'], 'ai-post-scheduler'),
+							(int) $catchup_preview['slots'],
+							(int) $catchup_preview['posts'],
+							(int) $catchup_preview['estimated_ai_calls']
+						));
+						?>
+					</span>
+					<?php if ($catchup_off) : ?>
+						<span class="aips-catchup-mode-note" style="margin-left: 8px; color: #646970;">
+							<?php esc_html_e('(Catch-Up Mode is Off — Preview only; enable Manual or Automatic in Settings -> Resilience to run catch-up.)', 'ai-post-scheduler'); ?>
+						</span>
+					<?php endif; ?>
+				</div>
+				<div class="aips-catchup-actions" style="display: flex; gap: 8px;">
+					<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-catchup-preview-btn"><?php esc_html_e('Preview Catch-Up', 'ai-post-scheduler'); ?></button>
+					<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-catchup-run-btn"<?php echo $catchup_off ? ' disabled aria-disabled="true" title="' . esc_attr__('Catch-Up Mode is currently Off (Preview only).', 'ai-post-scheduler') . '"' : ''; ?>><?php esc_html_e('Run Catch-Up', 'ai-post-scheduler'); ?></button>
+					<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-catchup-skip-btn"><?php esc_html_e('Skip All', 'ai-post-scheduler'); ?></button>
+				</div>
+			</div>
+			<div class="aips-catchup-preview-details" style="margin-top: 8px;" hidden></div>
+		</div>
+		<?php endif; ?>
+
+		<script type="text/html" id="aips-tmpl-catchup-preview">
+			<div class="aips-catchup-preview-box" style="padding: 8px 12px; background: #f6f7f7; border: 1px solid #dcdcde; border-radius: 4px; display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px;">
+				<span><strong><?php esc_html_e('Pending slots:', 'ai-post-scheduler'); ?></strong> {{slots}}</span>
+				<span><strong><?php esc_html_e('Pending posts:', 'ai-post-scheduler'); ?></strong> {{posts}}</span>
+				<span><strong><?php esc_html_e('Estimated AI calls:', 'ai-post-scheduler'); ?></strong> ~{{estimated_ai_calls}}</span>
+				<span><strong><?php esc_html_e('Tick budget:', 'ai-post-scheduler'); ?></strong> {{tick_budget}}</span>
+				<span><strong><?php esc_html_e('Circuit breaker:', 'ai-post-scheduler'); ?></strong> {{breaker_status}}</span>
+			</div>
+		</script>
 
 		<!-- Schedules List Table (renders its own card; no outer panel) -->
 		<?php
@@ -140,6 +192,16 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 					<label for="schedule_title"><?php esc_html_e('Title (Optional)', 'ai-post-scheduler'); ?></label>
 					<input type="text" id="schedule_title" name="schedule_title" class="regular-text">
 					<p class="description"><?php esc_html_e('A friendly name for this schedule to help identify it in the list.', 'ai-post-scheduler'); ?></p>
+				</div>
+				<div class="aips-form-row">
+					<label for="schedule_campaign"><?php esc_html_e('Campaign (Optional)', 'ai-post-scheduler'); ?></label>
+					<select id="schedule_campaign" name="campaign_id">
+						<option value=""><?php esc_html_e('None (Standalone Schedule)', 'ai-post-scheduler'); ?></option>
+						<?php foreach ($campaign_options as $co): ?>
+						<option value="<?php echo esc_attr($co->id); ?>" <?php selected($preselect_campaign_id, $co->id); ?>><?php echo esc_html($co->name); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<p class="description"><?php esc_html_e('Assigning a schedule to a campaign groups it under that campaign container.', 'ai-post-scheduler'); ?></p>
 				</div>
 				<div class="aips-form-row">
 					<label for="schedule_template"><?php esc_html_e('Template', 'ai-post-scheduler'); ?> <span class="required">*</span></label>
@@ -287,10 +349,36 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 					<label for="rotation_pattern"><?php esc_html_e('Rotation Pattern (Optional)', 'ai-post-scheduler'); ?></label>
 					<select id="rotation_pattern" name="rotation_pattern">
 						<option value=""><?php esc_html_e('No Rotation', 'ai-post-scheduler'); ?></option>
+						<optgroup label="<?php esc_attr_e('Campaign Execution Modes', 'ai-post-scheduler'); ?>">
+							<option value="campaign_all"><?php esc_html_e('Run All Campaign Templates (Batch)', 'ai-post-scheduler'); ?></option>
+							<option value="campaign_rotate"><?php esc_html_e('Rotate Through Campaign Templates', 'ai-post-scheduler'); ?></option>
+						</optgroup>
+						<optgroup label="<?php esc_attr_e('Article Structure Rotation', 'ai-post-scheduler'); ?>">
 						<?php foreach ($rotation_patterns as $key => $label): ?>
 						<option value="<?php echo esc_attr($key); ?>"><?php echo esc_html($label); ?></option>
 						<?php endforeach; ?>
+						</optgroup>
 					</select>
+					<p class="description"><?php esc_html_e('For "Run All Campaign Templates", the template post quantity is generated for each active linked template.', 'ai-post-scheduler'); ?></p>
+				</div>
+				<div class="aips-form-row">
+					<label for="schedule_ad_slot_profile_id"><?php esc_html_e('Ad-slot profile', 'ai-post-scheduler'); ?></label>
+					<select id="schedule_ad_slot_profile_id" name="ad_slot_profile_id">
+						<option value="0"><?php esc_html_e("Use template's profile", 'ai-post-scheduler'); ?></option>
+						<?php foreach ($ad_slot_profiles as $ad_slot_profile): ?>
+						<option value="<?php echo esc_attr($ad_slot_profile->id); ?>">
+							<?php
+							echo esc_html(
+								empty($ad_slot_profile->is_active)
+									/* translators: %s: ad-slot profile name */
+									? sprintf(__('%s (inactive)', 'ai-post-scheduler'), $ad_slot_profile->name)
+									: $ad_slot_profile->name
+							);
+							?>
+						</option>
+						<?php endforeach; ?>
+					</select>
+					<p class="description"><?php esc_html_e("A profile chosen here overrides the template's ad-slot profile for posts from this schedule; leave it on \"Use template's profile\" to keep the template's.", 'ai-post-scheduler'); ?></p>
 				</div>
 				<div class="aips-form-row">
 					<label class="aips-checkbox-label">
