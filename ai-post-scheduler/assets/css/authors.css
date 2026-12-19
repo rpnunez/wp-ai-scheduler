@@ -1229,3 +1229,146 @@
 	font-weight: var(--aips-font-medium);
 	text-decoration: none;
 }
+
+/* ==========================================================================
+   Authors list on phones
+   WordPress's stacked list-table layout leaves a stray toggle arrow, a hidden
+   label column and unaligned controls. Lay each author out as one tidy card:
+   checkbox | name (with its health dot on the first line), description,
+   status + stats badges, then the row actions on one wrapped line.
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) {
+		display: grid;
+		grid-template-columns: 44px minmax(0, 1fr);
+		column-gap: var(--aips-space-2);
+		align-items: start;
+		padding: var(--aips-space-3) var(--aips-space-3) var(--aips-space-3) 0;
+		border-bottom: 1px solid var(--aips-gray-200);
+	}
+
+	/* Checkbox: its own column, aligned with the first line of the name. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > td.check-column {
+		grid-column: 1;
+		grid-row: 1 / span 3;
+		display: flex;
+		justify-content: center;
+		padding: 2px 0 0;
+		width: auto;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > th.column-name {
+		grid-column: 2;
+		display: block;
+		padding: 0;
+		width: auto;
+	}
+
+	/* The stock "show more" arrow is redundant: status and stats are always shown below. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody .toggle-row {
+		display: none;
+	}
+
+	/* Status and stats: always visible, no hidden-column label. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > td.column-status,
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > td.column-content {
+		grid-column: 2;
+		display: block;
+		padding: var(--aips-space-2) 0 0;
+		width: auto;
+		text-align: left;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > td.column-status::before,
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > td.column-content::before {
+		display: none;
+	}
+
+	/* The Edit / Generate buttons column duplicates the row actions below the name. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors tbody tr:not(.aips-row-details) > td.column-actions {
+		display: none;
+	}
+
+	/* Name line: expand chevron, health dot, name; the dot sits on the first line of a wrapped name. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .aips-author-header {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--aips-space-2);
+		width: 100%;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .aips-row-expand-toggle {
+		flex: 0 0 auto;
+		width: 28px;
+		height: 28px;
+		min-height: 28px;
+		padding: 0;
+		order: 3;
+		margin: -4px -6px 0 auto;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .aips-health-dot {
+		flex: 0 0 auto;
+		margin-top: 7px;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .aips-author-name {
+		flex: 1 1 auto;
+		min-width: 0;
+		line-height: 1.4;
+		overflow-wrap: anywhere;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .cell-meta {
+		margin: var(--aips-space-1) 0 0;
+	}
+
+	/* Row actions: one wrapped line of touch-sized links; font-size 0 hides the " | " separators. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .row-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--aips-space-4);
+		margin: var(--aips-space-2) 0 0;
+		padding: 0;
+		font-size: 0;
+		position: static;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .row-actions > span {
+		display: inline-flex;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .row-actions a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 32px;
+		padding: 0;
+		font-size: var(--aips-text-sm);
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .aips-author-stats-wrap {
+		gap: var(--aips-space-1);
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors .aips-stats-badges-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--aips-space-2);
+		padding: 0;
+	}
+
+	/* Header and footer rows: the select-all checkbox sits in the same 44px column as the row checkboxes. */
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors :is(thead, tfoot) td.check-column {
+		width: 44px;
+		padding: 0 0 0 6px;
+		text-align: center;
+		box-sizing: border-box;
+	}
+
+	.wp-admin .aips-list-table-wrap .wp-list-table.authors :is(thead, tfoot) th.column-name {
+		padding-left: var(--aips-space-2);
+	}
+}
