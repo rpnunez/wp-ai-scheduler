@@ -1,0 +1,117 @@
+name: PHPUnit (Docker)
+
+# Runs the suite exactly as documented in TESTING.md: `make test` inside the
+# `web` container of the dev Docker Compose stack (MariaDB, separate wp_tests DB).
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+    inputs:
+      coverage:
+        description: "Also generate the coverage report"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phpunit-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phpunit:
+    name: PHPUnit via Docker Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the web image (cached)
+        uses: docker/bake-action@v5
+        with:
+          files: docker-compose.yml
+          targets: web
+          load: true
+          set: |
+            web.cache-from=type=gha,scope=aips-web
+            web.cache-to=type=gha,scope=aips-web,mode=max,ignore-error=true
+
+      - name: Pull the DB image
+        run: docker compose pull db
+
+      - name: Start db and web, wait until healthy
+        run: docker compose up -d --pull never --wait --wait-timeout 420 db web
+
+      - name: Install dev Composer dependencies
+        run: make composer-install
+
+      - name: Run the full PHPUnit suite
+        if: !(github.event_name == 'workflow_dispatch' && inputs.coverage)
+        run: make test
+
+      - name: Generate coverage report
+        if: github.event_name == 'workflow_dispatch' && inputs.coverage
+        run: make test-coverage
+
+      - name: Upload coverage report
+        if: (!cancelled()) && github.event_name == 'workflow_dispatch' && inputs.coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: ai-post-scheduler/coverage/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=300
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  boot-smoke-test:
+    name: Docker dev environment boot smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and start db and web
+        run: |
+          docker compose build web
+          docker compose up -d --wait --wait-timeout 420 db web
+
+      - name: Verify the plugin is active
+        run: |
+          docker compose exec -T web wp core is-installed --allow-root
+          docker compose exec -T web wp plugin is-active ai-post-scheduler --allow-root
+
+      - name: Verify the site responds
+        run: curl -sf http://localhost:8080/ -o /dev/null
+
+      - name: Check logs for PHP fatal/parse errors
+        run: |
+          if docker compose logs web | grep -Ei "PHP (Fatal|Parse) error"; then
+            echo "::error::Found a PHP fatal/parse error in the web container logs."
+            exit 1
+          fi
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=300
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
