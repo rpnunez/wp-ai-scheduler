@@ -218,5 +218,7 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$base = substr($css, strpos($css, '.aips-admin-hub-nav {'), 400);
 		$this->assertStringNotContainsString('display: none', $base, 'The hub nav must not be hidden by default.');
 		$this->assertStringContainsString('@media screen and (min-width: 783px) and (hover: hover)', $css);
+		$desktop = substr($css, strpos($css, '@media screen and (min-width: 783px) and (hover: hover)'), 900);
+		$this->assertStringContainsString('border-left: 0', $desktop, 'Wrapped desktop groups must not show a stray divider.');
 	}
 }
