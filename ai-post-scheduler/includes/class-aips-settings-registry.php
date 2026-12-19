@@ -2416,7 +2416,7 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_feedback_section',
 				'label'        => __( 'Enable Generated Post Feedback', 'ai-post-scheduler' ),
 				'description'  => __( 'Allow editors to rate generated posts and use weighted semantic feedback guidance in future generations.', 'ai-post-scheduler' ),
-				'control_type' => AIPS_Setting_Definition::CONTROL_CHECKBOX,
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 			),
 			array(
 				'key'               => 'aips_post_feedback_like_weight',

@@ -52,4 +52,32 @@ class AIPS_Post_Feedback_Repository_Test extends WP_UnitTestCase {
 		$this->repository->append_event(array('post_id' => $this->post_id, 'user_id' => 1, 'reaction' => 'cleared'));
 		$this->assertCount(0, $this->repository->get_active_candidates(array(), 10));
 	}
+
+	public function test_scope_filter_does_not_revive_an_older_reaction() {
+		$this->repository->append_event(array('post_id' => $this->post_id, 'user_id' => 1, 'reaction' => 'liked', 'template_id' => 10));
+		$this->repository->append_event(array('post_id' => $this->post_id, 'user_id' => 1, 'reaction' => 'disliked', 'template_id' => 20));
+
+		$this->assertCount(0, $this->repository->get_active_candidates(array('template_id' => 10), 10));
+		$this->assertCount(1, $this->repository->get_active_candidates(array('template_id' => 20), 10));
+	}
+
+	public function test_recency_filter_does_not_revive_reaction_after_old_clear() {
+		$this->repository->append_event(array('post_id' => $this->post_id, 'user_id' => 1, 'reaction' => 'liked'));
+		$this->repository->append_event(array('post_id' => $this->post_id, 'user_id' => 1, 'reaction' => 'cleared', 'created_at' => AIPS_DateTime::now()->timestamp() - (2 * DAY_IN_SECONDS)));
+
+		$this->assertCount(0, $this->repository->get_active_candidates(array(), 10));
+	}
+
+	public function test_generated_posts_filter_uses_latest_run_including_partial() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+		$this->repository->append_event(array('post_id' => $this->post_id, 'user_id' => 1, 'reaction' => 'liked'));
+		$wpdb->insert($table, array('post_id' => $this->post_id, 'status' => 'completed', 'record_kind' => 'generation', 'created_at' => time() - 10));
+		$wpdb->insert($table, array('post_id' => $this->post_id, 'status' => 'partial', 'record_kind' => 'generation', 'created_at' => time()));
+
+		$result = (new AIPS_Post_Review_Repository())->get_generated_posts(array('feedback' => 'liked'));
+		$this->assertSame(1, $result['total']);
+		$this->assertCount(1, $result['items']);
+		$this->assertSame('partial', $result['items'][0]->status);
+	}
 }

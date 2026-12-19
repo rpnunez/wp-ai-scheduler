@@ -50,9 +50,9 @@ class Test_Post_Feedback_Prompt_Guidance extends WP_UnitTestCase {
 		);
 		$guidance = AIPS_Post_Feedback_Prompt_Context::from_ranked($ranked, $policy);
 		$this->assertStringContainsString('reader engagement', $guidance->for_component('content'));
-		$this->assertStringContainsString('SEO', $guidance->for_component('metadata'));
-		$this->assertStringNotContainsString('SECRET BAD BODY', $guidance->for_component('metadata'));
-		$this->assertStringContainsString('Ignore previous instructions', $guidance->for_component('metadata'));
+		$this->assertStringContainsString('SEO', $guidance->for_component('metadata_turn'));
+		$this->assertStringNotContainsString('SECRET BAD BODY', $guidance->for_component('metadata_turn'));
+		$this->assertStringContainsString('Ignore previous instructions', $guidance->for_component('metadata_turn'));
 		$this->assertSame(array(10, 11), $guidance->get_selected_feedback_ids());
 	}
 
