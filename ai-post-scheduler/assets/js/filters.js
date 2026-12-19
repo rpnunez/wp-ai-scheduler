@@ -410,22 +410,33 @@
 	 * section into view so users do not have to hunt for where they are.
 	 */
 	AIPS.HubNav = {
-		init: function () {
-			var nav = document.querySelector('.aips-admin-hub-nav');
+		selector: '.aips-admin-hub-nav',
 
-			if (!nav) {
+		init: function () {
+			var self = this;
+			Array.prototype.forEach.call(document.querySelectorAll(this.selector), function (nav) {
+				self.enhance(nav);
+			});
+		},
+
+		enhance: function (nav) {
+			// Safe to call again (for example after the nav is injected late): bind once per element.
+			if (nav.getAttribute('data-aips-scroll-hint')) {
 				return;
 			}
+			nav.setAttribute('data-aips-scroll-hint', '1');
 
 			var update = function () {
 				var max = nav.scrollWidth - nav.clientWidth;
 				nav.classList.toggle('has-more-left', nav.scrollLeft > 4);
 				nav.classList.toggle('has-more-right', max > 4 && nav.scrollLeft < max - 4);
 			};
-			var active = nav.querySelector('.is-active');
+			var active = nav.querySelector('.is-active, .active');
 
 			if (active && nav.scrollWidth > nav.clientWidth) {
-				nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+				// Measure against the nav itself; offsetLeft is relative to the nearest positioned ancestor.
+				var offset = active.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
+				nav.scrollLeft = Math.max(0, offset - (nav.clientWidth - active.offsetWidth) / 2);
 			}
 
 			nav.addEventListener('scroll', update, { passive: true });

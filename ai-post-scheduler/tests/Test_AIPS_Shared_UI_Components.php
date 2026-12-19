@@ -183,5 +183,7 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 
 		$js = file_get_contents(AIPS_PLUGIN_DIR . 'assets/js/filters.js');
 		$this->assertStringContainsString('AIPS.HubNav.init()', $js);
+		$this->assertStringContainsString('getBoundingClientRect().left - nav.getBoundingClientRect().left', $js, 'Active pill position must not rely on offsetLeft.');
+		$this->assertStringContainsString('data-aips-scroll-hint', $js, 'Enhancing a nav twice must not double-bind listeners.');
 	}
 }
