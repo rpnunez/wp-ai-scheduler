@@ -119,8 +119,12 @@ class AIPS_Http_Client {
 			}
 
 			$delay = self::get_retry_delay($response, $attempt, $base_delay, $max_delay);
-			$sleep_seconds = max(1, (int) ceil($delay));
-			call_user_func($sleep_fn, $sleep_seconds);
+			if ($sleep_fn === 'sleep') {
+				usleep((int) round(max(0.0, $delay) * 1000000));
+			} else {
+				$sleep_seconds = max(1, (int) ceil($delay));
+				call_user_func($sleep_fn, $sleep_seconds);
+			}
 		}
 
 		return $last_response;
