@@ -44,7 +44,6 @@
     border-radius: var(--aips-radius-md);
     padding: var(--aips-space-6);
     margin-bottom: var(--aips-space-5);
-    margin-right: 148px;
     box-shadow: var(--aips-shadow-sm);
 }
 
@@ -8976,6 +8975,23 @@ tr.aips-row-details > td {
 	margin-bottom: var(--aips-space-4);
 	border: 1px solid var(--aips-gray-200);
 	border-radius: var(--aips-radius-md);
+}
+
+/* Desktop: let every control flow in one wrapping row so the last select shares a row with search and actions
+   instead of leaving a lone control on a line of its own. */
+@media (min-width: 783px) {
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar {
+		gap: var(--aips-space-3);
+	}
+
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar .aips-filter-left,
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar .aips-filter-right {
+		display: contents;
+	}
+
+	.wp-admin .aips-tab-ai-errors .aips-filter-bar .aips-filter-search-wrap {
+		margin-left: auto;
+	}
 }
 
 .aips-ai-errors-summary-bar {

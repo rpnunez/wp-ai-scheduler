@@ -393,6 +393,43 @@
 	flex-wrap: wrap;
 }
 
+/* Desktop: a date range reads as one inline "From [date] To [date]" control instead of
+   label-over-input blocks that force the bar onto extra rows. */
+@media (min-width: 783px) {
+	.wp-admin .aips-filter-bar .aips-filter-dates {
+		display: flex;
+		align-items: center;
+		gap: var(--aips-space-2);
+		flex-wrap: nowrap;
+		white-space: nowrap;
+	}
+
+	.wp-admin .aips-filter-bar .aips-filter-dates label {
+		margin: 0;
+		font-size: var(--aips-text-xs);
+		font-weight: var(--aips-font-semibold);
+		color: var(--aips-gray-600);
+	}
+
+	.wp-admin .aips-filter-bar .aips-filter-dates .aips-form-input {
+		width: auto;
+		min-width: 0;
+	}
+
+}
+
+/* An empty list table shows its empty state once; the repeated footer column headings add nothing. */
+.wp-admin .wp-list-table.is-empty tfoot {
+	display: none;
+}
+
+/* The page header is always full width. Where WordPress renders its Screen Options tab (list-table screens) and the
+   header is the first thing on the page, the tab would sit on the header's top-right corner, so reserve space above
+   the card instead of beside it. A notice before the header already clears the tab. */
+.wp-admin #wpbody:has(#screen-meta-links) .aips-wrap > :is(.aips-page-container:first-child, .wp-header-end + .aips-page-container) > .aips-page-header:first-child {
+	margin-top: 28px;
+}
+
 @media (max-width: 782px) {
 	.wp-admin .aips-filters,
 	.wp-admin .aips-filter-bar {
@@ -943,5 +980,18 @@
 		width: 100%;
 		min-height: var(--aips-touch-target, 44px);
 		justify-content: center;
+	}
+}
+
+/* Checkbox groups are flex columns with their own gap; the <br> the renderer emits between labels
+   would otherwise add a second gap and push the options far apart. */
+.wp-admin .aips-checkbox-group > br {
+	display: none;
+}
+
+/* Wide enough that the Offers search placeholder is not clipped. */
+@media (min-width: 783px) {
+	.wp-admin .aips-afl-search-input {
+		min-width: 300px;
 	}
 }

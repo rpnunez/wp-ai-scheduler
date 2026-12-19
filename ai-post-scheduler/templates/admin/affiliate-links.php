@@ -48,7 +48,7 @@ $aips_disclosure_text      = AIPS_Config::get_instance()->get_option( 'aips_affi
 	<div class="aips-filter-bar">
 		<div class="aips-filter-left">
 			<label class="screen-reader-text" for="aips-afl-search"><?php esc_html_e( 'Search mappings:', 'ai-post-scheduler' ); ?></label>
-			<input type="search" id="aips-afl-search" class="aips-form-input aips-min-w-240" placeholder="<?php esc_attr_e( 'Search by tag, label or keyword…', 'ai-post-scheduler' ); ?>">
+			<input type="search" id="aips-afl-search" class="aips-form-input aips-min-w-240 aips-afl-search-input" placeholder="<?php esc_attr_e( 'Search by tag, label or keyword…', 'ai-post-scheduler' ); ?>">
 			<button type="button" id="aips-afl-search-clear" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" style="display:none;"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></button>
 		</div>
 		<div class="aips-filter-right">
