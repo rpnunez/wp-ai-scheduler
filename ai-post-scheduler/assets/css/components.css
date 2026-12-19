@@ -418,6 +418,11 @@
 
 }
 
+/* An empty list table shows its empty state once; the repeated footer column headings add nothing. */
+.wp-admin .wp-list-table.is-empty tfoot {
+	display: none;
+}
+
 /* The page header is always full width. Where WordPress renders its Screen Options tab (list-table screens) and the
    header is the first thing on the page, the tab would sit on the header's top-right corner, so reserve space above
    the card instead of beside it. A notice before the header already clears the tab. */
