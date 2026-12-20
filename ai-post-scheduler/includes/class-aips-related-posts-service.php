@@ -97,8 +97,10 @@ class AIPS_Related_Posts_Service {
 		$parsed_args = wp_parse_args($args, $defaults);
 		$cache_key   = 'related_' . $post_id . '_' . md5(wp_json_encode($parsed_args));
 
-		$cached = wp_cache_get($cache_key, self::CACHE_GROUP);
-		if (false !== $cached && is_array($cached)) {
+		// Read through the same cache the result is written to below (#2572:
+		// a raw wp_cache_get() used a different group and never hit).
+		$cached = AIPS_Cache_Factory::instance()->get($cache_key, self::CACHE_GROUP);
+		if (is_array($cached)) {
 			return $cached;
 		}
 
@@ -213,9 +215,9 @@ class AIPS_Related_Posts_Service {
 		}
 
 		// Cache final computed related posts
-		if (!empty($related_posts)) {
-			AIPS_Cache_Factory::instance()->set($cache_key, $related_posts, 12 * HOUR_IN_SECONDS, self::CACHE_GROUP);
-		}
+		// Empty results are cached too (shorter TTL) so a post with no matches
+		// does not repeat the lookup on every view.
+		AIPS_Cache_Factory::instance()->set($cache_key, $related_posts, empty($related_posts) ? HOUR_IN_SECONDS : 12 * HOUR_IN_SECONDS, self::CACHE_GROUP);
 
 		return $related_posts;
 	}
