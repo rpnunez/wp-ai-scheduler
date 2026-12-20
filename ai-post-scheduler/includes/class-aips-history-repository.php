@@ -1281,34 +1281,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     }
     
     /**
-     * Delete history entries.
-     *
-     * @param string $status Optional. Delete only entries with this status. Default empty (all).
-     * @return int|false Number of rows affected or false on failure.
-     */
-    public function delete_by_status($status = '') {
-        delete_transient('aips_history_stats');
-
-        if (empty($status)) {
-            return false;
-        }
-
-        if ($status === 'all') {
-            $this->wpdb->query("DELETE FROM {$this->table_name_log}");
-            $result = $this->wpdb->query("DELETE FROM {$this->table_name}");
-        } else {
-            $result = $this->wpdb->delete($this->table_name, array('status' => $status), array('%s'));
-            $this->purge_orphaned_logs();
-        }
-
-        if ($result !== false) {
-            $this->invalidate_cache_domain('history', array(), 'history_mutated');
-        }
-
-        return $result;
-    }
-
-    /**
      * Delete every aips_history_log row whose parent aips_history row is gone.
      *
      * aips_history_log has no FK cascade, so each history-deletion path calls this

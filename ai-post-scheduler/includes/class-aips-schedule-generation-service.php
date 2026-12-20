@@ -177,15 +177,6 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
-	 * Set execution runner.
-	 *
-	 * @param AIPS_Generation_Execution_Runner $runner
-	 */
-	public function set_runner( $runner ) {
-		$this->runner = $runner;
-	}
-
-	/**
 	 * Set batch queue service.
 	 *
 	 * @param AIPS_Batch_Queue_Service $service

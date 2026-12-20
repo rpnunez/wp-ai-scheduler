@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
  * Class AIPS_Config
  *
  * Singleton class for managing plugin configuration.
- * Centralizes default options, constants, and feature flags.
+ * Centralizes default options and constants.
  */
 class AIPS_Config {
     
@@ -26,11 +26,6 @@ class AIPS_Config {
      */
     private static $instance = null;
     
-    /**
-     * @var array Feature flags cache
-     */
-    private $feature_flags = array();
-
     /**
      * @var AIPS_Cache Per-request cache for get_option() calls.
      */
@@ -58,7 +53,6 @@ class AIPS_Config {
      */
     private static $persistent_cache_options = array(
         'aips_onboarding_completed',
-        'aips_feature_flags',
     );
     
     /**
@@ -79,7 +73,6 @@ class AIPS_Config {
     private function __construct() {
         $this->cache         = AIPS_Cache_Factory::named('aips_config', 'array');
         $this->null_sentinel = new stdClass();
-        $this->load_feature_flags();
         $this->register_option_cache_hooks();
     }
 
@@ -297,33 +290,6 @@ class AIPS_Config {
     // ========================================
     
     /**
-     * Get plugin version.
-     *
-     * @return string Plugin version.
-     */
-    public function get_version() {
-        return AIPS_VERSION;
-    }
-    
-    /**
-     * Get plugin directory path.
-     *
-     * @return string Plugin directory path.
-     */
-    public function get_plugin_dir() {
-        return AIPS_PLUGIN_DIR;
-    }
-    
-    /**
-     * Get plugin URL.
-     *
-     * @return string Plugin URL.
-     */
-    public function get_plugin_url() {
-        return AIPS_PLUGIN_URL;
-    }
-    
-    /**
      * Check if debug mode is enabled.
      *
      * @return bool True if debug mode is enabled.
@@ -421,22 +387,6 @@ class AIPS_Config {
         );
     }
 
-    /**
-     * Get post generation limiter configuration.
-     *
-     * @return array<string, mixed>
-     */
-    public function get_post_generation_limiter_config() {
-        return array(
-            'disabled'      => (bool) $this->get_option('aips_disable_generation_limiter', false),
-            'bypass_manual' => (bool) $this->get_option('aips_generation_limiter_bypass_manual', true),
-            'hourly_limit'  => (int) $this->get_option('aips_generation_limit_hourly', 50),
-            'daily_limit'   => (int) $this->get_option('aips_generation_limit_daily', 200),
-            'weekly_limit'  => (int) $this->get_option('aips_generation_limit_weekly', 1000),
-            'monthly_limit' => (int) $this->get_option('aips_generation_limit_monthly', 3500),
-        );
-    }
-    
     /**
      * Get logging configuration.
      *
@@ -645,161 +595,5 @@ class AIPS_Config {
     public function get_batch_resume_cooldown_seconds(): int {
         $minutes = min(1440, max(1, (int) $this->get_option('aips_batch_resume_cooldown_minutes', 5)));
         return $minutes * MINUTE_IN_SECONDS;
-    }
-    
-    // ========================================
-    // Feature Flags
-    // ========================================
-    
-    /**
-     * Load feature flags from database via persistent cache.
-     */
-    private function load_feature_flags() {
-        if (!AIPS_Cache_Factory::instance()->is_available()) {
-            $this->feature_flags = get_option('aips_feature_flags', array());
-            return;
-        }
-
-        $cache = AIPS_Cache_Factory::instance();
-        $this->feature_flags = $cache->remember(
-            'aips_feature_flags',
-            HOUR_IN_SECONDS,
-            function() {
-                return get_option('aips_feature_flags', array());
-            }
-        );
-    }
-    
-    /**
-     * Check if a feature is enabled.
-     *
-     * @param string $feature_name Feature name.
-     * @param bool   $default      Optional. Default value if flag not set. Default false.
-     * @return bool True if feature is enabled.
-     */
-    public function is_feature_enabled($feature_name, $default = false) {
-        if (isset($this->feature_flags[$feature_name])) {
-            return (bool) $this->feature_flags[$feature_name];
-        }
-        
-        // Check for environment variable override
-        $env_var = 'AIPS_FEATURE_' . strtoupper($feature_name);
-        if (defined($env_var)) {
-            return (bool) constant($env_var);
-        }
-        
-        return $default;
-    }
-    
-    /**
-     * Enable a feature.
-     *
-     * @param string $feature_name Feature name.
-     * @return bool True on success.
-     */
-    public function enable_feature($feature_name) {
-        $this->feature_flags[$feature_name] = true;
-        if (AIPS_Cache_Factory::instance()->is_available()) {
-            AIPS_Cache_Factory::instance()->delete('aips_feature_flags');
-        }
-        return update_option('aips_feature_flags', $this->feature_flags);
-    }
-
-    /**
-     * Disable a feature.
-     *
-     * @param string $feature_name Feature name.
-     * @return bool True on success.
-     */
-    public function disable_feature($feature_name) {
-        $this->feature_flags[$feature_name] = false;
-        if (AIPS_Cache_Factory::instance()->is_available()) {
-            AIPS_Cache_Factory::instance()->delete('aips_feature_flags');
-        }
-        return update_option('aips_feature_flags', $this->feature_flags);
-    }
-    
-    /**
-     * Get all feature flags.
-     *
-     * @return array Feature flags array.
-     */
-    public function get_all_feature_flags() {
-        return $this->feature_flags;
-    }
-    
-    /**
-     * Get available features list with descriptions.
-     *
-     * @return array Available features with descriptions.
-     */
-    public function get_available_features() {
-        return array(
-            'advanced_retry' => array(
-                'name' => __('Advanced Retry Logic', 'ai-post-scheduler'),
-                'description' => __('Enable exponential backoff and circuit breaker for AI requests.', 'ai-post-scheduler'),
-                'default' => true,
-            ),
-            'rate_limiting' => array(
-                'name' => __('Rate Limiting', 'ai-post-scheduler'),
-                'description' => __('Limit the number of AI requests per time period.', 'ai-post-scheduler'),
-                'default' => false,
-            ),
-            'event_system' => array(
-                'name' => __('Event System', 'ai-post-scheduler'),
-                'description' => __('Enable event dispatching for better extensibility.', 'ai-post-scheduler'),
-                'default' => true,
-            ),
-            'performance_monitoring' => array(
-                'name' => __('Performance Monitoring', 'ai-post-scheduler'),
-                'description' => __('Track and log performance metrics.', 'ai-post-scheduler'),
-                'default' => false,
-            ),
-            'batch_generation' => array(
-                'name' => __('Batch Generation', 'ai-post-scheduler'),
-                'description' => __('Generate multiple posts in a single batch.', 'ai-post-scheduler'),
-                'default' => true,
-            ),
-        );
-    }
-    
-    // ========================================
-    // Environment Helpers
-    // ========================================
-    
-    /**
-     * Check if running in production environment.
-     *
-     * @return bool True if in production.
-     */
-    public function is_production() {
-        if (defined('WP_ENVIRONMENT_TYPE')) {
-            return WP_ENVIRONMENT_TYPE === 'production';
-        }
-        return !$this->is_debug_mode();
-    }
-    
-    /**
-     * Check if running in development environment.
-     *
-     * @return bool True if in development.
-     */
-    public function is_development() {
-        if (defined('WP_ENVIRONMENT_TYPE')) {
-            return in_array(WP_ENVIRONMENT_TYPE, array('development', 'local'));
-        }
-        return $this->is_debug_mode();
-    }
-    
-    /**
-     * Get environment name.
-     *
-     * @return string Environment name.
-     */
-    public function get_environment() {
-        if (defined('WP_ENVIRONMENT_TYPE')) {
-            return WP_ENVIRONMENT_TYPE;
-        }
-        return $this->is_debug_mode() ? 'development' : 'production';
     }
 }

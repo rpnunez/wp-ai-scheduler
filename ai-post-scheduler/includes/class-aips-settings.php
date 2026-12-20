@@ -196,42 +196,6 @@ class AIPS_Settings {
 		);
 	}
 
-	/**
-	 * Return the canonical AI Assistance setting definitions.
-	 *
-	 * @return array<string, array{sanitize_callback: callable|string, default: mixed}>
-	 */
-	public static function get_ai_assistance_options() {
-		$defaults = AIPS_Config::get_instance()->get_default_options();
-
-		return array(
-			'aips_ai_assistance_enabled' => array(
-				'sanitize_callback' => 'absint',
-				'default'           => $defaults['aips_ai_assistance_enabled'],
-			),
-			'aips_ai_assistance_contexts' => array(
-				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_contexts' ),
-				'default'           => $defaults['aips_ai_assistance_contexts'],
-			),
-			'aips_ai_assistance_response_length' => array(
-				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_response_length' ),
-				'default'           => $defaults['aips_ai_assistance_response_length'],
-			),
-			'aips_ai_assistance_guidance' => array(
-				'sanitize_callback' => 'sanitize_textarea_field',
-				'default'           => $defaults['aips_ai_assistance_guidance'],
-			),
-			'aips_ai_assistance_overwrite_mode' => array(
-				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_overwrite_mode' ),
-				'default'           => $defaults['aips_ai_assistance_overwrite_mode'],
-			),
-			'aips_ai_assistance_retention_days' => array(
-				'sanitize_callback' => array( __CLASS__, 'sanitize_ai_assistance_retention_days' ),
-				'default'           => $defaults['aips_ai_assistance_retention_days'],
-			),
-		);
-	}
-
 	public static function get_ai_assistance_contexts() {
 		return array( 'authors', 'templates', 'sources', 'content_strategy' );
 	}

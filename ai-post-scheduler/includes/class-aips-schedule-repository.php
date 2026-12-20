@@ -188,23 +188,6 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
     }
 
     /**
-     * Get upcoming active schedules.
-     *
-     * @param int $limit Number of schedules to retrieve. Default 5.
-     * @return array Array of schedule objects with template names.
-     */
-    public function get_upcoming($limit = 5) {
-        return $this->wpdb->get_results($this->wpdb->prepare("
-            SELECT s.*, t.name as template_name
-            FROM {$this->schedule_table} s
-            LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
-            WHERE s.is_active = 1
-            ORDER BY s.next_run ASC
-            LIMIT %d
-        ", $limit));
-    }
-    
-    /**
      * Get schedules by template ID.
      *
      * @param int $template_id Template ID.
@@ -216,25 +199,6 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         ", $template_id));
     }
 
-    /**
-     * Get schedules for multiple template IDs.
-     *
-     * @param array $template_ids Array of Template IDs.
-     * @return array Array of schedule objects.
-     */
-    public function get_by_template_ids(array $template_ids) {
-        if (empty($template_ids)) {
-            return array();
-        }
-
-        $template_ids = array_map('absint', $template_ids);
-        $placeholders = implode(',', array_fill(0, count($template_ids), '%d'));
-
-        return $this->wpdb->get_results($this->wpdb->prepare("
-            SELECT * FROM {$this->schedule_table} WHERE template_id IN ($placeholders) ORDER BY next_run ASC
-        ", ...$template_ids));
-    }
-    
     /**
      * Create a new schedule.
      *
@@ -578,19 +542,6 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
     }
 
     /**
-     * Count schedules owned by a campaign.
-     *
-     * @param int $campaign_id Campaign ID.
-     * @return int
-     */
-    public function count_by_campaign($campaign_id) {
-        return (int) $this->wpdb->get_var($this->wpdb->prepare(
-            "SELECT COUNT(*) FROM {$this->schedule_table} WHERE campaign_id = %d",
-            absint($campaign_id)
-        ));
-    }
-
-    /**
      * Return the subset of the given IDs that belong to a campaign.
      *
      * Uses a single IN() query instead of one get_by_id() call per ID,
@@ -662,17 +613,6 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         return $this->update($id, array('last_success_run' => (int) $timestamp));
-    }
-    
-    /**
-     * Update the next_run timestamp for a schedule.
-     *
-     * @param int $id        Schedule ID.
-     * @param int $timestamp UTC Unix timestamp.
-     * @return bool True on success, false on failure.
-     */
-    public function update_next_run($id, $timestamp) {
-        return $this->update($id, array('next_run' => (int) $timestamp));
     }
     
     /**

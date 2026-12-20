@@ -114,7 +114,7 @@ final class AIPS_History_Event_Type {
 	const LINK_INDEX_REBUILT       = 'link_index_rebuilt';
 
 	/**
-	 * Subject type constants (mirrors AIPS_History_Subject::TYPE_*).
+	 * Subject type constants (a superset of AIPS_History_Subject::TYPE_*).
 	 */
 	const SUBJECT_POST          = 'post';
 	const SUBJECT_TOPIC         = 'topic';
@@ -407,16 +407,4 @@ final class AIPS_History_Event_Type {
 		return isset($definitions[$canonical]) ? $definitions[$canonical]['subject'] : self::SUBJECT_NONE;
 	}
 
-	/**
-	 * Return the allowed statuses for an event, or an empty array if unconstrained.
-	 *
-	 * @param string $type Canonical or alias event-type value.
-	 * @return string[]
-	 */
-	public static function allowed_statuses_for($type) {
-		$canonical   = self::canonicalize($type);
-		$definitions = self::definitions();
-
-		return isset($definitions[$canonical]) ? $definitions[$canonical]['statuses'] : array();
-	}
 }

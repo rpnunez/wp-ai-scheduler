@@ -266,15 +266,6 @@ class AIPS_History_Container {
 	}
 	
 	/**
-	 * Get the UUID for this history container
-	 *
-	 * @return string UUID
-	 */
-	public function get_uuid() {
-		return $this->uuid;
-	}
-
-	/**
 	 * Get the correlation ID associated with this history container.
 	 *
 	 * Returns the ID that links this container to all other history records
@@ -632,12 +623,4 @@ class AIPS_History_Container {
 		return $this;
 	}
 	
-	/**
-	 * Get the session tracker if attached
-	 *
-	 * @return AIPS_Generation_Session|null
-	 */
-	public function get_session() {
-		return $this->session;
-	}
 }

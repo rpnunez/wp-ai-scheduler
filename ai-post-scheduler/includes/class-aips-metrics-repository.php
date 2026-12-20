@@ -67,21 +67,6 @@ class AIPS_Metrics_Repository {
 	const DEFAULT_WINDOW_DAYS = 30;
 
 	/**
-	 * Transient key for cached generation metrics.
-	 */
-	const TRANSIENT_GENERATION = 'aips_metrics_generation';
-
-	/**
-	 * Transient key for cached queue-depth metrics.
-	 */
-	const TRANSIENT_QUEUE = 'aips_metrics_queue';
-
-	/**
-	 * Transient key for cached queue-health metrics.
-	 */
-	const TRANSIENT_QUEUE_HEALTH = 'aips_metrics_queue_health';
-
-	/**
 	 * Age threshold in minutes after which a pending/partial job is considered stuck.
 	 */
 	const STUCK_JOB_THRESHOLD_MINUTES = 30;

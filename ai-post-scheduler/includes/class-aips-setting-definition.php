@@ -267,15 +267,6 @@ class AIPS_Setting_Definition {
 	}
 
 	/**
-	 * Get validation callback.
-	 *
-	 * @return callable|null
-	 */
-	public function get_validate_callback() {
-		return $this->validate_callback;
-	}
-
-	/**
 	 * Get visibility dependencies.
 	 *
 	 * @return array

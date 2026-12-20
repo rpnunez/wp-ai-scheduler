@@ -215,20 +215,6 @@ class AIPS_Prompt_Builder {
 		return $this->get_post_title_builder()->build($template_or_context, $topic, $voice, $content);
 	}
 
-	/**
-	 * Builds the complete prompt for slug generation.
-	 *
-	 * @param object|AIPS_Generation_Context $template_or_context Template object (legacy) or Generation Context.
-	 * @param string|null                    $topic               Optional topic to be injected into prompts.
-	 * @param object|null                    $voice               Optional voice object with overrides.
-	 * @param string                         $content             Generated article content used as context.
-	 * @param string                         $title               Generated article title used as context.
-	 * @return string The complete slug generation prompt.
-	 */
-	public function build_slug_prompt($template_or_context, $topic = null, $voice = null, $content = '', $title = '') {
-		return $this->get_post_slug_builder()->build($template_or_context, $topic, $voice, $content, $title);
-	}
-
     /**
      * Builds the complete prompt for excerpt generation.
      *
@@ -262,17 +248,6 @@ class AIPS_Prompt_Builder {
     public function build_excerpt_instructions($voice, $topic) {
         return $this->get_post_excerpt_builder()->build_instructions($voice, $topic);
     }
-
-	/**
-	 * Build the processed featured image prompt.
-	 *
-	 * @param object|AIPS_Generation_Context $template_or_context Template object (legacy) or Generation Context.
-	 * @param string|null                    $topic Topic string for legacy flows.
-	 * @return string
-	 */
-	public function build_featured_image_prompt($template_or_context, $topic = null) {
-		return $this->get_post_featured_image_builder()->build($template_or_context, $topic);
-	}
 
     /**
      * Standard output instructions for article formatting.

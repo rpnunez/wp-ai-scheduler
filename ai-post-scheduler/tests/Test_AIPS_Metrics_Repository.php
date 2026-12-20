@@ -385,7 +385,7 @@ class Test_AIPS_Metrics_Repository extends WP_UnitTestCase {
 	}
 
 	/**
-	 * invalidate_cache() must not throw for TRANSIENT_QUEUE_HEALTH.
+	 * invalidate_cache() must not throw after the queue-health metrics are cached.
 	 */
 	public function test_invalidate_cache_clears_queue_health_transient() {
 		$repo = $this->make_repo();

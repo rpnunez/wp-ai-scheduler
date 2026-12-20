@@ -397,20 +397,6 @@ class AIPS_Template_Repository {
     }
 
     /**
-     * Count templates owned by a campaign.
-     *
-     * @param int $campaign_id Campaign ID.
-     * @return int
-     */
-    public function count_by_campaign($campaign_id) {
-        $campaign_templates_table = $this->wpdb->prefix . 'aips_campaign_templates';
-        return (int) $this->wpdb->get_var($this->wpdb->prepare(
-            "SELECT COUNT(*) FROM {$campaign_templates_table} WHERE campaign_id = %d",
-            absint($campaign_id)
-        ));
-    }
-
-    /**
      * Toggle template active status.
      *
      * @param int  $id        Template ID.

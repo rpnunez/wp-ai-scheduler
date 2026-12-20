@@ -228,15 +228,6 @@ class AIPS_Bulk_Generator_Service {
 	}
 
 	/**
-	 * Set a custom job manager (dependency injection).
-	 *
-	 * @param AIPS_Job_Manager $job_manager
-	 */
-	public function set_job_manager( AIPS_Job_Manager $job_manager ): void {
-		$this->job_manager = $job_manager;
-	}
-
-	/**
 	 * Lazy-load the job manager.
 	 *
 	 * @return AIPS_Job_Manager

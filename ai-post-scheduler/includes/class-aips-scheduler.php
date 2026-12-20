@@ -128,15 +128,6 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     }
 
     /**
-     * Set a custom processor instance (dependency injection).
-     *
-     * @param AIPS_Schedule_Generation_Service $processor
-     */
-    public function set_processor($processor) {
-        $this->processor = $processor;
-    }
-    
-    /**
      * Get all available scheduling intervals.
      *
      * @return array Associative array of intervals.
@@ -153,10 +144,6 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
      */
     public function add_cron_intervals($schedules) {
         return $this->interval_calculator->merge_with_wp_schedules($schedules);
-    }
-    
-    public function get_all_schedules() {
-        return $this->repository->get_all();
     }
     
     public function get_schedule($id) {

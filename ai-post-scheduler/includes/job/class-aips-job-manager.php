@@ -55,15 +55,6 @@ class AIPS_Job_Manager {
 	}
 
 	/**
-	 * Access the backing cron backend.
-	 *
-	 * @return AIPS_Cron_Backend_Interface
-	 */
-	public function get_cron_backend(): AIPS_Cron_Backend_Interface {
-		return $this->cron_backend;
-	}
-
-	/**
 	 * Register actions for all registered job hooks.
 	 */
 	public function register_hook_listeners(): void {
@@ -335,23 +326,6 @@ class AIPS_Job_Manager {
 		return $paused;
 	}
 
-	/**
-	 * Cancel all active jobs, optionally filtered by job type.
-	 *
-	 * @param string|null $job_type
-	 * @return int Number of cancelled jobs.
-	 */
-	public function cancel_all( ?string $job_type = null ): int {
-		$active    = $this->repository->get_active_jobs( $job_type );
-		$cancelled = 0;
-		foreach ( $active as $job ) {
-			if ( $this->cancel( $job->get_job_id() ) ) {
-				$cancelled++;
-			}
-		}
-		return $cancelled;
-	}
-
 	// -------------------------------------------------------------------------
 	// Observability & Diagnostics API
 	// -------------------------------------------------------------------------
@@ -367,10 +341,6 @@ class AIPS_Job_Manager {
 
 	public function get_active_jobs( ?string $job_type = null ): array {
 		return $this->repository->get_active_jobs( $job_type );
-	}
-
-	public function get_jobs( array $filters = array(), int $limit = 50, int $offset = 0 ): array {
-		return $this->repository->query( $filters, $limit, $offset );
 	}
 
 	public function cleanup_finished_jobs( int $older_than_seconds ): int {

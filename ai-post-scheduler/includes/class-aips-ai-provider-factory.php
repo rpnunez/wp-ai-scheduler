@@ -144,27 +144,6 @@ class AIPS_AI_Provider_Factory {
 
 
     /**
-     * List unavailable providers with diagnostic reasons for the settings UI.
-     *
-     * @return array<string,string> Map of id => unavailable reason.
-     */
-    public static function unavailable_reasons(): array {
-        $reasons = array();
-
-        foreach (array_keys(self::REGISTRY) as $id) {
-            $provider = self::instantiate($id);
-
-            if ($provider === null || $provider->is_available()) {
-                continue;
-            }
-
-            $reasons[$id] = $provider->get_unavailable_reason();
-        }
-
-        return $reasons;
-    }
-
-    /**
      * @var array<string,AIPS_AI_Provider_Interface|null> Per-request instance cache.
      */
     private static $instances = array();
@@ -185,7 +164,7 @@ class AIPS_AI_Provider_Factory {
      * Instantiate a provider by id, or null if the id is unknown / class missing.
      *
      * Results are cached per request so that repeated factory calls within the
-     * same page load (e.g. available_providers(), unavailable_reasons(), and
+     * same page load (e.g. available_providers() and
      * all_providers() called in sequence from the settings UI) return the same
      * instance rather than creating fresh objects each time.
      *

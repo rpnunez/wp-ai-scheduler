@@ -185,22 +185,6 @@ class AIPS_Diagnostics_Controller {
 	}
 
 	/**
-	 * Get the admin URL for a Diagnostics tab.
-	 *
-	 * @param string $tab Tab key.
-	 * @return string
-	 */
-	public function get_tab_url($tab) {
-		return add_query_arg(
-			array(
-				'page' => self::PAGE_SLUG,
-				'tab'  => $tab,
-			),
-			admin_url('admin.php')
-		);
-	}
-
-	/**
 	 * Render content for the requested Diagnostics tab.
 	 *
 	 * @param string $active_tab Active tab key.

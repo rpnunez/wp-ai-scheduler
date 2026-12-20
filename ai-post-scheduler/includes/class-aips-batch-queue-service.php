@@ -348,58 +348,6 @@ class AIPS_Batch_Queue_Service {
 	}
 
 	/**
-	 * Generic batch dispatcher usable by any generation type.
-	 *
-	 * Splits $item_count into batches, spreads them across the configured time
-	 * window, and registers a wp_schedule_single_event per batch.
-	 *
-	 * The args array passed to each cron event is:
-	 *   [ ...$prefix_args, start_index, batch_size, total_quantity, correlation_id ]
-	 *
-	 * This layout mirrors the existing schedule-batch convention so that hook
-	 * callbacks can always find start_index, batch_size, and total_quantity at
-	 * predictable offsets after any caller-specific prefix arguments.
-	 *
-	 * @param string   $hook           WordPress cron hook to schedule.
-	 * @param int      $item_count     Total items to process.
-	 * @param int      $base_timestamp Unix timestamp for the first batch.
-	 * @param array    $prefix_args    Caller-specific args prepended to each event's args array.
-	 *                                 Must be serialisable (no closures).
-	 * @param string   $correlation_id Correlation ID for tracing (may be empty string).
-	 * @return array|WP_Error{
-	 *   num_batches: int,
-	 *   posts_per_batch: int,
-	 *   window_seconds: int,
-	 *   scheduled_batches: int
-	 * } Dispatch summary suitable for history logging.
-	 */
-	public function dispatch_generic(
-		string $hook,
-		int $item_count,
-		int $base_timestamp,
-		array $prefix_args = array(),
-		string $correlation_id = ''
-	) {
-		$result = $this->job_scheduler->schedule_batched(
-			$hook,
-			$item_count,
-			array(
-				'prefix_args'     => $prefix_args,
-				'base_timestamp'  => $this->normalize_base_timestamp( $base_timestamp ),
-				'context'         => 'default',
-				'correlation_id'  => $correlation_id,
-			)
-		);
-
-		if (is_wp_error($result)) {
-			return $result;
-		}
-
-		// Convert to legacy format
-		return $result->to_array();
-	}
-
-	/**
 	 * Normalise a batch base timestamp so dispatch is not anchored in the past.
 	 *
 	 * When cron is delayed, callers may pass a stale timestamp. Anchoring queued

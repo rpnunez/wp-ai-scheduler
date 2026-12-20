@@ -77,27 +77,6 @@ class AIPS_Article_Structure_Manager {
 	}
 	
 	/**
-	 * Get the default article structure.
-	 *
-	 * @return array|WP_Error Parsed default structure or error.
-	 */
-	public function get_default_structure() {
-		$structure = $this->structure_repository->get_default();
-		
-		if (!$structure) {
-			// Fallback: get first active structure
-			$structures = $this->structure_repository->get_all(true);
-			if (!empty($structures)) {
-				$structure = $structures[0];
-			} else {
-				return new WP_Error('no_structures', __('No article structures available.', 'ai-post-scheduler'));
-			}
-		}
-		
-		return $this->get_structure($structure->id);
-	}
-	
-	/**
 	 * Create a new article structure.
 	 *
 	 * @param string $name            Structure name.
@@ -253,12 +232,4 @@ class AIPS_Article_Structure_Manager {
 		return true;
 	}
 	
-	/**
-	 * Get all available prompt sections.
-	 *
-	 * @return array Array of section objects.
-	 */
-	public function get_available_sections() {
-		return $this->section_repository->get_all(true);
-	}
 }

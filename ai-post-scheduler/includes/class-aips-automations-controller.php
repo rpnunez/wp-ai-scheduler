@@ -374,28 +374,6 @@ class AIPS_Automations_Controller {
 	}
 
 	/**
-	 * Get the admin URL for an Automations tab.
-	 *
-	 * @param string $tab Tab key.
-	 * @return string
-	 */
-	public function get_tab_url($tab) {
-		$args = array(
-			'page' => self::PAGE_SLUG,
-			'tab'  => $tab,
-		);
-
-		if (self::TAB_AUTHOR_TOPICS === $tab) {
-			$author_id = self::get_request_author_id();
-			if ($author_id > 0) {
-				$args['author_id'] = $author_id;
-			}
-		}
-
-		return add_query_arg($args, admin_url('admin.php'));
-	}
-
-	/**
 	 * Render content for the requested Automations tab.
 	 *
 	 * @param string $active_tab Active tab key.

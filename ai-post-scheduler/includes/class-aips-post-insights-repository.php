@@ -248,58 +248,6 @@ class AIPS_Post_Insights_Repository {
 	}
 
 	/**
-	 * Get pillar post relationship for a post.
-	 *
-	 * @param int $post_id Post ID.
-	 * @return object|null
-	 */
-	public function get_pillar_relationship(int $post_id): ?object {
-		return $this->wpdb->get_row($this->wpdb->prepare(
-			"SELECT * FROM {$this->relationships_table} 
-			 WHERE relation_type = 'pillar_spoke' 
-			   AND (source_id = %d OR target_id = %d) 
-			 LIMIT 1",
-			$post_id,
-			$post_id
-		));
-	}
-
-	/**
-	 * Set or remove pillar post relationship in relationships table.
-	 *
-	 * @param int  $post_id    Post ID.
-	 * @param int  $cluster_id Cluster ID / representative post ID.
-	 * @param bool $is_pillar  True to designate as pillar, false to remove.
-	 * @return bool
-	 */
-	public function set_pillar_relationship(int $post_id, int $cluster_id, bool $is_pillar): bool {
-		if ($is_pillar) {
-			return (bool) $this->wpdb->replace(
-				$this->relationships_table,
-				array(
-					'source_type'   => 'post',
-					'source_id'     => $post_id,
-					'target_type'   => 'post',
-					'target_id'     => $cluster_id,
-					'similarity'    => 1.0000,
-					'relation_type' => 'pillar_spoke',
-					'updated_at'    => AIPS_DateTime::now()->timestamp(),
-				),
-				array('%s', '%d', '%s', '%d', '%f', '%s', '%d')
-			);
-		}
-
-		return (bool) $this->wpdb->delete(
-			$this->relationships_table,
-			array(
-				'source_id'     => $post_id,
-				'relation_type' => 'pillar_spoke',
-			),
-			array('%d', '%s')
-		);
-	}
-
-	/**
 	 * Check whether an exact title already exists for a post type.
 	 *
 	 * @param string $title     Exact title to check.

@@ -267,30 +267,6 @@ class AIPS_DateTime extends DateTimeImmutable {
 	}
 
 	/**
-	 * Date-only display using the WordPress site date format.
-	 *
-	 * @return string
-	 */
-	public function toDateDisplay(): string {
-		$format = function_exists( 'get_option' )
-			? get_option( 'date_format', 'Y-m-d' )
-			: 'Y-m-d';
-		return $this->toDisplay( $format );
-	}
-
-	/**
-	 * Time-only display using the WordPress site time format.
-	 *
-	 * @return string
-	 */
-	public function toTimeDisplay(): string {
-		$format = function_exists( 'get_option' )
-			? get_option( 'time_format', 'H:i' )
-			: 'H:i';
-		return $this->toDisplay( $format );
-	}
-
-	/**
 	 * Human-readable relative time ("2 hours ago", "in 3 days").
 	 *
 	 * Uses WordPress's human_time_diff() when available.
@@ -358,56 +334,6 @@ class AIPS_DateTime extends DateTimeImmutable {
 	}
 
 	/* ─── Comparison helpers ────────────────────────────────────────── */
-
-	/**
-	 * Whether this time is in the past.
-	 *
-	 * @return bool
-	 */
-	public function isPast(): bool {
-		return $this->getTimestamp() < time();
-	}
-
-	/**
-	 * Whether this time is in the future.
-	 *
-	 * @return bool
-	 */
-	public function isFuture(): bool {
-		return $this->getTimestamp() > time();
-	}
-
-	/**
-	 * Whether this time falls on today in the site timezone.
-	 *
-	 * @return bool
-	 */
-	public function isToday(): bool {
-		$site_tz     = $this->site_timezone();
-		$this_date   = static::wrap( parent::setTimezone( $site_tz ) )->format( 'Y-m-d' );
-		$today_date  = static::now()->withTimezone( $site_tz )->format( 'Y-m-d' );
-		return $this_date === $today_date;
-	}
-
-	/**
-	 * Whether this time is before the given time.
-	 *
-	 * @param static $other The time to compare with.
-	 * @return bool
-	 */
-	public function isBefore( self $other ): bool {
-		return $this->getTimestamp() < $other->getTimestamp();
-	}
-
-	/**
-	 * Whether this time is after the given time.
-	 *
-	 * @param static $other The time to compare with.
-	 * @return bool
-	 */
-	public function isAfter( self $other ): bool {
-		return $this->getTimestamp() > $other->getTimestamp();
-	}
 
 	/**
 	 * Absolute difference in seconds between this time and another.
@@ -478,44 +404,6 @@ class AIPS_DateTime extends DateTimeImmutable {
 	 */
 	public function toUtc(): static {
 		return $this->withTimezone( self::utc() );
-	}
-
-	/* ─── Formatting shortcuts used by templates ────────────────────── */
-
-	/**
-	 * Weekday name in the site timezone ('Monday', 'Tuesday', …).
-	 *
-	 * @return string
-	 */
-	public function dayOfWeek(): string {
-		return $this->toSiteTimezone()->format( 'l' );
-	}
-
-	/**
-	 * Year in the site timezone.
-	 *
-	 * @return string
-	 */
-	public function year(): string {
-		return $this->toDisplay( 'Y' );
-	}
-
-	/**
-	 * Month name in the site timezone.
-	 *
-	 * @return string
-	 */
-	public function month(): string {
-		return $this->toDisplay( 'F' );
-	}
-
-	/**
-	 * Day of the month in the site timezone.
-	 *
-	 * @return string
-	 */
-	public function day(): string {
-		return $this->toDisplay( 'j' );
 	}
 
 	/* ─── Internal helpers ──────────────────────────────────────────── */

@@ -94,16 +94,6 @@ class AIPS_Attribution_Repository {
 	}
 
 	/**
-	 * Per-ad-set impressions and clicks over a rolling lookback window.
-	 *
-	 * @param int $days Lookback window in days.
-	 * @return array Rows: ad_set_id, ad_set_name, impressions, clicks, conversions, revenue.
-	 */
-	public function get_stats_by_ad_set( $days = 30 ) {
-		return $this->get_ad_set_stats_between( $this->since( $days ), AIPS_DateTime::now()->timestamp() );
-	}
-
-	/**
 	 * Per-ad-set stats for a time range, only for ad sets with recorded events.
 	 *
 	 * @param int $start     Range start, Unix timestamp (UTC, inclusive).
@@ -142,16 +132,6 @@ class AIPS_Attribution_Repository {
 	}
 
 	/**
-	 * Per-offer clicks and conversions over a rolling lookback window.
-	 *
-	 * @param int $days Lookback window in days.
-	 * @return array Rows: offer_id, offer_label, clicks, conversions, revenue.
-	 */
-	public function get_stats_by_offer( $days = 30 ) {
-		return $this->get_offer_stats_between( $this->since( $days ), AIPS_DateTime::now()->timestamp() );
-	}
-
-	/**
 	 * Per-offer stats for a time range, only for offers with recorded events.
 	 *
 	 * @param int $start    Range start, Unix timestamp (UTC, inclusive).
@@ -186,18 +166,6 @@ class AIPS_Attribution_Repository {
 				$params
 			)
 		);
-	}
-
-	/**
-	 * Daily impression/click series for one ad set (or all events when 0)
-	 * over a rolling lookback window.
-	 *
-	 * @param int $ad_set_id Ad set ID, or 0 for every event.
-	 * @param int $days      Lookback window in days.
-	 * @return array Rows: day (unix start of day, UTC), impressions, clicks, ad_clicks, offer_clicks, conversions.
-	 */
-	public function get_daily_series( $ad_set_id = 0, $days = 30 ) {
-		return $this->get_daily_series_between( $this->since( $days ), AIPS_DateTime::now()->timestamp(), $ad_set_id );
 	}
 
 	/**

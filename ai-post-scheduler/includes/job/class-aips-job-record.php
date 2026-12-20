@@ -14,7 +14,6 @@ class AIPS_Job_Record {
 
 	const STATUS_PENDING   = 'pending';
 	const STATUS_RUNNING   = 'running';
-	const STATUS_PROCESSING = 'running';
 	const STATUS_PAUSED    = 'paused';
 	const STATUS_COMPLETED = 'completed';
 	const STATUS_FAILED    = 'failed';

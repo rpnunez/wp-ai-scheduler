@@ -11,9 +11,6 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_Dashboard_Controller {
 
-	/** Number of days used for chart history. */
-	const CHART_DAYS = 14;
-
 	/** Maximum number of days allowed in the dashboard date filter. */
 	const MAX_DATE_RANGE_DAYS = 365;
 
