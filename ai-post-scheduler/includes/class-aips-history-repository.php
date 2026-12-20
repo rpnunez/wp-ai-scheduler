@@ -32,9 +32,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     const GROUP_MAX_ROWS = 50;
 
     /**
-     * How many (id, method) rows to scan per query when planning a collapsed page.
+     * How many (id, method, sort value) rows to scan per query when planning a collapsed page.
      */
-    const COLLAPSE_SCAN_BATCH = 100;
+    const COLLAPSE_SCAN_BATCH = 5000;
 
     /**
      * Get the shared singleton instance.
@@ -637,7 +637,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     /**
      * Work out which history rows belong on a collapsed page.
      *
-     * Scans only (id, normalised creation method) for the filtered set, builds the
+     * Scans only (id, normalised creation method, sort value) for the filtered set, builds the
      * entry plan, and returns the ids of the rows covered by the requested page of
      * `per_page` entries.
      *
@@ -661,16 +661,20 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $run            = 0;
         $prev           = null;
         $run_ids        = array();
-        $offset         = 0;
+		$cursor = '';
+		$cursor_args = array();
+		$comparison = $order === 'ASC' ? '>' : '<';
+		$value_format = $orderby === 'status' ? '%s' : '%d';
 
-        $select = "SELECT h.id, COALESCE(NULLIF(h.creation_method, ''), 'post_generation') AS method_key
-            FROM {$this->table_name} h
-            WHERE {$where_sql}
-            ORDER BY h.{$orderby} {$order}, h.id {$order}
-            LIMIT %d OFFSET %d";
-
-        do {
-            $prepare_args = array_merge($where_args, array($batch, $offset));
+		// Exact entry totals require the entire filtered sequence. Seek past the
+		// last tuple instead of repeatedly skipping an increasing OFFSET.
+		do {
+			$select = "SELECT h.id, COALESCE(NULLIF(h.creation_method, ''), 'post_generation') AS method_key, h.{$orderby}
+				FROM {$this->table_name} h
+				WHERE ({$where_sql}) {$cursor}
+				ORDER BY h.{$orderby} {$order}, h.id {$order}
+				LIMIT %d";
+			$prepare_args = array_merge($where_args, $cursor_args, array($batch));
             $rows         = $this->wpdb->get_results($this->wpdb->prepare($select, $prepare_args), ARRAY_N);
             $rows         = is_array($rows) ? $rows : array();
             $row_count    = count($rows);
@@ -693,7 +697,12 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 }
             }
 
-            $offset += $row_count;
+			if ($row_count === $batch) {
+				$last = $rows[$row_count - 1];
+				$cursor = "AND (h.{$orderby} {$comparison} {$value_format}
+					OR (h.{$orderby} = {$value_format} AND h.id {$comparison} %d))";
+				$cursor_args = array($last[2], $last[2], (int) $last[0]);
+			}
         } while ($row_count === $batch);
 
         $this->collect_collapsed_chunks($page_ids, $run_ids, $run, $total_entries, $max_rows, $first_entry, $last_entry);
