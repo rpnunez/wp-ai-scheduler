@@ -210,11 +210,7 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 	// -- History modal (Overview) ------------------------------------------------
 
 	private function extract_trigger_info(array $logs, $history_item, array $container) {
-		$history = new AIPS_History();
-		$method  = new ReflectionMethod($history, 'extract_history_trigger_info');
-		$method->setAccessible(true);
-
-		return $method->invoke($history, $logs, $history_item, $container);
+		return (new AIPS_History_Trigger_Resolver())->resolve($logs, $history_item, $container);
 	}
 
 	private function make_log($log_type, $message, array $input) {

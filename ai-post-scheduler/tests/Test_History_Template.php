@@ -2,17 +2,23 @@
 /**
  * Test case for History Template Variable Handling
  *
- * Tests that the history.php template correctly handles
- * AIPS_History objects passed as variables.
+ * Tests that the history.php template correctly handles the variables
+ * AIPS_History_Page passes, and the History renderer, modal builder and
+ * controller behavior the page relies on.
  */
 
 class Test_History_Template extends WP_UnitTestCase {
 
-    private $history_instance;
+    /** @var AIPS_History_Renderer */
+    private $renderer;
+
+    /** @var AIPS_History_Modal_Builder */
+    private $modal_builder;
 
     public function setUp(): void {
         parent::setUp();
-        $this->history_instance = new AIPS_History();
+        $this->renderer      = new AIPS_History_Renderer();
+        $this->modal_builder = new AIPS_History_Modal_Builder();
     }
 
     public function tearDown(): void {
@@ -44,16 +50,16 @@ class Test_History_Template extends WP_UnitTestCase {
     }
 
     /**
-     * Test that the template works when only $history_handler is passed
+     * Test that the template works when only $history_renderer is passed
      */
-    public function test_history_template_handles_stats_as_object() {
-        // Setup: Pass only $history_handler; template fetches $history and $stats from it
-        $history_handler = $this->history_instance;
+    public function test_history_template_renders_with_only_renderer() {
+        // Setup: Pass only $history_renderer; $history and $stats fall back to defaults
+        $history_renderer = $this->renderer;
         
         // Capture output
         ob_start();
         
-        // Include the template - should work with just $history_handler
+        // Include the template - should work with just $history_renderer
         try {
             include AIPS_PLUGIN_DIR . 'templates/admin/history.php';
             $output = ob_get_clean();
@@ -66,7 +72,7 @@ class Test_History_Template extends WP_UnitTestCase {
             
         } catch (Throwable $e) {
             ob_end_clean();
-            $this->fail('Template threw an error with only $history_handler: ' . $e->getMessage());
+            $this->fail('Template threw an error with only $history_renderer: ' . $e->getMessage());
         }
     }
 
@@ -74,8 +80,8 @@ class Test_History_Template extends WP_UnitTestCase {
      * Test that the template works normally when variables are correct
      */
     public function test_history_template_with_correct_variables() {
-        // Setup: Use correct variable types (as passed by render_page)
-        $history_handler = $this->history_instance;
+        // Setup: Use correct variable types (as passed by AIPS_History_Page::render())
+        $history_renderer = $this->renderer;
         $history = array(
             'items' => array(),
             'total' => 0,
@@ -107,12 +113,12 @@ class Test_History_Template extends WP_UnitTestCase {
     }
 
     /**
-     * Test that the template can handle $history as an AIPS_History object
+     * Test that the template can handle $history as an object that provides get_history()
      */
     public function test_history_template_handles_history_as_object() {
-        // Setup: Pass $history_handler (canonical) and $history as object (legacy fallback removed)
-        $history_handler = $this->history_instance;
-        $history = $this->history_instance;
+        // Setup: Pass $history_renderer and $history as an object with get_history()
+        $history_renderer = $this->renderer;
+        $history = new AIPS_History_Repository();
         
         // Capture output
         ob_start();
@@ -127,31 +133,7 @@ class Test_History_Template extends WP_UnitTestCase {
             
         } catch (Throwable $e) {
             ob_end_clean();
-            $this->fail('Template threw an error when $history is an AIPS_History object: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * Test that the template works when $history_handler is passed with pre-set $history/$stats
-     */
-    public function test_history_template_handles_both_as_objects() {
-        // Setup: Pass $history_handler; template overwrites $history from handler, gets $stats if not set
-        $history_handler = $this->history_instance;
-        
-        // Capture output
-        ob_start();
-        
-        try {
-            include AIPS_PLUGIN_DIR . 'templates/admin/history.php';
-            $output = ob_get_clean();
-            
-            // If we got here without an exception, it works
-            $this->assertIsString($output);
-            $this->assertStringContainsString('aips-content-panel', $output);
-            
-        } catch (Throwable $e) {
-            ob_end_clean();
-            $this->fail('Template threw an error when both variables are AIPS_History objects: ' . $e->getMessage());
+            $this->fail('Template threw an error when $history is an object: ' . $e->getMessage());
         }
     }
 
@@ -165,10 +147,7 @@ class Test_History_Template extends WP_UnitTestCase {
         );
         $items = array($item);
 
-        $method = new ReflectionMethod(AIPS_History::class, 'prepare_items_for_display');
-        $method->setAccessible(true);
-        $args = array(&$items);
-        $method->invokeArgs($this->history_instance, $args);
+        $this->renderer->prepare_items_for_display($items);
 
         $format = get_option('date_format') . ' ' . get_option('time_format');
         $expected = AIPS_DateTime::fromTimestamp($timestamp)->toDisplay($format);
@@ -193,9 +172,7 @@ class Test_History_Template extends WP_UnitTestCase {
             ),
         );
 
-        $method = new ReflectionMethod(AIPS_History::class, 'analyze_history_modal_summary');
-        $method->setAccessible(true);
-        $summary = $method->invoke($this->history_instance, $container, $logs);
+        $summary = (new AIPS_History_Run_Summary_Analyzer())->analyze($container, $logs);
 
         $this->assertSame(
             'Generated 1536-dimension vector; Recomputed related posts',
@@ -207,7 +184,7 @@ class Test_History_Template extends WP_UnitTestCase {
         $admin_user_id = $this->factory->user->create(array('role' => 'administrator'));
         wp_set_current_user($admin_user_id);
 
-        $history = new class extends AIPS_History {
+        $repository = new class extends AIPS_History_Repository {
             public function get_history($args = array()) {
                 return array(
                     'items' => array(),
@@ -216,8 +193,10 @@ class Test_History_Template extends WP_UnitTestCase {
                     'current_page' => isset($args['page']) ? (int) $args['page'] : 1,
                 );
             }
+        };
 
-            public function get_stats() {
+        $analytics = new class extends AIPS_History_Analytics_Repository {
+            public function get_stats($filters = array()) {
                 return array(
                     'total' => 0,
                     'completed' => 0,
@@ -226,6 +205,8 @@ class Test_History_Template extends WP_UnitTestCase {
                 );
             }
         };
+
+        $history = new AIPS_History_Controller($repository, $analytics);
 
         $_POST = array(
             'nonce' => wp_create_nonce('aips_ajax_nonce'),
@@ -251,7 +232,7 @@ class Test_History_Template extends WP_UnitTestCase {
 
             $this->assertSame(
                 'Today',
-                $this->history_instance->get_timeline_group_label($item_timestamp, $now_timestamp)
+                $this->renderer->get_timeline_group_label($item_timestamp, $now_timestamp)
             );
         } finally {
             update_option('timezone_string', $original_timezone);
@@ -267,19 +248,19 @@ class Test_History_Template extends WP_UnitTestCase {
 
             $this->assertSame(
                 'Yesterday',
-                $this->history_instance->get_timeline_group_label(strtotime('2026-06-19 08:00:00 UTC'), $now_timestamp)
+                $this->renderer->get_timeline_group_label(strtotime('2026-06-19 08:00:00 UTC'), $now_timestamp)
             );
             $this->assertSame(
                 'In the last week',
-                $this->history_instance->get_timeline_group_label(strtotime('2026-06-17 12:00:00 UTC'), $now_timestamp)
+                $this->renderer->get_timeline_group_label(strtotime('2026-06-17 12:00:00 UTC'), $now_timestamp)
             );
             $this->assertSame(
                 'In the last month',
-                $this->history_instance->get_timeline_group_label(strtotime('2026-06-01 12:00:00 UTC'), $now_timestamp)
+                $this->renderer->get_timeline_group_label(strtotime('2026-06-01 12:00:00 UTC'), $now_timestamp)
             );
             $this->assertSame(
                 'Older',
-                $this->history_instance->get_timeline_group_label(strtotime('2026-04-01 12:00:00 UTC'), $now_timestamp)
+                $this->renderer->get_timeline_group_label(strtotime('2026-04-01 12:00:00 UTC'), $now_timestamp)
             );
         } finally {
             update_option('timezone_string', $original_timezone);
@@ -338,9 +319,7 @@ class Test_History_Template extends WP_UnitTestCase {
             ),
         );
 
-        $method = new ReflectionMethod(AIPS_History::class, 'prepare_history_modal_view_data');
-        $method->setAccessible(true);
-        $modal_view = $method->invoke($this->history_instance, $history_item, true);
+        $modal_view = $this->modal_builder->prepare_history_modal_view_data($history_item, true);
 
         $container = $modal_view['container'];
         $this->assertSame('completed', $container['status']);
@@ -413,9 +392,7 @@ class Test_History_Template extends WP_UnitTestCase {
             ),
         );
 
-        $method = new ReflectionMethod(AIPS_History::class, 'prepare_history_modal_view_data');
-        $method->setAccessible(true);
-        $modal_view = $method->invoke($this->history_instance, $history_item, true);
+        $modal_view = $this->modal_builder->prepare_history_modal_view_data($history_item, true);
 
         $this->assertSame('Model returned a truncated excerpt', $modal_view['timeline_data']['warning_text']);
         $this->assertContains((string) AIPS_History_Type::WARNING, $modal_view['display_logs'][0]['type_ids']);
@@ -493,16 +470,7 @@ class Test_History_Template extends WP_UnitTestCase {
                 'errors'   => array( 'post_title' => 'Title regeneration failed' ),
             ) );
 
-        $history = new class( $mock_repair ) extends AIPS_History {
-            private $mock_repair;
-            public function __construct( $mock_repair ) {
-                parent::__construct();
-                $this->mock_repair = $mock_repair;
-            }
-            protected function make_repair_service() {
-                return $this->mock_repair;
-            }
-        };
+        $history = new AIPS_History_Controller( null, null, null, null, null, new AIPS_History_Retry_Service( $mock_repair ) );
 
         $_POST = array(
             'nonce'      => wp_create_nonce( 'aips_ajax_nonce' ),
@@ -545,21 +513,7 @@ class Test_History_Template extends WP_UnitTestCase {
             } ) )
             ->willReturn( 777 );
 
-        $retry_history = new class( $mock_regen, $mock_gen ) extends AIPS_History {
-            private $mock_regen;
-            private $mock_gen;
-            public function __construct( $mock_regen, $mock_gen ) {
-                parent::__construct();
-                $this->mock_regen = $mock_regen;
-                $this->mock_gen   = $mock_gen;
-            }
-            protected function make_regen_service() {
-                return $this->mock_regen;
-            }
-            protected function make_generator() {
-                return $this->mock_gen;
-            }
-        };
+        $retry_history = new AIPS_History_Controller( null, null, null, null, null, new AIPS_History_Retry_Service( null, $mock_regen, $mock_gen ) );
 
         $_POST = array(
             'nonce'      => wp_create_nonce( 'aips_ajax_nonce' ),

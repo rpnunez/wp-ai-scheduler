@@ -10,7 +10,6 @@ if (!defined('ABSPATH')) {
 }
 ?>
         <?php if (!empty($templates)):
-            $history_service = new AIPS_History();
             $templates_class = new AIPS_Templates();
             $campaigns_repo = AIPS_Campaigns_Repository::instance();
             $campaign_options = $campaigns_repo->get_campaign_filter_options();
@@ -27,7 +26,7 @@ if (!defined('ABSPATH')) {
             }
 
             // Pre-fetch stats to avoid N+1 queries
-            $all_generated_counts = $history_service->get_all_template_stats();
+            $all_generated_counts = AIPS_History_Analytics_Repository::instance()->get_all_template_stats();
             $all_pending_stats = $templates_class->get_all_pending_stats();
         ?>
         <!-- Content Panel with Filter Bar -->
