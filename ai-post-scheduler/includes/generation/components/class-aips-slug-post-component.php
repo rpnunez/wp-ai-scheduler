@@ -251,24 +251,6 @@ class AIPS_Slug_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$post_id = absint($target_id);
-		if ($post_id <= 0) {
-			return false;
-		}
-
-		$post = get_post($post_id);
-		if (!$post) {
-			return false;
-		}
-
-		$check = (new AIPS_Generation_Component_Validator())->validate_slug((string) $post->post_name);
-		return $check['valid'];
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		if (!is_scalar($value)) {
 			return '';

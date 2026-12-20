@@ -109,14 +109,6 @@ interface AIPS_Generation_Component_Interface {
 	public function apply($target, $value): bool;
 
 	/**
-	 * Reconcile the persisted completion status of this component on the target entity.
-	 *
-	 * @param int|string $target_id Target entity identifier.
-	 * @return bool True if the component is present/valid on the target entity.
-	 */
-	public function reconcile_status($target_id): bool;
-
-	/**
 	 * Whether this component can be revised via AI Edit.
 	 *
 	 * @return bool

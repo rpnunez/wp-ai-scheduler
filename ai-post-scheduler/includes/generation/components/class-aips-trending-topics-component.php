@@ -429,13 +429,6 @@ class AIPS_Trending_Topics_Component implements AIPS_Generation_Component_Interf
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return true;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return false;
 	}

@@ -204,19 +204,6 @@ class AIPS_Topic_Score_Component implements AIPS_Generation_Component_Interface 
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$topic_id = absint($target_id);
-		if ($topic_id <= 0) {
-			return false;
-		}
-
-		$topic = $this->get_topics_repository()->get_by_id($topic_id);
-		return $topic && isset($topic->score) && (int) $topic->score > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return false;
 	}

@@ -3,7 +3,7 @@
  * Taxonomy Post Component
  *
  * Manages WordPress post category (`post_category`) and tag (`post_tag`)
- * assignment and status reconciliation within the post generation pipeline.
+ * assignment within the post generation pipeline.
  *
  * @package AI_Post_Scheduler
  * @since   3.7.25
@@ -167,21 +167,6 @@ class AIPS_Taxonomy_Post_Component extends AIPS_Abstract_Post_Component {
 			'categories' => wp_get_post_categories($post_id, array('fields' => 'names')),
 			'tags'       => wp_get_post_tags($post_id, array('fields' => 'names')),
 		);
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
-	public function reconcile_status($target_id): bool {
-		$post_id = absint($target_id);
-		if ($post_id <= 0) {
-			return false;
-		}
-
-		$categories = wp_get_post_categories($post_id);
-		$tags       = wp_get_post_tags($post_id);
-
-		return !empty($categories) || !empty($tags);
 	}
 
 	/**

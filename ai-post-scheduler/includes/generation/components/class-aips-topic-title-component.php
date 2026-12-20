@@ -4,7 +4,7 @@
  *
  * Represents the atomic title field of an Author Topic within
  * AIPS_Topic_Generation_Strategy. Supports structured schema contribution,
- * sanitization, persistence, reconciliation, and AI Edit regeneration.
+ * sanitization, persistence, and AI Edit regeneration.
  *
  * @package AI_Post_Scheduler
  * @since   3.7.25
@@ -218,19 +218,6 @@ class AIPS_Topic_Title_Component implements AIPS_Generation_Component_Interface 
 		}
 
 		return (bool) $this->get_topics_repository()->update($topic_id, array('topic_title' => $title));
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
-	public function reconcile_status($target_id): bool {
-		$topic_id = absint($target_id);
-		if ($topic_id <= 0) {
-			return false;
-		}
-
-		$topic = $this->get_topics_repository()->get_by_id($topic_id);
-		return $topic && '' !== trim((string) $topic->topic_title);
 	}
 
 	/**

@@ -56,11 +56,9 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertFalse($component->apply_to_post($post_id, 9999999));
 		$this->assertFalse($component->apply_to_post($post_id, $other_post), 'Regular post ID must not be accepted as thumbnail.');
 		$this->assertFalse($component->apply_to_post($post_id, $txt_att_id), 'Non-image attachment must not be accepted as thumbnail.');
-		$this->assertFalse($component->reconcile_status($post_id));
 
 		$this->assertTrue($component->apply_to_post($post_id, array('attachment_id' => $image_att_id)));
 		$this->assertSame($image_att_id, (int) get_post_thumbnail_id($post_id));
-		$this->assertTrue($component->reconcile_status($post_id));
 		$this->assertSame($image_att_id, $component->sanitize_value(array('attachment_id' => (string) $image_att_id)));
 	}
 
@@ -161,9 +159,9 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 
 	/**
 	 * Content_Images_Post_Component covers passthrough when disabled, regenerate
-	 * guards, row creation + media resolution, apply_to_post, and reconcile_status.
+	 * guards, row creation + media resolution, and apply_to_post.
 	 */
-	public function test_content_images_post_component_lifecycle_and_reconcile() {
+	public function test_content_images_post_component_lifecycle() {
 		$post_id      = AIPS_Generation_Test_Fixtures::create_draft_post(array(
 			'post_content' => "<p>Section one.</p>\n\n[post_image index=\"1\"]\n\n<p>Section two.</p>",
 		));
@@ -179,7 +177,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$no_images = $component->regenerate($post_id, $disabled_ctx);
 		$this->assertWPError($no_images);
 		$this->assertSame('no_images', $no_images->get_error_code());
-		$this->assertTrue($component->reconcile_status($post_id), 'No generated rows should reconcile as true.');
 
 		// Context with 1 configured content image (media_library).
 		$images_ctx = new class($image_att_id) extends AIPS_Test_Abstract_Generation_Context_Stub {
@@ -234,7 +231,7 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertTrue($comp_with_gen->apply_to_post($post_id, $regen));
 		$this->assertFalse($comp_with_gen->apply_to_post($post_id, array('content' => '')));
 
-		// Failed image status causes reconcile_status() to return false.
+		// Add a failed image row for the failed-resolve branch below.
 		$gen_repo = new AIPS_Post_Images_Generated_Repository();
 		$gen_repo->create(array(
 			'post_id'       => $post_id,
@@ -244,7 +241,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 			'image_source'  => 'ai_prompt',
 			'status'        => 'failed',
 		));
-		$this->assertFalse($comp_with_gen->reconcile_status($post_id));
 
 		// Trigger failed resolve_post_image branch on newly created failed row.
 		$regen_fail = $comp_with_gen->regenerate($post_id, $images_ctx, null, '', array('image_id' => 'all'));
@@ -288,7 +284,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 			->queue_text("<p>Regenerated intro.</p>\n\n[post_image index=\"9\"]");
 
 		$component = new AIPS_Content_Post_Component(new AIPS_Generator());
-		$this->assertFalse($component->reconcile_status($post_id));
 
 		$generated = $component->generate($context, null, array(
 			'custom_directive' => 'Include concrete SQL examples',
@@ -304,7 +299,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertStringContainsString('Include concrete SQL examples', $text_calls[0]['prompt']);
 
 		$this->assertTrue($component->apply_to_post($post_id, $generated));
-		$this->assertTrue($component->reconcile_status($post_id));
 
 		// WP_Error propagation.
 		$err = $component->generate($context);
@@ -444,7 +438,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 				return new WP_Error('stop_early', 'Second call failed');
 			}
 			public function apply_to_post(int $post_id, $value): bool { return true; }
-			public function reconcile_status($target_id): bool { return true; }
 			public function sanitize_value($value) { return strtoupper((string) $value); }
 		};
 		$this->assertSame(array('FIRST-VARIANT'), $custom_post_comp->generate_variants($post_id, $context, 3));
@@ -491,7 +484,7 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertTrue($meta_comp->apply_to_post($target_id, $meta_val));
 		$this->assertSame('6 min', get_post_meta($target_id, 'aips_reading_time', true));
 
-		// 3. Internal_Links_Post_Component: candidate discovery, weave_links, find_insertion_locations, apply & reconcile.
+		// 3. Internal_Links_Post_Component: candidate discovery, weave_links, find_insertion_locations, and apply.
 		$links_ai   = new AIPS_Generation_Test_AI_Service();
 		$links_comp = new AIPS_Internal_Links_Post_Component(null, $links_ai);
 		$candidates = $links_comp->get_candidate_posts($target_id, 5);
@@ -513,9 +506,7 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$woven = $links_comp->regenerate($target_id, $context, null, 'Prefer first paragraph');
 		$this->assertIsArray($woven);
 		$this->assertStringContainsString('<a href="', $woven['modified_html']);
-		$this->assertFalse($links_comp->reconcile_status($target_id));
 		$this->assertTrue($links_comp->apply_to_post($target_id, $woven));
-		$this->assertTrue($links_comp->reconcile_status($target_id));
 
 		$fallback_weave = $links_comp->weave_links($target_id, '<p>Plain content.</p>');
 		$this->assertSame(array(), $fallback_weave['inserted_links']);
@@ -560,9 +551,9 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 	/**
 	 * Topic_Title, Topic_Prompt, Topic_Keywords, and Topic_Score components cover
 	 * raw_item extraction, live AI generate, regenerate with DB state + directive,
-	 * generate_variants, DB persistence via apply(), and reconcile_status().
+	 * generate_variants, and DB persistence via apply().
 	 */
-	public function test_author_topic_components_ai_edit_persistence_and_reconcile() {
+	public function test_author_topic_components_ai_edit_and_persistence() {
 		$fixture  = AIPS_Generation_Test_Fixtures::create_persisted_author_and_topic();
 		$topic_id = $fixture['topic_id'];
 		$context  = new AIPS_Author_Topic_Generation_Context($fixture['author'], false, 'manual');
@@ -590,7 +581,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertFalse($title_comp->apply(0, 'Valid Title'));
 		$this->assertFalse($title_comp->apply($topic_id, '   '));
 		$this->assertTrue($title_comp->apply($topic_id, $regen_title));
-		$this->assertTrue($title_comp->reconcile_status($topic_id));
 		$this->assertSame('Capability-Driven REST Security', (new AIPS_Author_Topics_Repository())->get_by_id($topic_id)->topic_title);
 
 		// 2. Topic_Prompt_Component.
@@ -607,7 +597,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertStringContainsString('Capability-Driven REST Security', $prompt_ai->get_last_call()['prompt']);
 		$this->assertSame(array('Angle A', 'Angle B'), $prompt_comp->generate_variants($topic_id, $context, 2));
 		$this->assertTrue($prompt_comp->apply((object) array('id' => $topic_id), $regen_prompt));
-		$this->assertTrue($prompt_comp->reconcile_status($topic_id));
 
 		// 3. Topic_Keywords_Component.
 		$kw_ai = new AIPS_Generation_Test_AI_Service();
@@ -622,7 +611,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertSame(array(array('oauth', 'jwt')), $kw_comp->generate_variants($topic_id, $context, 1));
 		$this->assertFalse($kw_comp->apply(9999999, $regen_kw));
 		$this->assertTrue($kw_comp->apply($topic_id, $regen_kw));
-		$this->assertTrue($kw_comp->reconcile_status($topic_id));
 
 		// 4. Topic_Score_Component.
 		$score_ai = new AIPS_Generation_Test_AI_Service();
@@ -637,7 +625,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertSame(array(), $score_comp->generate_variants($topic_id, $context, 3));
 		$this->assertSame(50, $score_comp->sanitize_value('unparseable text'));
 		$this->assertTrue($score_comp->apply($topic_id, 94));
-		$this->assertTrue($score_comp->reconcile_status($topic_id));
 		$this->assertSame(94, (int) (new AIPS_Author_Topics_Repository())->get_by_id($topic_id)->score);
 	}
 
@@ -762,7 +749,7 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$this->assertEqualsWithDelta(array(0.4, 0.6, 0.6), $db_hit, 0.0001);
 		$this->assertSame(1, $embeddings_svc->calls);
 
-		// 7. apply() enqueues only non-rejected topic IDs; reconcile_status() checks repo.
+		// 7. apply() enqueues only non-rejected topic IDs.
 		update_option('aips_indexer_topics_continuous_sync', 1);
 		$this->assertTrue($component->apply(array(
 			array('id' => 101, 'status' => 'pending'),
@@ -772,9 +759,6 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		), null));
 		$this->assertSame(array(101, 102, 104), $enqueued_ids);
 
-		$this->assertFalse($component->reconcile_status(555));
-		$embeddings_repo->upsert('topic', 555, array(0.1, 0.2), 'm', 2, 'h');
-		$this->assertTrue($component->reconcile_status(555));
 		$this->assertSame(array(1.5, 2.0), $component->sanitize_value(array('1.5', 2)));
 	}
 

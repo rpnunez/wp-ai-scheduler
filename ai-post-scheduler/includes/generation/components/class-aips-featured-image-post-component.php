@@ -300,18 +300,6 @@ class AIPS_Featured_Image_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$post_id = absint($target_id);
-		if ($post_id <= 0) {
-			return false;
-		}
-
-		return absint(get_post_thumbnail_id($post_id)) > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		if (is_array($value) && isset($value['attachment_id'])) {
 			return absint($value['attachment_id']);

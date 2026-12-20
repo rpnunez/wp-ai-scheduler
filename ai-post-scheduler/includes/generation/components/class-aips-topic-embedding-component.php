@@ -227,19 +227,6 @@ class AIPS_Topic_Embedding_Component implements AIPS_Generation_Component_Interf
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$topic_id = absint($target_id);
-		if ($topic_id <= 0 || !$this->get_embeddings_repo()) {
-			return false;
-		}
-
-		$existing = $this->get_embeddings_repo()->get_by_object('topic', $topic_id);
-		return !empty($existing);
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return false;
 	}

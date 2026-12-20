@@ -297,19 +297,6 @@ class AIPS_Internal_Links_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$post_id = absint($target_id);
-		if ($post_id <= 0) {
-			return false;
-		}
-
-		$content = (string) get_post_field('post_content', $post_id);
-		return strpos($content, '<a ') !== false;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		if (is_array($value)) {
 			return array(

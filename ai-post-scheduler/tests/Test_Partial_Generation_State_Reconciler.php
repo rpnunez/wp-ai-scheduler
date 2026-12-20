@@ -571,23 +571,6 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Post component reconcile_status() implementations match validator rules.
-	 */
-	public function test_post_components_reconcile_status_use_validator_rules() {
-		$post_id = $this->factory->post->create(array(
-			'post_title'   => 'AIPS Generated Post: Bad Title',
-			'post_excerpt' => 'AIPS Generated Post: Bad Title',
-			'post_content' => "<p>I'm sorry, but I cannot assist with that request.</p>",
-			'post_name'    => 'valid-slug',
-		));
-
-		$this->assertFalse((new AIPS_Title_Post_Component())->reconcile_status($post_id));
-		$this->assertFalse((new AIPS_Excerpt_Post_Component())->reconcile_status($post_id));
-		$this->assertFalse((new AIPS_Content_Post_Component())->reconcile_status($post_id));
-		$this->assertTrue((new AIPS_Slug_Post_Component())->reconcile_status($post_id));
-	}
-
-	/**
 	 * Placeholder title notice requires edit_post capability for the target post.
 	 */
 	public function test_render_placeholder_title_notice_requires_edit_post_capability() {
