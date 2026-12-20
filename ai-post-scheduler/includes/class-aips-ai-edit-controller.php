@@ -227,6 +227,10 @@ class AIPS_AI_Edit_Controller {
 			AIPS_Ajax_Response::error(__('You do not have permission to edit this post.', 'ai-post-scheduler'));
 		}
 
+		if (!$this->is_supported_ai_edit_component($component)) {
+			AIPS_Ajax_Response::error(__('Invalid component type.', 'ai-post-scheduler'));
+		}
+
 		if (!$history_id && $post_id) {
 			$history_record = $this->history_repository->get_by_post_id($post_id);
 			if (is_object($history_record) && !empty($history_record->id)) {
@@ -241,10 +245,6 @@ class AIPS_AI_Edit_Controller {
 
 		if (!$history_id) {
 			AIPS_Ajax_Response::error(__('Invalid request.', 'ai-post-scheduler'));
-		}
-		
-		if (!$this->is_supported_ai_edit_component($component)) {
-			AIPS_Ajax_Response::error(__('Invalid component type.', 'ai-post-scheduler'));
 		}
 
 		// Get generation context

@@ -69,9 +69,11 @@ class Test_AIPS_Post_Insights_Controller extends WP_UnitTestCase {
 			$controller->$method();
 		} catch (WPAjaxDieContinueException $e) {
 			// Expected: wp_send_json_* ends the request.
+		} finally {
+			$output = ob_get_clean();
 		}
 
-		return json_decode(ob_get_clean(), true);
+		return json_decode((string) $output, true);
 	}
 
 	public function test_contributor_cannot_read_insights_for_another_users_post() {

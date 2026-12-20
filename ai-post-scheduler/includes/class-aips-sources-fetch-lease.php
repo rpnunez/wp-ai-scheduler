@@ -39,7 +39,7 @@ class AIPS_Sources_Fetch_Lease {
 			return false;
 		}
 		$changed = $wpdb->query( $wpdb->prepare(
-			"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
+			"UPDATE {$wpdb->options} SET option_value = %s, autoload = 'no' WHERE option_name = %s AND option_value = %s",
 			maybe_serialize( $value ), $this->option_name, $old
 		) );
 		$this->clear_cache();
