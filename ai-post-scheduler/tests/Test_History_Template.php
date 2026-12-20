@@ -398,6 +398,52 @@ class Test_History_Template extends WP_UnitTestCase {
         $this->assertContains((string) AIPS_History_Type::WARNING, $modal_view['display_logs'][0]['type_ids']);
     }
 
+	public function test_history_provider_error_falls_back_to_empty_list() {
+		$history_renderer = $this->renderer;
+		$history = new class {
+			public function get_history( array $args ) {
+				return new WP_Error( 'history_unavailable' );
+			}
+		};
+
+		ob_start();
+		try {
+			include AIPS_PLUGIN_DIR . 'templates/admin/history.php';
+			$this->assertSame( array(), $items );
+			$this->assertSame( 0, $total_items );
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	public function test_history_post_batch_boundary_with_missing_posts() {
+		global $wpdb;
+		$items = array();
+		$base = $this->history_row_defaults();
+		foreach ( range( 1, 501 ) as $id ) {
+			$items[] = (object) array_merge( $base, array( 'id' => $id, 'post_id' => 900000000 + $id ) );
+		}
+
+		$count = 0;
+		$track = static function ( $sql ) use ( &$count, $wpdb ) {
+			if ( str_contains( $sql, "FROM {$wpdb->posts} " ) ) {
+				$count++;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $track );
+		try {
+			foreach ( array( 499 => 1, 500 => 1, 501 => 2 ) as $size => $expected ) {
+				$count = 0;
+				$html = $this->renderer->render_table_rows_html( array_slice( $items, 0, $size ) );
+				$this->assertSame( $expected, $count );
+				$this->assertStringNotContainsString( 'action=edit', $html );
+			}
+		} finally {
+			remove_filter( 'query', $track );
+		}
+	}
+
 	public function test_history_batches_edit_links_and_skips_missing_posts() {
 		global $wpdb;
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );

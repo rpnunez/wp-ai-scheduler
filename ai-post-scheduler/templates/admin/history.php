@@ -27,10 +27,10 @@ if (is_object($history)) {
         $total_items = isset($history['total']) ? (int) $history['total'] : 0;
     } elseif (method_exists($history, 'get_history')) {
         $history     = $history->get_history(array('fields' => 'list'));
+        $history     = is_array($history) ? $history : array();
         if (isset($history_renderer) && !empty($history['items'])) {
             $history_renderer->prepare_items_for_display($history['items']);
         }
-        $history     = is_array($history) ? $history : array();
         $items       = isset($history['items']) ? $history['items'] : array();
         $total_items = isset($history['total']) ? (int) $history['total'] : 0;
     } else {
