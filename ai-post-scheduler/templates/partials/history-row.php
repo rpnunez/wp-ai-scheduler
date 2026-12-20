@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
 
 $is_child_row = !empty($is_child_row);
 $group_id = !empty($group_id) ? $group_id : '';
-$edit_link = $edit_links[ $item->post_id ] ?? '';
+$edit_link = $edit_links[ (int) ( $item->post_id ?? 0 ) ] ?? '';
 $row_classes = array('aips-history-row', 'aips-view-history-logs');
 if ($is_child_row) {
     $row_classes[] = 'aips-history-group-child';

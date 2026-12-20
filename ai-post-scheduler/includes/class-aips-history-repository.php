@@ -410,6 +410,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'order' => 'DESC',
             'fields' => 'all',
             'collapse' => false,
+            'lazy_groups' => false,
             'group_max_rows' => self::GROUP_MAX_ROWS,
         );
 
