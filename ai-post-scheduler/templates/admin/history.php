@@ -243,7 +243,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                             </thead>
                             <tbody id="aips-history-tbody">
                                 <?php if (!empty($items)): ?>
-                                    <?php echo isset($history_renderer) ? $history_renderer->render_table_rows_html($items, $status_filter) : ''; ?>
+                                    <?php echo isset($history_renderer) ? $history_renderer->render_table_rows_html($items, $status_filter, 0, true) : ''; ?>
                                 <?php else: ?>
                                     <tr>
                                         <td colspan="6" style="text-align:center;padding:40px;">

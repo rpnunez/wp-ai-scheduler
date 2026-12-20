@@ -377,6 +377,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      *     @type bool   $collapse    Paginate by display entries instead of rows: adjacent rows with the
      *                               same creation method form one entry (a group), so a page holds
      *                               `per_page` entries. Default false (row-based LIMIT/OFFSET).
+     *     @type bool   $lazy_groups Fetch summaries for grouped list entries. Default false.
      *     @type int    $group_max_rows Maximum rows per collapsed group (min 2). Default GROUP_MAX_ROWS.
      * }
      * @return array {
@@ -421,49 +422,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         $domain_patterns = $this->get_domain_patterns();
 
-        $event_domain_case_parts = array('CASE');
-        foreach ($domain_patterns as $domain_key => $domain_pattern) {
-            $event_domain_case_parts[] = sprintf(
-                "WHEN COALESCE(h.creation_method, '') LIKE '%s' THEN '%s'",
-                esc_sql($domain_pattern),
-                esc_sql($domain_key)
-            );
-        }
-        $event_domain_case_parts[] = "ELSE 'post_generation'";
-        $event_domain_case_parts[] = 'END';
-        $event_domain_case_sql = str_replace('%', '%%', implode("\n", $event_domain_case_parts));
-        $event_label_case_sql = "CASE
-                WHEN h.generated_title IS NOT NULL AND h.generated_title <> '' THEN h.generated_title
-                WHEN h.topic_id IS NOT NULL THEN CONCAT('Topic #', h.topic_id)
-                WHEN h.post_id IS NOT NULL THEN CONCAT('Post #', h.post_id)
-                WHEN COALESCE(h.creation_method, '') LIKE '%content_index%' THEN 'Content Indexing'
-                ELSE 'Generation Event'
-            END";
-        $actor_type_case_sql = "CASE
-                WHEN COALESCE(h.creation_method, '') LIKE '%manual%' OR COALESCE(h.creation_method, '') LIKE '%admin%' THEN 'admin'
-                ELSE 'system'
-            END";
-
-        // Build select fields
-        if ($args['fields'] === 'list') {
-            $fields_sql = "h.id, h.uuid, h.correlation_id, h.post_id, h.post_type, h.template_id, h.campaign_id, h.author_id, h.topic_id, h.status, h.generated_title, h.created_at, h.error_message, h.completed_at, h.creation_method,
-                {$event_domain_case_sql} AS event_domain,
-                {$event_label_case_sql} AS event_label,
-                {$actor_type_case_sql} AS actor_type,
-                t.name as template_name,
-                CASE WHEN h.completed_at > 0 AND h.completed_at >= h.created_at THEN h.completed_at - h.created_at ELSE NULL END AS duration_seconds";
-        } elseif ($args['fields'] === 'all') {
-            // Include longtext fields only when 'all' is explicitly requested or defaulted to, to prevent breaking changes
-            $fields_sql = "h.id, h.uuid, h.correlation_id, h.post_id, h.post_type, h.template_id, h.campaign_id, h.status, h.generated_title, h.error_message, h.created_at, h.completed_at, h.author_id, h.topic_id, h.creation_method, h.prompt, h.generated_content, h.generation_log,
-                {$event_domain_case_sql} AS event_domain,
-                {$event_label_case_sql} AS event_label,
-                {$actor_type_case_sql} AS actor_type,
-                t.name as template_name";
-        } else {
-            // For specifically 'performance' or any other restricted fields
-            $fields_sql = "h.id, h.uuid, h.correlation_id, h.post_id, h.post_type, h.template_id, h.campaign_id, h.status, h.generated_title, h.error_message, h.created_at, h.completed_at, h.author_id, h.topic_id, h.creation_method, h.prompt, t.name as template_name";
-        }
-
+		$fields_sql = $this->history_fields($args['fields'], $domain_patterns);
         list($where_sql, $where_args) = $this->build_history_where($args, $domain_patterns);
 
         // Validate orderby and order
@@ -473,13 +432,16 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $templates_table = $this->wpdb->prefix . 'aips_templates';
 
         // Query for items
+		$lazy = !empty($args['collapse']) && !empty($args['lazy_groups']) && $args['fields'] === 'list';
         $collapse_plan = null;
         if (!empty($args['collapse'])) {
             // Entry-based pagination: a page is `per_page` display entries (collapsed groups or single rows),
             // so the rows to hydrate are picked by the planner rather than by LIMIT/OFFSET.
             $collapse_plan = $this->plan_collapsed_page($where_sql, $where_args, $orderby, $order, $args);
             $page_ids = $collapse_plan['ids'];
-            if (empty($page_ids)) {
+			if ($lazy) {
+				$results = $this->get_page_summaries($page_ids, $args['group_max_rows']);
+			} elseif (empty($page_ids)) {
                 $results = array();
             } else {
                 $ids_in = implode(',', array_fill(0, count($page_ids), '%d'));
@@ -508,37 +470,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         // If 'list' fields were requested, attach aggregated log statistics for the paginated slice only.
         // This replaces the full-table log aggregation subquery that previously caused severe performance degradation.
-        if (!empty($results) && $args['fields'] === 'list') {
-            $history_ids = array_map('intval', wp_list_pluck($results, 'id'));
-            if (!empty($history_ids)) {
-                $history_ids_in = implode(',', array_fill(0, count($history_ids), '%d'));
-                $log_stats = $this->wpdb->get_results($this->wpdb->prepare("
-                    SELECT history_id,
-                        SUM(CASE WHEN history_type_id = 3 THEN 1 ELSE 0 END) AS warning_count,
-                        SUM(CASE WHEN history_type_id = 2 THEN 1 ELSE 0 END) AS error_count,
-                        SUM(CASE WHEN history_type_id = 5 THEN 1 ELSE 0 END) AS ai_call_count,
-                        LEFT(SUBSTRING_INDEX(GROUP_CONCAT(details ORDER BY timestamp DESC SEPARATOR '||'), '||', 1), 180) AS latest_message
-                    FROM {$this->table_name_log}
-                    WHERE history_id IN ({$history_ids_in})
-                    GROUP BY history_id
-                ", $history_ids), OBJECT_K);
-
-                foreach ($results as $item) {
-                    $hid = (int) $item->id;
-                    if (isset($log_stats[$hid])) {
-                        $item->warning_count  = (int) $log_stats[$hid]->warning_count;
-                        $item->error_count    = (int) $log_stats[$hid]->error_count;
-                        $item->ai_call_count  = (int) $log_stats[$hid]->ai_call_count;
-                        $item->latest_message = $log_stats[$hid]->latest_message;
-                    } else {
-                        $item->warning_count  = 0;
-                        $item->error_count    = 0;
-                        $item->ai_call_count  = 0;
-                        $item->latest_message = null;
-                    }
-                }
-            }
-        }
+		if (!empty($results) && $args['fields'] === 'list' && !$lazy) {
+			$this->attach_log_stats($results);
+		}
 
         if (!empty($results)) {
             $this->attach_effective_status($results);
@@ -572,6 +506,148 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'current_page' => $args['page'],
         );
     }
+
+	/** Build the same field projection for page and expansion queries. */
+	private function history_fields($fields, array $domain_patterns): string {
+        $event_domain_case_parts = array('CASE');
+        foreach ($domain_patterns as $domain_key => $domain_pattern) {
+            $event_domain_case_parts[] = sprintf(
+                "WHEN COALESCE(h.creation_method, '') LIKE '%s' THEN '%s'",
+                esc_sql($domain_pattern),
+                esc_sql($domain_key)
+            );
+        }
+        $event_domain_case_parts[] = "ELSE 'post_generation'";
+        $event_domain_case_parts[] = 'END';
+        $event_domain_case_sql = str_replace('%', '%%', implode("\n", $event_domain_case_parts));
+        $event_label_case_sql = "CASE
+                WHEN h.generated_title IS NOT NULL AND h.generated_title <> '' THEN h.generated_title
+                WHEN h.topic_id IS NOT NULL THEN CONCAT('Topic #', h.topic_id)
+                WHEN h.post_id IS NOT NULL THEN CONCAT('Post #', h.post_id)
+                WHEN COALESCE(h.creation_method, '') LIKE '%content_index%' THEN 'Content Indexing'
+                ELSE 'Generation Event'
+            END";
+        $actor_type_case_sql = "CASE
+                WHEN COALESCE(h.creation_method, '') LIKE '%manual%' OR COALESCE(h.creation_method, '') LIKE '%admin%' THEN 'admin'
+                ELSE 'system'
+            END";
+
+        // Build select fields
+        if ($fields === 'list') {
+            $fields_sql = "h.id, h.uuid, h.correlation_id, h.post_id, h.post_type, h.template_id, h.campaign_id, h.author_id, h.topic_id, h.status, h.generated_title, h.created_at, h.error_message, h.completed_at, h.creation_method,
+                {$event_domain_case_sql} AS event_domain,
+                {$event_label_case_sql} AS event_label,
+                {$actor_type_case_sql} AS actor_type,
+                t.name as template_name,
+                CASE WHEN h.completed_at > 0 AND h.completed_at >= h.created_at THEN h.completed_at - h.created_at ELSE NULL END AS duration_seconds";
+        } elseif ($fields === 'all') {
+            // Include longtext fields only when 'all' is explicitly requested or defaulted to, to prevent breaking changes
+            $fields_sql = "h.id, h.uuid, h.correlation_id, h.post_id, h.post_type, h.template_id, h.campaign_id, h.status, h.generated_title, h.error_message, h.created_at, h.completed_at, h.author_id, h.topic_id, h.creation_method, h.prompt, h.generated_content, h.generation_log,
+                {$event_domain_case_sql} AS event_domain,
+                {$event_label_case_sql} AS event_label,
+                {$actor_type_case_sql} AS actor_type,
+                t.name as template_name";
+        } else {
+            // For specifically 'performance' or any other restricted fields
+            $fields_sql = "h.id, h.uuid, h.correlation_id, h.post_id, h.post_type, h.template_id, h.campaign_id, h.status, h.generated_title, h.error_message, h.created_at, h.completed_at, h.author_id, h.topic_id, h.creation_method, h.prompt, t.name as template_name";
+        }
+
+		return $fields_sql;
+	}
+
+	/** Attach log details only for rows being rendered. */
+	private function attach_log_stats(array $results): void {
+        $history_ids = array_map('intval', wp_list_pluck($results, 'id'));
+        if (!empty($history_ids)) {
+            $history_ids_in = implode(',', array_fill(0, count($history_ids), '%d'));
+            $log_stats = $this->wpdb->get_results($this->wpdb->prepare("
+                SELECT history_id,
+                    SUM(CASE WHEN history_type_id = 3 THEN 1 ELSE 0 END) AS warning_count,
+                    SUM(CASE WHEN history_type_id = 2 THEN 1 ELSE 0 END) AS error_count,
+                    SUM(CASE WHEN history_type_id = 5 THEN 1 ELSE 0 END) AS ai_call_count,
+                    LEFT(SUBSTRING_INDEX(GROUP_CONCAT(details ORDER BY timestamp DESC SEPARATOR '||'), '||', 1), 180) AS latest_message
+                FROM {$this->table_name_log}
+                WHERE history_id IN ({$history_ids_in})
+                GROUP BY history_id
+            ", $history_ids), OBJECT_K);
+
+            foreach ($results as $item) {
+                $hid = (int) $item->id;
+                if (isset($log_stats[$hid])) {
+                    $item->warning_count  = (int) $log_stats[$hid]->warning_count;
+                    $item->error_count    = (int) $log_stats[$hid]->error_count;
+                    $item->ai_call_count  = (int) $log_stats[$hid]->ai_call_count;
+                    $item->latest_message = $log_stats[$hid]->latest_message;
+                } else {
+                    $item->warning_count  = 0;
+                    $item->error_count    = 0;
+                    $item->ai_call_count  = 0;
+                    $item->latest_message = null;
+                }
+            }
+        }
+	}
+
+	/** Hydrate specific list rows in the order captured by the page. */
+	public function get_list_rows(array $ids, bool $resolve_status = true): array {
+		if (!$ids) {
+			return array();
+		}
+		$fields = $this->history_fields('list', $this->get_domain_patterns());
+		$in = implode(',', array_fill(0, count($ids), '%d'));
+		$rows = $this->wpdb->get_results($this->wpdb->prepare("
+			SELECT $fields FROM {$this->table_name} h
+			LEFT JOIN {$this->wpdb->prefix}aips_templates t ON h.template_id = t.id
+			WHERE h.id IN ($in)", $ids), OBJECT_K);
+		$items = array();
+		foreach ($ids as $id) {
+			if (isset($rows[$id])) {
+				$items[] = $rows[$id];
+			}
+		}
+		$this->attach_log_stats($items);
+		if ($resolve_status && $items) {
+			$this->attach_effective_status($items);
+		}
+		return $items;
+	}
+
+	/** Fetch group metadata, then hydrate only the singles on this page. */
+	private function get_page_summaries(array $ids, int $cap): array {
+		if (!$ids) {
+			return array();
+		}
+		$in = implode(',', array_fill(0, count($ids), '%d'));
+		$rows = $this->wpdb->get_results($this->wpdb->prepare("
+			SELECT id, creation_method, post_type, status, created_at
+			FROM {$this->table_name} WHERE id IN ($in)", $ids), OBJECT_K);
+		$ordered = array();
+		$keys = array();
+		foreach ($ids as $id) {
+			if (isset($rows[$id])) {
+				$ordered[] = $rows[$id];
+				$keys[] = self::normalize_method_key($rows[$id]->creation_method);
+			}
+		}
+
+		$singles = array();
+		$offset = 0;
+		foreach (self::plan_entry_sizes($keys, $cap) as $size) {
+			if ($size === 1) {
+				$singles[$ordered[$offset]->id] = $offset;
+			}
+			$offset += $size;
+		}
+		$details = $this->get_list_rows(array_keys($singles), false);
+		if (count($details) !== count($singles)) {
+			// A concurrent deletion can change group boundaries. Rehydrate surviving rows.
+			return $this->get_list_rows($ids, false);
+		}
+		foreach ($details as $row) {
+			$ordered[$singles[$row->id]] = $row;
+		}
+		return $ordered;
+	}
 
     /**
      * Normalise a creation method to the key used for grouping.
