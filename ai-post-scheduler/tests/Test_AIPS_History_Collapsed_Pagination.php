@@ -69,6 +69,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 		foreach ($methods as $method) {
 			$wpdb->insert($table, array(
 				'uuid'            => wp_generate_uuid4(),
+				'record_kind'     => 'generation',
 				'post_type'       => self::POST_TYPE,
 				'template_id'     => 1,
 				'status'          => 'completed',
@@ -85,10 +86,10 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 		$count = AIPS_History_Repository::COLLAPSE_SCAN_BATCH + 3;
 		$values = array();
 		for ($i = 0; $i < $count; $i++) {
-			$values[] = $wpdb->prepare("(%s, %s, 1, 'completed', 'scheduled', 123)", wp_generate_uuid4(), self::POST_TYPE);
+			$values[] = $wpdb->prepare("(%s, %s, 1, 'completed', 'scheduled', 123, 'generation')", wp_generate_uuid4(), self::POST_TYPE);
 		}
 		$this->assertSame($count, $wpdb->query("INSERT INTO {$table}
-			(uuid, post_type, template_id, status, creation_method, created_at) VALUES " . implode(',', $values)));
+			(uuid, post_type, template_id, status, creation_method, created_at, record_kind) VALUES " . implode(',', $values)));
 
 		$repo = new AIPS_History_Repository();
 		$queries = array();
@@ -226,6 +227,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 		for ($i = 0; $i < 6; $i++) {
 			$wpdb->insert($table, array(
 				'uuid'            => wp_generate_uuid4(),
+				'record_kind'     => 'generation',
 				'post_type'       => self::POST_TYPE,
 				'template_id'     => 1,
 				'status'          => 'completed',
