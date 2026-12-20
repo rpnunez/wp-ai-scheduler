@@ -258,3 +258,96 @@
 		min-width: 190px;
 	}
 }
+
+/* ==========================================================================
+   Campaign detail: layout polish (desktop and phone)
+   ========================================================================== */
+
+/* Header: title and status pill share a row that wraps cleanly. */
+.wp-admin .aips-campaign-detail-workspace .aips-page-header-top .aips-flex-row {
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--aips-space-2) var(--aips-space-3);
+}
+
+.wp-admin .aips-campaign-detail-workspace .aips-page-title {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* Health cards: four per row on desktop (8 cards = two even rows instead of 5 + 3), values sized so a date fits. */
+@media (min-width: 1101px) {
+	.wp-admin .aips-campaign-detail-workspace .aips-stats-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+
+.wp-admin .aips-campaign-detail-workspace .aips-stat-card {
+	min-width: 0;
+}
+
+.wp-admin .aips-campaign-detail-workspace .aips-stat-value {
+	font-size: var(--aips-text-xl);
+	line-height: var(--aips-leading-tight);
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 782px) {
+	.wp-admin .aips-campaign-detail-workspace .aips-page-title {
+		font-size: var(--aips-text-xl);
+	}
+
+	/* Seven tabs scroll in one row instead of stretching the page to 629px. */
+	.wp-admin .aips-campaign-detail-workspace .aips-campaign-tabs {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: 0;
+		max-width: 100%;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.wp-admin .aips-campaign-detail-workspace .aips-campaign-tabs::-webkit-scrollbar {
+		display: none;
+	}
+
+	.wp-admin .aips-campaign-detail-workspace .aips-campaign-tabs .aips-tab-link {
+		flex: 0 0 auto;
+		flex-direction: row;
+		align-items: center;
+		gap: 6px;
+		white-space: nowrap;
+		min-height: var(--aips-touch-target, 44px);
+		padding: 8px 12px;
+	}
+
+	/* Eight health cards as a compact two-column grid, not eight stacked rows. */
+	.wp-admin .aips-campaign-detail-workspace .aips-stats-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--aips-space-2);
+	}
+
+	.wp-admin .aips-campaign-detail-workspace .aips-stat-card {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--aips-space-2);
+		padding: var(--aips-space-3);
+		min-height: 0;
+	}
+
+	.wp-admin .aips-campaign-detail-workspace .aips-stat-value {
+		font-size: var(--aips-text-lg);
+		overflow-wrap: break-word;
+	}
+
+	/* The next-run date is long, so it spans both columns. */
+	.wp-admin .aips-campaign-detail-workspace .aips-stats-grid > .aips-stat-card:nth-child(7) {
+		grid-column: 1 / -1;
+	}
+
+	/* Status pill lines up with the title instead of floating with a left offset. */
+	.wp-admin .aips-campaign-detail-workspace .aips-page-header-top .aips-flex-row .aips-badge {
+		margin-left: 0;
+	}
+}

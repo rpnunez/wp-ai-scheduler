@@ -1178,3 +1178,31 @@
 		min-width: 0;
 	}
 }
+
+/* Card headers on phones: the icon sits beside the title's first line instead of centring in a 60px gutter, so descriptions get the width. */
+@media (max-width: 782px) {
+	.wp-admin .aips-panel-header-content {
+		align-items: flex-start;
+		gap: var(--aips-space-2);
+	}
+
+	.wp-admin .aips-panel-header-content > .dashicons-icon-lg {
+		margin: 2px 0 0;
+		flex: 0 0 auto;
+	}
+
+	.wp-admin .aips-panel-header-content > div {
+		min-width: 0;
+	}
+}
+
+/* Phone: an empty scrolling table shows just its message (the 560px column header row clipped the text). */
+@media (max-width: 782px) {
+	.wp-admin .aips-table-scroll--auto > table:has(> tbody > tr:only-child > td[colspan]) {
+		min-width: 0;
+	}
+
+	.wp-admin .aips-table-scroll--auto > table:has(> tbody > tr:only-child > td[colspan]) > thead {
+		display: none;
+	}
+}
