@@ -1109,6 +1109,7 @@ final class AI_Post_Scheduler {
         // enable/disable/connect transitions are handled by the event-driven
         // reconcile hooks registered in boot_common().
         AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->reconcile_admin_schedules();
+        AIPS_Sources_Cron::instance()->maybe_reconcile();
 
         // Internal Links controller must be available globally so the admin-menu
         // render callback can call $controller->render_page() without reconstructing

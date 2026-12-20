@@ -96,6 +96,33 @@ class AIPS_Sources_Cron {
 		add_action( self::HOOK, array( $this, 'run' ) );
 		add_action( self::CONTINUATION_HOOK, array( $this, 'run' ) );
 
+		// Scheduling is reconciled when sources change (AIPS_Sources_Controller),
+		// after each run, and by maybe_reconcile() on admin page loads. Calling
+		// schedule() here cost a lease INSERT/DELETE on every request (#2572).
+	}
+
+	/**
+	 * Cheap drift check for admin page loads.
+	 *
+	 * Reads only the in-memory cron array, plus one SELECT when no event is
+	 * scheduled. Takes the lease only when there is something to reconcile:
+	 * a missing event while sources are due, or a legacy recurring event.
+	 *
+	 * @return void
+	 */
+	public function maybe_reconcile(): void {
+		$event = wp_get_scheduled_event( self::HOOK );
+		if ( $event && false === $event->schedule ) {
+			return;
+		}
+		if ( ! $event ) {
+			if ( $this->cron_manager->next_scheduled( self::CONTINUATION_HOOK ) ) {
+				return;
+			}
+			if ( null === $this->sources_repo->get_next_fetch_at() ) {
+				return;
+			}
+		}
 		$this->schedule();
 	}
 
