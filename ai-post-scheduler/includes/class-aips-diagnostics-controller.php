@@ -264,16 +264,6 @@ class AIPS_Diagnostics_Controller {
 	}
 
 	/**
-	 * Render the System Status tab.
-	 *
-	 * @return void
-	 */
-	private function render_status_tab() {
-		$status_handler = new AIPS_System_Status();
-		$status_handler->render_page();
-	}
-
-	/**
 	 * Render the Operations Insights tab.
 	 *
 	 * @return void

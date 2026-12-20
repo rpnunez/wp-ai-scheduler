@@ -654,38 +654,8 @@ class AIPS_Admin_Menu {
         exit;
     }
 
-    /**
-     * Render the Voices management page.
-     *
-     * Delegates rendering to the AIPS_Voices class.
-     *
-     * @return void
-     */
-    public function render_voices_page() {
-        $this->redirect_to_hub('aips-studio', 'voices');
-    }
 
-    /**
-     * Render the Templates management page.
-     *
-     * Delegates rendering to the AIPS_Templates class.
-     *
-     * @return void
-     */
-    public function render_templates_page() {
-        $this->redirect_to_hub('aips-studio', 'templates');
-    }
 
-    /**
-     * Render the Schedule management page.
-     *
-     * Includes the schedule template file.
-     *
-     * @return void
-     */
-    public function render_schedule_page() {
-        $this->redirect_to_hub('aips-automations', 'schedules');
-    }
 
     /**
      * Render the Campaigns page.
@@ -735,25 +705,7 @@ class AIPS_Admin_Menu {
         }, __('Research', 'ai-post-scheduler'));
     }
 
-    /**
-     * Render the Authors management page.
-     *
-     * Includes the authors template file.
-     *
-     * @return void
-     */
-    public function render_authors_page() {
-        $this->redirect_to_hub('aips-automations', 'authors');
-    }
 
-    /**
-     * Render the Post Slices management page.
-     *
-     * @return void
-     */
-    public function render_post_slices_page() {
-        $this->redirect_to_hub('aips-studio', 'post-slices');
-    }
 
     /**
      * Render the Author Topics page.
@@ -779,16 +731,6 @@ class AIPS_Admin_Menu {
         }, __('Content', 'ai-post-scheduler'));
     }
 
-    /*
-     * Render the Article Structures page.
-     *
-     * Fetches structures and sections from repositories and passes them to the template.
-     *
-     * @return void
-     */
-    public function render_structures_page() {
-        $this->redirect_to_hub('aips-studio', 'structures');
-    }
 
     /**
      * Render the History page.

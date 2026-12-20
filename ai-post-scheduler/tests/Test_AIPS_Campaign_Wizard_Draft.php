@@ -1,12 +1,12 @@
 <?php
 /**
- * Tests for the campaign wizard admin flow controller.
+ * Tests for the campaign wizard draft handling in AIPS_Campaigns_Controller.
  *
  * @package AI_Post_Scheduler
  */
 
 require_once dirname(__DIR__) . '/includes/class-aips-date-time.php';
-require_once dirname(__DIR__) . '/includes/class-aips-admin-flow-controller.php';
+require_once dirname(__DIR__) . '/includes/class-aips-campaigns-controller.php';
 
 if (!function_exists('get_post_type_object')) {
 	function get_post_type_object($post_type) {
@@ -21,7 +21,7 @@ if (!function_exists('get_post_type_object')) {
 	}
 }
 
-class Test_AIPS_Admin_Flow_Controller extends WP_UnitTestCase {
+class Test_AIPS_Campaign_Wizard_Draft extends WP_UnitTestCase {
 
 	private $admin_user_id;
 
@@ -82,15 +82,14 @@ class Test_AIPS_Admin_Flow_Controller extends WP_UnitTestCase {
 	/**
 	 * Build a controller instance without running its full constructor.
 	 *
-	 * @return AIPS_Admin_Flow_Controller
+	 * @return AIPS_Campaigns_Controller
 	 */
 	private function make_controller() {
-		$reflection = new ReflectionClass('AIPS_Admin_Flow_Controller');
+		$reflection = new ReflectionClass('AIPS_Campaigns_Controller');
 		$controller = $reflection->newInstanceWithoutConstructor();
 
-		// $config is declared private on the AIPS_Campaigns_Controller parent,
-		// so it must be reflected from that class to be visible.
-		$config_property = ( new ReflectionClass( 'AIPS_Campaigns_Controller' ) )->getProperty('config');
+		// $config is private on AIPS_Campaigns_Controller; set it through reflection.
+		$config_property = $reflection->getProperty('config');
 		$config_property->setAccessible(true);
 		$config_property->setValue($controller, new class() {
 			public function get_option($option_name) {

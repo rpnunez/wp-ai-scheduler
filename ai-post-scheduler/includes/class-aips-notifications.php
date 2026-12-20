@@ -676,15 +676,6 @@ class AIPS_Notifications {
 	}
 
 	/**
-	 * Check whether notification recipients are configured.
-	 *
-	 * @return bool
-	 */
-	private function has_notification_recipients() {
-		return !empty($this->parse_notification_emails(''));
-	}
-
-	/**
 	 * Parse a notification email list.
 	 *
 	 * @param string|array $emails Raw email list.

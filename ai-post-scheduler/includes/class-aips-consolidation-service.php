@@ -531,21 +531,6 @@ class AIPS_Consolidation_Service {
 	}
 
 	/**
-	 * Strip code fences, a leading title and anything unsafe from AI output.
-	 *
-	 * @param string $html Raw AI response.
-	 * @return string
-	 */
-	private function clean_ai_html(string $html): string {
-		$html = trim($html);
-		$html = (string) preg_replace('/^```(?:html)?\s*|\s*```$/i', '', $html);
-		$html = (string) preg_replace('/^\s*<h1\b[^>]*>.*?<\/h1>\s*/is', '', $html);
-		$html = (string) preg_replace('/<(script|style|iframe)\b[^>]*>.*?<\/\1\s*>/is', '', $html);
-
-		return trim(wp_kses_post($html));
-	}
-
-	/**
 	 * Current post content straight from the database.
 	 *
 	 * @param int $post_id Post ID.
