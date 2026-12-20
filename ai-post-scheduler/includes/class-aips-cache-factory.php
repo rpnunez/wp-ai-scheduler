@@ -106,10 +106,7 @@ class AIPS_Cache_Factory {
 		}
 
 		if ( 'auto' === $driver_name ) {
-			$has_ext_cache = ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() )
-				|| class_exists( 'Redis', false )
-				|| class_exists( 'Memcached', false )
-				|| class_exists( 'Memcache', false );
+			$has_ext_cache = function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache();
 			$driver_name = $has_ext_cache ? 'wp_object_cache' : 'array';
 		}
 

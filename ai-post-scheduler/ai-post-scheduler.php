@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.11.0
+ * Version: 3.11.1
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -179,7 +179,7 @@ final class AI_Post_Scheduler {
             // Fresh install: redirect admins to the onboarding wizard once.
             set_transient('aips_onboarding_redirect', 1, MINUTE_IN_SECONDS * 10);
         }
-        $this->check_upgrades();
+        $this->check_upgrades(true);
 
         // Ensure tables exist even if version matches (e.g. re-activation after manual deletion or partial install)
         $install_result = AIPS_DB_Manager::install_tables();
@@ -239,8 +239,8 @@ final class AI_Post_Scheduler {
      *
      * @return void
      */
-    public function check_upgrades() {
-        if (!is_admin()) {
+    public function check_upgrades($force = false) {
+        if (!$force && !is_admin()) {
             return;
         }
         AIPS_DB_Migrations::check_and_run();
@@ -672,7 +672,7 @@ final class AI_Post_Scheduler {
             return new AIPS_Related_Posts_Service(
                 $container->make(AIPS_Relationships_Repository::class),
                 $container->make(AIPS_Embeddings_Repository::class),
-                $container->make(AIPS_Embeddings_Service::class),
+                null,
                 $container->make(AIPS_Config::class)
             );
         });

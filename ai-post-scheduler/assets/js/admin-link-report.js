@@ -457,6 +457,7 @@
 				if (response.data.backfill && self.isRunningStatus(response.data.backfill.status)) {
 					self.startPolling();
 				} else {
+					self.pollingBackfill = false;
 					clearInterval(self.pollTimer);
 				}
 			}).fail(function() {
@@ -484,6 +485,7 @@
 								AIPS.Utilities.showToast((response && response.data && response.data.message) || l10n.rebuildError, 'error');
 								return;
 							}
+							self.pollingBackfill = false;
 							clearInterval(self.pollTimer);
 							AIPS.Utilities.showToast(response.data.message, 'success');
 							self.renderBackfill(response.data.backfill);
@@ -525,8 +527,17 @@
 				}
 			});
 			$(document).on('heartbeat-tick.aipsLinkReport', function(e, data) {
-				if (self.pollingBackfill && data && data.aips_link_report && data.aips_link_report.backfill) {
-					self.poll();
+				if (self.pollingBackfill && data && data.aips_link_report) {
+					var backfill = data.aips_link_report.backfill || null;
+					self.renderBackfill(backfill);
+					if (!backfill || !self.isRunningStatus(backfill.status)) {
+						self.pollingBackfill = false;
+						clearInterval(self.pollTimer);
+						if (backfill && backfill.status === 'completed') {
+							AIPS.Utilities.showToast(aipsLinkReportL10n.rebuildDone, 'success');
+						}
+						self.load();
+					}
 				}
 				if (self.pollingAutolink) {
 					self.pollAutolink();
@@ -556,6 +567,7 @@
 				self.renderBackfill(backfill);
 
 				if (!backfill || !self.isRunningStatus(backfill.status)) {
+					self.pollingBackfill = false;
 					clearInterval(self.pollTimer);
 					if (backfill && backfill.status === 'completed') {
 						AIPS.Utilities.showToast(l10n.rebuildDone, 'success');

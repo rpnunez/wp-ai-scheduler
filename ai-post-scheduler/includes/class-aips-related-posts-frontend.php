@@ -204,6 +204,10 @@ class AIPS_Related_Posts_Frontend {
 	 * @return string Rendered HTML.
 	 */
 	public function render_block($attributes) {
+		if (!AIPS_Config::get_instance()->get_option('aips_related_posts_enabled')) {
+			return '';
+		}
+
 		wp_enqueue_style('aips-related-posts');
 
 		$post_id = get_the_ID();
@@ -235,6 +239,7 @@ if (!function_exists('aips_get_related_posts')) {
 		if (!$post_id) {
 			return array();
 		}
+		wp_enqueue_style('aips-related-posts');
 		$service = AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class);
 		return $service->get_related_posts($post_id, $args);
 	}
@@ -253,6 +258,7 @@ if (!function_exists('aips_render_related_posts')) {
 		if (!$post_id) {
 			return;
 		}
+		wp_enqueue_style('aips-related-posts');
 		$service = AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class);
 		echo $service->render_related_posts_html($post_id, $args); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}

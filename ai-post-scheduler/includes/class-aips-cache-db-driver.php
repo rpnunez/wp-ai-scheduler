@@ -308,7 +308,8 @@ class AIPS_Cache_Db_Driver implements AIPS_Cache_Driver {
 	private function namespace_key( $key ) {
 		$namespaced = !empty( $this->prefix ) ? $this->prefix . ':' . $key : (string) $key;
 		if ( strlen( $namespaced ) > 191 ) {
-			return substr( $namespaced, 0, 158 ) . ':' . md5( $namespaced );
+			$prefix = function_exists( 'mb_strcut' ) ? mb_strcut( $namespaced, 0, 158, 'UTF-8' ) : substr( $namespaced, 0, 158 );
+			return $prefix . ':' . md5( $namespaced );
 		}
 		return $namespaced;
 	}

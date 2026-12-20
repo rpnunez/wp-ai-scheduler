@@ -3212,10 +3212,18 @@ class AIPS_DB_Migrations {
 		global $wpdb;
 
 		$redundant_indexes = array(
-			'aips_history_log'          => array( 'history_type_id' ),
-			'aips_campaigns'            => array( 'is_active' ),
-			'aips_campaign_templates'   => array( 'campaign_id' ),
-			'aips_post_images_generated' => array( 'post_id' ),
+			'aips_history_log'           => array(
+				'history_type_id' => 'history_type_ts',
+			),
+			'aips_campaigns'             => array(
+				'is_active' => 'active_archived',
+			),
+			'aips_campaign_templates'    => array(
+				'campaign_id' => 'campaign_template',
+			),
+			'aips_post_images_generated' => array(
+				'post_id' => 'post_status',
+			),
 		);
 
 		foreach ( $redundant_indexes as $table_slug => $indexes ) {
@@ -3223,19 +3231,28 @@ class AIPS_DB_Migrations {
 			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
 				continue;
 			}
-			foreach ( $indexes as $index_name ) {
-				$has_index = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $index_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				if ( $has_index ) {
-					$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			foreach ( $indexes as $index_name => $covering_index ) {
+				$has_index    = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $index_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$has_covering = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $covering_index ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( $has_index && $has_covering ) {
+					$dropped = $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					if ( false === $dropped ) {
+						$this->logger->log( sprintf( 'migrate_to_3_11_1: failed to drop index %s on %s', $index_name, $table ), 'error' );
+						return false;
+					}
 				}
 			}
 		}
 
-		// Ensure redirect index is stored as an autoloaded option.
-		$redirect_index = get_option( 'aips_redirects_index', array() );
-		if ( false !== $redirect_index ) {
-			update_option( 'aips_redirects_index', $redirect_index, true );
-		}
+		// Clean up any orphan option created by the earlier typo and ensure
+		// AIPS_Redirects_Service::NATIVE_INDEX_OPTION is autoloaded.
+		delete_option( 'aips_redirects_index' );
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET autoload = 'yes' WHERE option_name = %s",
+				'aips_redirects_native_index'
+			)
+		);
 
 		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
 		return true;

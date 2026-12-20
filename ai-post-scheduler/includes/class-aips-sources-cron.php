@@ -129,9 +129,8 @@ class AIPS_Sources_Cron {
 	/**
 	 * Reconcile the single WP-CRON event under worker ownership.
 	 *
-	 * Called during construction so the event is (re-)registered on every
-	 * page load where the plugin is active, which mirrors the pattern used
-	 * by AIPS_Scheduler.
+	 * Called when sources change, after each run, and via maybe_reconcile()
+	 * on admin page loads.
 	 *
 	 * @return void
 	 */

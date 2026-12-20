@@ -108,7 +108,7 @@ class AIPS_Post_Generation_Limiter {
 		add_filter('aips_pre_generate_post', array($this, 'check_pre_generate'), 10, 2);
 		add_action('aips_post_generated', array($this, 'on_post_generated'), 10, 0);
 		add_action('transition_post_status', array($this, 'on_post_status_changed'), 10, 3);
-		add_action('delete_post', array($this, 'on_post_deleted'), 10, 1);
+		add_action('before_delete_post', array($this, 'on_post_deleted'), 10, 1);
 		add_action('update_option_aips_generation_limiter_post_types', array($this, 'clear_cache'), 10, 0);
 		add_action('update_option_aips_generation_limiter_post_statuses', array($this, 'clear_cache'), 10, 0);
 	}
@@ -272,15 +272,15 @@ class AIPS_Post_Generation_Limiter {
 	/**
 	 * Count generated posts for a specific time period.
 	 *
-	 * Uses native WP_Query with date_query, post_status, post_type, and _aips_generated_post meta query.
+	 * Uses a direct COUNT(DISTINCT p.ID) query against wp_posts + wp_postmeta.
 	 *
 	 * Note on counting integrity:
-	 * In WordPress WP_Query, post_type and post_status are evaluated simultaneously as an SQL AND conjunction
-	 * (e.g. `WHERE post_type IN (...) AND post_status IN (...)`), meaning every matching post ID is evaluated
-	 * and counted exactly once by `found_posts`. There is zero double- or triple-counting of the same post ID
+	 * post_type and post_status are evaluated simultaneously as an SQL AND conjunction
+	 * (e.g. `WHERE p.post_type IN (...) AND p.post_status IN (...)`), meaning every matching post ID is evaluated
+	 * and counted exactly once. There is zero double- or triple-counting of the same post ID
 	 * across post types and post statuses.
 	 *
-	 * Backed by in-memory caching and a 60-second WordPress transient.
+	 * Backed by in-memory caching and a 15-minute WordPress transient.
 	 *
 	 * @param string      $period    Time period ('hourly', 'daily', 'weekly', 'monthly').
 	 * @param string|null $post_type Optional specific post type to count. If null, counts across all configured post types.
@@ -306,7 +306,7 @@ class AIPS_Post_Generation_Limiter {
 		global $wpdb;
 		$type_placeholders   = implode(',', array_fill(0, count($target_types), '%s'));
 		$status_placeholders = implode(',', array_fill(0, count($statuses), '%s'));
-		$after_gmt           = gmdate('Y-m-d H:i:s', strtotime($this->get_period_date_after($period)));
+		$after_gmt           = $this->get_period_date_after($period);
 
 		$sql = $wpdb->prepare(
 			"SELECT COUNT(DISTINCT p.ID)

@@ -85,6 +85,21 @@ class AIPS_Related_Posts_Service {
 	}
 
 	/**
+	 * Lazily resolve AIPS_Similarity_Evaluator only when needed (e.g. topic queries).
+	 *
+	 * @return AIPS_Similarity_Evaluator
+	 */
+	private function get_similarity_evaluator() {
+		if (null === $this->similarity_evaluator) {
+			$container                  = AIPS_Container::get_instance();
+			$this->similarity_evaluator = $container->has(AIPS_Similarity_Evaluator::class)
+				? $container->make(AIPS_Similarity_Evaluator::class)
+				: new AIPS_Similarity_Evaluator($this->config, $this->embeddings_repo, $this->get_embeddings_service());
+		}
+		return $this->similarity_evaluator;
+	}
+
+	/**
 	 * Retrieve related posts for a given post ID.
 	 *
 	 * Uses a multi-tiered retrieval strategy:
@@ -178,10 +193,11 @@ class AIPS_Related_Posts_Service {
 			$this->maybe_queue_rebuild($post_id);
 		}
 
-		// Cache final computed related posts
-		// Empty results are cached too (shorter TTL) so a post with no matches
-		// does not repeat the lookup on every view.
-		AIPS_Cache_Factory::instance()->set($cache_key, $related_posts, empty($related_posts) ? HOUR_IN_SECONDS : 12 * HOUR_IN_SECONDS, self::CACHE_GROUP);
+		// Cache final computed related posts.
+		// Empty or partial (< count) results use a shorter TTL so a post
+		// awaiting rebuild or with no matches does not stay stale for 12h.
+		$ttl = count($related_posts) < $parsed_args['count'] ? HOUR_IN_SECONDS : 12 * HOUR_IN_SECONDS;
+		AIPS_Cache_Factory::instance()->set($cache_key, $related_posts, $ttl, self::CACHE_GROUP);
 
 		return $related_posts;
 	}
@@ -252,7 +268,7 @@ class AIPS_Related_Posts_Service {
 			return array();
 		}
 
-		$neighbors = $this->similarity_evaluator->find_top_matches($embedding, $candidate_vecs, $min_similarity, $limit, 'post');
+		$neighbors = $this->get_similarity_evaluator()->find_top_matches($embedding, $candidate_vecs, $min_similarity, $limit, 'post');
 		$results   = array();
 
 		$prefetch_topic_ids = array();

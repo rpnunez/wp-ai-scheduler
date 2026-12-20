@@ -3457,14 +3457,15 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_cache_driver',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
-				'default'      => 'array',
+				'default'      => 'auto',
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_cache_section',
 				'label'        => __( 'Cache Storage Driver', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array(
 					'options' => array(
-						'array'           => __( 'Array (in-memory, request-scoped) (default)', 'ai-post-scheduler' ),
+						'auto'            => __( 'Auto (WP Object Cache when active, else Array) (default)', 'ai-post-scheduler' ),
+						'array'           => __( 'Array (in-memory, request-scoped)', 'ai-post-scheduler' ),
 						'wp_object_cache' => __( 'WP Object Cache (uses wp_cache_* functions)', 'ai-post-scheduler' ),
 						'db'              => __( 'Database (persistent, uses plugin DB table)', 'ai-post-scheduler' ),
 					),
