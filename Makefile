@@ -7,7 +7,8 @@
 	test test-verbose test-coverage test-session test-stop test-ci composer-install composer-update \
 	db-backup db-restore \
 	xdebug-log xdebug-log-follow xdebug-status xdebug-on xdebug-off \
-	urls sync-wp-core sql-batch sql-batch-unpack
+	urls sync-wp-core sql-batch sql-batch-unpack \
+	check-deps update-deps update-deps-local
 
 # Git Bash (MSYS) must not rewrite POSIX-looking arguments such as a --filter regex starting with "/"
 test test-verbose test-coverage test-session: export MSYS_NO_PATHCONV := 1
@@ -210,6 +211,19 @@ test-session: ## Run tests, then stop the services this run started (PREFERRED f
 test-stop: ## Stop the db, web and phpMyAdmin containers (keeps containers' data volumes)
 	@echo "$(YELLOW)Stopping test stack...$(NC)"
 	docker compose stop web db phpmyadmin
+
+check-deps: ## Compare the WordPress core / AI plugin / connector pins with the latest releases
+	bash ./scripts/update-deps.sh --check
+
+update-deps: ## Bump the committed version pins to the latest releases and recreate the web container
+	bash ./scripts/update-deps.sh
+	@echo "$(BLUE)Recreating the web container to apply the pins...$(NC)"
+	docker compose up -d --build web
+	@echo "$(GREEN)Done. Run the tests (make test-session ARGS=...) and commit the bump.$(NC)"
+
+update-deps-local: ## Try the latest releases via .env only (committed pins unchanged)
+	bash ./scripts/update-deps.sh --local
+	docker compose up -d --build web
 
 test-ci: ## Run the host-side CI runner (needs host PHP + composer)
 	@echo "$(BLUE)Running CI-style tests on the host...$(NC)"

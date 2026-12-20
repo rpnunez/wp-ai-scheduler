@@ -82,8 +82,8 @@ cp .env.example .env
 WP_ADMIN_USER=admin
 WP_ADMIN_PASSWORD=your-secure-password
 
-# Image tags (defaults shown)
-WP_IMAGE_TAG=7.1-php8.3-apache
+# Image tags (defaults come from docker-compose.yml; uncomment only to override)
+# WP_IMAGE_TAG=7.2-php8.3-apache
 # DB_IMAGE=mariadb:10.6
 ```
 
@@ -132,6 +132,30 @@ make db-shell        # Open a MariaDB shell (credentials from .env)
 make status          # Show container status
 make info            # Show WordPress and plugin info
 ```
+
+### WordPress core and AI plugin versions
+
+The stack pins three versions. The known-good values are the defaults in `docker-compose.yml`:
+
+| Variable | Pins | Default |
+|---|---|---|
+| `WP_CORE_VERSION` | WordPress core | `7.2` |
+| `AI_PLUGIN_VERSION` | Official WordPress AI plugin (`ai`) | `1.6.0` |
+| `AI_CONNECTOR_VERSION` | The plugin named in `DEFAULT_AI_CONNECTOR_PLUGIN` (`ai-provider-for-google`) | `1.3.1` |
+
+On every start the web container compares what is installed in the `wordpress_data_v2` volume with the pins. It installs, upgrades or downgrades to match, then runs `wp core update-db` if core changed. A bump in git therefore reaches existing volumes; you don't need to delete them. A failed download only logs a warning, so an offline start still boots with what is installed.
+
+Each pin takes an exact version, `latest` (update on every start), or an empty value (leave whatever is installed). With `WP_CORE_SOURCE=trunk` the core pin is ignored.
+
+```bash
+make check-deps          # Compare the pins with the latest wordpress.org releases (exit 1 when behind)
+make update-deps         # Bump the pins (and the base image minor) in docker-compose.yml/Dockerfile, recreate web
+make update-deps-local   # Try the latest releases through .env only; the committed pins stay as they are
+```
+
+To upgrade: run `make update-deps`, run the tests (`make test-session ARGS="..."`), check the admin and the AI features, then commit the `docker-compose.yml`/`Dockerfile` change on its own. To try a version locally, set it in `.env` and run `docker compose up -d web`. Remove the line again to follow the committed pins; `make check-deps` points out `.env` lines that override them.
+
+`./start-dev.sh` used to write `WP_IMAGE_TAG=7.1-php8.3-apache` into `.env`, which kept the image on 7.1. It now removes that auto-written line, and a tag you set yourself is kept.
 
 ### Rebuilding
 

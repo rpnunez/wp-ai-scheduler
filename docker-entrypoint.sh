@@ -29,6 +29,9 @@ set -e
 : "${WP_CORE_SOURCE:=image}"            # WordPress core source: "image" (bundled, pinned) or "trunk" (git clone of WordPress trunk)
 : "${WP_TABLE_PREFIX:=wp_}"             # Database table prefix (set by start-dev.sh when importing a dump)
 : "${PHPMYADMIN_PORT:=8082}"            # Host port for phpMyAdmin (display only)
+: "${WP_CORE_VERSION:=}"               # Pinned WordPress core version ("latest", exact, or empty = unmanaged)
+: "${AI_PLUGIN_VERSION:=}"             # Pinned official AI plugin version (same values)
+: "${AI_CONNECTOR_VERSION:=}"          # Pinned AI connector plugin version (same values)
 
 
 
@@ -138,43 +141,122 @@ else
 fi
 
 #============================================================
+# Version pins
+#============================================================
+# WP_CORE_VERSION, AI_PLUGIN_VERSION and AI_CONNECTOR_VERSION (committed
+# defaults in docker-compose.yml, bumped with `make update-deps`) are applied
+# on every start, so a pin change also reaches an existing volume. Each value
+# is an exact version, "latest" (update on every start), or empty (unmanaged).
+# A failed download only warns, so an offline start still boots.
+
+# Normalise a WordPress version for comparison: "7.2.0" -> "7.2".
+normalize_wp_version() {
+  case "$1" in
+    *.*.0) printf '%s\n' "${1%.0}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# WP-CLI runs as root; hand what it wrote to the web server user. The
+# bind-mounted plugin directory is skipped (slow on Windows/macOS hosts).
+fix_web_root_ownership() {
+  find /var/www/html -path /var/www/html/wp-content/plugins/ai-post-scheduler -prune -o -exec chown www-data:www-data {} + 2>/dev/null || true
+}
+
+sync_core_version() {
+  local pin="${WP_CORE_VERSION}" before after
+  if [ -z "${pin}" ]; then
+    echo "[entrypoint] WP_CORE_VERSION is empty; leaving WordPress core as installed."
+    return 0
+  fi
+  if [ "${WP_CORE_SOURCE}" = "trunk" ]; then
+    echo "[entrypoint] WP_CORE_SOURCE=trunk; skipping the WP_CORE_VERSION pin (${pin})."
+    return 0
+  fi
+
+  before="$(wp core version --path=/var/www/html --allow-root 2>/dev/null || true)"
+  if [ "${pin}" = "latest" ]; then
+    echo "[entrypoint] WP_CORE_VERSION=latest; checking for a WordPress core update (installed: ${before:-unknown})..."
+    wp core update --path=/var/www/html --allow-root || {
+      echo "[entrypoint] WARNING: WordPress core update failed; keeping ${before:-the installed version}."
+      return 0
+    }
+  elif [ "$(normalize_wp_version "${before}")" = "$(normalize_wp_version "${pin}")" ]; then
+    echo "[entrypoint] WordPress core ${before} matches WP_CORE_VERSION."
+    return 0
+  else
+    echo "[entrypoint] WordPress core ${before:-unknown} differs from WP_CORE_VERSION=${pin}; switching..."
+    wp core update --version="${pin}" --force --path=/var/www/html --allow-root || {
+      echo "[entrypoint] WARNING: Could not install WordPress ${pin}; keeping ${before:-the installed version}."
+      return 0
+    }
+  fi
+
+  after="$(wp core version --path=/var/www/html --allow-root 2>/dev/null || true)"
+  if [ "${after}" != "${before}" ]; then
+    echo "[entrypoint] WordPress core is now ${after}; running the database upgrade..."
+    wp core update-db --path=/var/www/html --allow-root || true
+    fix_web_root_ownership
+  fi
+}
+
+# sync_plugin_version SLUG PIN LABEL: install, then upgrade or downgrade to PIN, then activate.
+sync_plugin_version() {
+  local slug="$1" pin="$2" label="$3" installed=""
+  local version_args=()
+  if [ -n "${pin}" ] && [ "${pin}" != "latest" ]; then
+    version_args=(--version="${pin}")
+  fi
+
+  echo "[entrypoint] Checking ${label} (${slug}), pin: ${pin:-unmanaged}..."
+  if ! wp plugin is-installed "${slug}" --path=/var/www/html --allow-root 2>/dev/null; then
+    echo "[entrypoint] Installing ${label} (${slug}) ${pin:-latest}..."
+    wp plugin install "${slug}" "${version_args[@]}" --activate --path=/var/www/html --allow-root || {
+      echo "[entrypoint] WARNING: Failed to install ${label} (${slug})."
+      return 0
+    }
+    fix_web_root_ownership
+    return 0
+  fi
+
+  installed="$(wp plugin get "${slug}" --field=version --path=/var/www/html --allow-root 2>/dev/null || true)"
+  if [ "${pin}" = "latest" ]; then
+    wp plugin update "${slug}" --path=/var/www/html --allow-root || {
+      echo "[entrypoint] WARNING: Failed to update ${label} (${slug}); keeping ${installed:-the installed version}."
+    }
+  elif [ -n "${pin}" ] && [ "${installed}" != "${pin}" ]; then
+    echo "[entrypoint] ${label} ${installed:-unknown} differs from the pin ${pin}; switching..."
+    if wp plugin install "${slug}" "${version_args[@]}" --force --path=/var/www/html --allow-root; then
+      fix_web_root_ownership
+    else
+      echo "[entrypoint] WARNING: Could not install ${label} ${pin}; keeping ${installed:-the installed version}."
+    fi
+  else
+    echo "[entrypoint] ${label} ${installed:-unknown} is installed."
+  fi
+
+  if ! wp plugin is-active "${slug}" --path=/var/www/html --allow-root 2>/dev/null; then
+    echo "[entrypoint] Activating ${label} (${slug})..."
+    wp plugin activate "${slug}" --path=/var/www/html --allow-root 2>/dev/null || true
+  fi
+}
+
+sync_core_version
+
+#============================================================
 # WordPress AI Infrastructure & Connectors Setup
 #============================================================
 
 # Ensure the plugins directory exists.
 mkdir -p /var/www/html/wp-content/plugins
 
-# Step 1: Install and activate the official WordPress AI plugin (ai)
-echo "[entrypoint] Checking for official WordPress AI plugin (ai)..."
-if ! wp plugin is-installed ai --path=/var/www/html --allow-root 2>/dev/null; then
-  echo "[entrypoint] Installing official WordPress AI plugin (ai)..."
-  wp plugin install ai --activate --path=/var/www/html --allow-root || {
-    echo "[entrypoint] WARNING: Failed to install official WordPress AI plugin (ai)."
-  }
-else
-  echo "[entrypoint] Official WordPress AI plugin (ai) is already installed."
-  if ! wp plugin is-active ai --path=/var/www/html --allow-root 2>/dev/null; then
-    echo "[entrypoint] Activating official WordPress AI plugin (ai)..."
-    wp plugin activate ai --path=/var/www/html --allow-root 2>/dev/null || true
-  fi
-fi
+# Step 1: Install and activate the official WordPress AI plugin (ai) at AI_PLUGIN_VERSION
+sync_plugin_version ai "${AI_PLUGIN_VERSION}" "official WordPress AI plugin"
 
-# Step 2: Install and activate default AI connector plugin
+# Step 2: Install and activate the default AI connector plugin at AI_CONNECTOR_VERSION
 CONNECTOR_PLUGIN="${DEFAULT_AI_CONNECTOR_PLUGIN:-ai-provider-for-google}"
 if [ -n "${CONNECTOR_PLUGIN}" ]; then
-  echo "[entrypoint] Checking for AI connector plugin (${CONNECTOR_PLUGIN})..."
-  if ! wp plugin is-installed "${CONNECTOR_PLUGIN}" --path=/var/www/html --allow-root 2>/dev/null; then
-    echo "[entrypoint] Installing AI connector plugin (${CONNECTOR_PLUGIN})..."
-    wp plugin install "${CONNECTOR_PLUGIN}" --activate --path=/var/www/html --allow-root || {
-      echo "[entrypoint] WARNING: Failed to install connector plugin ${CONNECTOR_PLUGIN}."
-    }
-  else
-    echo "[entrypoint] AI connector plugin (${CONNECTOR_PLUGIN}) is already installed."
-    if ! wp plugin is-active "${CONNECTOR_PLUGIN}" --path=/var/www/html --allow-root 2>/dev/null; then
-      echo "[entrypoint] Activating AI connector plugin (${CONNECTOR_PLUGIN})..."
-      wp plugin activate "${CONNECTOR_PLUGIN}" --path=/var/www/html --allow-root 2>/dev/null || true
-    fi
-  fi
+  sync_plugin_version "${CONNECTOR_PLUGIN}" "${AI_CONNECTOR_VERSION}" "AI connector plugin"
 fi
 
 # Step 3: Configure AI connector credentials in WordPress (only if corresponding connector plugin is installed)

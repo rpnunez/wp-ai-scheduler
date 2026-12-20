@@ -132,7 +132,7 @@ composer test:coverage
 | `MYSQL_ROOT_PASSWORD` | `root` | both runners | Root password used to create the test database. |
 | `AIPS_WP_TEST_SKIP_DB_CREATE` | `true` in the container runner | PHPUnit bootstrap | Skip creating the database (the runner already did). |
 | `AIPS_WP_TEST_DB_USER`, `AIPS_WP_TEST_DB_PASS`, `AIPS_WP_TEST_DB_HOST` | `root`, root password, `127.0.0.1:<MYSQL_PORT>` | host runner | Test database connection. |
-| `AIPS_WP_TEST_WP_VERSION` | `latest` | host runner | WordPress version for the test library. |
+| `AIPS_WP_TEST_WP_VERSION` | `WP_CORE_VERSION` (the dev-stack pin in `.env` or `docker-compose.yml`) | host runner | WordPress version for the test library. The container runner always tests against the stack's installed core. |
 | `AIPS_WP_TEST_AUTO_INSTALL_SVN` | unset (`true`) | `composer test:setup` | Set `false` to skip installing `svn`. |
 | `WP_TESTS_DIR`, `WP_CORE_DIR` | set by the runners | PHPUnit bootstrap | Test library and WordPress core paths. If invalid, the bootstrap fails fast. |
 

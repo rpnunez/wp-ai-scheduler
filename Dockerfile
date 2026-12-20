@@ -1,4 +1,4 @@
-ARG WP_IMAGE_TAG=7.1-php8.3-apache
+ARG WP_IMAGE_TAG=7.2-php8.3-apache
 FROM wordpress:${WP_IMAGE_TAG}
 
 # Xdebug version to install via PECL. Leave empty to install the latest

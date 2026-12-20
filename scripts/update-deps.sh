@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Check or bump the pinned dev-stack versions: WordPress core, the official
+# WordPress AI plugin (ai) and the AI connector plugin (DEFAULT_AI_CONNECTOR_PLUGIN).
+#
+# Usage:
+#   bash scripts/update-deps.sh            # bump the committed pins to the latest releases
+#   bash scripts/update-deps.sh --check    # report only; exit 1 when a pin is behind
+#   bash scripts/update-deps.sh --local    # write the latest releases to .env only (try before committing)
+#
+# The committed pins are the defaults in docker-compose.yml. The default mode
+# rewrites them (plus the WP_IMAGE_TAG default in docker-compose.yml and the
+# Dockerfile), so the bump is a reviewable diff. The web container applies the
+# pins on its next start (docker-entrypoint.sh, "Version pins").
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+AIPS_DEV_VERSIONS_ROOT="$REPO_ROOT"
+# shellcheck source=scripts/lib/dev-versions.sh
+source "$SCRIPT_DIR/lib/dev-versions.sh"
+
+COMPOSE_FILE="$REPO_ROOT/docker-compose.yml"
+DOCKERFILE="$REPO_ROOT/Dockerfile"
+ENV_FILE="$REPO_ROOT/.env"
+
+MODE="write"
+case "${1:-}" in
+	"") ;;
+	--check) MODE="check" ;;
+	--local) MODE="local" ;;
+	-h|--help)
+		sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	*)
+		echo "Unknown option: $1 (use --check, --local or --help)" >&2
+		exit 2
+		;;
+esac
+
+fetch() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --max-time 20 "$1"
+	else
+		wget -qO- --timeout=20 "$1"
+	fi
+}
+
+# First "version":"..." value in a JSON document.
+json_version() {
+	grep -o '"version":"[^"]*"' | head -n1 | sed 's/"version":"\(.*\)"/\1/'
+}
+
+latest_core() {
+	fetch "https://api.wordpress.org/core/version-check/1.7/" | json_version
+}
+
+latest_plugin() {
+	fetch "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=$1&request%5Bfields%5D%5Bsections%5D=0" | json_version
+}
+
+docker_tag_exists() {
+	local code
+	code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+		"https://hub.docker.com/v2/repositories/library/wordpress/tags/$1" 2>/dev/null || true)"
+	[ "$code" = "200" ]
+}
+
+# Replace the compose default of KEY: "${KEY:-old}" -> "${KEY:-new}".
+set_compose_default() {
+	local key="$1" value="$2"
+	sed "s|\${${key}:-[^}]*}|\${${key}:-${value}}|" "$COMPOSE_FILE" > "$COMPOSE_FILE.tmp"
+	mv "$COMPOSE_FILE.tmp" "$COMPOSE_FILE"
+}
+
+set_env_file_value() {
+	local key="$1" value="$2"
+	touch "$ENV_FILE"
+	if grep -q "^${key}=" "$ENV_FILE"; then
+		sed "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" > "$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
+	else
+		printf '%s=%s\n' "$key" "$value" >> "$ENV_FILE"
+	fi
+}
+
+CONNECTOR_SLUG="$(aips_dev_version DEFAULT_AI_CONNECTOR_PLUGIN)"
+CONNECTOR_SLUG="${CONNECTOR_SLUG:-ai-provider-for-google}"
+
+echo "Checking wordpress.org for the latest releases..."
+LATEST_WP_CORE_VERSION="$(latest_core || true)"
+LATEST_AI_PLUGIN_VERSION="$(latest_plugin ai || true)"
+LATEST_AI_CONNECTOR_VERSION="$(latest_plugin "$CONNECTOR_SLUG" || true)"
+
+for key in $AIPS_DEV_VERSION_KEYS; do
+	latest_var="LATEST_${key}"
+	if [ -z "${!latest_var}" ]; then
+		echo "Error: could not read the latest version for ${key} from wordpress.org." >&2
+		exit 1
+	fi
+done
+
+label() {
+	case "$1" in
+		WP_CORE_VERSION) echo "WordPress core" ;;
+		AI_PLUGIN_VERSION) echo "AI plugin (ai)" ;;
+		AI_CONNECTOR_VERSION) echo "Connector (${CONNECTOR_SLUG})" ;;
+	esac
+}
+
+OUTDATED=0
+CHANGED=0
+printf '\n%-36s %-12s %-12s %s\n' "Component" "Pinned" "Latest" "Status"
+for key in $AIPS_DEV_VERSION_KEYS; do
+	latest_var="LATEST_${key}"
+	latest="${!latest_var}"
+	if [ "$MODE" = "local" ]; then
+		pinned="$(aips_env_file_value "$key")"
+		[ -n "$pinned" ] || pinned="$(aips_compose_default "$key")"
+	elif [ "$MODE" = "check" ]; then
+		pinned="$(aips_dev_version "$key")"
+	else
+		pinned="$(aips_compose_default "$key")"
+	fi
+
+	cmp_pinned="$pinned"; cmp_latest="$latest"
+	if [ "$key" = "WP_CORE_VERSION" ]; then
+		cmp_pinned="$(aips_normalize_wp_version "$pinned")"
+		cmp_latest="$(aips_normalize_wp_version "$latest")"
+	fi
+
+	if [ -z "$pinned" ]; then
+		status="unmanaged (empty pin)"
+	elif [ "$pinned" = "latest" ]; then
+		status="tracks latest"
+	elif [ "$cmp_pinned" = "$cmp_latest" ]; then
+		status="up to date"
+	else
+		status="behind"
+		OUTDATED=1
+		if [ "$MODE" = "write" ]; then
+			set_compose_default "$key" "$latest"
+			status="bumped"
+			CHANGED=1
+		elif [ "$MODE" = "local" ]; then
+			set_env_file_value "$key" "$latest"
+			status="set in .env"
+			CHANGED=1
+		fi
+	fi
+	printf '%-36s %-12s %-12s %s\n' "$(label "$key")" "${pinned:-<none>}" "$latest" "$status"
+done
+
+# Keep the base image on the same WordPress minor line as the core pin, so a
+# fresh volume starts from the right core. The entrypoint updates core in an
+# existing volume either way.
+if [ "$MODE" = "write" ]; then
+	CURRENT_TAG="$(aips_compose_default WP_IMAGE_TAG)"
+	CORE_PIN="$(aips_compose_default WP_CORE_VERSION)"
+	if [ -n "$CURRENT_TAG" ] && [ -n "$CORE_PIN" ] && [ "$CORE_PIN" != "latest" ]; then
+		CORE_MINOR="$(printf '%s' "$CORE_PIN" | cut -d. -f1-2)"
+		TAG_SUFFIX="${CURRENT_TAG#*-}"
+		NEW_TAG="${CORE_MINOR}-${TAG_SUFFIX}"
+		if [ "$NEW_TAG" != "$CURRENT_TAG" ]; then
+			if docker_tag_exists "$NEW_TAG"; then
+				set_compose_default WP_IMAGE_TAG "$NEW_TAG"
+				sed "s|^ARG WP_IMAGE_TAG=.*|ARG WP_IMAGE_TAG=${NEW_TAG}|" "$DOCKERFILE" > "$DOCKERFILE.tmp"
+				mv "$DOCKERFILE.tmp" "$DOCKERFILE"
+				echo ""
+				echo "Base image: ${CURRENT_TAG} -> ${NEW_TAG}"
+				CHANGED=1
+			else
+				echo ""
+				echo "Base image: wordpress:${NEW_TAG} is not on Docker Hub yet; keeping ${CURRENT_TAG}."
+			fi
+		fi
+	fi
+fi
+
+# Local .env values shadow the committed pins; say so, or a bump looks ignored.
+if [ "$MODE" != "local" ]; then
+	for key in $AIPS_DEV_VERSION_KEYS WP_IMAGE_TAG; do
+		if aips_env_file_has "$key"; then
+			echo ""
+			echo "Note: .env sets ${key}=$(aips_env_file_value "$key"), which overrides the committed pin."
+			echo "      Remove that line from .env to follow docker-compose.yml."
+		fi
+	done
+fi
+
+echo ""
+case "$MODE" in
+	check)
+		if [ "$OUTDATED" = "1" ]; then
+			echo "Some pins are behind. Run 'make update-deps' to bump them."
+			exit 1
+		fi
+		echo "All pins are current."
+		;;
+	write)
+		if [ "$CHANGED" = "1" ]; then
+			echo "Updated the pins in docker-compose.yml (and the Dockerfile when the base image moved)."
+			echo "Next: recreate the web container, run the tests, and commit the bump as its own change."
+		else
+			echo "Nothing to change."
+		fi
+		;;
+	local)
+		if [ "$CHANGED" = "1" ]; then
+			echo "Wrote the new versions to .env. Remove those lines to return to the committed pins."
+		else
+			echo "Nothing to change."
+		fi
+		;;
+esac

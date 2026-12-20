@@ -281,8 +281,14 @@ main() {
 
     echo -e "${GREEN}✓ All required files found${NC}"
 
-    # Ensure image/core settings exist in .env (existing instances keep their values).
-    grep -q "^WP_IMAGE_TAG=" .env 2>/dev/null || set_env_var WP_IMAGE_TAG "7.1-php8.3-apache"
+    # The base image tag and the version pins default from docker-compose.yml,
+    # so a committed bump reaches every checkout. Older runs of this script
+    # wrote the then-default image tag into .env, which froze it; drop that
+    # auto-written value (a tag you chose yourself is kept).
+    if [ "$(get_env_var WP_IMAGE_TAG)" = "7.1-php8.3-apache" ]; then
+        { grep -v '^WP_IMAGE_TAG=7\.1-php8\.3-apache' .env || true; } > .env.tmp && mv .env.tmp .env
+        echo -e "${YELLOW}Removed the auto-written WP_IMAGE_TAG from .env; using the docker-compose.yml default.${NC}"
+    fi
     grep -q "^WP_CORE_SOURCE=" .env 2>/dev/null || set_env_var WP_CORE_SOURCE "image"
 
     # --------------------------------------------------------------
