@@ -206,7 +206,6 @@ class AIPS_Image_Service {
         require_once(ABSPATH . 'wp-admin/includes/file.php');
         require_once(ABSPATH . 'wp-admin/includes/media.php');
 
-        // SECURITY: Use wp_safe_remote_get to prevent SSRF attacks
         $response_object = AIPS_Http_Client::get($image_url, array('timeout' => 30));
 
         if (is_wp_error($response_object)) {
