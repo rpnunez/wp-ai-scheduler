@@ -5,7 +5,7 @@
 - `AIPS_Admin_Flow_Controller`, `AIPS_Post_Creator` (deprecated since 1.7.0; use `AIPS_Post_Manager`), `AIPS_Error_Handler` and `AIPS_Job_Progress_Tracker`, none of which had callers.
 - The `templates/admin/partials/admin-status-badge.php` partial. `AIPS_Admin_UI_Primitives::render_status_badge()` builds the badge itself.
 - Six `AIPS_Admin_Menu` redirect stubs (`render_voices_page`, `render_templates_page`, `render_schedule_page`, `render_authors_page`, `render_post_slices_page`, `render_structures_page`) that no menu entry was hooked to.
-- 51 `AIPS_Settings_UI` sanitizers and field callbacks left over from before settings moved to `AIPS_Setting_Definition`. A `*_field_callback` that is no longer defined is still handled by `AIPS_Settings_UI::__call()`. The 110 docblocks those and earlier removals left behind are gone too.
+- 51 `AIPS_Settings_UI` sanitizers and field callbacks left over from before settings moved to `AIPS_Setting_Definition` (removed `*_field_callback` methods whose option keys match `AIPS_Settings_Registry` remain covered by `AIPS_Settings_UI::__call()`). The 110 docblocks those and earlier removals left behind are gone too.
 - Unused private methods: `AIPS_AI_Edit_Controller::reconcile_partial_generation_state`, `AIPS_Consolidation_Service::clean_ai_html`, `AIPS_Content_Auditor::get_gap_analysis_json_schema`, `AIPS_Diagnostics_Controller::render_status_tab` and `AIPS_Notifications::has_notification_recipients`.
 - The campaign wizard draft tests now run against `AIPS_Campaigns_Controller` (`tests/Test_AIPS_Campaign_Wizard_Draft.php`), and the Data Management JSON tests are removed with their classes.
 

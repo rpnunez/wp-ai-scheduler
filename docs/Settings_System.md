@@ -90,12 +90,11 @@ Orchestrates WordPress Settings API interactions:
 
 ### 2.5 `AIPS_Settings_UI`
 Located at `ai-post-scheduler/includes/class-aips-settings-ui.php`.
-Retains backward-compatible hooks, all 55 `sanitize_*()` methods, and bespoke multi-step or interactive callbacks:
-- AI Connectors move up / down ordering
-- Google Search Console service account JSON tester & property picker
-- Embeddings Quota meters
+Retains backward-compatible test/legacy `sanitize_*()` helpers, notification digest and verbose-history callbacks, and autolink composite controls:
+- Summarized notification digest eligible-type checkboxes and queue flush action
+- Indexer verbose history toggle
 - Autolink composite thresholds & placement controls
-- Magic `__call()`: Catches any legacy call to `{$key}_field_callback()` or `{$section}_section_callback()` and delegates directly to `AIPS_Settings_Form_Renderer`.
+- Magic `__call()`: Catches legacy calls to `{$key}_field_callback()` (when `{$key}` or `aips_{$key}` exists in `AIPS_Settings_Registry`) or `{$section}_section_callback()` and delegates to `AIPS_Settings_Form_Renderer`.
 
 ### 2.6 Dynamic Admin Template
 Located at `ai-post-scheduler/templates/admin/settings.php`.
