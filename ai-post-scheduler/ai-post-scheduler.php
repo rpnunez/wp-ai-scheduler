@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.11.0');
+    define('AIPS_VERSION', '3.11.1');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -240,6 +240,9 @@ final class AI_Post_Scheduler {
      * @return void
      */
     public function check_upgrades() {
+        if (!is_admin()) {
+            return;
+        }
         AIPS_DB_Migrations::check_and_run();
     }
 
@@ -978,10 +981,20 @@ final class AI_Post_Scheduler {
             return $response;
         }, 10, 2);
 
+        // Link Report: follow backfill progress over Heartbeat instead of 5s AJAX polling.
+        add_filter('heartbeat_received', function ($response, $data) {
+            if (empty($data['aips_link_report']) || !current_user_can('manage_options')) {
+                return $response;
+            }
+            $response['aips_link_report'] = array(
+                'backfill' => AIPS_Container::get_instance()->make(AIPS_Link_Index_Service::class)->get_backfill_status(),
+            );
+            return $response;
+        }, 10, 2);
+
         // Related Posts Frontend integration (content filter, shortcode, block)
-        new AIPS_Related_Posts_Frontend(
-            AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class)
-        );
+        // Registers hooks without eagerly instantiating AIPS_Related_Posts_Service / AIPS_AI_Service.
+        new AIPS_Related_Posts_Frontend();
 
         // Custom cron intervals (fifteen_minutes, every_2_hours, etc.) must be available
         // in every request context so wp_schedule_event recognizes them.

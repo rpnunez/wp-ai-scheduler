@@ -391,6 +391,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.11.1', '<' ) && ! $this->migrate_to_3_11_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Duplicate index cleanup migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -3194,6 +3200,44 @@ class AIPS_DB_Migrations {
 		}
 
 		$this->logger->log( 'migrate_to_3_11_0: schedule campaign template cursor column ready', 'info' );
+		return true;
+	}
+
+	/**
+	 * Drop redundant leftmost-prefix indexes and ensure redirect index option is autoloaded.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_11_1() {
+		global $wpdb;
+
+		$redundant_indexes = array(
+			'aips_history_log'          => array( 'history_type_id' ),
+			'aips_campaigns'            => array( 'is_active' ),
+			'aips_campaign_templates'   => array( 'campaign_id' ),
+			'aips_post_images_generated' => array( 'post_id' ),
+		);
+
+		foreach ( $redundant_indexes as $table_slug => $indexes ) {
+			$table = $wpdb->prefix . $table_slug;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+				continue;
+			}
+			foreach ( $indexes as $index_name ) {
+				$has_index = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $index_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( $has_index ) {
+					$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				}
+			}
+		}
+
+		// Ensure redirect index is stored as an autoloaded option.
+		$redirect_index = get_option( 'aips_redirects_index', array() );
+		if ( false !== $redirect_index ) {
+			update_option( 'aips_redirects_index', $redirect_index, true );
+		}
+
+		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
 		return true;
 	}
 }

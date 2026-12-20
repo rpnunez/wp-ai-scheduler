@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 class AIPS_Related_Posts_Frontend {
 
 	/**
-	 * @var AIPS_Related_Posts_Service
+	 * @var AIPS_Related_Posts_Service|null
 	 */
 	private $related_service;
 
@@ -30,13 +30,30 @@ class AIPS_Related_Posts_Frontend {
 
 	/**
 	 * Initialize the frontend integration.
+	 *
+	 * @param AIPS_Related_Posts_Service|null $related_service Optional service instance (lazy-resolved if omitted).
+	 * @param AIPS_Config|null                $config          Optional config instance.
 	 */
 	public function __construct(?AIPS_Related_Posts_Service $related_service = null, ?AIPS_Config $config = null) {
-		$container             = AIPS_Container::get_instance();
-		$this->related_service = $related_service ?: ($container->has(AIPS_Related_Posts_Service::class) ? $container->make(AIPS_Related_Posts_Service::class) : new AIPS_Related_Posts_Service());
-		$this->config          = $config          ?: AIPS_Config::get_instance();
+		$this->related_service = $related_service;
+		$this->config          = $config ?: AIPS_Config::get_instance();
 
 		$this->init_hooks();
+	}
+
+	/**
+	 * Lazily resolve AIPS_Related_Posts_Service only when needed.
+	 *
+	 * @return AIPS_Related_Posts_Service
+	 */
+	private function get_related_service() {
+		if (null === $this->related_service) {
+			$container             = AIPS_Container::get_instance();
+			$this->related_service = $container->has(AIPS_Related_Posts_Service::class)
+				? $container->make(AIPS_Related_Posts_Service::class)
+				: new AIPS_Related_Posts_Service();
+		}
+		return $this->related_service;
 	}
 
 	/**
@@ -68,7 +85,7 @@ class AIPS_Related_Posts_Frontend {
 				AIPS_VERSION
 			);
 
-			if (is_singular()) {
+			if (is_singular() && $this->config->get_option('aips_related_posts_auto_append', false)) {
 				wp_enqueue_style('aips-related-posts');
 			}
 		}
@@ -102,7 +119,7 @@ class AIPS_Related_Posts_Frontend {
 			return $content;
 		}
 
-		$related_html = $this->related_service->render_related_posts_html($post_id);
+		$related_html = $this->get_related_service()->render_related_posts_html($post_id);
 		if (!empty($related_html)) {
 			$content .= "\n\n" . $related_html;
 		}
@@ -142,7 +159,7 @@ class AIPS_Related_Posts_Frontend {
 			return '';
 		}
 
-		return $this->related_service->render_related_posts_html($post_id, $parsed);
+		return $this->get_related_service()->render_related_posts_html($post_id, $parsed);
 	}
 
 	/**
@@ -194,7 +211,7 @@ class AIPS_Related_Posts_Frontend {
 			return '';
 		}
 
-		return $this->related_service->render_related_posts_html($post_id, array(
+		return $this->get_related_service()->render_related_posts_html($post_id, array(
 			'count'           => isset($attributes['count']) ? (int) $attributes['count'] : 4,
 			'heading'         => isset($attributes['heading']) ? sanitize_text_field($attributes['heading']) : '',
 			'layout'          => isset($attributes['layout']) ? sanitize_key($attributes['layout']) : 'grid',

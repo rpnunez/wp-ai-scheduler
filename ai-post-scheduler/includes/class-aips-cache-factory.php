@@ -89,7 +89,7 @@ class AIPS_Cache_Factory {
 		}
 
 		if ($driver_name === null) {
-			$driver_name = get_option( 'aips_cache_driver', 'array' );
+			$driver_name = get_option( 'aips_cache_driver', 'auto' );
 		}
 
 		$raw_driver_name = (string) $driver_name;
@@ -103,6 +103,14 @@ class AIPS_Cache_Factory {
 			self::schedule_admin_notice(
 				__( 'AI Post Scheduler: The selected cache driver is no longer supported and was migrated to WP Object Cache.', 'ai-post-scheduler' )
 			);
+		}
+
+		if ( 'auto' === $driver_name ) {
+			$has_ext_cache = ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() )
+				|| class_exists( 'Redis', false )
+				|| class_exists( 'Memcached', false )
+				|| class_exists( 'Memcache', false );
+			$driver_name = $has_ext_cache ? 'wp_object_cache' : 'array';
 		}
 
 		switch ( $driver_name ) {
@@ -202,6 +210,7 @@ class AIPS_Cache_Factory {
 	 */
 	private static function normalize_driver_name( $driver_name ) {
 		switch ( (string) $driver_name ) {
+			case 'auto':
 			case 'db':
 			case 'wp_object_cache':
 			case 'array':

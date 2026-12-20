@@ -179,7 +179,12 @@ class AIPS_Cache_Db_Driver implements AIPS_Cache_Driver {
 			);
 		}
 
-		return false !== $result && '' === $wpdb->last_error;
+		$ok = (false !== $result && '' === $wpdb->last_error);
+		if (!$ok) {
+			error_log(sprintf('AIPS_Cache_Db_Driver::set failed for key "%s" (group "%s"): %s', $cache_key, $cache_group, $wpdb->last_error));
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -294,15 +299,17 @@ class AIPS_Cache_Db_Driver implements AIPS_Cache_Driver {
 	}
 
 	/**
-	 * Optionally prepend the configured prefix to a cache key.
+	 * Optionally prepend the configured prefix to a cache key, hashing keys
+	 * that exceed the 191-character VARCHAR(191) index limit.
 	 *
 	 * @param string $key Raw cache key.
-	 * @return string Namespaced key.
+	 * @return string Namespaced key (at most 191 characters).
 	 */
 	private function namespace_key( $key ) {
-		if (!empty( $this->prefix )) {
-			return $this->prefix . ':' . $key;
+		$namespaced = !empty( $this->prefix ) ? $this->prefix . ':' . $key : (string) $key;
+		if ( strlen( $namespaced ) > 191 ) {
+			return substr( $namespaced, 0, 158 ) . ':' . md5( $namespaced );
 		}
-		return $key;
+		return $namespaced;
 	}
 }
