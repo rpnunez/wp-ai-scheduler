@@ -839,7 +839,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 					<?php
 					printf(
 						/* translators: %s: template name element */
-						esc_html__('Override campaign-level defaults specifically for template: %s', 'ai-post-scheduler'),
+						esc_html__('Override campaign-level defaults specifically for template: %s.', 'ai-post-scheduler'),
 						'<strong id="aips-override-template-name-label"></strong>'
 					);
 					?>

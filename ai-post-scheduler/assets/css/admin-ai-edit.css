@@ -214,8 +214,8 @@
 	visibility: visible;
 }
 
-/* Modal Footer Actions */
-.aips-modal-footer {
+/* Modal Footer Actions (scoped to this modal: it used to restyle every .aips-modal-footer on pages that load this file). */
+#aips-ai-edit-modal .aips-modal-footer {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
@@ -484,7 +484,7 @@
 /* NOTE: previously these modal-footer overrides were missing their @media
    wrapper and applied unconditionally at all widths. Restored to mobile-only. */
 @media screen and (max-width: 782px) {
-	.aips-modal-footer {
+	#aips-ai-edit-modal .aips-modal-footer {
 		flex-direction: column;
 		gap: 10px;
 	}
