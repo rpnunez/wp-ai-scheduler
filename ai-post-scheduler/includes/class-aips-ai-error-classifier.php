@@ -473,34 +473,6 @@ class AIPS_AI_Error_Classifier {
 	}
 
 	/**
-	 * Map a category slug to the same signals classify() uses, as SQL LIKE patterns.
-	 *
-	 * Patterns overlap across categories. Exclusive classification belongs to
-	 * classify(); do not SUM these patterns independently.
-	 *
-	 * @param string $category Category slug.
-	 * @return array<int, string> Array of SQL LIKE pattern substrings.
-	 */
-	public static function get_sql_patterns_for_category($category) {
-		foreach (self::category_match_rules() as $rule) {
-			if ($rule['category'] !== $category) {
-				continue;
-			}
-
-			$patterns = array();
-			foreach ($rule['http_codes'] as $code) {
-				$patterns[] = '%' . $code . '%';
-			}
-			foreach ($rule['needles'] as $needle) {
-				$patterns[] = '%' . $needle . '%';
-			}
-			return $patterns;
-		}
-
-		return array();
-	}
-
-	/**
 	 * Redact sensitive secrets (e.g. API keys, passwords, auth tokens) from strings.
 	 *
 	 * JSON objects and arrays are walked recursively so sensitive field names

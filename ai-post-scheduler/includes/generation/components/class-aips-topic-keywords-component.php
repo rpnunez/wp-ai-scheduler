@@ -232,24 +232,6 @@ class AIPS_Topic_Keywords_Component implements AIPS_Generation_Component_Interfa
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$topic_id = absint($target_id);
-		if ($topic_id <= 0) {
-			return false;
-		}
-
-		$topic = $this->get_topics_repository()->get_by_id($topic_id);
-		if (!$topic || empty($topic->metadata)) {
-			return false;
-		}
-
-		$meta = json_decode((string) $topic->metadata, true);
-		return is_array($meta) && !empty($meta['keywords']);
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return true;
 	}

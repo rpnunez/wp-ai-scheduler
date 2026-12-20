@@ -509,58 +509,6 @@ class AIPS_Affiliate_Links_Repository {
 	}
 
 	/**
-	 * Get posts that contain a specific URL.
-	 *
-	 * @param string $url   Target affiliate URL.
-	 * @param int    $limit Maximum posts to return.
-	 * @param int    $offset Pagination offset.
-	 * @return object[] Array of post objects with ID, post_title, post_status, post_date.
-	 */
-	public function get_posts_with_url( $url, $limit = 50, $offset = 0 ) {
-		$url = trim( (string) $url );
-		if ( empty( $url ) ) {
-			return array();
-		}
-
-		$link_index_table = $this->wpdb->prefix . 'aips_link_index';
-
-		if ( $this->wpdb->get_var( $this->wpdb->prepare( 'SHOW TABLES LIKE %s', $link_index_table ) ) === $link_index_table ) {
-			$posts = $this->wpdb->get_results(
-				$this->wpdb->prepare(
-					"SELECT p.ID, p.post_title, p.post_status, p.post_date
-					 FROM {$this->wpdb->posts} p
-					 INNER JOIN {$link_index_table} li ON p.ID = li.source_post_id
-					 WHERE li.target_url = %s
-					 GROUP BY p.ID
-					 ORDER BY p.post_date DESC
-					 LIMIT %d OFFSET %d",
-					$url,
-					absint( $limit ),
-					absint( $offset )
-				)
-			);
-
-			if ( ! empty( $posts ) ) {
-				return $posts;
-			}
-		}
-
-		$like = '%' . $this->wpdb->esc_like( $url ) . '%';
-		return $this->wpdb->get_results(
-			$this->wpdb->prepare(
-				"SELECT ID, post_title, post_status, post_date
-				 FROM {$this->wpdb->posts}
-				 WHERE post_status IN ('publish', 'draft', 'future') AND post_content LIKE %s
-				 ORDER BY post_date DESC
-				 LIMIT %d OFFSET %d",
-				$like,
-				absint( $limit ),
-				absint( $offset )
-			)
-		);
-	}
-
-	/**
 	 * Get all posts that have a given offer ID recorded in `_aips_affiliate_injected`.
 	 *
 	 * @param int $offer_id Offer ID.

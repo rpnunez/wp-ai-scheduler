@@ -232,13 +232,6 @@ class AIPS_Affiliate_Links_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return absint($target_id) > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		return is_string($value) ? wp_kses_post($value) : '';
 	}

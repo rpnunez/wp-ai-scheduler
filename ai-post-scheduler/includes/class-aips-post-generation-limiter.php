@@ -721,15 +721,6 @@ class AIPS_Post_Generation_Limiter {
 	}
 
 	/**
-	 * Reset session notification flag (primarily for testing and request recycling).
-	 *
-	 * @return void
-	 */
-	public static function reset_session_notified(): void {
-		self::$session_notified = false;
-	}
-
-	/**
 	 * Invalidate all cached counts.
 	 *
 	 * @return void

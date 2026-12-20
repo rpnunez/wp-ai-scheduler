@@ -24,10 +24,6 @@ class AIPS_Job_Repository {
 		$this->table_name = $this->wpdb->prefix . 'aips_jobs';
 	}
 
-	public function get_table_name(): string {
-		return $this->table_name;
-	}
-
 	/**
 	 * Find a job record by UUID.
 	 *

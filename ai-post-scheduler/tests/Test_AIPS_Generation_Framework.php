@@ -5,7 +5,7 @@
  * Covers:
  * - AIPS_Generation_Result universal payload/history_id extensions
  * - AIPS_Generation_Component_Registry registration, aliases, filtering, and defaults
- * - Concrete Post Components (keys, stages, schemas, sanitization, apply_to_post, reconcile_status)
+ * - Concrete Post Components (keys, stages, schemas, sanitization, apply_to_post)
  * - AIPS_Generation_Pipeline (Post strategy execute + preview, generic strategy success/partial/failure)
  * - AIPS_Component_Regeneration_Coordinator (typed result + unknown component handling)
  * - AIPS_Container lazy singleton bindings for generation framework services
@@ -140,9 +140,9 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Concrete Post Components sanitize, apply_to_post, and reconcile_status cleanly.
+	 * Concrete Post Components sanitize and apply_to_post cleanly.
 	 */
-	public function test_concrete_post_components_apply_and_reconcile() {
+	public function test_concrete_post_components_sanitize_and_apply() {
 		$post_id = self::factory()->post->create(array(
 			'post_title'   => 'Initial Title',
 			'post_content' => '<p>Initial body</p>',
@@ -154,23 +154,18 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 		$title_comp = new AIPS_Title_Post_Component();
 		$this->assertSame('Clean Title', $title_comp->sanitize_value(' "Clean Title" '));
 		$this->assertTrue($title_comp->apply_to_post($post_id, 'Updated Strategy Title'));
-		$this->assertTrue($title_comp->reconcile_status($post_id));
 		$this->assertSame('Updated Strategy Title', get_the_title($post_id));
 
 		$slug_comp = new AIPS_Slug_Post_Component();
 		$this->assertSame('my-custom-slug', $slug_comp->sanitize_value('"My Custom Slug!"'));
 		$this->assertTrue($slug_comp->apply_to_post($post_id, 'my-custom-slug'));
-		$this->assertTrue($slug_comp->reconcile_status($post_id));
 		$this->assertSame('my-custom-slug', get_post($post_id)->post_name);
 
 		$excerpt_comp = new AIPS_Excerpt_Post_Component();
-		$this->assertFalse($excerpt_comp->reconcile_status($post_id));
 		$this->assertTrue($excerpt_comp->apply_to_post($post_id, 'A concise generated excerpt.'));
-		$this->assertTrue($excerpt_comp->reconcile_status($post_id));
 
 		$content_comp = new AIPS_Content_Post_Component();
 		$this->assertTrue($content_comp->apply_to_post($post_id, '<p>Updated body content.</p>'));
-		$this->assertTrue($content_comp->reconcile_status($post_id));
 
 		$meta_comp = new AIPS_Custom_Meta_Post_Component();
 		$this->assertTrue($meta_comp->apply_to_post($post_id, array('aips_custom_flag' => 'enabled')));
@@ -178,7 +173,6 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 
 		$tax_comp = new AIPS_Taxonomy_Post_Component();
 		$this->assertTrue($tax_comp->apply_to_post($post_id, array('post_tag' => 'alpha, beta')));
-		$this->assertTrue($tax_comp->reconcile_status($post_id));
 	}
 
 	/**
@@ -209,7 +203,6 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				public function regenerate($target_id, AIPS_Generation_Context $context, ?AIPS_AI_Conversation $session = null, string $directive = '', array $options = array()) { return $this->result_value; }
 				public function generate_variants($target_id, AIPS_Generation_Context $context, int $count = 3, array $options = array()) { return array($this->result_value); }
 				public function apply($target, $value): bool { return true; }
-				public function reconcile_status($target_id): bool { return true; }
 				public function supports_ai_edit(): bool { return true; }
 				public function sanitize_value($value) { return $value; }
 			};
@@ -278,7 +271,6 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			public function regenerate($target_id, AIPS_Generation_Context $context, ?AIPS_AI_Conversation $session = null, string $directive = '', array $options = array()) { return 'val_b'; }
 			public function generate_variants($target_id, AIPS_Generation_Context $context, int $count = 3, array $options = array()) { return array('val_b'); }
 			public function apply($target, $value): bool { return true; }
-			public function reconcile_status($target_id): bool { return true; }
 			public function supports_ai_edit(): bool { return true; }
 			public function sanitize_value($value) { return $value; }
 		};
@@ -678,7 +670,6 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				return new WP_Error('images_failed', 'Content image upload failed');
 			}
 			public function apply_to_post(int $post_id, $value): bool { return false; }
-			public function reconcile_status($target_id): bool { return false; }
 			public function sanitize_value($value) { return $value; }
 		});
 
@@ -743,7 +734,6 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				return array('success' => true, 'content' => '<p>Body</p>');
 			}
 			public function apply_to_post(int $post_id, $value): bool { return true; }
-			public function reconcile_status($target_id): bool { return true; }
 			public function sanitize_value($value) { return $value; }
 		});
 

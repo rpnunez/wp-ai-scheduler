@@ -826,24 +826,6 @@ class AIPS_Sources_Data_Repository {
 	}
 
 	/**
-	 * Get the number of archived content rows for a source.
-	 *
-	 * Only counts rows with fetch_status = 'success' and non-empty extracted_text.
-	 *
-	 * @param int $source_id Source ID.
-	 * @return int Number of archived content rows.
-	 */
-	public function get_count_by_source_id( $source_id ) {
-		return (int) $this->wpdb->get_var(
-			$this->wpdb->prepare(
-				"SELECT COUNT(*) FROM {$this->table_name}
-				 WHERE source_id = %d AND fetch_status = 'success' AND extracted_text != ''",
-				absint( $source_id )
-			)
-		);
-	}
-
-	/**
 	 * Bulk-load the archived content count for multiple source IDs.
 	 *
 	 * Only counts rows with fetch_status = 'success' and non-empty extracted_text.

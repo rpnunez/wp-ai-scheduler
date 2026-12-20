@@ -1021,17 +1021,6 @@ class AIPS_Embeddings_Repository {
 	}
 
 	/**
-	 * Count indexed posts for a single post type and status.
-	 *
-	 * @param string $post_type   Post type.
-	 * @param string $post_status Post status.
-	 * @return int Count of indexed records.
-	 */
-	public function count_indexed_for_type($post_type = 'post', $post_status = 'publish') {
-		return $this->count_indexed_for_types((array) $post_type, $post_status);
-	}
-
-	/**
 	 * Count total rows in the embeddings table.
 	 *
 	 * @param string $object_type      Optional entity filter.
@@ -1129,25 +1118,6 @@ class AIPS_Embeddings_Repository {
 		}
 
 		return $this->count($object_type);
-	}
-
-	/**
-	 * Get all indexed post IDs.
-	 *
-	 * @return int[]
-	 */
-	public function get_all_indexed_post_ids() {
-		if (!$this->table_exists()) {
-			return array();
-		}
-
-		$results = $this->wpdb->get_col(
-			$this->wpdb->prepare(
-				"SELECT object_id FROM {$this->table} WHERE object_type = 'post' ORDER BY object_id ASC"
-			)
-		);
-
-		return array_map('intval', (array) $results);
 	}
 
 	/**
@@ -1335,23 +1305,6 @@ class AIPS_Embeddings_Repository {
 		);
 
 		return absint($count);
-	}
-
-	/**
-	 * Get all indexed topic IDs.
-	 *
-	 * @return int[]
-	 */
-	public function get_all_indexed_topic_ids(): array {
-		if (!$this->table_exists()) {
-			return array();
-		}
-
-		$results = $this->wpdb->get_col(
-			"SELECT object_id FROM {$this->table} WHERE object_type = 'topic' ORDER BY object_id ASC"
-		);
-
-		return array_map('intval', (array) $results);
 	}
 
 	/**

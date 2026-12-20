@@ -9,6 +9,21 @@
 - Unused private methods: `AIPS_AI_Edit_Controller::reconcile_partial_generation_state`, `AIPS_Consolidation_Service::clean_ai_html`, `AIPS_Content_Auditor::get_gap_analysis_json_schema`, `AIPS_Diagnostics_Controller::render_status_tab` and `AIPS_Notifications::has_notification_recipients`.
 - The campaign wizard draft tests now run against `AIPS_Campaigns_Controller` (`tests/Test_AIPS_Campaign_Wizard_Draft.php`), and the Data Management JSON tests are removed with their classes.
 
+### Removed - Dead code (issue #2569, Tier 2)
+- About 90 public methods and 9 class constants that nothing called. Each was checked for interface contracts, calls built from strings at runtime, hook and settings callbacks, `method_exists()` probes, exposure to other plugins through hooks, and constant values stored in the database. The main groups:
+  - `AIPS_Config`: the unused feature-flag API (`is_feature_enabled`, `enable_feature`, `disable_feature`, `get_all_feature_flags`, `get_available_features`), the environment helpers (`is_production`, `is_development`, `get_environment`), and `get_version`, `get_plugin_dir`, `get_plugin_url`, `get_post_generation_limiter_config`. Use the `AIPS_VERSION`, `AIPS_PLUGIN_DIR` and `AIPS_PLUGIN_URL` constants directly. The stored `aips_feature_flags` option is no longer read.
+  - `AIPS_DateTime`: `toDateDisplay`, `toTimeDisplay`, `isPast`, `isFuture`, `isToday`, `isBefore`, `isAfter`, `dayOfWeek`, `year`, `month`, `day`.
+  - Repository queries that were never called or had been replaced: Attribution `get_stats_by_*`/`get_daily_series` (use the `*_between` methods), Embeddings `count_indexed_for_type` and `get_all_indexed_*_ids`, `AIPS_History_Repository::delete_by_status`, `AIPS_Schedule_Repository::get_upcoming`/`get_by_template_ids`/`count_by_campaign`/`update_next_run`, Post Insights `get/set_pillar_relationship`, and others.
+  - Job and scheduler helpers: `AIPS_Job_Manager::get_cron_backend`/`cancel_all`/`get_jobs`, `AIPS_Job_Definition::with_fire_at`/`get_unique_key`, `AIPS_Background_Processes_Controller::get_recent_runs`, setter-injection methods with no callers (`set_processor`, `set_runner`, `set_job_manager`), and more.
+  - Generation: `AIPS_Generator::resolve_ai_variables`/`generate_post_result`, the `AIPS_Generation_Session` count and timestamp getters, `AIPS_Prompt_Builder::build_slug_prompt`/`build_featured_image_prompt`, and `AIPS_Similarity_Evaluator::evaluate_post_duplicate_risk`. That last one called a repository method that does not exist, so it would have failed with a fatal error if anything had called it.
+  - Constants: `AIPS_History_Subject::TYPE_BATCH`/`TYPE_JOB`/`TYPE_EMBEDDING`/`TYPE_NOTIFICATION`, the three `AIPS_Metrics_Repository::TRANSIENT_*`, `AIPS_Job_Record::STATUS_PROCESSING` (a duplicate of `STATUS_RUNNING`), `AIPS_Dashboard_Controller::CHART_DAYS`.
+- `AIPS_System_Status` and `templates/admin/system-status.php`, which lost their last caller in Tier 1. The Diagnostics tabs and `admin-system-status.js` are unchanged.
+- `reconcile_status()` from `AIPS_Generation_Component_Interface` and all 28 components. Production code never called it; partial-generation state is reconciled by `AIPS_Partial_Generation_State_Reconciler`. Custom components that implement the interface may keep the method, but nothing calls it.
+
+### Added - Dead-code tooling
+- `scripts/dead-code-scan.php`: a read-only, name-based scanner that lists classes, methods, functions and constants with no production references (`--test-only` also lists symbols only tests use). Its header documents the known false positives.
+- `scripts/remove-php-members.php`: removes named methods and constants from a PHP file together with their docblocks, using the PHP tokenizer (`--dry-run` to preview).
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.

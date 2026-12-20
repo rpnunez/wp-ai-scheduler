@@ -112,13 +112,6 @@ class AIPS_Custom_Meta_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return absint($target_id) > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		if (!is_array($value)) {
 			return array();

@@ -482,18 +482,6 @@ class AIPS_Content_Indexer_Controller {
 	}
 
 	/**
-	 * Render the dedicated Topic Clusters & Content Gaps Admin Page.
-	 */
-	public function render_clusters_page() {
-		if (!current_user_can('manage_options')) {
-			wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'ai-post-scheduler'));
-		}
-
-		extract($this->get_clusters_view_data());
-		include AIPS_PLUGIN_DIR . 'templates/admin/content-intelligence-clusters.php';
-	}
-
-	/**
 	 * Render the dedicated Cannibalization & Semantic Duplicate Audit Admin Page.
 	 */
 	public function render_cannibalization_page() {

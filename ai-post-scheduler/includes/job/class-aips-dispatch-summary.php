@@ -95,15 +95,6 @@ class AIPS_Dispatch_Summary {
 	}
 
 	/**
-	 * Get slice configuration if available.
-	 *
-	 * @return AIPS_Slice_Configuration|null
-	 */
-	public function get_slice_config(): ?AIPS_Slice_Configuration {
-		return $this->slice_config;
-	}
-
-	/**
 	 * Get metadata.
 	 *
 	 * @return array

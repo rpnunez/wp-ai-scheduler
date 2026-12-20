@@ -223,19 +223,6 @@ class AIPS_Topic_Prompt_Component implements AIPS_Generation_Component_Interface
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$topic_id = absint($target_id);
-		if ($topic_id <= 0) {
-			return false;
-		}
-
-		$topic = $this->get_topics_repository()->get_by_id($topic_id);
-		return $topic && '' !== trim((string) $topic->topic_prompt);
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return true;
 	}

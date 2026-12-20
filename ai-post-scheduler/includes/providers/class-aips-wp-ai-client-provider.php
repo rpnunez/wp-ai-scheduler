@@ -598,24 +598,6 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
     }
 
     /**
-     * Check whether the builder can perform image generation.
-     *
-     * @param object|null $builder Optional existing builder to avoid probing twice.
-     * @return bool True when the AI Client reports image generation support.
-     */
-    public function supports_image_generation($builder = null): bool {
-        if ($builder === null) {
-            $builder = $this->create_prompt_builder();
-        }
-
-        if (!is_object($builder)) {
-            return false;
-        }
-
-        return (bool) $builder->is_supported_for_image_generation();
-    }
-
-    /**
      * Call a fluent builder method, guarding against WP_Error returns.
      *
      * The core builder proxies snake_case calls via __call and converts SDK

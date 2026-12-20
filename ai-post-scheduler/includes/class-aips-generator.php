@@ -385,24 +385,6 @@ class AIPS_Generator {
     }
 
     /**
-     * Resolve AI Variables for a template.
-     *
-     * Extracts AI Variables from the title prompt and uses AI to generate
-     * appropriate values based on the content context.
-     *
-     * @param object      $template Template object containing prompts.
-     * @param string      $content  Generated article content for context.
-     * @param object|null $voice    Optional voice object with title prompt.
-     * @return array Associative array of resolved AI variable values.
-     */
-    public function resolve_ai_variables($template, $content, $voice = null) {
-        $this->content_ai_variables = array();
-        // For backward compatibility, convert to context and delegate
-        $context = new AIPS_Template_Context($template, $voice, null);
-        return $this->resolve_ai_variables_from_context($context, $content);
-    }
-
-    /**
      * Resolve AI Variables from a generation context.
      *
      * Extracts AI Variables from the title prompt and optional component
@@ -1316,16 +1298,6 @@ class AIPS_Generator {
     }
 
     /**
-     * Execute full post generation and return the typed AIPS_Generation_Result DTO.
-     *
-     * @param AIPS_Generation_Context $context Generation context.
-     * @return AIPS_Generation_Result
-     */
-    public function generate_post_result(AIPS_Generation_Context $context): AIPS_Generation_Result {
-        return $this->create_post_pipeline()->execute($context);
-    }
-
-    /**
      * Main entry point to generate a post from a context (template, topic, etc.).
      *
      * Supports both legacy template-based calls and new context-based calls.
@@ -1337,7 +1309,7 @@ class AIPS_Generator {
      * 4. Create the WordPress post and optionally the featured image
      * 5. Complete session, update history, and dispatch hooks
      *
-     * @deprecated 3.7.25 Passing a raw template object is deprecated; prefer AIPS_Generation_Pipeline::execute() or generate_post_result() with an AIPS_Generation_Context.
+     * @deprecated 3.7.25 Passing a raw template object is deprecated; prefer AIPS_Generation_Pipeline::execute() with an AIPS_Generation_Context.
      *
      * @param object|AIPS_Generation_Context $template_or_context Template object (legacy) or Generation Context.
      * @param object|null $voice Optional voice object with overrides (legacy).

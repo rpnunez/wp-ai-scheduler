@@ -235,38 +235,4 @@ class AIPS_Author_Topics_Generator {
 		return $this->strategy->apply_auto_approval_rules($author, $topics);
 	}
 
-	/**
-	 * Get feedback context summary for an author.
-	 *
-	 * @param int $author_id Author ID.
-	 * @return string Summary text for inclusion in prompts.
-	 */
-	public function get_feedback_context($author_id) {
-		$context = '';
-
-		$approved = $this->topics_repository->get_approved_summary($author_id, 10);
-		$rejected = $this->topics_repository->get_rejected_summary($author_id, 10);
-
-		if (!empty($approved)) {
-			$context .= "Approved topics:\n" . implode("\n", $approved) . "\n\n";
-		}
-
-		if (!empty($rejected)) {
-			$context .= "Rejected topics:\n" . implode("\n", $rejected) . "\n\n";
-		}
-
-		$stats = $this->feedback_repository->get_reason_category_statistics($author_id);
-		if (!empty($stats)) {
-			$context .= "Feedback patterns:\n";
-			foreach ($stats as $category => $counts) {
-				$approved_count = isset($counts['approved']) ? (int) $counts['approved'] : 0;
-				$rejected_count = isset($counts['rejected']) ? (int) $counts['rejected'] : 0;
-				if ($rejected_count > 0 || $approved_count > 0) {
-					$context .= "- {$category}: {$approved_count} approved, {$rejected_count} rejected\n";
-				}
-			}
-		}
-
-		return $context;
-	}
 }

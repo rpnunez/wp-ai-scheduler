@@ -221,15 +221,6 @@ class AIPS_Sources_List_Table extends AIPS_List_Table {
 	}
 
 	/**
-	 * Map of group term ID => group name.
-	 *
-	 * @return array<int,string>
-	 */
-	public function get_group_name_map() {
-		return $this->group_name_map;
-	}
-
-	/**
 	 * Active filter values.
 	 *
 	 * @return array{group:int,status:string,search:string}

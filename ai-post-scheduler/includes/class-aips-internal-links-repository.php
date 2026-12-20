@@ -631,20 +631,6 @@ class AIPS_Internal_Links_Repository {
 	}
 
 	/**
-	 * Delete all suggestions for a target post (e.g. when a post is trashed).
-	 *
-	 * @param int $target_post_id Target post ID.
-	 * @return int|false Number of deleted rows or false on failure.
-	 */
-	public function delete_by_target_post($target_post_id) {
-		return $this->wpdb->delete(
-			$this->table,
-			array('target_post_id' => absint($target_post_id)),
-			array('%d')
-		);
-	}
-
-	/**
 	 * Delete all suggestions (both as source or target) for a post.
 	 *
 	 * @param int $post_id WordPress post ID.

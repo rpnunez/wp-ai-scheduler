@@ -29,10 +29,6 @@ final class AIPS_History_Subject {
 	const TYPE_SCHEDULE      = 'schedule';
 	const TYPE_TEMPLATE      = 'template';
 	const TYPE_CAMPAIGN      = 'campaign';
-	const TYPE_BATCH         = 'batch';
-	const TYPE_JOB           = 'job';
-	const TYPE_EMBEDDING     = 'embedding';
-	const TYPE_NOTIFICATION  = 'notification';
 	const TYPE_NONE          = 'none';
 
 	/**

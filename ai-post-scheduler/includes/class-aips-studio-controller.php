@@ -266,24 +266,6 @@ class AIPS_Studio_Controller {
 	}
 
 	/**
-	 * Get URL for a given Studio section.
-	 *
-	 * @param string $section Section key.
-	 * @param array<string, mixed> $extra_args Extra query parameters.
-	 * @return string
-	 */
-	public function get_section_url(string $section = '', array $extra_args = array()): string {
-		$args = array('page' => self::PAGE_SLUG);
-		if (!empty($section)) {
-			$args['tab'] = $section;
-		}
-		if (!empty($extra_args)) {
-			$args = array_merge($args, $extra_args);
-		}
-		return add_query_arg($args, admin_url('admin.php'));
-	}
-
-	/**
 	 * Render the content of a specific Studio section.
 	 *
 	 * @param string $section Section key.

@@ -105,12 +105,10 @@ class Test_AIPS_Generation_Contract_Matrix extends WP_UnitTestCase {
 				$this->assertSame(array(), $schema, "Non-participant {$expected_component_key} must return an empty schema fragment.");
 			}
 
-			// Invalid post IDs must always fail apply/reconcile safely.
+			// Invalid post IDs must always fail apply safely.
 			$this->assertFalse($component->apply(0, 'test'));
 			$this->assertFalse($component->apply_to_post(0, 'test'));
-			$this->assertFalse($component->reconcile_status(0));
 		} else {
-			$this->assertIsBool($component->reconcile_status(0));
 			if (!$component->supports_ai_edit()) {
 				$variants = $component->generate_variants(0, $context, 1);
 				$this->assertTrue(is_array($variants) || is_wp_error($variants));

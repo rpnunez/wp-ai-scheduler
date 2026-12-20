@@ -220,20 +220,6 @@ class AIPS_Title_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$post_id = absint($target_id);
-		if ($post_id <= 0) {
-			return false;
-		}
-
-		$title = (string) get_post_field('post_title', $post_id);
-		$check = (new AIPS_Generation_Component_Validator())->validate_title($title, array('min_length' => 1));
-		return $check['valid'];
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		if (!is_scalar($value)) {
 			return '';

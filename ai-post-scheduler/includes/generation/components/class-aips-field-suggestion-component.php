@@ -253,13 +253,6 @@ class AIPS_Field_Suggestion_Component implements AIPS_Generation_Component_Inter
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return absint($target_id) > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return false;
 	}

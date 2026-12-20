@@ -430,12 +430,4 @@ class AIPS_Job_Scheduler {
 		return $this->slicer;
 	}
 
-	/**
-	 * Get the dispatcher instance.
-	 *
-	 * @return AIPS_Job_Dispatcher
-	 */
-	public function get_dispatcher(): AIPS_Job_Dispatcher {
-		return $this->dispatcher;
-	}
 }

@@ -182,13 +182,6 @@ class AIPS_Campaign_Cluster_Component implements AIPS_Generation_Component_Inter
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return true;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return true;
 	}

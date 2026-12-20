@@ -325,23 +325,6 @@ class AIPS_Content_Images_Post_Component extends AIPS_Abstract_Post_Component {
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		$post_id = absint($target_id);
-		if ($post_id <= 0) {
-			return false;
-		}
-
-		$generated_images = (new AIPS_Post_Images_Generated_Repository())->get_by_post_id($post_id);
-		if (empty($generated_images)) {
-			return true;
-		}
-
-		return !in_array('failed', wp_list_pluck($generated_images, 'status'), true);
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		if (is_array($value)) {
 			return $value;

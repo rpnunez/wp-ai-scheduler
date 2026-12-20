@@ -152,13 +152,6 @@ class AIPS_Post_Consolidation_Component implements AIPS_Generation_Component_Int
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return absint($target_id) > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return false;
 	}

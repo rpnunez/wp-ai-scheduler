@@ -809,9 +809,9 @@ class AIPS_Admin_Menu {
     }
 
     /**
-     * Render the System Status page.
+     * Redirect the legacy System Status page.
      *
-     * Delegates rendering to the AIPS_System_Status class.
+     * Redirects to Diagnostics > System Info.
      *
      * @return void
      */

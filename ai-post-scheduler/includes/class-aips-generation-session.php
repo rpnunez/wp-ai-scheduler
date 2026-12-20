@@ -244,24 +244,6 @@ class AIPS_Generation_Session {
 	}
 
 	/**
-	 * Get the number of AI calls made during the session.
-	 *
-	 * @return int Number of AI calls.
-	 */
-	public function get_ai_call_count() {
-		return $this->ai_call_count;
-	}
-
-	/**
-	 * Get the number of errors encountered during the session.
-	 *
-	 * @return int Number of errors.
-	 */
-	public function get_error_count() {
-		return $this->error_count;
-	}
-
-	/**
 	 * Get the template configuration used.
 	 *
 	 * @return array|null Template configuration or null if not started.
@@ -286,24 +268,6 @@ class AIPS_Generation_Session {
 	 */
 	public function get_result() {
 		return $this->result;
-	}
-
-	/**
-	 * Get the start timestamp.
-	 *
-	 * @return string|null MySQL timestamp or null if not started.
-	 */
-	public function get_started_at() {
-		return $this->started_at;
-	}
-
-	/**
-	 * Get the completion timestamp.
-	 *
-	 * @return string|null MySQL timestamp or null if not completed.
-	 */
-	public function get_completed_at() {
-		return $this->completed_at;
 	}
 
 	/**

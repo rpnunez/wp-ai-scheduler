@@ -760,24 +760,6 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 	}
 
 	/**
-	 * Short output count shown next to the type chip (e.g. "37 posts").
-	 *
-	 * @param array<string, mixed> $item Schedule item data.
-	 * @return string Unescaped label.
-	 */
-	protected function get_output_count_label($item) {
-		$count = isset($item['stats_count']) ? (int) $item['stats_count'] : 0;
-
-		if (AIPS_Unified_Schedule_Service::TYPE_AUTHOR_TOPIC === $item['type']) {
-			/* translators: %s: number of topics */
-			return sprintf(_n('%s topic', '%s topics', $count, 'ai-post-scheduler'), number_format_i18n($count));
-		}
-
-		/* translators: %s: number of posts */
-		return sprintf(_n('%s post', '%s posts', $count, 'ai-post-scheduler'), number_format_i18n($count));
-	}
-
-	/**
 	 * Frequency chip for the Timing column. Blueprints whose stages run on
 	 * different cadences show "Mixed" with the per-stage cadence in a tooltip.
 	 *

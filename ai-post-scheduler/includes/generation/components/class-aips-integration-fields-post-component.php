@@ -194,13 +194,6 @@ class AIPS_Integration_Fields_Post_Component extends AIPS_Abstract_Post_Componen
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return absint($target_id) > 0;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function sanitize_value($value) {
 		return is_array($value) ? $value : array();
 	}

@@ -159,7 +159,7 @@ class AIPS_Schedule_Entry {
 	// -----------------------------------------------------------------------
 
 	/**
-	 * Template name populated by JOIN queries (e.g. from get_all() / get_upcoming()).
+	 * Template name populated by JOIN queries (e.g. from get_all()).
 	 *
 	 * Null when the row was fetched without a JOIN.
 	 *

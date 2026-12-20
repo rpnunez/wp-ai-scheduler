@@ -151,13 +151,6 @@ class AIPS_Content_Audit_Pass_Component implements AIPS_Generation_Component_Int
 	/**
 	 * {@inheritdoc}
 	 */
-	public function reconcile_status($target_id): bool {
-		return true;
-	}
-
-	/**
-	 * {@inheritdoc}
-	 */
 	public function supports_ai_edit(): bool {
 		return false;
 	}

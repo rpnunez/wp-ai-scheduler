@@ -271,38 +271,6 @@ abstract class AIPS_List_Table extends WP_List_Table {
 	}
 
 	/**
-	 * Render standard action button inside table cell.
-	 *
-	 * @param string               $label      Button label text.
-	 * @param string               $class_name CSS class.
-	 * @param string               $icon       Dashicon slug.
-	 * @param string               $type       Button type: 'button' or 'link'.
-	 * @param string               $url        URL if link.
-	 * @param array<string, mixed> $attrs      Data attributes.
-	 * @return string HTML button string.
-	 */
-	protected function render_action_button($label, $class_name = 'aips-btn aips-btn-sm aips-btn-secondary', $icon = '', $type = 'button', $url = '', $attrs = array()) {
-		$attr_str = '';
-		foreach ($attrs as $k => $v) {
-			$attr_str .= ' ' . esc_attr($k) . '="' . esc_attr($v) . '"';
-		}
-
-		if ('link' === $type && !empty($url)) {
-			$html = '<a href="' . esc_url($url) . '" class="' . esc_attr($class_name) . '"' . $attr_str . '>';
-		} else {
-			$html = '<button type="button" class="' . esc_attr($class_name) . '"' . $attr_str . '>';
-		}
-
-		if (!empty($icon)) {
-			$html .= '<span class="dashicons ' . esc_attr($icon) . '" aria-hidden="true"></span> ';
-		}
-		$html .= esc_html($label);
-		$html .= ('link' === $type) ? '</a>' : '</button>';
-
-		return $html;
-	}
-
-	/**
 	 * Render standard status badge.
 	 *
 	 * @param string $label Badge text.

@@ -204,21 +204,6 @@ class AIPS_Similarity_Evaluator {
 	}
 
 	/**
-	 * Lazy getter for deduplication service.
-	 *
-	 * @return AIPS_Deduplication_Service
-	 */
-	public function get_deduplication_service(): AIPS_Deduplication_Service {
-		if ($this->deduplication_service === null) {
-			$container = AIPS_Container::get_instance();
-			$this->deduplication_service = $container->has(AIPS_Deduplication_Service::class)
-				? $container->make(AIPS_Deduplication_Service::class)
-				: new AIPS_Deduplication_Service($this->config, $this->get_embeddings_repository(), $this->get_embeddings_service(), $this->get_relationships_repository(), $this);
-		}
-		return $this->deduplication_service;
-	}
-
-	/**
 	 * Lazy getter for logger.
 	 *
 	 * @return AIPS_Logger_Interface
@@ -759,106 +744,6 @@ class AIPS_Similarity_Evaluator {
 			'note'             => $note,
 			'is_dup_rejection' => $is_dup_rejection,
 			'meta'             => $meta,
-		);
-	}
-
-	/**
-	 * Evaluate post duplicate risk and return top duplicates with formatted evaluation DTOs.
-	 *
-	 * Algorithm Steps:
-	 * 1. Verify post ID exists and post object is valid.
-	 * 2. Check if post has a stored vector in `aips_embeddings`.
-	 *    If unindexed, return 'unindexed' risk status with appropriate badge styling.
-	 * 3. Retrieve precomputed top duplicate relationships from `aips_relationships`.
-	 * 4. Scan candidate duplicate pairs, discard deleted target posts, and track
-	 *    the maximum pairwise cosine similarity.
-	 * 5. Format each duplicate match with URL, edit link, similarity percentage,
-	 *    and risk tier styling.
-	 * 6. Construct overall post evaluation summary for the WP Posts list table column
-	 *    and the block/Classic editor sidebars.
-	 *
-	 * @param int $post_id WordPress post ID.
-	 * @return array<string, mixed> Evaluated post duplicate risk summary.
-	 */
-	public function evaluate_post_duplicate_risk(int $post_id): array {
-		$post = get_post($post_id);
-		if (!$post) {
-			return array(
-				'post_id'            => $post_id,
-				'max_similarity'     => 0.0,
-				'max_similarity_pct' => 0,
-				'overall_risk'       => 'clean',
-				'overall_label'      => __('Clean', 'ai-post-scheduler'),
-				'badge_class'        => 'aips-risk-clean',
-				'top_duplicates'     => array(),
-			);
-		}
-
-		$raw_duplicates  = array();
-		$embeddings_repo = $this->get_embeddings_repository();
-		if ($embeddings_repo) {
-			$emb = $embeddings_repo->get_by_post_id($post_id);
-			if (!$emb) {
-				return array(
-					'post_id'            => $post_id,
-					'max_similarity'     => 0.0,
-					'max_similarity_pct' => 0,
-					'overall_risk'       => 'unindexed',
-					'overall_label'      => __('Unindexed', 'ai-post-scheduler'),
-					'badge_class'        => 'aips-risk-unindexed',
-					'top_duplicates'     => array(),
-				);
-			}
-
-			$relationships_repo = $this->get_relationships_repository();
-			if ($relationships_repo) {
-				$raw_duplicates = $relationships_repo->get_top_duplicates($post_id, 5);
-			}
-		}
-
-		$top_duplicates = array();
-		$max_similarity = 0.0;
-
-		foreach ($raw_duplicates as $d) {
-			$m_id = (int) $d->matched_id;
-			if (!get_post($m_id)) {
-				continue;
-			}
-
-			$sim = (float) $d->similarity;
-			if ($sim > $max_similarity) {
-				$max_similarity = $sim;
-			}
-
-			$eval = $this->evaluate_similarity($sim, 'post');
-
-			$top_duplicates[] = array(
-				'post_id'        => $m_id,
-				'title'          => get_the_title($m_id),
-				'url'            => get_permalink($m_id),
-				'edit_url'       => get_edit_post_link($m_id, ''),
-				'post_date'      => get_the_date('', $m_id),
-				'similarity'     => $sim,
-				'similarity_pct' => $eval['percentage'],
-				'risk_level'     => $eval['risk_tier'],
-				'risk_label'     => $eval['risk_label'],
-				'badge_class'    => $eval['badge_class'],
-			);
-		}
-
-		$overall_eval = $this->evaluate_similarity($max_similarity, 'post');
-
-		return array(
-			'post_id'            => $post_id,
-			'title'              => get_the_title($post_id),
-			'post_type'          => $post->post_type,
-			'post_date'          => get_the_date('', $post_id),
-			'max_similarity'     => $max_similarity,
-			'max_similarity_pct' => $overall_eval['percentage'],
-			'overall_risk'       => $overall_eval['risk_tier'],
-			'overall_label'      => $overall_eval['risk_label'],
-			'badge_class'        => $overall_eval['badge_class'],
-			'top_duplicates'     => $top_duplicates,
 		);
 	}
 

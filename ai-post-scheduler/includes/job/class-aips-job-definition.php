@@ -129,29 +129,4 @@ class AIPS_Job_Definition {
 		return $this->correlation_id;
 	}
 
-	/**
-	 * Create a new job definition with modified fire time.
-	 *
-	 * @param int $fire_at New fire timestamp.
-	 * @return self New instance with updated fire time.
-	 */
-	public function with_fire_at(int $fire_at): self {
-		return new self(
-			$this->job_type,
-			$this->hook,
-			$this->args,
-			$fire_at,
-			$this->metadata,
-			$this->correlation_id
-		);
-	}
-
-	/**
-	 * Create a unique key for deduplication checks.
-	 *
-	 * @return string Hash representing hook + args combination.
-	 */
-	public function get_unique_key(): string {
-		return md5($this->hook . wp_json_encode($this->args));
-	}
 }
