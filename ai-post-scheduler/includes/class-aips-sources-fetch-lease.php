@@ -28,8 +28,14 @@ class AIPS_Sources_Fetch_Lease {
 		}
 		// Read directly: object caches must never decide ownership.
 		$old = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $this->option_name ) );
+		if ( null === $old ) {
+			// The row was released between the INSERT and this read; the next attempt can insert.
+			return false;
+		}
 		$lease = maybe_unserialize( $old );
-		if ( ! is_array( $lease ) || (int) ( $lease['expires'] ?? 0 ) > AIPS_DateTime::now()->timestamp() ) {
+		// A value that is not a lease array (corrupt or hand-edited) has no expiry and
+		// would block fetching forever, so it is taken over like an expired lease.
+		if ( is_array( $lease ) && (int) ( $lease['expires'] ?? 0 ) > AIPS_DateTime::now()->timestamp() ) {
 			return false;
 		}
 		$changed = $wpdb->query( $wpdb->prepare(

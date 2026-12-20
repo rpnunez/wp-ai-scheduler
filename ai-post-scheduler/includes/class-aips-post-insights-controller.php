@@ -71,6 +71,12 @@ class AIPS_Post_Insights_Controller {
 			AIPS_Ajax_Response::invalid_request(__('Invalid post ID provided.', 'ai-post-scheduler'));
 		}
 
+		// The payload includes generation cost, template, topic and cluster details,
+		// so it needs the same per-post access as the other insights actions.
+		if (!current_user_can('edit_post', $post_id)) {
+			AIPS_Ajax_Response::forbidden();
+		}
+
 		$payload = $this->compile_post_insights($post_id);
 		AIPS_Ajax_Response::success($payload);
 	}

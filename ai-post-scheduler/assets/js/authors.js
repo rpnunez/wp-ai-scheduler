@@ -798,7 +798,7 @@
 						// reveal the topics table for the requested tab.
 						this.hideTopicsLoading();
 					} else {
-						$('#aips-topics-content').html('<p>' + (response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingTopics) + '</p>');
+						$('#aips-topics-content').html('<p>' + AIPS.Utilities.escapeHtml(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingTopics) + '</p>');
 						this.hideTopicsLoading();
 					}
 				},
