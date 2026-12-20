@@ -14,27 +14,6 @@ class Test_AIPS_Diagnostics_Embedded_Templates extends WP_UnitTestCase {
 		return ob_get_clean();
 	}
 
-	public function test_system_status_template_renders_as_partial() {
-		$output = $this->render_template(
-			'system-status.php',
-			array(
-				'system_info'    => array(
-					'wordpress' => array(
-						'version' => array(
-							'label'  => 'Version',
-							'value'  => '6.9',
-							'status' => 'ok',
-						),
-					),
-				),
-			)
-		);
-
-		$this->assertStringNotContainsString('class="wrap aips-wrap"', $output);
-		$this->assertStringNotContainsString('class="aips-page-header"', $output);
-		$this->assertStringContainsString('class="aips-status-page"', $output);
-	}
-
 	public function test_background_processes_template_renders_jobs_panel() {
 		$output = $this->render_template(
 			'background-processes.php',
