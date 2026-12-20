@@ -398,9 +398,38 @@ class Test_History_Template extends WP_UnitTestCase {
         $this->assertContains((string) AIPS_History_Type::WARNING, $modal_view['display_logs'][0]['type_ids']);
     }
 
-    public function test_history_row_shows_retry_button_for_partial_and_author_topic_rows() {
+	public function test_history_batches_edit_links_and_skips_missing_posts() {
+		global $wpdb;
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$ids = self::factory()->post->create_many( 12 );
+		$items = array();
+		foreach ( array_merge( $ids, array( $ids[0], 999999999, 999999999 ) ) as $index => $id ) {
+			wp_cache_delete( $id, 'posts' );
+			$items[] = (object) array_merge( $this->history_row_defaults(), array( 'id' => $index + 1, 'post_id' => $id ) );
+		}
+
+		$queries = array();
+		$track = static function ( $sql ) use ( &$queries, $wpdb ) {
+			if ( str_contains( $sql, "FROM {$wpdb->posts} " ) ) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $track );
+		try {
+			$html = ( new AIPS_History_Renderer() )->render_table_rows_html( $items );
+		} finally {
+			remove_filter( 'query', $track );
+		}
+		$this->assertCount( 1, $queries );
+		$this->assertSame( 26, substr_count( $html, 'action=edit' ) );
+		wp_set_current_user( 0 );
+		$this->assertStringNotContainsString( 'action=edit', ( new AIPS_History_Renderer() )->render_table_rows_html( $items, 'failed' ) );
+	}
+
+	private function history_row_defaults() {
         $now = AIPS_DateTime::now()->timestamp();
-        $base = array(
+        return array(
             'id'               => 10,
             'post_id'          => 0,
             'post_type'        => 'post',
@@ -423,7 +452,10 @@ class Test_History_Template extends WP_UnitTestCase {
             'relative_date'    => 'now',
             'formatted_date'   => 'now',
         );
+	}
 
+    public function test_history_row_shows_retry_button_for_partial_and_author_topic_rows() {
+        $base = $this->history_row_defaults();
         $render = static function ( $item ) {
             ob_start();
             include AIPS_PLUGIN_DIR . 'templates/partials/history-row.php';

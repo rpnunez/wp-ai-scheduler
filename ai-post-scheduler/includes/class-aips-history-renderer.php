@@ -239,6 +239,34 @@ class AIPS_History_Renderer {
         return !in_array($status_filter, array('processing', 'stalled', 'failed'), true);
     }
 
+	/**
+	 * Resolve each edit URL once, including posts in collapsed groups.
+	 *
+	 * @param object[] $items History rows on this page.
+	 * @return array<int,string> Edit URLs keyed by post ID.
+	 */
+	private function get_page_edit_links( array $items ): array {
+		$ids = array();
+		foreach ( $items as $item ) {
+			$id = (int) ( $item->post_id ?? 0 );
+			if ( $id > 0 ) {
+				$ids[ $id ] = $id;
+			}
+		}
+
+		$links = array();
+		foreach ( array_chunk( $ids, 500 ) as $batch ) {
+			_prime_post_caches( $batch, false, false );
+			foreach ( $batch as $id ) {
+				// Deleted posts stay uncached. Avoid an individual lookup on each miss.
+				if ( wp_cache_get( $id, 'posts' ) ) {
+					$links[ $id ] = (string) get_edit_post_link( $id );
+				}
+			}
+		}
+		return $links;
+	}
+
     /**
      * Render the table rows HTML (with contiguous grouping) for a list of items.
      * When filtered by a specific status (e.g. processing or failed), grouping is bypassed
@@ -250,6 +278,7 @@ class AIPS_History_Renderer {
      * @return string HTML of rows.
      */
     public function render_table_rows_html( array $items, string $status_filter = '', int $max_rows = 0 ): string {
+		$edit_links = $this->get_page_edit_links( $items );
         $should_group = $this->should_collapse( $status_filter );
         $grouped_entries = $should_group ? $this->group_contiguous_items( $items, $max_rows ) : array_map( function( $item ) {
             return array( 'is_group' => false, 'item' => $item );

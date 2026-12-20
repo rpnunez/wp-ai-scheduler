@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 
 $is_child_row = !empty($is_child_row);
 $group_id = !empty($group_id) ? $group_id : '';
+$edit_link = $edit_links[ $item->post_id ] ?? '';
 $row_classes = array('aips-history-row', 'aips-view-history-logs');
 if ($is_child_row) {
     $row_classes[] = 'aips-history-group-child';
@@ -42,8 +43,8 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
             <span class="dashicons dashicons-arrow-right-alt2 aips-history-child-arrow" aria-hidden="true"></span>
             <?php endif; ?>
             <?php $display_title = AIPS_History_Labels::get_display_title( $item ); ?>
-            <?php if ($item->post_id): ?>
-            <a href="<?php echo esc_url(get_edit_post_link($item->post_id)); ?>">
+            <?php if ($edit_link): ?>
+            <a href="<?php echo esc_url($edit_link); ?>">
                 <strong class="aips-history-title"><?php echo esc_html($display_title); ?></strong>
             </a>
             <?php else: ?>
@@ -151,12 +152,14 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
                     <span class="dashicons dashicons-update" aria-hidden="true"></span>
                     <span><?php esc_html_e('AI Edit', 'ai-post-scheduler'); ?></span>
                 </button>
-                <a href="<?php echo esc_url(get_edit_post_link($item->post_id)); ?>"
+                <?php if ($edit_link): ?>
+                <a href="<?php echo esc_url($edit_link); ?>"
                    class="aips-row-action-item"
                    target="_blank"
                    rel="noopener noreferrer">
                     <?php esc_html_e('View Post', 'ai-post-scheduler'); ?>
                 </a>
+                <?php endif; ?>
                 <?php endif; ?>
                 <?php
                 $has_retry_context = !empty($item->template_id) || (!empty($item->author_id) && !empty($item->topic_id));
