@@ -439,6 +439,15 @@ class Test_History_Template extends WP_UnitTestCase {
 		$this->assertStringNotContainsString('Lazy title 0', $html);
 
 		$controller = new AIPS_History_Controller($repo);
+		$_REQUEST = $_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'), 'post_type' => 'lazy_history', 'lazy_groups' => 'true');
+		$reload = $this->capture_ajax_response(array($controller, 'ajax_reload_history'));
+		$this->assertTrue($reload['success']);
+		$this->assertSame('', $reload['data']['timeline_html']);
+		$this->assertStringContainsString('aips-history-group-header', $reload['data']['items_html']);
+		$this->assertStringNotContainsString('aips-history-group-child', $reload['data']['items_html']);
+		$_REQUEST['lazy_groups'] = $_POST['lazy_groups'] = 'false';
+		$legacy = $this->capture_ajax_response(array($controller, 'ajax_reload_history'));
+		$this->assertStringContainsString('aips-history-group-child', $legacy['data']['items_html']);
 		$_REQUEST = $_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'),
 			'group_id' => 'grp_1_' . $ids[1], 'ids' => $ids[1] . ',' . $ids[0]);
 		$response = $this->capture_ajax_response(array($controller, 'ajax_load_history_group'));
