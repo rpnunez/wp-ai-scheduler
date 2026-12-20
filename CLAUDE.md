@@ -66,6 +66,11 @@ cd ai-post-scheduler && composer test
 
 # Repository boundary lint
 cd ai-post-scheduler && composer lint:repository-boundary
+
+# Dead-code scan (read-only; candidates only, verify before removing)
+php scripts/dead-code-scan.php [--test-only]
+# Remove verified dead methods/constants with their docblocks
+php scripts/remove-php-members.php [--dry-run] <file> <method> [const:<NAME>] ...
 ```
 
 Docker development environment:
