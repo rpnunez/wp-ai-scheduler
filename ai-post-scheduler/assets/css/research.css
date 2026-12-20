@@ -321,8 +321,11 @@
 
 /* Stat cards: label and number share one left edge (the label was centred above a left-aligned number). */
 .wp-admin .aips-topics-stats .aips-stat-card {
+	/* A shared rule made this a grid that stretched to ~109px; a flex row hugs the content. */
+	display: flex;
 	flex-direction: row;
 	align-items: center;
+	align-content: center;
 	gap: var(--aips-space-3);
 	min-width: 0;
 }
@@ -362,4 +365,14 @@
 	.wp-admin .aips-topics-stats .aips-stat-card {
 		padding: var(--aips-space-3);
 	}
+}
+
+/* Filter-bar checkboxes sit on the same centre line as their label text (WordPress's -4px margin pushed them up). */
+.wp-admin .aips-filter-label-inline {
+	align-items: center;
+	gap: 6px;
+}
+
+.wp-admin .aips-filter-label-inline input[type="checkbox"] {
+	margin: 0;
 }
