@@ -1144,3 +1144,37 @@
 		font-size: var(--aips-text-sm);
 	}
 }
+
+/* Settings and page titles on phones. */
+@media (max-width: 782px) {
+	/* Label sits close to its field (18px + 18px of padding left a ~36px gap between them). */
+	.wp-admin .aips-settings-section-card table.form-table > tbody > tr > th {
+		padding: 14px 16px 4px;
+	}
+
+	.wp-admin .aips-settings-section-card table.form-table > tbody > tr > td {
+		padding: 0 16px 14px;
+	}
+
+	/* Save button spans the width like other primary phone actions. */
+	.wp-admin .aips-settings-form p.submit .aips-btn,
+	.wp-admin form p.submit .aips-btn-primary {
+		width: 100%;
+		min-height: var(--aips-touch-target, 44px);
+	}
+
+	/* Long "Section / Page" titles wrap inside their own box instead of dropping the icon onto a line by itself. */
+	.wp-admin .aips-page-title {
+		flex-wrap: nowrap;
+		align-items: flex-start;
+	}
+
+	.wp-admin .aips-page-title > .aips-page-title-icon {
+		flex: 0 0 auto;
+		margin-top: 2px;
+	}
+
+	.wp-admin .aips-page-title > .aips-title-breadcrumb-trail {
+		min-width: 0;
+	}
+}
