@@ -411,8 +411,14 @@ class AIPS_Settings_Registry {
 			'settings-ai'               => array(
 				'label'       => __( 'AI Engine', 'ai-post-scheduler' ),
 				'icon'        => 'dashicons-rest-api',
-				'description' => __( 'Providers, models & token budgets', 'ai-post-scheduler' ),
+				'description' => __( 'Providers, connectors & token budgets', 'ai-post-scheduler' ),
 				'order'       => 20,
+			),
+			'settings-ai-models'        => array(
+				'label'       => __( 'Models & Routing', 'ai-post-scheduler' ),
+				'icon'        => 'dashicons-randomize',
+				'description' => __( 'Connector-specific model choices and routing fallbacks', 'ai-post-scheduler' ),
+				'order'       => 25,
 			),
 			'settings-embeddings'       => array(
 				'label'       => __( 'Embeddings & Indexing', 'ai-post-scheduler' ),
@@ -524,7 +530,7 @@ class AIPS_Settings_Registry {
 				__( 'Content Generation AI Provider', 'ai-post-scheduler' ),
 				'settings-ai',
 				10,
-				__( 'Choose which AI backend, model, and WordPress AI Connectors power content generation, or temporarily pause all scheduled generation runs.', 'ai-post-scheduler' ),
+				__( 'Choose which AI backend and WordPress AI Connectors power content generation, or temporarily pause all scheduled generation runs.', 'ai-post-scheduler' ),
 			),
 			array(
 				'aips_ai_tokens_section',
@@ -532,6 +538,13 @@ class AIPS_Settings_Registry {
 				'settings-ai',
 				20,
 				__( 'Cap output length per generated field, tune creativity (temperature), and enable multi-turn conversational generation to save tokens.', 'ai-post-scheduler' ),
+			),
+			array(
+				'aips_ai_models_section',
+				__( 'Models & Connector Routing', 'ai-post-scheduler' ),
+				'settings-ai-models',
+				10,
+				__( 'Choose task-specific models for each WordPress AI Connector. A blank connector-specific choice uses that connector’s own default; legacy shared overrides apply only to the highest-priority configured connector.', 'ai-post-scheduler' ),
 			),
 
 			// Embeddings & Indexing Tab
@@ -822,6 +835,10 @@ class AIPS_Settings_Registry {
 		$sanitize_retention_unit = static function( $value ) {
 			$value = sanitize_key( (string) $value );
 			return in_array( $value, array( 'days', 'weeks', 'months' ), true ) ? $value : 'days';
+		};
+
+		$sanitize_wp_ai_connector_models = static function( $value ) {
+			return self::sanitize_wp_ai_connector_models( $value );
 		};
 
 		$definitions = array(
@@ -1148,13 +1165,120 @@ class AIPS_Settings_Registry {
 				'key'          => 'aips_ai_model',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
 				'default'      => '',
-				'tab'          => 'settings-ai',
-				'section'      => 'aips_ai_provider_section',
-				'label'        => __( 'AI Model Override', 'ai-post-scheduler' ),
-				'description'  => __( 'Optional model identifier (e.g. gpt-4o, claude-3-5-sonnet-latest). Leave blank to use the provider\'s configured default model.', 'ai-post-scheduler' ),
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Legacy Text / JSON Model Fallback', 'ai-post-scheduler' ),
+				'description'  => __( 'Compatibility fallback for older shared model settings. It applies only to the highest-priority configured connector when its task-specific and per-connector choices are blank.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
-				'control_options' => array( 'placeholder' => __( 'Leave blank for provider default', 'ai-post-scheduler' ) ),
+				'render_callback' => static function() {
+					return self::render_model_selector_field( 'aips_ai_model', __( 'Use connector default', 'ai-post-scheduler' ), __( 'Legacy Text / JSON Model Fallback', 'ai-post-scheduler' ), 'text' );
+				},
+				'dependencies' => array(
+					'field' => 'aips_ai_provider',
+					'value' => 'wp_ai_client',
+				),
 				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_ai_model_text',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Legacy Text Generation Model', 'ai-post-scheduler' ),
+				'description'  => __( 'Compatibility fallback for text requests on the highest-priority connector. Leave blank to use the legacy text / JSON fallback or connector default.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'render_callback' => static function() {
+					return self::render_model_selector_field( 'aips_ai_model_text', __( 'Use connector default', 'ai-post-scheduler' ), __( 'Legacy Text Generation Model', 'ai-post-scheduler' ), 'text' );
+				},
+				'dependencies' => array(
+					'field' => 'aips_ai_provider',
+					'value' => 'wp_ai_client',
+				),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_ai_model_json',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Legacy Structured JSON Model', 'ai-post-scheduler' ),
+				'description'  => __( 'Compatibility fallback for structured JSON requests on the highest-priority connector. Leave blank to use the legacy text / JSON fallback or connector default.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'render_callback' => static function() {
+					return self::render_model_selector_field( 'aips_ai_model_json', __( 'Use connector default', 'ai-post-scheduler' ), __( 'Legacy Structured JSON Model', 'ai-post-scheduler' ), 'json' );
+				},
+				'dependencies' => array(
+					'field' => 'aips_ai_provider',
+					'value' => 'wp_ai_client',
+				),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_ai_model_image',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Legacy Image Generation Model', 'ai-post-scheduler' ),
+				'description'  => __( 'Compatibility fallback for image requests on the highest-priority connector. Leave blank to use that connector’s configured default.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'render_callback' => static function() {
+					return self::render_model_selector_field( 'aips_ai_model_image', __( 'Use connector default', 'ai-post-scheduler' ), __( 'Legacy Image Generation Model', 'ai-post-scheduler' ), 'image' );
+				},
+				'dependencies' => array(
+					'field' => 'aips_ai_provider',
+					'value' => 'wp_ai_client',
+				),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_ai_model_embeddings',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => '',
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Legacy Embeddings Model', 'ai-post-scheduler' ),
+				'description'  => __( 'Compatibility fallback for embedding requests on the highest-priority connector. Leave blank to use that connector’s configured default.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'render_callback' => static function() {
+					return self::render_model_selector_field( 'aips_ai_model_embeddings', __( 'Use connector default', 'ai-post-scheduler' ), __( 'Legacy Embeddings Model', 'ai-post-scheduler' ), 'embeddings' );
+				},
+				'dependencies' => array(
+					'field' => 'aips_ai_provider',
+					'value' => 'wp_ai_client',
+				),
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			array(
+				'key'          => 'aips_refresh_ai_models_action',
+				'type'         => null,
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Refresh Available Models', 'ai-post-scheduler' ),
+				'description'  => __( 'Re-query your active WordPress AI Connectors to update the model dropdowns above.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_ACTION,
+				'control_options' => array(
+					'id'           => 'aips-refresh-ai-models',
+					'button_label' => __( 'Refresh Models', 'ai-post-scheduler' ),
+					'extra_html'   => '<span class="spinner" style="float:none;margin:0 4px;"></span><span id="aips-refresh-models-result"></span>',
+					'parent_key'   => '_action_virtual',
+				),
+			),
+			array(
+				'key'          => 'aips_wp_ai_connector_models',
+				'type'         => AIPS_Setting_Definition::TYPE_ARRAY,
+				'default'      => array(),
+				'tab'          => 'settings-ai-models',
+				'section'      => 'aips_ai_models_section',
+				'label'        => __( 'Models by Connector', 'ai-post-scheduler' ),
+				'description'  => __( 'Select a model for each task and connector. Custom IDs are supported; blank selections use that connector’s default.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
+				'render_callback' => static function( $definition, $value ) {
+					return self::render_connector_model_settings( $value );
+				},
+				'sanitize_callback' => $sanitize_wp_ai_connector_models,
 			),
 			array(
 				'key'          => 'aips_ai_env_id',
@@ -1166,6 +1290,10 @@ class AIPS_Settings_Registry {
 				'description'  => __( 'Optional environment ID configured in Meow Apps AI Engine. Leave blank to use the default AI Engine environment.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
 				'control_options' => array( 'placeholder' => __( 'Default environment', 'ai-post-scheduler' ) ),
+				'dependencies' => array(
+					'field' => 'aips_ai_provider',
+					'value' => 'meow',
+				),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
 			array(
@@ -1460,8 +1588,8 @@ class AIPS_Settings_Registry {
 				'default'      => 'text-embedding-3-small',
 				'tab'          => 'settings-embeddings',
 				'section'      => 'aips_ai_embeddings_section',
-				'label'        => __( 'Embeddings Model', 'ai-post-scheduler' ),
-				'description'  => __( 'Embedding model name (e.g. text-embedding-3-small, text-embedding-3-large). Changing models requires re-indexing existing content.', 'ai-post-scheduler' ),
+				'label'        => __( 'Meow / Non-WP Connector Embeddings Model', 'ai-post-scheduler' ),
+				'description'  => __( 'Model used by Meow AI Engine and non-WP connector paths. WordPress AI Client embeddings use Models & Routing, and changing models requires re-indexing existing content.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
 				'dependencies' => array( 'field' => 'aips_embeddings_enabled', 'value' => '1' ),
 				'sanitize_callback' => 'sanitize_text_field',
@@ -4371,5 +4499,192 @@ class AIPS_Settings_Registry {
 		);
 
 		$this->register_many( $definitions );
+	}
+
+	/**
+	 * Render a connector-grouped model selector dropdown with custom ID fallback.
+	 *
+	 * @param string $option_key    Option name.
+	 * @param string $default_label Label for the empty/default option.
+	 * @param string $label         Accessible name for the model selector.
+	 * @return string Rendered HTML.
+	 */
+	public static function render_model_selector_field( $option_key, $default_label, $label = '', $generation_type = null ) {
+		$current       = (string) AIPS_Config::get_instance()->get_option( $option_key );
+		$provider      = class_exists( 'AIPS_WP_AI_Client_Provider' ) ? new AIPS_WP_AI_Client_Provider() : null;
+		$groups        = $provider ? $provider->get_available_models_by_connector( false, $generation_type ) : array();
+		$known_models  = array();
+
+		foreach ( $groups as $group ) {
+			if ( ! empty( $group['models'] ) && is_array( $group['models'] ) ) {
+				foreach ( $group['models'] as $model_id => $model_label ) {
+					$known_models[ (string) $model_id ] = true;
+				}
+			}
+		}
+
+		$is_custom = ( '' !== $current && ! isset( $known_models[ $current ] ) );
+
+		ob_start();
+		?>
+		<div class="aips-model-selector-wrap">
+			<label class="screen-reader-text" for="<?php echo esc_attr( $option_key . '_select' ); ?>"><?php echo esc_html( $label ); ?></label>
+			<select id="<?php echo esc_attr( $option_key . '_select' ); ?>" class="regular-text aips-model-select" data-aips-model-target="<?php echo esc_attr( $option_key ); ?>" data-model-type="<?php echo esc_attr( $generation_type ); ?>">
+				<option value="" <?php selected( $current, '' ); ?>><?php echo esc_html( $default_label ); ?></option>
+				<?php foreach ( $groups as $connector_id => $group ) : ?>
+					<optgroup label="<?php echo esc_attr( $group['label'] ); ?>" data-connector-id="<?php echo esc_attr( $connector_id ); ?>">
+						<?php foreach ( $group['models'] as $model_id => $model_label ) : ?>
+							<option value="<?php echo esc_attr( $model_id ); ?>" <?php selected( $current, $model_id ); ?>>
+								<?php echo esc_html( $model_label ); ?>
+							</option>
+						<?php endforeach; ?>
+					</optgroup>
+				<?php endforeach; ?>
+				<option value="__custom__" <?php selected( $is_custom, true ); ?>><?php esc_html_e( 'Custom model ID…', 'ai-post-scheduler' ); ?></option>
+			</select>
+			<input
+				type="text"
+				id="<?php echo esc_attr( $option_key ); ?>"
+				name="<?php echo esc_attr( $option_key ); ?>"
+				value="<?php echo esc_attr( $current ); ?>"
+				class="regular-text aips-model-custom-input"
+				placeholder="<?php esc_attr_e( 'e.g. gpt-4o or comma-separated fallback list', 'ai-post-scheduler' ); ?>"
+				<?php if ( ! $is_custom ) : ?>style="display:none;margin-top:6px;"<?php else : ?>style="margin-top:6px;"<?php endif; ?>
+			>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Sanitize model overrides indexed by connector and generation type.
+	 *
+	 * @param mixed $value Submitted connector model map.
+	 * @return array<string,array<string,string>>
+	 */
+	public static function sanitize_wp_ai_connector_models( $value ) {
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+
+		$types     = array( 'text', 'json', 'image', 'embeddings' );
+		$sanitized = array();
+
+		foreach ( array_slice( $value, 0, 100, true ) as $connector_id => $models ) {
+			if ( ! is_scalar( $connector_id ) || ! is_array( $models ) ) {
+				continue;
+			}
+			$connector_id = sanitize_key( (string) $connector_id );
+			if ( '' === $connector_id ) {
+				continue;
+			}
+
+			foreach ( $types as $type ) {
+				if ( ! isset( $models[ $type ] ) || ! is_scalar( $models[ $type ] ) ) {
+					continue;
+				}
+				$model = sanitize_text_field( (string) $models[ $type ] );
+				if ( '' !== $model ) {
+					$sanitized[ $connector_id ][ $type ] = $model;
+				}
+			}
+		}
+
+		return $sanitized;
+	}
+
+	/**
+	 * Render model selectors for every active WordPress AI Connector.
+	 *
+	 * Existing shared overrides are displayed for the highest-priority configured
+	 * connector only, preserving saved settings without applying them across failover.
+	 *
+	 * @param mixed $current_models Stored per-connector model overrides.
+	 * @return string Rendered selector grid.
+	 */
+	public static function render_connector_model_settings( $current_models ) {
+		$provider = class_exists( 'AIPS_WP_AI_Client_Provider' ) ? new AIPS_WP_AI_Client_Provider() : null;
+		if ( ! $provider ) {
+			return '';
+		}
+
+		$connectors = $provider->get_active_ai_connectors();
+		if ( empty( $connectors ) ) {
+			return '<p class="description">' . esc_html__( 'No active WordPress AI Connectors are registered.', 'ai-post-scheduler' ) . '</p>';
+		}
+
+		$config       = AIPS_Config::get_instance();
+		$primary      = $provider->get_primary_connector_id();
+		$current_models = is_array( $current_models ) ? $current_models : array();
+		$types        = array(
+			'text'       => __( 'Text generation', 'ai-post-scheduler' ),
+			'json'       => __( 'Structured JSON', 'ai-post-scheduler' ),
+			'image'      => __( 'Image generation', 'ai-post-scheduler' ),
+			'embeddings' => __( 'Embeddings', 'ai-post-scheduler' ),
+		);
+		$mode         = (string) $config->get_option( 'aips_wp_ai_connector_mode', 'all' );
+		$selected     = (array) $config->get_option( 'aips_wp_ai_connector_ids', array() );
+		$ordered_ids  = 'selected' === $mode
+			? array_values( array_unique( array_merge( $selected, array_keys( $connectors ) ) ) )
+			: array_keys( $connectors );
+
+		ob_start();
+		?>
+		<div class="aips-connector-model-settings">
+			<?php foreach ( $ordered_ids as $connector_id ) : ?>
+				<?php
+				if ( ! isset( $connectors[ $connector_id ] ) ) {
+					continue;
+				}
+				$connector = $connectors[ $connector_id ];
+				$name      = ! empty( $connector['name'] ) ? (string) $connector['name'] : (string) $connector_id;
+				?>
+				<fieldset class="aips-connector-model-settings__connector">
+					<legend><strong><?php echo esc_html( $name ); ?></strong></legend>
+					<?php foreach ( $types as $type => $type_label ) : ?>
+						<?php
+						$groups     = $provider->get_available_models_by_connector( false, $type, true );
+						$models     = isset( $groups[ $connector_id ]['models'] ) ? $groups[ $connector_id ]['models'] : array();
+						$model      = isset( $current_models[ $connector_id ][ $type ] ) ? (string) $current_models[ $connector_id ][ $type ] : '';
+						if ( '' === $model && $primary === $connector_id ) {
+							$model = (string) $config->get_option( 'aips_ai_model_' . $type, '' );
+							if ( '' === $model && in_array( $type, array( 'text', 'json' ), true ) ) {
+								$model = (string) $config->get_option( 'aips_ai_model', '' );
+							}
+						}
+						$field_id  = 'aips_connector_model_' . sanitize_key( $connector_id . '_' . $type );
+						$is_custom = '' !== $model && ! isset( $models[ $model ] );
+						?>
+						<div class="aips-connector-model-settings__field">
+							<label for="<?php echo esc_attr( $field_id . '_select' ); ?>"><?php echo esc_html( $type_label ); ?></label>
+							<select
+								id="<?php echo esc_attr( $field_id . '_select' ); ?>"
+								class="regular-text aips-model-select"
+								data-aips-model-target="<?php echo esc_attr( $field_id ); ?>"
+								data-model-type="<?php echo esc_attr( $type ); ?>"
+							>
+								<option value="" <?php selected( $model, '' ); ?>><?php esc_html_e( 'Use this connector’s default', 'ai-post-scheduler' ); ?></option>
+								<?php foreach ( $models as $model_id => $model_label ) : ?>
+									<option value="<?php echo esc_attr( $model_id ); ?>" <?php selected( $model, $model_id ); ?>><?php echo esc_html( $model_label ); ?></option>
+								<?php endforeach; ?>
+								<option value="__custom__" <?php selected( $is_custom ); ?>><?php esc_html_e( 'Custom model ID…', 'ai-post-scheduler' ); ?></option>
+							</select>
+							<input
+								type="text"
+								id="<?php echo esc_attr( $field_id ); ?>"
+								name="<?php echo esc_attr( 'aips_wp_ai_connector_models[' . $connector_id . '][' . $type . ']' ); ?>"
+								value="<?php echo esc_attr( $model ); ?>"
+								class="regular-text aips-model-custom-input"
+								placeholder="<?php esc_attr_e( 'Custom model ID', 'ai-post-scheduler' ); ?>"
+								<?php if ( ! $is_custom ) : ?>style="display:none;margin-top:6px;"<?php else : ?>style="margin-top:6px;"<?php endif; ?>
+							>
+						</div>
+					<?php endforeach; ?>
+				</fieldset>
+			<?php endforeach; ?>
+		</div>
+		<?php
+
+		return (string) ob_get_clean();
 	}
 }

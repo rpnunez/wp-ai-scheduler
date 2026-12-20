@@ -152,6 +152,8 @@
 			// --- 5. Connectors & Digest Controls ---
 			$(document).on('click.aipsConnectorMove', '[data-aips-connector-move]', this.onConnectorMove.bind(this));
 			$(document).on('click.aipsFlushDigest', '#aips-flush-digest-btn', this.onFlushNotificationDigest.bind(this));
+			$(document).on('change.aipsModelSelect', '.aips-model-select', this.onModelSelectChange.bind(this));
+			$(document).on('click.aipsRefreshModels', '#aips-refresh-ai-models', this.onRefreshAiModels.bind(this));
 		},
 
 		/**
@@ -190,7 +192,11 @@
 					var $checked = $el.filter(':checked');
 					return $checked.length ? String($checked.val()) : '';
 				}
-				return String($el.val() || '');
+				var val = String($el.val() || '');
+				if (fieldKey === 'aips_ai_provider' && val === '' && window.aipsSettingsL10n && aipsSettingsL10n.activeAutoProvider) {
+					return String(aipsSettingsL10n.activeAutoProvider);
+				}
+				return val;
 			};
 
 			// Two passes handle chained dependencies (e.g. cache_system -> cache_driver -> cache_db_prefix).
@@ -1160,6 +1166,97 @@
 				$('#aips-settings-search-results').addClass('aips-hidden');
 				$('#aips-settings-search-input').attr('aria-expanded', 'false');
 			}
+		},
+
+		/**
+		 * Sync a model selector dropdown with its companion custom text input.
+		 *
+		 * @param {Event} e Change event.
+		 * @return {void}
+		 */
+		onModelSelectChange: function(e) {
+			var $select = $(e.currentTarget);
+			var targetId = $select.attr('data-aips-model-target');
+			if (!targetId) {
+				return;
+			}
+			var $input = $('#' + targetId);
+			var val = String($select.val() || '');
+			if (val === '__custom__') {
+				$input.show().focus();
+			} else {
+				$input.val(val).hide().trigger('change');
+			}
+		},
+
+		/**
+		 * Refresh the cached WordPress AI Client model catalog via AJAX.
+		 *
+		 * @param {Event} e Click event.
+		 * @return {void}
+		 */
+		onRefreshAiModels: function(e) {
+			e.preventDefault();
+			var $btn = $(e.currentTarget);
+			var $wrap = $btn.closest('.aips-setting-control, td');
+			var $spinner = $wrap.find('.spinner');
+			var $result = $('#aips-refresh-models-result');
+
+			$btn.prop('disabled', true);
+			$spinner.addClass('is-active');
+			$result.text('');
+
+			$.post((window.aipsAjax && aipsAjax.ajaxUrl) ? aipsAjax.ajaxUrl : ajaxurl, {
+				action: 'aips_refresh_ai_models',
+				nonce: (window.aipsAjax && aipsAjax.nonce) ? aipsAjax.nonce : ''
+			}).done(function(response) {
+				if (response && response.success && response.data && response.data.groups) {
+					var groups = response.data.groups;
+					$('.aips-model-select').each(function() {
+						var $select = $(this);
+						var targetId = $select.attr('data-aips-model-target');
+						var modelType = $select.attr('data-model-type') || 'text';
+						var currentVal = targetId ? String($('#' + targetId).val() || '') : '';
+						var connectorGroups = groups[modelType] || {};
+						var $defaultOpt = $select.find('option[value=""]').first().clone();
+						var $customOpt = $select.find('option[value="__custom__"]').first().clone();
+						var $input = targetId ? $('#' + targetId) : $();
+						$defaultOpt.prop('selected', false).removeAttr('selected');
+						$customOpt.prop('selected', false).removeAttr('selected');
+
+						$select.empty().append($defaultOpt);
+						var matched = (currentVal === '');
+
+						$.each(connectorGroups, function(connectorId, group) {
+							var $optgroup = $('<optgroup>').attr('label', group.label || connectorId).attr('data-connector-id', connectorId);
+							$.each(group.models || {}, function(modelId, modelLabel) {
+								var $opt = $('<option>').val(modelId).text(modelLabel);
+								if (modelId === currentVal) {
+									$opt.prop('selected', true);
+									matched = true;
+								}
+								$optgroup.append($opt);
+							});
+							$select.append($optgroup);
+						});
+
+						if (!matched && currentVal !== '') {
+							$customOpt.prop('selected', true);
+						}
+						$select.append($customOpt);
+						$select.val(matched ? currentVal : '__custom__');
+						$input.val(currentVal).toggle(!matched && currentVal !== '');
+					});
+					$result.text((window.aipsSettingsL10n && aipsSettingsL10n.modelsRefreshed) ? aipsSettingsL10n.modelsRefreshed : 'Models refreshed.');
+				} else {
+					$result.text((window.aipsSettingsL10n && aipsSettingsL10n.modelsRefreshError) ? aipsSettingsL10n.modelsRefreshError : 'Failed to refresh models.');
+				}
+			}).fail(function() {
+				$result.text((window.aipsSettingsL10n && aipsSettingsL10n.modelsRefreshError) ? aipsSettingsL10n.modelsRefreshError : 'Failed to refresh models.');
+			}).always(function() {
+				$btn.prop('disabled', false);
+				$spinner.removeClass('is-active');
+			});
 		}
 	};
 

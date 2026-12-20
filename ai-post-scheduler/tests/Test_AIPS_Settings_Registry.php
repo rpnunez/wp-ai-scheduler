@@ -29,6 +29,7 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$expected_tabs = array(
 			'settings-general',
 			'settings-ai',
+			'settings-ai-models',
 			'settings-embeddings',
 			'settings-ai-assistance',
 			'settings-content-strategy',
@@ -45,6 +46,62 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 			$this->assertArrayHasKey( $tab_key, $tabs, "Expected tab {$tab_key} to be registered" );
 			$this->assertNotEmpty( $tabs[ $tab_key ]['label'] );
 		}
+	}
+
+	public function test_connector_model_setting_is_registered_and_sanitized() {
+			$registry = AIPS_Settings_Registry::instance();
+			$definition = $registry->get_definition( 'aips_wp_ai_connector_models' );
+
+			$this->assertNotNull( $definition );
+			$this->assertSame( AIPS_Setting_Definition::TYPE_ARRAY, $definition->get_type() );
+			$this->assertSame( 'settings-ai-models', $definition->get_tab() );
+			$this->assertSame(
+				array(
+					'anthropic' => array( 'text' => 'claude-sonnet', 'embeddings' => 'embed-model' ),
+				),
+				$definition->sanitize( array(
+					'Anthropic' => array(
+						'text'       => 'claude-sonnet',
+						'embeddings' => 'embed-model',
+						'unknown'    => 'ignored',
+					),
+					'openai' => 'invalid',
+				) )
+			);
+		}
+
+		public function test_new_provider_dependencies_use_supported_shape() {
+			$registry = AIPS_Settings_Registry::instance();
+
+			$expected = array(
+				'aips_ai_model'                  => 'wp_ai_client',
+				'aips_ai_model_text'             => 'wp_ai_client',
+				'aips_ai_model_json'             => 'wp_ai_client',
+				'aips_ai_model_image'            => 'wp_ai_client',
+				'aips_ai_model_embeddings'       => 'wp_ai_client',
+				'aips_ai_env_id'                 => 'meow',
+			);
+			foreach ( $expected as $key => $expected_value ) {
+				$definition = $registry->get_definition( $key );
+				$this->assertNotNull( $definition );
+				$this->assertSame( 'aips_ai_provider', $definition->get_dependencies()['field'] );
+				$this->assertSame( $expected_value, $definition->get_dependencies()['value'] );
+			}
+
+			$this->assertEmpty( $registry->get_definition( 'aips_refresh_ai_models_action' )->get_dependencies() );
+			$this->assertEmpty( $registry->get_definition( 'aips_wp_ai_connector_models' )->get_dependencies() );
+		}
+
+		public function test_model_selector_has_accessible_label() {
+			$html = AIPS_Settings_Registry::render_model_selector_field(
+				'aips_ai_model_text',
+				'Use connector default',
+				'Text Generation Model',
+				'text'
+			);
+
+			$this->assertStringContainsString( 'class="screen-reader-text" for="aips_ai_model_text_select"', $html );
+			$this->assertStringContainsString( '<select id="aips_ai_model_text_select"', $html );
 	}
 
 	public function test_sections_by_tab() {
