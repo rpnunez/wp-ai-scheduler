@@ -1801,7 +1801,8 @@
 						if (!sourceGroups[c.source_id]) {
 							sourceGroups[c.source_id] = {
 								source_id: c.source_id,
-								source_type: c.source_type || 'post',
+								// The audit returns the entity in source_post_type ('topic' for author topics).
+								source_type: (c.source_type || c.source_post_type) === 'topic' ? 'topic' : 'post',
 								title: c.source_title,
 								post_type: c.source_post_type,
 								date: c.source_date,
@@ -1879,7 +1880,7 @@
 									var badge = { type: 'post', label: l10n.post || 'Post' };
 									if (c.audit_type === 'cannibalization') {
 										badge = { type: 'cannibalization', label: l10n.cannibalizationRisk || 'Cannibalization Risk' };
-									} else if (c.target_type === 'topic') {
+									} else if ((c.target_type || c.target_post_type) === 'topic') {
 										badge = { type: 'topic', label: l10n.authorTopic || 'Author Topic' };
 									}
 
@@ -1895,7 +1896,7 @@
 										sourceEditUrl: c.source_edit_url || '',
 										targetEditUrl: c.target_edit_url || '',
 										// Post-vs-post pairs can be consolidated (assets/js/admin-consolidation.js).
-										canConsolidate: (c.source_type || 'post') === 'post' && (c.target_type || 'post') === 'post'
+										canConsolidate: (c.source_type || c.source_post_type) !== 'topic' && (c.target_type || c.target_post_type) !== 'topic'
 									};
 								})
 							};

@@ -262,8 +262,8 @@
 			});
 
 			$('#aips-link-report-tbody').html(rows.length ? AIPS.Templates.render('aips-tmpl-link-report-row', { rows: rows }) : '');
-			$('#aips-link-report-table').toggleClass('aips-hidden', data.rows.length === 0);
-			$('#aips-link-report-empty-wrap').toggleClass('aips-hidden', data.rows.length !== 0);
+			$('#aips-link-report-table').toggleClass('aips-hidden', rows.length === 0);
+			$('#aips-link-report-empty-wrap').toggleClass('aips-hidden', rows.length !== 0);
 
 			this.state.totalPages = data.total_pages;
 			this.state.paged = data.page;

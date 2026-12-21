@@ -64,7 +64,7 @@
 			var self = this;
 			var rows = data.rows || [];
 
-			this.rows = data.rows;
+			this.rows = rows;
 			this.page = data.page;
 			this.totalPages = data.total_pages;
 
@@ -84,7 +84,7 @@
 				: AIPS.Templates.render('aips-tmpl-broken-links-empty-row', { colspan: 4, message: l10n.noBroken }));
 			$('#aips-broken-links-table').removeClass('aips-hidden');
 
-			$.each(data.rows, function(i) {
+			$.each(rows, function(i) {
 				self.fillChoices(i);
 			});
 
@@ -140,7 +140,7 @@
 			clearTimeout(this.searchTimer);
 			this.searchTimer = setTimeout(function() {
 				$.post(ajaxurl, { action: 'aips_broken_links_search_posts', nonce: aipsBrokenLinksL10n.nonce, term: term }).done(function(response) {
-					var posts = (response && response.success && response.data.posts) || [];
+					var posts = (response && response.success && response.data && response.data.posts) || [];
 					$('#aips-broken-pick-results').html(posts.length ? AIPS.Templates.render('aips-tmpl-broken-pick-result', { posts: posts }) : '');
 				});
 			}, 300);

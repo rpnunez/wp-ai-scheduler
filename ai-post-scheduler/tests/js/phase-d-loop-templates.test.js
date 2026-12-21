@@ -32,10 +32,12 @@ test('aips-tmpl-broken-row renders one escaped row per broken link', needsUnders
 		rows: [
 			{ source_title: XSS, source_edit: '/a', anchor: 'one', url: 'https://x.test/1', occurrences: 3, occurrences_label: '3 times' },
 			{ source_title: 'B', source_edit: '/b', anchor: 'two', url: 'https://x.test/2', occurrences: 1, occurrences_label: '1 times' },
+			{ source_title: 'C', source_edit: '/c', anchor: 'three', url: 'https://x.test/3', occurrences_label: 'no count' },
 		],
 	});
 
-	assert.equal(count(html, /<tr\b/g), 2);
+	assert.equal(count(html, /<tr\b/g), 3);
+	assert.match(html, /<span class="aips-text-muted aips-hidden">no count<\/span>/, 'a missing count hides the badge, as the old JS did');
 	assert.match(html, XSS_ESCAPED);
 	assert.doesNotMatch(html, XSS_RAW);
 	assert.match(html, /<span class="aips-text-muted">3 times<\/span>/);

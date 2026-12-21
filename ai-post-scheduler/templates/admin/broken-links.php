@@ -103,7 +103,7 @@ if (!defined('ABSPATH')) {
 			<td>
 				<strong>{{ row.anchor }}</strong>
 				<span class="aips-text-muted aips-broken-url">{{ row.url }}</span>
-				<span class="aips-text-muted<# if ( row.occurrences <= 1 ) { #> aips-hidden<# } #>">{{ row.occurrences_label }}</span>
+				<span class="aips-text-muted<# if ( ! ( row.occurrences > 1 ) ) { #> aips-hidden<# } #>">{{ row.occurrences_label }}</span>
 			</td>
 			<td>
 				<label class="screen-reader-text" for="aips-broken-choice-{{ index }}"><?php esc_html_e('Fix with', 'ai-post-scheduler'); ?></label>
