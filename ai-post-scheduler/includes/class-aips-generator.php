@@ -210,6 +210,14 @@ class AIPS_Generator {
         $result_for_length  = is_string($result) ? $result : '';
 
         if (is_wp_error($result)) {
+            $error_options = $loggable_options;
+            if (method_exists($this->ai_service, 'get_last_request_params')) {
+                $resolved_params = $this->ai_service->get_last_request_params();
+                if (is_array($resolved_params) && !empty($resolved_params)) {
+                    $error_options = array_merge($error_options, $resolved_params);
+                }
+            }
+
             // Log the error
             if ($this->current_history) {
                 $this->current_history->record(
@@ -217,7 +225,7 @@ class AIPS_Generator {
                     "AI generation failed for {$log_type}: " . $result->get_error_message(),
                     array(
                         'prompt' => $prompt,
-                        'options' => $loggable_options,
+                        'options' => $error_options,
                     ),
                     null,
                     array('component' => $log_type, 'error' => $result->get_error_message())

@@ -18,7 +18,7 @@ class Test_History_Template extends WP_UnitTestCase {
     public function setUp(): void {
         parent::setUp();
         $this->renderer      = new AIPS_History_Renderer();
-        $this->modal_builder = new AIPS_History_Modal_Builder(new AIPS_History_Repository());
+        $this->modal_builder = new AIPS_History_Modal_Builder();
     }
 
     public function tearDown(): void {
@@ -172,7 +172,7 @@ class Test_History_Template extends WP_UnitTestCase {
             ),
         );
 
-        $summary = $this->modal_builder->analyze_history_modal_summary($container, $logs);
+        $summary = (new AIPS_History_Run_Summary_Analyzer())->analyze($container, $logs);
 
         $this->assertSame(
             'Generated 1536-dimension vector; Recomputed related posts',
@@ -398,9 +398,165 @@ class Test_History_Template extends WP_UnitTestCase {
         $this->assertContains((string) AIPS_History_Type::WARNING, $modal_view['display_logs'][0]['type_ids']);
     }
 
-    public function test_history_row_shows_retry_button_for_partial_and_author_topic_rows() {
+	public function test_lazy_history_only_hydrates_visible_rows_and_expands_in_order() {
+		global $wpdb;
+		wp_set_current_user(self::factory()->user->create(array('role' => 'administrator')));
+		$ids = array();
+		foreach (array('scheduled', 'scheduled', 'manual_ui') as $index => $method) {
+			$wpdb->insert($wpdb->prefix . 'aips_history', array(
+				'uuid' => wp_generate_uuid4(), 'post_type' => 'lazy_history', 'record_kind' => 'generation',
+				'creation_method' => $method, 'template_id' => 1, 'status' => 'completed',
+				'created_at' => 300 - $index, 'generated_title' => 'Lazy title ' . $index,
+			));
+			$ids[] = (int) $wpdb->insert_id;
+		}
+		$repo = new AIPS_History_Repository();
+		$args = array('fields' => 'list', 'post_type' => 'lazy_history', 'collapse' => true, 'lazy_groups' => true);
+		$queries = array();
+		$track = static function ($sql) use (&$queries) {
+			if (str_contains($sql, 'GROUP_CONCAT(details')) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter('query', $track);
+		try {
+			$first = $repo->get_history($args + array('per_page' => 1));
+			$this->assertSame(2, $first['total_entries']);
+			$this->assertSame(array(), $queries);
+			$page = $repo->get_history($args);
+			$this->assertCount(1, $queries);
+			$this->assertStringContainsString('history_id IN (' . $ids[2] . ')', $queries[0]);
+		} finally {
+			remove_filter('query', $track);
+		}
+		$this->assertFalse(isset($page['items'][0]->generated_title));
+		$this->renderer->prepare_items_for_display($page['items']);
+		$html = $this->renderer->render_table_rows_html($page['items'], '', 0, true);
+		$this->assertStringContainsString('data-ids="' . $ids[0] . ',' . $ids[1] . '"', $html);
+		$this->assertStringNotContainsString('aips-history-group-child', $html);
+		$this->assertStringContainsString('Lazy title 2', $html);
+		$this->assertStringNotContainsString('Lazy title 0', $html);
+
+		$controller = new AIPS_History_Controller($repo);
+		$_REQUEST = $_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'), 'post_type' => 'lazy_history', 'lazy_groups' => 'true');
+		$reload = $this->capture_ajax_response(array($controller, 'ajax_reload_history'));
+		$this->assertTrue($reload['success']);
+		$this->assertSame('', $reload['data']['timeline_html']);
+		$this->assertStringContainsString('aips-history-group-header', $reload['data']['items_html']);
+		$this->assertStringNotContainsString('aips-history-group-child', $reload['data']['items_html']);
+		$_REQUEST['lazy_groups'] = $_POST['lazy_groups'] = 'false';
+		$legacy = $this->capture_ajax_response(array($controller, 'ajax_reload_history'));
+		$this->assertStringContainsString('aips-history-group-child', $legacy['data']['items_html']);
+		$_REQUEST = $_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'),
+			'group_id' => 'grp_1_' . $ids[1], 'ids' => $ids[1] . ',' . $ids[0]);
+		$response = $this->capture_ajax_response(array($controller, 'ajax_load_history_group'));
+		$this->assertTrue($response['success']);
+		$children = $response['data']['items_html'];
+		$this->assertSame(2, substr_count($children, 'aips-history-group-child'));
+		$this->assertStringContainsString('Lazy title 1', $children);
+		$this->assertStringContainsString('Lazy title 0', $children);
+		$this->assertLessThan(strpos($children, 'Lazy title 0'), strpos($children, 'Lazy title 1'));
+		$this->assertStringNotContainsString('Lazy title 2', $children);
+
+		$_REQUEST = $_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'), 'ids_csv' => implode(',', $ids));
+		$this->assertTrue($this->capture_ajax_response(array($controller, 'ajax_bulk_delete_history'))['success']);
+		$this->assertSame(array(), $repo->get_list_rows($ids));
+	}
+
+	public function test_history_group_rejects_invalid_stale_and_unauthorized_requests() {
+		$controller = new AIPS_History_Controller();
+		wp_set_current_user(self::factory()->user->create(array('role' => 'administrator')));
+		foreach (array(array(), '1', '1,1', '1,-2', '2,1', '1,999999999', implode(',', range(1, 51))) as $ids) {
+			$_REQUEST = $_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'), 'group_id' => 'grp_1_1', 'ids' => $ids);
+			$this->assertFalse($this->capture_ajax_response(array($controller, 'ajax_load_history_group'))['success']);
+		}
+		foreach (array('administrator', 'subscriber') as $role) {
+			wp_set_current_user(self::factory()->user->create(array('role' => $role)));
+			$_REQUEST = $_POST = array('nonce' => $role === 'subscriber' ? wp_create_nonce('aips_ajax_nonce') : 'invalid',
+				'group_id' => 'grp_1_1', 'ids' => '1,2');
+			$this->assertFalse($this->capture_ajax_response(array($controller, 'ajax_load_history_group'))['success']);
+		}
+	}
+
+	public function test_history_provider_error_falls_back_to_empty_list() {
+		$history_renderer = $this->renderer;
+		$history = new class {
+			public function get_history( array $args ) {
+				return new WP_Error( 'history_unavailable' );
+			}
+		};
+
+		ob_start();
+		try {
+			include AIPS_PLUGIN_DIR . 'templates/admin/history.php';
+			$this->assertSame( array(), $items );
+			$this->assertSame( 0, $total_items );
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	public function test_history_post_batch_boundary_with_missing_posts() {
+		global $wpdb;
+		$items = array();
+		$base = $this->history_row_defaults();
+		foreach ( range( 1, 501 ) as $id ) {
+			$items[] = (object) array_merge( $base, array( 'id' => $id, 'post_id' => 900000000 + $id ) );
+		}
+
+		$count = 0;
+		$track = static function ( $sql ) use ( &$count, $wpdb ) {
+			if ( str_contains( $sql, "FROM {$wpdb->posts} " ) ) {
+				$count++;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $track );
+		try {
+			foreach ( array( 499 => 1, 500 => 1, 501 => 2 ) as $size => $expected ) {
+				$count = 0;
+				$html = $this->renderer->render_table_rows_html( array_slice( $items, 0, $size ) );
+				$this->assertSame( $expected, $count );
+				$this->assertStringNotContainsString( 'action=edit', $html );
+			}
+		} finally {
+			remove_filter( 'query', $track );
+		}
+	}
+
+	public function test_history_batches_edit_links_and_skips_missing_posts() {
+		global $wpdb;
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$ids = self::factory()->post->create_many( 12 );
+		$items = array();
+		foreach ( array_merge( $ids, array( $ids[0], 999999999, 999999999 ) ) as $index => $id ) {
+			wp_cache_delete( $id, 'posts' );
+			$items[] = (object) array_merge( $this->history_row_defaults(), array( 'id' => $index + 1, 'post_id' => $id ) );
+		}
+
+		$queries = array();
+		$track = static function ( $sql ) use ( &$queries, $wpdb ) {
+			if ( str_contains( $sql, "FROM {$wpdb->posts} " ) ) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $track );
+		try {
+			$html = ( new AIPS_History_Renderer() )->render_table_rows_html( $items );
+		} finally {
+			remove_filter( 'query', $track );
+		}
+		$this->assertCount( 1, $queries );
+		$this->assertSame( 26, substr_count( $html, 'action=edit' ) );
+		wp_set_current_user( 0 );
+		$this->assertStringNotContainsString( 'action=edit', ( new AIPS_History_Renderer() )->render_table_rows_html( $items, 'failed' ) );
+	}
+
+	private function history_row_defaults() {
         $now = AIPS_DateTime::now()->timestamp();
-        $base = array(
+        return array(
             'id'               => 10,
             'post_id'          => 0,
             'post_type'        => 'post',
@@ -423,7 +579,10 @@ class Test_History_Template extends WP_UnitTestCase {
             'relative_date'    => 'now',
             'formatted_date'   => 'now',
         );
+	}
 
+    public function test_history_row_shows_retry_button_for_partial_and_author_topic_rows() {
+        $base = $this->history_row_defaults();
         $render = static function ( $item ) {
             ob_start();
             include AIPS_PLUGIN_DIR . 'templates/partials/history-row.php';

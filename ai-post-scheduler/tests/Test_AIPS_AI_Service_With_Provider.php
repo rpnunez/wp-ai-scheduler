@@ -493,7 +493,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
     public function test_generate_image_redacts_api_key_and_secrets_from_exception() {
         $stub = new class extends AIPS_Stub_AI_Provider {
             public function generate_image(string $prompt, array $params): string {
-                throw new Exception('Image gateway rejected sk-custom-secret-999 and Bearer tok-1234567890');
+                throw new Exception('Image gateway rejected sk-custom-secret-999 and Bearer tok-1234567890abcdefghij');
             }
         };
         $service = $this->make_service($stub);
@@ -502,7 +502,138 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
 
         $this->assertWPError($result);
         $this->assertStringNotContainsString('sk-custom-secret-999', $result->get_error_message());
-        $this->assertStringNotContainsString('tok-1234567890', $result->get_error_message());
+        $this->assertStringNotContainsString('tok-1234567890abcdefghij', $result->get_error_message());
         $this->assertStringContainsString('[REDACTED]', $result->get_error_message());
+    }
+
+    public function test_output_token_limit_does_not_escalate_when_opt_in_disabled() {
+        $provider = new class extends AIPS_Stub_AI_Provider {
+            public $attempts = 0;
+            public function generate_text(string $prompt, array $params): string {
+                $this->attempts++;
+                throw new Exception('output_token_limit_reached: The model reached its output-token limit.');
+            }
+            public function extract_error_code(string $message): string {
+                return AIPS_Resilience_Service::extract_error_code_from_message($message);
+            }
+        };
+
+        $config = AIPS_Config::get_instance();
+        $orig_escalate = $config->get_option('aips_max_tokens_auto_escalate');
+        $orig_content  = $config->get_option('aips_max_tokens_content');
+        $orig_limit    = $config->get_option('aips_max_tokens_limit');
+
+        $config->set_option('aips_max_tokens_auto_escalate', false);
+        $config->set_option('aips_max_tokens_content', 4000);
+        $config->set_option('aips_max_tokens_limit', 16000);
+
+        try {
+            $service = $this->make_service($provider);
+            $result  = $service->generate_text('Write a tutorial', array('request_type' => 'content'));
+
+            $this->assertWPError($result);
+            $this->assertSame('output_token_limit_reached', $result->get_error_code());
+            $this->assertSame(1, $provider->attempts, 'Should not retry when auto-escalation is disabled.');
+
+            $last_meta = $service->get_last_request_params();
+            $this->assertSame(5000, $last_meta['max_tokens']);
+            $this->assertSame('stub', $last_meta['provider']);
+            $this->assertSame('content', $last_meta['request_type']);
+        } finally {
+            $config->set_option('aips_max_tokens_auto_escalate', $orig_escalate);
+            $config->set_option('aips_max_tokens_content', $orig_content);
+            $config->set_option('aips_max_tokens_limit', $orig_limit);
+        }
+    }
+
+    public function test_output_token_limit_auto_escalates_once_when_enabled() {
+        $provider = new class extends AIPS_Stub_AI_Provider {
+            public $attempts = 0;
+            public $seen_max_tokens = array();
+            public function generate_text(string $prompt, array $params): string {
+                $this->attempts++;
+                $this->seen_max_tokens[] = isset($params['max_tokens']) ? (int) $params['max_tokens'] : 0;
+                if ($this->attempts === 1) {
+                    throw new Exception('output_token_limit_reached: The model reached its output-token limit.');
+                }
+                return '<p>Completed tutorial</p>';
+            }
+            public function extract_error_code(string $message): string {
+                return AIPS_Resilience_Service::extract_error_code_from_message($message);
+            }
+        };
+
+        $config = AIPS_Config::get_instance();
+        $orig_escalate = $config->get_option('aips_max_tokens_auto_escalate');
+        $orig_content  = $config->get_option('aips_max_tokens_content');
+        $orig_limit    = $config->get_option('aips_max_tokens_limit');
+
+        $config->set_option('aips_max_tokens_auto_escalate', true);
+        $config->set_option('aips_max_tokens_content', 4000);
+        $config->set_option('aips_max_tokens_limit', 16000);
+
+        $submission_calls = 0;
+
+        try {
+            $service = $this->make_service($provider);
+            $result  = $service->generate_text('Write a tutorial', array(
+                'request_type'        => 'content',
+                '_aips_on_submission' => function () use (&$submission_calls) { $submission_calls++; },
+            ));
+
+            $this->assertSame('<p>Completed tutorial</p>', $result);
+            $this->assertSame(2, $provider->attempts);
+            $this->assertSame(array(5000, 10000), $provider->seen_max_tokens);
+            $this->assertSame(1, $submission_calls, 'One-shot submission callback must still fire only once across escalation.');
+
+            $last_meta = $service->get_last_request_params();
+            $this->assertSame(10000, $last_meta['max_tokens']);
+            $this->assertSame(5000, $last_meta['max_tokens_escalated_from']);
+
+            $call_log = $service->get_call_log();
+            $this->assertCount(2, $call_log);
+            $this->assertSame(5000, $call_log[0]['request']['options']['max_tokens']);
+            $this->assertSame(10000, $call_log[1]['request']['options']['max_tokens']);
+            $this->assertSame(5000, $call_log[1]['request']['options']['max_tokens_escalated_from']);
+        } finally {
+            $config->set_option('aips_max_tokens_auto_escalate', $orig_escalate);
+            $config->set_option('aips_max_tokens_content', $orig_content);
+            $config->set_option('aips_max_tokens_limit', $orig_limit);
+        }
+    }
+
+    public function test_output_token_limit_does_not_escalate_when_already_at_hard_cap() {
+        $provider = new class extends AIPS_Stub_AI_Provider {
+            public $attempts = 0;
+            public function generate_text(string $prompt, array $params): string {
+                $this->attempts++;
+                throw new Exception('output_token_limit_reached: The model reached its output-token limit.');
+            }
+            public function extract_error_code(string $message): string {
+                return AIPS_Resilience_Service::extract_error_code_from_message($message);
+            }
+        };
+
+        $config = AIPS_Config::get_instance();
+        $orig_escalate = $config->get_option('aips_max_tokens_auto_escalate');
+        $orig_limit    = $config->get_option('aips_max_tokens_limit');
+
+        $config->set_option('aips_max_tokens_auto_escalate', true);
+        $config->set_option('aips_max_tokens_limit', 16000);
+
+        try {
+            $service = $this->make_service($provider);
+            $result  = $service->generate_text('Write a tutorial', array(
+                'request_type' => 'content',
+                'max_tokens'   => 16000,
+            ));
+
+            $this->assertWPError($result);
+            $this->assertSame('output_token_limit_reached', $result->get_error_code());
+            $this->assertSame(1, $provider->attempts, 'Should not escalate when already at aips_max_tokens_limit.');
+        } finally {
+            $config->set_option('aips_max_tokens_auto_escalate', $orig_escalate);
+            $config->set_option('aips_max_tokens_limit', $orig_limit);
+        }
     }
 }
