@@ -36,6 +36,10 @@
 - A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
 - The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
 
+### Changed - History modal builder split into focused classes
+- `AIPS_History_Modal_Builder` (1,509 lines) now only assembles the modal payload; the payload it returns is unchanged. The work moved to `AIPS_History_Display_Logs_Builder` (log normalization, AI request/response pairing, filter counts), `AIPS_History_Trigger_Resolver`, `AIPS_History_Run_Summary_Analyzer`, `AIPS_History_Modal_Overview_Builder` (header, summary, detail cards, metrics, suggested action), `AIPS_History_Timeline_Builder`, `AIPS_History_Json_Tree_Renderer`, and the static helpers `AIPS_History_Ai_Phase` and `AIPS_History_Display_Format`.
+- Removed the modal builder's unused repository constructor argument, its public `build_history_timeline_data()`, `analyze_history_modal_summary()`, `extract_history_trigger_info()` and `format_duration_for_display()`. `AIPS_History_Controller` builds the modal builder with no arguments, and tests use the new classes directly.
+
 ### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
 - **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.
 - **Start Scan toggles to Pause Scan** while a scan runs. The Pause button never appeared because jQuery `show()` cannot override the `aips-hidden` class.
