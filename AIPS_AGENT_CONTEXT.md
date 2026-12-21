@@ -152,7 +152,8 @@ timeline or logs builders. Check recent history refactors in PRs #2536 and #2537
   `docs/MIGRATIONS.md`. For database diagnostics use the SQL batch skill,
   `.artifacts/sql-queries/*.sql` and `make sql-batch QUERIES=...`.
   Never expose secrets, raw credentials or `.env` contents.
-- Reuse `AIPS_Language_Store` and `AIPS_Admin_L10n`. Escape at output with
+- Pass JS strings through the `*L10n` objects that `AIPS_Admin_Assets` registers
+  with `wp_localize_script()` (for example `aipsAdminL10n`). Escape at output with
   `esc_html()`, `esc_attr()`, `esc_url()` or `wp_kses_post()` as appropriate.
   Check keyboard access, loading, empty and error states for UI changes.
 
@@ -217,5 +218,5 @@ explicit instruction.
 
 For deeper reading use `docs/AI_AGENT_REFERENCE.md`, `docs/FEATURE_LIST.md`,
 `docs/DEVELOPMENT_GUIDELINES.md`, `docs/HOOKS.md`, `docs/SETUP.md`,
-`docs/ATLAS_REFACTOR.md` and the plugin's `CHANGELOG.md`. Resolve stale
+`docs/ATLAS_REFACTOR.md` and the root `CHANGELOG.md`. Resolve stale
 documentation by tracing the current implementation and its tests.
