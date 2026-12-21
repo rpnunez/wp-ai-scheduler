@@ -254,29 +254,14 @@
 		 * @return {void}
 		 */
 		renderRows: function(data) {
-			var html = '';
-
-			// Templates escape row values before inserting server-provided data.
-			$.each(data.rows, function(i, row) {
-				html += AIPS.Templates.render('aips-tmpl-link-report-row', {
-					id: row.id,
-					title: row.title,
-					post_type: row.post_type,
-					inbound: row.inbound,
-					outbound: row.outbound,
-					external: row.external,
-					broken: row.broken,
-					clicks: row.clicks,
-					edit_url: row.edit_url,
-					view_url: row.view_url,
-					orphan_class: row.is_orphan ? '' : 'aips-hidden',
-					suggestions_class: row.suggestions > 0 ? '' : 'aips-hidden',
-					suggestions_label: aipsLinkReportL10n.suggestionsPending.replace('%d', row.suggestions),
-					suggest_class: (row.is_orphan ? 'aips-btn-primary' : 'aips-btn-secondary') + (row.can_suggest ? '' : ' aips-hidden')
+			// The template escapes every row value and decides the badge and button states.
+			var rows = (data.rows || []).map(function(row) {
+				return $.extend({}, row, {
+					suggestions_label: aipsLinkReportL10n.suggestionsPending.replace('%d', row.suggestions)
 				});
 			});
 
-			$('#aips-link-report-tbody').html(html);
+			$('#aips-link-report-tbody').html(rows.length ? AIPS.Templates.render('aips-tmpl-link-report-row', { rows: rows }) : '');
 			$('#aips-link-report-table').toggleClass('aips-hidden', data.rows.length === 0);
 			$('#aips-link-report-empty-wrap').toggleClass('aips-hidden', data.rows.length !== 0);
 
@@ -693,29 +678,13 @@
 		 */
 		renderSuggestions: function(suggestions) {
 			var l10n = aipsLinkReportL10n;
-			var html = '';
-
-			$.each(suggestions || [], function(i, item) {
-				var inserted = item.status === 'inserted';
-				var confidenceClass = item.confidence >= 85 ? 'aips-badge-success' : (item.confidence >= 70 ? 'aips-badge-info' : 'aips-badge-secondary');
-
-				html += AIPS.Templates.render('aips-tmpl-link-suggestion-row', {
-					id: item.id,
-					status: item.status,
-					source_title: item.source_title,
-					source_edit: item.source_edit,
-					anchor_label: item.anchor || l10n.noAnchor,
-					gsc_class: item.anchor_source === 'gsc' ? '' : 'aips-hidden',
-					context: item.context,
-					confidence: item.confidence,
-					confidence_class: confidenceClass,
-					pending_class: inserted ? 'aips-hidden' : '',
-					inserted_class: inserted ? '' : 'aips-hidden',
-					apply_disabled: item.anchor ? '' : 'disabled'
-				});
+			var items = (suggestions || []).map(function(item) {
+				return $.extend({}, item, { anchor_label: item.anchor || l10n.noAnchor });
 			});
 
-			$('#aips-link-suggestions-tbody').html(html || AIPS.Templates.render('aips-tmpl-link-report-empty-row', { colspan: 4, message: l10n.noSuggestions }));
+			$('#aips-link-suggestions-tbody').html(items.length
+				? AIPS.Templates.render('aips-tmpl-link-suggestion-row', { suggestions: items })
+				: AIPS.Templates.render('aips-tmpl-link-report-empty-row', { colspan: 4, message: l10n.noSuggestions }));
 		},
 
 		/**
@@ -851,7 +820,6 @@
 			var running = this.isRunningStatus(status);
 			var paused = status === 'paused';
 			var runs = (autolink && autolink.history) ? autolink.history.slice() : [];
-			var html = '';
 
 			$('#aips-autolink-banner').toggleClass('aips-hidden', !running && !paused);
 			$('#aips-autolink-spinner').toggleClass('aips-hidden', !running);
@@ -876,13 +844,12 @@
 					.replaceWith(' ' + l10n.reviewSuggestions.replace('%d', autolink.pending_review));
 			}
 
-			$.each(runs, function(i, run) {
-				var labels = { running: l10n.statusRunning, processing: l10n.statusRunning, paused: l10n.statusPaused, completed: l10n.statusCompleted, cancelled: l10n.statusCancelled, failed: l10n.statusFailed };
-				var classes = { running: 'aips-badge-info', processing: 'aips-badge-info', paused: 'aips-badge-warning', completed: 'aips-badge-success', cancelled: 'aips-badge-secondary', failed: 'aips-badge-danger' };
+			var labels = { running: l10n.statusRunning, processing: l10n.statusRunning, paused: l10n.statusPaused, completed: l10n.statusCompleted, cancelled: l10n.statusCancelled, failed: l10n.statusFailed };
+			var classes = { running: 'aips-badge-info', processing: 'aips-badge-info', paused: 'aips-badge-warning', completed: 'aips-badge-success', cancelled: 'aips-badge-secondary', failed: 'aips-badge-danger' };
+			var runRows = runs.map(function(run) {
 				var active = self.isRunningStatus(run.status) || run.status === 'paused';
-				var statusLabel = run.reverted ? l10n.statusUndone : (labels[run.status] || run.status);
 
-				html += AIPS.Templates.render('aips-tmpl-autolink-run-row', {
+				return {
 					job_id: run.job_id,
 					started: new Date(run.started_at * 1000).toLocaleString(),
 					scope_label: (run.scope === 'publish' ? l10n.scopePublish.replace('%s', run.post_title || '') : (run.scope === 'silo' ? l10n.scopeSilo.replace('%s', run.post_title || '') : (run.scope === 'low' ? l10n.scopeLow : l10n.scopeOrphans))) + (run.apply ? '' : ' · ' + l10n.dryRun),
@@ -890,13 +857,15 @@
 					total: run.total,
 					applied: run.applied,
 					review: run.review,
-					status_label: statusLabel,
+					status_label: run.reverted ? l10n.statusUndone : (labels[run.status] || run.status),
 					status_class: run.reverted ? 'aips-badge-secondary' : (classes[run.status] || 'aips-badge-secondary'),
-					undo_class: (run.applied > 0 && !run.reverted && !active) ? '' : 'aips-hidden'
-				});
+					can_undo: run.applied > 0 && !run.reverted && !active
+				};
 			});
 
-			$('#aips-autolink-history-tbody').html(html || AIPS.Templates.render('aips-tmpl-link-report-empty-row', { colspan: 6, message: l10n.noRuns }));
+			$('#aips-autolink-history-tbody').html(runRows.length
+				? AIPS.Templates.render('aips-tmpl-autolink-run-row', { runs: runRows })
+				: AIPS.Templates.render('aips-tmpl-link-report-empty-row', { colspan: 6, message: l10n.noRuns }));
 
 			clearTimeout(this.autolinkTimer);
 			this.pollingAutolink = !!running;

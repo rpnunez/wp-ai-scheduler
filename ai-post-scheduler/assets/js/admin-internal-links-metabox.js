@@ -106,39 +106,26 @@
 				report_label: l10n.openReport
 			})).prop('hidden', false);
 
-			var sources = '';
-			$.each(data.sources, function(i, source) {
-				sources += AIPS.Templates.render('aips-tmpl-link-panel-source', source);
-			});
-			$('#aips-link-panel-sources').html(sources);
+			$('#aips-link-panel-sources').html(data.sources.length ? AIPS.Templates.render('aips-tmpl-link-panel-source', { sources: data.sources }) : '');
 
 			this.renderSuggestions(data.suggestions);
 		},
 
 		renderSuggestions: function(suggestions) {
 			var l10n = aipsLinkPanelL10n;
-			var html = '';
-
-			$.each(suggestions || [], function(i, item) {
-				var inserted = item.status === 'inserted';
-				html += AIPS.Templates.render('aips-tmpl-link-panel-suggestion', {
-					id: item.id,
-					status: item.status,
-					source_title: item.source_title,
-					source_edit: item.source_edit,
-					confidence: item.confidence,
-					context: item.context || l10n.noAnchor,
-					pending_class: inserted ? 'hidden' : '',
-					inserted_class: inserted ? '' : 'hidden',
-					apply_disabled: item.anchor ? '' : 'disabled',
-					insert_label: l10n.insertBtn,
-					dismiss_label: l10n.dismissBtn,
-					undo_label: l10n.undoBtn,
-					inserted_label: l10n.inserted
-				});
+			var items = (suggestions || []).map(function(item) {
+				return $.extend({}, item, { context_label: item.context || l10n.noAnchor });
 			});
 
-			$('#aips-link-panel-suggestions').html(html);
+			$('#aips-link-panel-suggestions').html(items.length ? AIPS.Templates.render('aips-tmpl-link-panel-suggestion', {
+				suggestions: items,
+				labels: {
+					insert: l10n.insertBtn,
+					dismiss: l10n.dismissBtn,
+					undo: l10n.undoBtn,
+					inserted: l10n.inserted
+				}
+			}) : '');
 		},
 
 		onSuggest: function() {

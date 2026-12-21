@@ -2629,49 +2629,23 @@
 		/**
 		 * Render the suggested author cards into `#aips-suggest-authors-cards`.
 		 *
-		 * Uses the `#aips-tmpl-suggestion-card` and `#aips-tmpl-suggestion-meta-row`
-		 * HTML templates (defined in authors.php) so the markup lives in one place
-		 * and is not duplicated in JavaScript.
+		 * Uses the `#aips-tmpl-suggestion-card` template (defined in authors.php),
+		 * which loops over the suggestions and their optional meta fields and
+		 * escapes every value, so the markup lives in one place.
 		 *
 		 * @param {Array<Object>} suggestions - Array of suggestion objects from the server.
 		 */
 		renderSuggestedAuthors: function (suggestions) {
-			var html = '';
-
-			suggestions.forEach(function (suggestion, index) {
-				// Build the meta rows from optional fields using the meta-row template.
-				// render() auto-escapes tokens so values are safe to insert.
-				var metaRows = '';
-				var metaFields = [
+			var html = suggestions.length ? AIPS.Templates.render('aips-tmpl-suggestion-card', {
+				suggestions: suggestions,
+				importLabel: aipsAuthorsL10n.importAuthor || 'Import Author',
+				metaFields: [
 					{ key: 'keywords',                label: aipsAuthorsL10n.keywordsLabel        || 'Keywords' },
-					{ key: 'voice_tone',               label: aipsAuthorsL10n.voiceToneLabel       || 'Voice/Tone' },
-					{ key: 'writing_style',            label: aipsAuthorsL10n.writingStyleLabel    || 'Writing Style' },
-					{ key: 'topic_generation_prompt',  label: aipsAuthorsL10n.topicPromptLabel     || 'Topic Generation Prompt' },
-				];
-				metaFields.forEach(function (field) {
-					if (suggestion[field.key]) {
-						metaRows += AIPS.Templates.render('aips-tmpl-suggestion-meta-row', {
-							label: field.label,
-							value: suggestion[field.key],
-						});
-					}
-				});
-
-				var importLabel = aipsAuthorsL10n.importAuthor || 'Import Author';
-				var ariaLabel  = importLabel + ': ' + (suggestion.name || '');
-
-				// render() handles escaping of all string tokens; only `meta` and `index`
-				// are safe to insert as-is (meta is already rendered HTML, index is a number).
-				html += AIPS.Templates.renderRaw('aips-tmpl-suggestion-card', {
-					index:           index,
-					name:            AIPS.Templates.escape(suggestion.name || ''),
-					field_niche:     AIPS.Templates.escape(suggestion.field_niche || ''),
-					description:     AIPS.Templates.escape(suggestion.description || ''),
-					meta:            metaRows,
-					importLabel:     AIPS.Templates.escape(importLabel),
-					importAriaLabel: AIPS.Templates.escape(ariaLabel),
-				});
-			});
+					{ key: 'voice_tone',              label: aipsAuthorsL10n.voiceToneLabel       || 'Voice/Tone' },
+					{ key: 'writing_style',           label: aipsAuthorsL10n.writingStyleLabel    || 'Writing Style' },
+					{ key: 'topic_generation_prompt', label: aipsAuthorsL10n.topicPromptLabel     || 'Topic Generation Prompt' },
+				],
+			}) : '';
 
 			// Store suggestions data on the container for later retrieval on import
 			var $cards = $('#aips-suggest-authors-cards');

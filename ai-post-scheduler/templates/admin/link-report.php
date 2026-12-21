@@ -570,25 +570,28 @@ foreach ($post_types as $type_slug => $type_label) {
 	</div>
 
 	<!-- Row templates (rendered by AIPS.Templates) -->
+	<?php /* data.rows: report rows from the server, each with suggestions_label added in JS */ ?>
 	<script type="text/html" id="aips-tmpl-link-report-row">
-		<tr data-post-id="{{id}}">
+		<# _.each( data.rows, function( row ) { #>
+		<tr data-post-id="{{ row.id }}">
 			<td>
-				<strong><a href="{{edit_url}}">{{title}}</a></strong>
-				<span class="aips-text-muted">{{post_type}}</span>
-				<span class="aips-badge aips-badge-warning {{orphan_class}}"><?php esc_html_e('Orphan', 'ai-post-scheduler'); ?></span>
-				<span class="aips-badge aips-badge-info {{suggestions_class}}">{{suggestions_label}}</span>
+				<strong><a href="{{ row.edit_url }}">{{ row.title }}</a></strong>
+				<span class="aips-text-muted">{{ row.post_type }}</span>
+				<span class="aips-badge aips-badge-warning<# if ( ! row.is_orphan ) { #> aips-hidden<# } #>"><?php esc_html_e('Orphan', 'ai-post-scheduler'); ?></span>
+				<span class="aips-badge aips-badge-info<# if ( ! ( row.suggestions > 0 ) ) { #> aips-hidden<# } #>">{{ row.suggestions_label }}</span>
 			</td>
-			<td>{{inbound}}</td>
-			<td>{{outbound}}</td>
-			<td>{{external}}</td>
-			<td>{{broken}}</td>
-			<td class="aips-link-clicks-col">{{clicks}}</td>
+			<td>{{ row.inbound }}</td>
+			<td>{{ row.outbound }}</td>
+			<td>{{ row.external }}</td>
+			<td>{{ row.broken }}</td>
+			<td class="aips-link-clicks-col">{{ row.clicks }}</td>
 			<td class="column-actions">
-				<button type="button" class="aips-btn aips-btn-sm {{suggest_class}} aips-link-report-suggest" data-post-id="{{id}}" data-title="{{title}}"><?php esc_html_e('Suggest Links', 'ai-post-scheduler'); ?></button>
-				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-link-report-details" data-post-id="{{id}}"><?php esc_html_e('View Links', 'ai-post-scheduler'); ?></button>
-				<a href="{{view_url}}" class="aips-btn aips-btn-sm aips-btn-ghost" target="_blank" rel="noopener"><?php esc_html_e('View Post', 'ai-post-scheduler'); ?></a>
+				<button type="button" class="aips-btn aips-btn-sm <# if ( row.is_orphan ) { #>aips-btn-primary<# } else { #>aips-btn-secondary<# } #><# if ( ! row.can_suggest ) { #> aips-hidden<# } #> aips-link-report-suggest" data-post-id="{{ row.id }}" data-title="{{ row.title }}"><?php esc_html_e('Suggest Links', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-link-report-details" data-post-id="{{ row.id }}"><?php esc_html_e('View Links', 'ai-post-scheduler'); ?></button>
+				<a href="{{ row.view_url }}" class="aips-btn aips-btn-sm aips-btn-ghost" target="_blank" rel="noopener"><?php esc_html_e('View Post', 'ai-post-scheduler'); ?></a>
 			</td>
 		</tr>
+		<# } ); #>
 	</script>
 
 	<script type="text/html" id="aips-tmpl-link-report-inbound-row">
@@ -611,35 +614,41 @@ foreach ($post_types as $type_slug => $type_label) {
 	<script type="text/html" id="aips-tmpl-link-report-empty-row">
 		<tr><td colspan="{{colspan}}" class="aips-text-muted">{{message}}</td></tr>
 	</script>
+	<?php /* data.suggestions: suggestions from the server, each with anchor_label added in JS */ ?>
 	<script type="text/html" id="aips-tmpl-link-suggestion-row">
-		<tr data-suggestion-id="{{id}}" class="aips-link-suggestion-{{status}}">
+		<# _.each( data.suggestions, function( item ) { var inserted = 'inserted' === item.status; #>
+		<tr data-suggestion-id="{{ item.id }}" class="aips-link-suggestion-{{ item.status }}">
 			<td>
-				<a href="{{source_edit}}">{{source_title}}</a>
-				<span class="aips-badge aips-badge-success {{inserted_class}}"><?php esc_html_e('Link inserted', 'ai-post-scheduler'); ?></span>
+				<a href="{{ item.source_edit }}">{{ item.source_title }}</a>
+				<span class="aips-badge aips-badge-success<# if ( ! inserted ) { #> aips-hidden<# } #>"><?php esc_html_e('Link inserted', 'ai-post-scheduler'); ?></span>
 			</td>
 			<td>
-				<strong>{{anchor_label}}</strong>
-				<span class="aips-badge aips-badge-info {{gsc_class}}" title="<?php esc_attr_e('Visitors find the linked post on Google with this search query (Search Console).', 'ai-post-scheduler'); ?>"><?php esc_html_e('Search query', 'ai-post-scheduler'); ?></span>
-				<span class="aips-text-muted aips-link-suggestion-context">{{context}}</span>
+				<strong>{{ item.anchor_label }}</strong>
+				<span class="aips-badge aips-badge-info<# if ( 'gsc' !== item.anchor_source ) { #> aips-hidden<# } #>" title="<?php esc_attr_e('Visitors find the linked post on Google with this search query (Search Console).', 'ai-post-scheduler'); ?>"><?php esc_html_e('Search query', 'ai-post-scheduler'); ?></span>
+				<span class="aips-text-muted aips-link-suggestion-context">{{ item.context }}</span>
 			</td>
-			<td><span class="aips-badge {{confidence_class}}">{{confidence}}%</span></td>
+			<td><span class="aips-badge <# if ( item.confidence >= 85 ) { #>aips-badge-success<# } else if ( item.confidence >= 70 ) { #>aips-badge-info<# } else { #>aips-badge-secondary<# } #>">{{ item.confidence }}%</span></td>
 			<td class="column-actions">
-				<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-link-suggestion-apply {{pending_class}}" data-id="{{id}}" {{apply_disabled}}><?php esc_html_e('Insert Link', 'ai-post-scheduler'); ?></button>
-				<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-link-suggestion-dismiss {{pending_class}}" data-id="{{id}}"><?php esc_html_e('Dismiss', 'ai-post-scheduler'); ?></button>
-				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-link-suggestion-revert {{inserted_class}}" data-id="{{id}}"><?php esc_html_e('Undo', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-link-suggestion-apply<# if ( inserted ) { #> aips-hidden<# } #>" data-id="{{ item.id }}"<# if ( ! item.anchor ) { #> disabled<# } #>><?php esc_html_e('Insert Link', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-link-suggestion-dismiss<# if ( inserted ) { #> aips-hidden<# } #>" data-id="{{ item.id }}"><?php esc_html_e('Dismiss', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-link-suggestion-revert<# if ( ! inserted ) { #> aips-hidden<# } #>" data-id="{{ item.id }}"><?php esc_html_e('Undo', 'ai-post-scheduler'); ?></button>
 			</td>
 		</tr>
+		<# } ); #>
 	</script>
+	<?php /* data.runs: [{ job_id, started, scope_label, processed, total, applied, review, status_label, status_class, can_undo }] */ ?>
 	<script type="text/html" id="aips-tmpl-autolink-run-row">
+		<# _.each( data.runs, function( run ) { #>
 		<tr>
-			<td>{{started}}<span class="aips-text-muted">{{scope_label}}</span></td>
-			<td>{{processed}} / {{total}}</td>
-			<td>{{applied}}</td>
-			<td>{{review}}</td>
-			<td><span class="aips-badge {{status_class}}">{{status_label}}</span></td>
+			<td>{{ run.started }}<span class="aips-text-muted">{{ run.scope_label }}</span></td>
+			<td>{{ run.processed }} / {{ run.total }}</td>
+			<td>{{ run.applied }}</td>
+			<td>{{ run.review }}</td>
+			<td><span class="aips-badge {{ run.status_class }}">{{ run.status_label }}</span></td>
 			<td class="column-actions">
-				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-autolink-undo {{undo_class}}" data-job-id="{{job_id}}"><?php esc_html_e('Undo Run', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-autolink-undo<# if ( ! run.can_undo ) { #> aips-hidden<# } #>" data-job-id="{{ run.job_id }}"><?php esc_html_e('Undo Run', 'ai-post-scheduler'); ?></button>
 			</td>
 		</tr>
+		<# } ); #>
 	</script>
 </div><!-- /.aips-link-report-tab -->
