@@ -547,9 +547,60 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 'finish_reason' => $metadata['finish_reason'] ?? null,
                 'submitted' => $metadata['submitted'] ?? null,
             );
+            $this->merge_outcome_into_last_request_params($outcome);
             // Local rejections must leave a source selection available for recovery.
             if ($confirm_submission && $outcome['submitted'] !== false) {
                 $on_submission();
+            }
+        }
+    }
+
+    /**
+     * Enrich last_request_params with non-sensitive provider-resolved metadata
+     * (actual model, route, token usage including reasoning_tokens, finish_reason,
+     * omitted_options, and duration_ms) captured after the transport call completes.
+     *
+     * @param array $outcome Outcome array produced by invoke_generation().
+     * @return void
+     */
+    private function merge_outcome_into_last_request_params(array $outcome): void {
+        if (!empty($outcome['route']) && is_string($outcome['route'])) {
+            $this->last_request_params['route'] = $outcome['route'];
+        }
+
+        if (!empty($outcome['model']) && is_string($outcome['model'])) {
+            $this->last_request_params['model'] = $outcome['model'];
+        }
+
+        if (isset($outcome['max_tokens']) && is_numeric($outcome['max_tokens'])) {
+            $this->last_request_params['max_tokens'] = (int) $outcome['max_tokens'];
+        }
+
+        if (isset($outcome['temperature']) && is_numeric($outcome['temperature'])) {
+            $this->last_request_params['temperature'] = (float) $outcome['temperature'];
+        } elseif (!empty($outcome['omitted_options']) && is_array($outcome['omitted_options']) && array_key_exists('temperature', $outcome['omitted_options'])) {
+            // The provider dropped temperature; do not log the locally seeded default as if it were sent.
+            unset($this->last_request_params['temperature']);
+        }
+
+        if (!empty($outcome['finish_reason']) && is_string($outcome['finish_reason'])) {
+            $this->last_request_params['finish_reason'] = $outcome['finish_reason'];
+        }
+
+        if (isset($outcome['duration_ms']) && is_numeric($outcome['duration_ms'])) {
+            $this->last_request_params['duration_ms'] = (int) $outcome['duration_ms'];
+        }
+
+        if (!empty($outcome['omitted_options']) && is_array($outcome['omitted_options'])) {
+            $this->last_request_params['omitted_options'] = $outcome['omitted_options'];
+        }
+
+        if (!empty($outcome['usage']) && is_array($outcome['usage'])) {
+            $usage = array_filter($outcome['usage'], static function ($value) {
+                return $value !== null;
+            });
+            if (!empty($usage)) {
+                $this->last_request_params['usage'] = $usage;
             }
         }
     }
