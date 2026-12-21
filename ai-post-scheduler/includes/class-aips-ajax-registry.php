@@ -407,6 +407,7 @@ class AIPS_Ajax_Registry {
 		'aips_cache_monitor_maintenance'       => 'AIPS_Cache_Monitor_Controller',
 
 		// Stress Test Controller
+		'aips_stress_test_start_run'           => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_run'                 => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_status'              => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_save_run'            => 'AIPS_Stress_Test_Controller',

@@ -817,14 +817,17 @@ class AIPS_History {
      * @return array<string,string>
      */
     private function analyze_history_modal_summary($container, $logs) {
-        $text = strtolower(((string) $container['creation_method']) . ' ' . ((string) $container['template_name']));
-        if (strpos($text, 'content_index') !== false || strpos($text, 'content index') !== false) {
+        $creation_method = isset($container['creation_method']) ? (string) $container['creation_method'] : '';
+        $text = strtolower($creation_method . ' ' . ((string) $container['template_name']));
+        if ($creation_method === 'stress_test' || strpos($text, 'stress_test') !== false || strpos($text, 'stress test') !== false) {
+            $what_happened = __('Stress test run', 'ai-post-scheduler');
+        } elseif (strpos($text, 'content_index') !== false || strpos($text, 'content index') !== false) {
             $what_happened = __('Content indexing', 'ai-post-scheduler');
         } elseif (strpos($text, 'research') !== false) {
             $what_happened = __('Research run', 'ai-post-scheduler');
         } elseif (strpos($text, 'embedding') !== false) {
             $what_happened = __('Embeddings processing', 'ai-post-scheduler');
-        } elseif (strpos($text, 'author') !== false && strpos($text, 'topic') !== false && strpos((string) $container['creation_method'], '_post') === false) {
+        } elseif (strpos($text, 'author') !== false && strpos($text, 'topic') !== false && strpos($creation_method, '_post') === false) {
             $what_happened = __('Author topic generation', 'ai-post-scheduler');
         } elseif (strpos($text, 'schedule') !== false) {
             $what_happened = __('Scheduled post generation', 'ai-post-scheduler');
@@ -845,6 +848,15 @@ class AIPS_History {
                         : ($container['status'] === 'terminated'
                             ? __('Terminated', 'ai-post-scheduler')
                             : __('In progress', 'ai-post-scheduler')))));
+
+        if ($creation_method === 'stress_test') {
+            $stress_summary = $this->summarize_stress_test_logs($logs, $container['status']);
+            return array(
+                'what_happened' => $what_happened,
+                'outcome_label' => $outcome,
+                'what_changed'  => $stress_summary,
+            );
+        }
 
         $saw_title_change = false;
         $saw_content_change = false;
@@ -909,6 +921,88 @@ class AIPS_History {
             'outcome_label' => $outcome,
             'what_changed' => !empty($changes) ? implode('; ', $changes) : __('No major content changes detected', 'ai-post-scheduler'),
         );
+    }
+
+    /**
+     * Build a human-readable summary of test-case outcomes for a stress_test container.
+     *
+     * @param array<int,array<string,mixed>> $logs   Normalized history logs.
+     * @param string                         $status Container status.
+     * @return string
+     */
+    private function summarize_stress_test_logs($logs, $status) {
+        $totals = null;
+        $passed_cases = 0;
+        $failed_cases = 0;
+
+        foreach ($logs as $log) {
+            $details = !empty($log['details']) && is_array($log['details']) ? $log['details'] : array();
+            if (isset($log['history_type_id']) && (int) $log['history_type_id'] === AIPS_History_Type::SESSION_METADATA) {
+                $payload = isset($details['output']) && is_array($details['output'])
+                    ? $details['output']
+                    : (isset($details['context']) && is_array($details['context']) ? $details['context'] : array());
+                if (isset($payload['totals']) && is_array($payload['totals'])) {
+                    $totals = $payload['totals'];
+                }
+            }
+
+            $context = isset($details['context']) && is_array($details['context']) ? $details['context'] : array();
+            if (!empty($context['case']) && !empty($context['case_outcome'])) {
+                if ($context['case_outcome'] === 'passed') {
+                    $passed_cases++;
+                } elseif ($context['case_outcome'] === 'failed') {
+                    $failed_cases++;
+                }
+            }
+        }
+
+        if (is_array($totals)) {
+            $total  = isset($totals['cases']) ? (int) $totals['cases'] : 0;
+            $passed = isset($totals['passed']) ? (int) $totals['passed'] : 0;
+            $failed = isset($totals['failed']) ? (int) $totals['failed'] : max(0, $total - $passed);
+            if ($total > 0) {
+                if ($failed > 0) {
+                    return sprintf(
+                        /* translators: 1: passed count, 2: total count, 3: failed count */
+                        __('%1$d/%2$d test cases passed; %3$d failed', 'ai-post-scheduler'),
+                        $passed,
+                        $total,
+                        $failed
+                    );
+                }
+                return sprintf(
+                    /* translators: 1: passed count, 2: total count */
+                    __('%1$d/%2$d test cases passed', 'ai-post-scheduler'),
+                    $passed,
+                    $total
+                );
+            }
+        }
+
+        $counted_total = $passed_cases + $failed_cases;
+        if ($counted_total > 0) {
+            if ($failed_cases > 0) {
+                return sprintf(
+                    /* translators: 1: passed count, 2: total count, 3: failed count */
+                    __('%1$d/%2$d test cases passed; %3$d failed', 'ai-post-scheduler'),
+                    $passed_cases,
+                    $counted_total,
+                    $failed_cases
+                );
+            }
+            return sprintf(
+                /* translators: 1: passed count, 2: total count */
+                __('%1$d/%2$d test cases passed', 'ai-post-scheduler'),
+                $passed_cases,
+                $counted_total
+            );
+        }
+
+        if ($status === 'terminated') {
+            return __('Stress test run stopped before completing any test cases', 'ai-post-scheduler');
+        }
+
+        return __('Stress test execution recorded', 'ai-post-scheduler');
     }
 
     /**
@@ -1286,7 +1380,7 @@ class AIPS_History {
             : (isset($history_item->status) ? (string) $history_item->status : '');
         $actor_type = isset($history_item->actor_type) ? (string) $history_item->actor_type : '';
         if ($actor_type === '') {
-            $actor_type = strpos($creation_method, 'manual') !== false || strpos($creation_method, 'admin') !== false ? 'admin' : 'system';
+            $actor_type = ($creation_method === 'stress_test' || strpos($creation_method, 'manual') !== false || strpos($creation_method, 'admin') !== false) ? 'admin' : 'system';
         }
 
         return array(

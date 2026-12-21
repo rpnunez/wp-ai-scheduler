@@ -393,4 +393,254 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $this->assertFalse($config->get_circuit_breaker_config()['enabled']);
         $this->assertFalse($config->get_rate_limit_config()['enabled']);
     }
+
+    public function test_run_lifecycle_creates_container_and_records_per_case_logs() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+        $repo    = new AIPS_History_Repository();
+
+        $started = $service->start_run(array('generate_title', 'generate_json'));
+        $this->assertIsArray($started);
+        $this->assertGreaterThan(0, $started['history_id']);
+        $this->assertNotEmpty($started['uuid']);
+        $this->assertNotEmpty($started['correlation_id']);
+
+        $history_id = (int) $started['history_id'];
+        $record     = $repo->get_by_id($history_id);
+        $this->assertNotNull($record);
+        $this->assertSame('stress_test', $record->creation_method);
+        $this->assertSame('processing', $record->status);
+        $this->assertSame('Stress Test Run (2 cases)', $record->generated_title);
+
+        $res1 = $service->run('generate_title', $history_id);
+        $res2 = $service->run('generate_json', $history_id);
+
+        $this->assertSame('passed', $res1['status']);
+        $this->assertSame('passed', $res2['status']);
+
+        $completed_id = $service->complete_run($history_id, array(
+            'environment' => array('provider' => 'OpenAI', 'model' => 'gpt-4o'),
+            'totals'      => array('cases' => 2, 'passed' => 2, 'failed' => 0, 'duration_ms' => 250),
+            'results'     => array($res1, $res2),
+        ), false);
+
+        $this->assertSame($history_id, $completed_id);
+
+        $final_record = $repo->get_by_id($history_id);
+        $this->assertSame('completed', $final_record->status);
+        $this->assertNotEmpty($final_record->log);
+
+        $type_counts = array();
+        foreach ($final_record->log as $entry) {
+            $tid = (int) $entry->history_type_id;
+            $type_counts[$tid] = isset($type_counts[$tid]) ? $type_counts[$tid] + 1 : 1;
+        }
+
+        // Expect initial + closing activity, AI requests/responses, per-case info logs, and exactly 1 session_metadata.
+        $this->assertGreaterThanOrEqual(2, $type_counts[AIPS_History_Type::ACTIVITY] ?? 0);
+        $this->assertGreaterThanOrEqual(2, $type_counts[AIPS_History_Type::AI_REQUEST] ?? 0);
+        $this->assertGreaterThanOrEqual(2, $type_counts[AIPS_History_Type::AI_RESPONSE] ?? 0);
+        $this->assertGreaterThanOrEqual(2, $type_counts[AIPS_History_Type::INFO] ?? 0);
+        $this->assertSame(1, $type_counts[AIPS_History_Type::SESSION_METADATA] ?? 0);
+
+        // Ensure get_run_history() returns exactly 1 row for this container.
+        $runs = $service->get_run_history(20);
+        $matching = array_values(array_filter($runs, function ($r) use ($history_id) {
+            return (int) $r['id'] === $history_id;
+        }));
+        $this->assertCount(1, $matching);
+    }
+
+    public function test_aborted_run_closes_container_as_terminated() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+        $repo    = new AIPS_History_Repository();
+
+        $started    = $service->start_run(array('generate_title', 'generate_json'));
+        $history_id = (int) $started['history_id'];
+
+        $res1 = $service->run('generate_title', $history_id);
+        $service->complete_run($history_id, array(
+            'environment' => array('provider' => 'OpenAI', 'model' => 'gpt-4o'),
+            'totals'      => array('cases' => 1, 'passed' => 1, 'failed' => 0, 'duration_ms' => 100),
+            'results'     => array($res1),
+        ), true);
+
+        $record = $repo->get_by_id($history_id);
+        $this->assertSame('terminated', $record->status);
+    }
+
+    public function test_failed_stress_test_case_surfaces_in_ai_errors_page() {
+        $failing_ai = new class implements AIPS_AI_Service_Interface {
+            public function is_available() { return true; }
+            public function supports_embeddings() { return false; }
+            public function supports_conversation() { return false; }
+            public function clear_call_log() {}
+            public function generate_text($prompt, $options = array()) {
+                return new WP_Error('rate_limit', 'HTTP 429 Too Many Requests: Rate limit exceeded');
+            }
+            public function generate_json($prompt, $options = array()) {
+                return new WP_Error('rate_limit', 'HTTP 429 Too Many Requests: Rate limit exceeded');
+            }
+            public function generate_image($prompt, $options = array()) {
+                return new WP_Error('rate_limit', 'HTTP 429 Too Many Requests: Rate limit exceeded');
+            }
+            public function generate_embedding($text, $options = array()) {
+                return new WP_Error('rate_limit', 'HTTP 429 Too Many Requests: Rate limit exceeded');
+            }
+            public function get_call_log() {
+                return array(
+                    array(
+                        'type'      => 'text',
+                        'timestamp' => '2026-12-20T00:00:00+00:00',
+                        'request'   => array(
+                            'prompt'  => 'Write a clear title for balcony herbs.',
+                            'options' => array('api_key' => 'sk-secret-key-should-be-scrubbed', 'temperature' => 0.7),
+                        ),
+                        'response'  => array(
+                            'success' => false,
+                            'content' => null,
+                            'error'   => 'HTTP 429 Too Many Requests: Rate limit exceeded',
+                        ),
+                    ),
+                );
+            }
+        };
+
+        $service    = new AIPS_Stress_Test_Service($failing_ai, new AIPS_Test_Stress_Logger());
+        $repo       = new AIPS_History_Repository();
+        $started    = $service->start_run(array('generate_title'));
+        $history_id = (int) $started['history_id'];
+
+        $result = $service->run('generate_title', $history_id);
+        $this->assertSame('failed', $result['status']);
+
+        $service->complete_run($history_id, array(
+            'environment' => array('provider' => 'OpenAI', 'model' => 'gpt-4o'),
+            'totals'      => array('cases' => 1, 'passed' => 0, 'failed' => 1, 'duration_ms' => 50),
+            'results'     => array($result),
+        ), false);
+
+        $ai_errors = $repo->get_ai_errors(array(
+            'error_scope' => 'ai_only',
+            'component'   => 'title',
+            'per_page'    => 50,
+        ));
+
+        $matching = array_values(array_filter($ai_errors['items'], function ($item) use ($history_id) {
+            return (int) $item['history_id'] === $history_id;
+        }));
+
+        $this->assertCount(1, $matching);
+        $this->assertSame('rate_limit', $matching[0]['category']);
+        $this->assertSame('title', $matching[0]['component']);
+        $this->assertStringContainsString('429', $matching[0]['error_message']);
+
+        $full = $repo->get_ai_error_by_id($matching[0]['id']);
+        $this->assertNotNull($full);
+        $this->assertSame('Write a clear title for balcony herbs.', $full['prompt']);
+        $this->assertArrayNotHasKey('api_key', $full['options']);
+    }
+
+    public function test_pipeline_case_does_not_double_count_ai_errors() {
+        $failing_ai = new class implements AIPS_AI_Service_Interface {
+            public function is_available() { return true; }
+            public function supports_embeddings() { return false; }
+            public function supports_conversation() { return false; }
+            public function clear_call_log() {}
+            public function generate_text($prompt, $options = array()) {
+                return new WP_Error('provider_down', 'HTTP 503 Service Unavailable');
+            }
+            public function generate_json($prompt, $options = array()) {
+                return new WP_Error('provider_down', 'HTTP 503 Service Unavailable');
+            }
+            public function generate_image($prompt, $options = array()) {
+                return new WP_Error('provider_down', 'HTTP 503 Service Unavailable');
+            }
+            public function generate_embedding($text, $options = array()) {
+                return new WP_Error('provider_down', 'HTTP 503 Service Unavailable');
+            }
+            public function get_call_log() {
+                return array(
+                    array(
+                        'type'      => 'text',
+                        'timestamp' => '2026-12-20T00:00:00+00:00',
+                        'request'   => array('prompt' => 'Generate content', 'options' => array()),
+                        'response'  => array('success' => false, 'content' => null, 'error' => 'HTTP 503 Service Unavailable'),
+                    ),
+                );
+            }
+        };
+
+        $service    = new AIPS_Stress_Test_Service($failing_ai, new AIPS_Test_Stress_Logger());
+        $repo       = new AIPS_History_Repository();
+        $started    = $service->start_run(array('save_post'));
+        $history_id = (int) $started['history_id'];
+
+        $before = $repo->get_ai_errors(array('error_scope' => 'ai_only', 'per_page' => 100));
+        $before_total = (int) $before['total'];
+
+        $result = $service->run('save_post', $history_id);
+        $this->assertSame('failed', $result['status']);
+
+        $after = $repo->get_ai_errors(array('error_scope' => 'ai_only', 'per_page' => 100));
+        // Only the child post_generation container logged the AI error (delta == 1, not 2).
+        $this->assertSame($before_total + 1, (int) $after['total']);
+
+        // Stress test container itself should still have the warning & AI request logs.
+        $stress_record = $repo->get_by_id($history_id);
+        $has_warning   = false;
+        foreach ($stress_record->log as $entry) {
+            if ((int) $entry->history_type_id === AIPS_History_Type::WARNING) {
+                $has_warning = true;
+                break;
+            }
+        }
+        $this->assertTrue($has_warning);
+    }
+
+    public function test_history_modal_renders_stress_test_container_without_post_id() {
+        $service    = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+        $repo       = new AIPS_History_Repository();
+        $started    = $service->start_run(array('generate_title', 'generate_json'));
+        $history_id = (int) $started['history_id'];
+
+        $res1 = $service->run('generate_title', $history_id);
+        $res2 = $service->run('generate_json', $history_id);
+
+        $service->complete_run($history_id, array(
+            'environment' => array('provider' => 'OpenAI', 'model' => 'gpt-4o'),
+            'totals'      => array('cases' => 2, 'passed' => 2, 'failed' => 0, 'duration_ms' => 300),
+            'results'     => array($res1, $res2),
+        ), false);
+
+        $history_item = $repo->get_by_id($history_id);
+        $history_ui   = new AIPS_History();
+
+        $method = new ReflectionMethod($history_ui, 'prepare_history_modal_view_data');
+        $method->setAccessible(true);
+        $modal_view = $method->invoke($history_ui, $history_item, true);
+
+        $this->assertFalse($modal_view['timeline_data']['show_milestones']);
+        $this->assertNotEmpty($modal_view['display_logs']);
+        $this->assertNotEmpty($modal_view['timeline_data']['events']);
+
+        $summary_map = array();
+        foreach ($modal_view['container']['summary_lines'] as $line) {
+            $summary_map[$line['label']] = $line['value'];
+        }
+        $this->assertSame('Stress test run', $summary_map['What happened']);
+        $this->assertStringContainsString('2/2 test cases passed', $summary_map['What changed']);
+
+        $container     = $modal_view['container'];
+        $display_logs  = $modal_view['display_logs'];
+        $filter_counts = $modal_view['filter_counts'];
+        $timeline_data = $modal_view['timeline_data'];
+
+        ob_start();
+        include AIPS_PLUGIN_DIR . 'templates/partials/history-modal-content.php';
+        $html = ob_get_clean();
+
+        $this->assertStringContainsString('Stress test run', $html);
+        $this->assertStringContainsString('Generate a Title', $html);
+        $this->assertStringContainsString('Generate JSON', $html);
+    }
 }

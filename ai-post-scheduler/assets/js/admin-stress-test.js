@@ -49,6 +49,12 @@
 		/** @type {jqXHR|null} In-flight AJAX request for instant abort. */
 		activeXhr: null,
 
+		/** @type {number|null} Active History container ID for the current run. */
+		currentHistoryId: null,
+
+		/** @type {string[]} Case IDs included in the current run. */
+		currentRunCaseIds: [],
+
 		init: function () {
 			if (!$('#aips-stress-test').length && !$('#aips-stress-test-history').length) {
 				return;
@@ -177,15 +183,29 @@
 
 			this.running = true;
 			this.aborted = false;
+			this.currentRunCaseIds = [caseId];
 			$('#aips-stress-summary').attr('hidden', true);
 			this.setRunningUi(true);
 
 			var self = this;
 
-			this.runCase(caseId).always(function () {
-				self.running = false;
-				self.activeXhr = null;
-				self.setRunningUi(false);
+			this.startRunHistory([caseId]).always(function () {
+				if (self.aborted) {
+					self.running = false;
+					self.activeXhr = null;
+					self.setRunningUi(false);
+					return;
+				}
+
+				self.runCase(caseId).always(function () {
+					self.running = false;
+					self.activeXhr = null;
+					self.setRunningUi(false);
+
+					if (!self.aborted) {
+						self.saveRunToHistory([caseId], false);
+					}
+				});
 			});
 		},
 
@@ -216,6 +236,7 @@
 
 			this.running = true;
 			this.aborted = false;
+			this.currentRunCaseIds = caseIds.slice();
 			this.resetRows(caseIds);
 			$('#aips-stress-summary').attr('hidden', true);
 			this.setRunningUi(true);
@@ -237,7 +258,7 @@
 
 					if (!self.aborted) {
 						self.renderSummary();
-						self.saveRunToHistory();
+						self.saveRunToHistory(caseIds, false);
 					}
 
 					return;
@@ -250,7 +271,17 @@
 				self.runCase(caseId).always(next);
 			}
 
-			next();
+			this.startRunHistory(caseIds).always(function () {
+				if (self.aborted) {
+					self.running = false;
+					self.activeXhr = null;
+					self.setRunningUi(false);
+					self.hideProgress();
+					return;
+				}
+
+				next();
+			});
 		},
 
 		/**
@@ -267,6 +298,9 @@
 			if (e) {
 				e.preventDefault();
 			}
+
+			var hadActiveHistory = !!this.currentHistoryId;
+			var runCaseIds = this.currentRunCaseIds.slice();
 
 			this.aborted = true;
 
@@ -288,6 +322,11 @@
 
 			this.setRunningUi(false);
 			this.hideProgress();
+
+			if (hadActiveHistory) {
+				this.saveRunToHistory(runCaseIds, true);
+			}
+
 			this.refreshTestDataCount();
 		},
 
@@ -337,7 +376,8 @@
 				data: {
 					action: 'aips_stress_test_run',
 					nonce: settings.nonce,
-					'case': caseId
+					'case': caseId,
+					history_id: this.currentHistoryId || 0
 				}
 			}).done(function (response) {
 				if (self.aborted) {
@@ -389,6 +429,7 @@
 				status: 'failed',
 				summary: message,
 				error: message,
+				client_error: true,
 				duration_ms: 0,
 				ai_calls: [],
 				ai_value: null,
@@ -1159,19 +1200,61 @@
 		},
 
 		/**
-		 * Auto-save completed suite run into the History API.
+		 * Create a History container before executing one or more stress test cases.
+		 *
+		 * @param {string[]} caseIds
+		 * @returns {jqXHR}
 		 */
-		saveRunToHistory: function () {
+		startRunHistory: function (caseIds) {
 			var self = this;
+			this.currentHistoryId = null;
+
+			this.activeXhr = $.ajax({
+				url: self.getAjaxUrl(),
+				type: 'POST',
+				data: {
+					action: 'aips_stress_test_start_run',
+					nonce: settings.nonce,
+					cases: JSON.stringify(caseIds || [])
+				}
+			}).done(function (res) {
+				if (res && res.success && res.data && res.data.history_id) {
+					self.currentHistoryId = parseInt(res.data.history_id, 10) || null;
+				}
+			}).always(function () {
+				self.activeXhr = null;
+			});
+
+			return this.activeXhr;
+		},
+
+		/**
+		 * Auto-save or finalize the current stress test run into the History API.
+		 *
+		 * @param {string[]} [caseIds] Optional list of case IDs belonging to this run.
+		 * @param {boolean}  [aborted] Whether the run was stopped early.
+		 */
+		saveRunToHistory: function (caseIds, aborted) {
+			var self = this;
+			var historyId = this.currentHistoryId || 0;
+			var hasFilter = Array.isArray(caseIds) && caseIds.length > 0;
 			var results = [];
+
+			this.currentHistoryId = null;
+			this.currentRunCaseIds = [];
+
 			$('.aips-stress-row').each(function () {
-				var result = $(this).data('result');
+				var $row = $(this);
+				if (hasFilter && caseIds.indexOf($row.data('case')) === -1) {
+					return;
+				}
+				var result = $row.data('result');
 				if (result) {
 					results.push(result);
 				}
 			});
 
-			if (!results.length) {
+			if (!results.length && !aborted) {
 				return;
 			}
 
@@ -1194,6 +1277,8 @@
 				data: {
 					action: 'aips_stress_test_save_run',
 					nonce: settings.nonce,
+					history_id: historyId,
+					aborted: aborted ? 1 : 0,
 					run_data: JSON.stringify(payload)
 				}
 			}).done(function (res) {

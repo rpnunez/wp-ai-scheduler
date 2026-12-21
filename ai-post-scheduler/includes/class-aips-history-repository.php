@@ -3262,11 +3262,17 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 		$components = array(
 			'content'        => 0,
 			'title'          => 0,
+			'slug'           => 0,
 			'excerpt'        => 0,
 			'featured_image' => 0,
+			'post_images'    => 0,
 			'topics'         => 0,
 			'research'       => 0,
 			'taxonomy'       => 0,
+			'json'           => 0,
+			'embedding'      => 0,
+			'meta_fields'    => 0,
+			'stress_test'    => 0,
 		);
 
 		$total   = 0;
