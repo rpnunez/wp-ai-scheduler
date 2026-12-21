@@ -503,6 +503,51 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
         $this->assertSame('terminated', $record->status);
     }
 
+    public function test_complete_run_twice_does_not_append_a_second_summary() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+        $repo    = new AIPS_History_Repository();
+
+        $started    = $service->start_run(array('generate_title'));
+        $history_id = (int) $started['history_id'];
+        $res1       = $service->run('generate_title', $history_id);
+        $run_data   = array(
+            'environment' => array('provider' => 'OpenAI', 'model' => 'gpt-4o'),
+            'totals'      => array('cases' => 1, 'passed' => 1, 'failed' => 0, 'duration_ms' => 100),
+            'results'     => array($res1),
+        );
+
+        $this->assertSame($history_id, $service->complete_run($history_id, $run_data, false));
+        // A second save (e.g. Stop after completion) must not re-finalize the container.
+        $this->assertSame($history_id, $service->complete_run($history_id, $run_data, true));
+
+        $record = $repo->get_by_id($history_id);
+        $this->assertSame('completed', $record->status);
+
+        $metadata_entries = array_filter($record->log, function ($entry) {
+            return (int) $entry->history_type_id === AIPS_History_Type::SESSION_METADATA;
+        });
+        $this->assertCount(1, $metadata_entries);
+    }
+
+    public function test_complete_run_ignores_container_without_stress_test_creation_method() {
+        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_Meta_AI_Service(), new AIPS_Test_Stress_Logger());
+        $repo    = new AIPS_History_Repository();
+
+        $other_id = (int) $repo->create(array('status' => 'processing'));
+        $this->assertGreaterThan(0, $other_id);
+        $this->assertEmpty($repo->get_by_id($other_id)->creation_method);
+
+        $result_id = $service->complete_run($other_id, array(
+            'totals'  => array('cases' => 0, 'passed' => 0, 'failed' => 0, 'duration_ms' => 0),
+            'results' => array(),
+        ), true);
+
+        // The run is saved to a new stress_test container instead of the unrelated record.
+        $this->assertNotSame($other_id, $result_id);
+        $this->assertSame('processing', $repo->get_by_id($other_id)->status);
+        $this->assertSame('stress_test', $repo->get_by_id($result_id)->creation_method);
+    }
+
     public function test_failed_stress_test_case_surfaces_in_ai_errors_page() {
         $failing_ai = new class implements AIPS_AI_Service_Interface {
             public function is_available() { return true; }

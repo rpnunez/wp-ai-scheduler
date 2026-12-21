@@ -2597,7 +2597,7 @@ class AIPS_Stress_Test_Service {
         }
 
         $record = $this->history_repository->get_by_id($history_id);
-        if (!$record || (isset($record->creation_method) && $record->creation_method !== 'stress_test')) {
+        if (!$record || !isset($record->creation_method) || $record->creation_method !== 'stress_test') {
             return null;
         }
 
@@ -2842,6 +2842,13 @@ class AIPS_Stress_Test_Service {
             return $this->save_run_to_history($run_data, $aborted);
         }
 
+        // A run is finalized once. A repeated save (double click, retried request)
+        // must not append a second summary or overwrite the terminal status.
+        $record = $this->history_repository->get_by_id(absint($history_id));
+        if ($record && isset($record->status) && $record->status !== 'processing') {
+            return absint($history_id);
+        }
+
         // Record any client-side transport/timeout failures that never reached run().
         $results = isset($run_data['results']) && is_array($run_data['results']) ? $run_data['results'] : array();
         foreach ($results as $item) {
@@ -2868,7 +2875,11 @@ class AIPS_Stress_Test_Service {
         $results = isset($run_data['results']) && is_array($run_data['results']) ? $run_data['results'] : array();
         $count   = count($results);
         $title   = $count > 0
-            ? sprintf(_n('Stress Test Run (%d case)', 'Stress Test Run (%d cases)', $count, 'ai-post-scheduler'), $count)
+            ? sprintf(
+                /* translators: %d: number of test cases in the run */
+                _n('Stress Test Run (%d case)', 'Stress Test Run (%d cases)', $count, 'ai-post-scheduler'),
+                $count
+            )
             : __('Stress Test Run', 'ai-post-scheduler');
 
         $container = $this->history_service->create('stress_test', array(
@@ -2905,7 +2916,9 @@ class AIPS_Stress_Test_Service {
             : (($passed === $total && $total > 0) ? 'completed' : ($passed > 0 ? 'partial' : 'failed'));
 
         $summary = $aborted
+            /* translators: 1: number of passed test cases, 2: total number of test cases */
             ? sprintf(__('Stress Test Run stopped: %1$d/%2$d Passed', 'ai-post-scheduler'), $passed, $total)
+            /* translators: 1: number of passed test cases, 2: total number of test cases */
             : sprintf(__('Stress Test Run: %1$d/%2$d Passed', 'ai-post-scheduler'), $passed, $total);
 
         $container->record(

@@ -46,6 +46,9 @@
 		/** @type {boolean} Set by Stop/Reset to immediately abort runs. */
 		aborted: false,
 
+		/** @type {jqXHR|null} In-flight start-run request; never aborted, so its container can be finalized. */
+		startHistoryXhr: null,
+
 		/** @type {jqXHR|null} In-flight AJAX request for instant abort. */
 		activeXhr: null,
 
@@ -300,6 +303,7 @@
 			}
 
 			var hadActiveHistory = !!this.currentHistoryId;
+			var pendingStart = this.startHistoryXhr;
 			var runCaseIds = this.currentRunCaseIds.slice();
 
 			this.aborted = true;
@@ -325,6 +329,15 @@
 
 			if (hadActiveHistory) {
 				this.saveRunToHistory(runCaseIds, true);
+			} else if (pendingStart) {
+				// Stop arrived while the server was still creating the History
+				// container. Let that request finish, then mark the container
+				// terminated so it is not left "in progress".
+				pendingStart.always(function () {
+					if (self.currentHistoryId) {
+						self.saveRunToHistory(runCaseIds, true);
+					}
+				});
 			}
 
 			this.refreshTestDataCount();
@@ -1209,7 +1222,9 @@
 			var self = this;
 			this.currentHistoryId = null;
 
-			this.activeXhr = $.ajax({
+			// Not stored in activeXhr: Stop must not abort this request, or the
+			// server-created container would never learn its ID and stay open.
+			this.startHistoryXhr = $.ajax({
 				url: self.getAjaxUrl(),
 				type: 'POST',
 				data: {
@@ -1222,10 +1237,10 @@
 					self.currentHistoryId = parseInt(res.data.history_id, 10) || null;
 				}
 			}).always(function () {
-				self.activeXhr = null;
+				self.startHistoryXhr = null;
 			});
 
-			return this.activeXhr;
+			return this.startHistoryXhr;
 		},
 
 		/**

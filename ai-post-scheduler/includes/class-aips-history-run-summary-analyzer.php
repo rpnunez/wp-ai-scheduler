@@ -125,17 +125,6 @@ class AIPS_History_Run_Summary_Analyzer {
 	}
 
 	/**
-	 * Find a keyed value anywhere in nested History log details.
-	 *
-	 * AIPS_History_Container::record() nests caller data below input, output,
-	 * or context, so summary metrics cannot assume top-level keys.
-	 *
-	 * @param mixed  $value Current value to inspect.
-	 * @param string $key   Key to find.
-	 * @param bool   $found Whether the key was found.
-	 * @return mixed|null
-	 */
-	/**
 	 * Summarize test-case outcomes for a stress_test container.
 	 *
 	 * @param array<int,array<string,mixed>> $logs   Normalized logs.
@@ -193,6 +182,17 @@ class AIPS_History_Run_Summary_Analyzer {
 		return __('Stress test execution recorded', 'ai-post-scheduler');
 	}
 
+	/**
+	 * Find a keyed value anywhere in nested History log details.
+	 *
+	 * AIPS_History_Container::record() nests caller data below input, output,
+	 * or context, so summary metrics cannot assume top-level keys.
+	 *
+	 * @param mixed  $value Current value to inspect.
+	 * @param string $key   Key to find.
+	 * @param bool   $found Whether the key was found.
+	 * @return mixed|null
+	 */
 	private function find_detail_value($value, $key, &$found) {
 		if (!is_array($value)) {
 			return null;
