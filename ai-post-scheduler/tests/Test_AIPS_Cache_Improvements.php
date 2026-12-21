@@ -107,6 +107,39 @@ class Test_AIPS_Cache_Improvements extends WP_UnitTestCase {
 		$this->assertSame(2, $driver->get('b', 'beta'));
 	}
 
+	public function test_object_cache_sibling_instances_observe_delete_group_without_stale_reads() {
+		$writer = new AIPS_Cache_Wp_Object_Cache_Driver('aips_persist');
+		$reader = new AIPS_Cache_Wp_Object_Cache_Driver('aips_persist');
+
+		$writer->set('row_1', 'old', 0, 'repos');
+		$this->assertSame('old', $reader->get('row_1', 'repos'));
+
+		$writer->delete_group('repos');
+		$this->assertNull($reader->get('row_1', 'repos'), 'Sibling instance must not serve stale group entries after delete_group().');
+
+		$writer->set('row_1', 'fresh', 0, 'repos');
+		$this->assertSame('fresh', $reader->get('row_1', 'repos'));
+	}
+
+	public function test_same_second_read_write_read_bypasses_throttle_and_invalidates_slow_result() {
+		// Prime an initial bump so the 1-second throttle window is active.
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		$calls = 0;
+		$slow  = function () use (&$calls) {
+			$calls++;
+			usleep(3000);
+			return 'val_' . $calls;
+		};
+
+		$this->assertSame('val_1', AIPS_Repository_Cache_Config::remember_if_slow('aips_rwr_test', 60, $slow, 1));
+		$this->assertSame('val_1', AIPS_Repository_Cache_Config::remember_if_slow('aips_rwr_test', 60, $slow, 1));
+
+		// A mutation immediately after reading must retire the cached slow value even within 1 second.
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+		$this->assertSame('val_2', AIPS_Repository_Cache_Config::remember_if_slow('aips_rwr_test', 60, $slow, 1));
+	}
+
 	public function test_prune_expired_cache_removes_only_expired_rows() {
 		$driver = new AIPS_Cache_Db_Driver('prune_test');
 		$driver->set('fresh', 'x', 3600, 'prune');

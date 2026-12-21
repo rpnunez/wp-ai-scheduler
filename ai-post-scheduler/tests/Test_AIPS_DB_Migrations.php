@@ -1670,4 +1670,60 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			}
 		}
 	}
+
+	/**
+	 * migrate_performance_audit_indexes() batches all missing aips_history audit
+	 * indexes into a single ALTER TABLE statement so large sites avoid 8 scans.
+	 */
+	public function test_migrate_performance_audit_indexes_batches_into_single_alter() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_method`, DROP INDEX `kind_method_created`" );
+
+		$alters = array();
+		$spy    = static function ( $query ) use ( $table, &$alters ) {
+			if ( false !== stripos( $query, 'ALTER TABLE' ) && false !== strpos( $query, $table ) ) {
+				$alters[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $spy );
+		try {
+			$ok = ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes();
+		} finally {
+			remove_filter( 'query', $spy );
+		}
+
+		$this->assertTrue( $ok );
+		$this->assertCount( 1, $alters, 'Missing audit indexes must be added in a single batched ALTER TABLE.' );
+		$this->assertStringContainsString( 'status_method', $alters[0] );
+		$this->assertStringContainsString( 'kind_method_created', $alters[0] );
+
+		$keys = $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 );
+		$this->assertContains( 'status_method', $keys );
+		$this->assertContains( 'kind_method_created', $keys );
+	}
+
+	/**
+	 * migrate_to_3_11_3() creates a STORED (not VIRTUAL) has_context column and
+	 * kind_context_created index, and sets aips_history_has_context to '1'.
+	 */
+	public function test_migrate_to_3_11_3_creates_stored_has_context_column_and_index() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+
+		$ok = ( new AIPS_DB_Migrations() )->migrate_to_3_11_3();
+		$this->assertTrue( $ok );
+
+		$col = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) );
+		$this->assertNotEmpty( $col );
+		$this->assertStringNotContainsStringIgnoringCase( 'VIRTUAL', (string) $col->Extra, 'has_context must be STORED/PERSISTENT to avoid MariaDB 10.6 VIRTUAL range+filesort bug.' );
+
+		$keys = $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 );
+		$this->assertContains( 'kind_context_created', $keys );
+		$this->assertSame( '1', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION ) );
+	}
 }

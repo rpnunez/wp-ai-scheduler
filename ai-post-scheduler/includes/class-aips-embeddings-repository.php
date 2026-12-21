@@ -595,6 +595,7 @@ class AIPS_Embeddings_Repository {
 	 */
 	public function upsert($object_type, $object_id, array $embedding, $model = '', $dimensions = 0, $content_hash = '', $object_post_type = '') {
 		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 		$object_type      = sanitize_key($object_type);
 		$object_id        = absint($object_id);
 		$dimensions       = $dimensions > 0 ? absint($dimensions) : count($embedding);
@@ -659,6 +660,7 @@ class AIPS_Embeddings_Repository {
 	 */
 	public function delete($object_type, $object_id) {
 		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 		$res = $this->wpdb->delete(
 			$this->table,
 			array(
@@ -714,6 +716,7 @@ class AIPS_Embeddings_Repository {
 	 */
 	public function clear_all($object_type = '') {
 		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 		$this->flush_embeddings_cache();
 
 		if (!empty($object_type)) {

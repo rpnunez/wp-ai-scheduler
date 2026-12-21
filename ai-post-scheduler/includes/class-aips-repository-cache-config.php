@@ -39,6 +39,15 @@ class AIPS_Repository_Cache_Config {
 	const SLOW_EPOCH_OPTION = 'aips_rc_epoch';
 
 	/**
+	 * Whether a slow-result transient was read or written since the last epoch bump
+	 * in this process. Lets a read -> write -> read cycle within one second always
+	 * invalidate immediately while keeping write bursts throttled to 1 write/sec.
+	 *
+	 * @var bool
+	 */
+	private static $slow_result_accessed_since_bump = false;
+
+	/**
 	 * Current invalidation epoch for slow-result transients.
 	 *
 	 * Folded into their keys, so bumping it orphans every entry at once. It is
@@ -54,22 +63,25 @@ class AIPS_Repository_Cache_Config {
 	/**
 	 * Invalidate every slow-result transient.
 	 *
-	 * Writes are throttled to one per second: a burst of mutations (a generation
-	 * run writes dozens of history rows) costs one option write, and anything cached
-	 * inside that second is at most a second stale.
+	 * Writes are throttled to one per second during write bursts (e.g. a generation
+	 * run writing dozens of history rows), unless a slow result was read/stored
+	 * since the last bump so same-request read-after-write is never stale.
 	 *
 	 * @return void
 	 */
 	public static function bump_slow_epoch(): void {
 		static $last = 0.0;
+		static $seq  = 0;
 
 		$now = microtime( true );
-		if (( $now - $last ) < 1.0) {
+		if ( ! self::$slow_result_accessed_since_bump && ( $now - $last ) < 1.0 ) {
 			return;
 		}
-		$last = $now;
+		$last                                  = $now;
+		$seq++;
+		self::$slow_result_accessed_since_bump = false;
 
-		update_option( self::SLOW_EPOCH_OPTION, (string) $now, true );
+		update_option( self::SLOW_EPOCH_OPTION, sprintf( '%.6f:%d', $now, $seq ), true );
 	}
 
 	/**
@@ -91,6 +103,7 @@ class AIPS_Repository_Cache_Config {
 		$key    = substr( $key, 0, 150 ) . '_' . substr( md5( self::slow_epoch() ), 0, 8 );
 		$cached = get_transient( $key );
 		if (is_array( $cached ) && array_key_exists( 'v', $cached )) {
+			self::$slow_result_accessed_since_bump = true;
 			return $cached['v'];
 		}
 
@@ -98,6 +111,7 @@ class AIPS_Repository_Cache_Config {
 		$value = $callback();
 		if (( microtime( true ) - $start ) * 1000 >= $threshold) {
 			set_transient( $key, array( 'v' => $value ), $ttl );
+			self::$slow_result_accessed_since_bump = true;
 		}
 
 		return $value;

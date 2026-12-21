@@ -176,6 +176,14 @@ class AIPS_DB_Migrations {
 			$this->migrate_to_3_4_2();
 		}
 
+		// Batch the 3.11.x performance-audit indexes into one ALTER TABLE before
+		// dbDelta runs so large existing sites scan aips_history once instead of
+		// up to eight separate times. Fresh installs ($from_version === '') get
+		// every index in CREATE TABLE.
+		if ( '' !== $from_version && version_compare( $from_version, '3.11.3', '<' ) ) {
+			$this->migrate_performance_audit_indexes();
+		}
+
 		// Apply Layer-1 schema changes (new tables / new columns) so that plugin
 		// updates delivered via WordPress auto-update — which skip activate() —
 		// still get a complete, up-to-date schema.
@@ -3241,6 +3249,67 @@ class AIPS_DB_Migrations {
 
 		$this->logger->log( 'migrate_to_3_11_0: schedule campaign template cursor column ready', 'info' );
 		return true;
+	}
+
+	/**
+	 * Batch missing 3.11.x performance-audit indexes on aips_history into a single
+	 * ALTER TABLE before dbDelta() runs, avoiding up to 8 separate table scans on
+	 * large sites. Skips gracefully when aips_history lacks the target columns
+	 * (older upgrades where dbDelta() adds the columns first).
+	 *
+	 * @return bool True when indexes are ready or skipped cleanly.
+	 */
+	public function migrate_performance_audit_indexes(): bool {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return true;
+		}
+
+		$columns = array_flip( (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		foreach ( array( 'record_kind', 'created_at', 'status', 'creation_method', 'template_id', 'campaign_id', 'author_id', 'post_id' ) as $required_col ) {
+			if ( ! isset( $columns[ $required_col ] ) ) {
+				return true;
+			}
+		}
+
+		$existing = array_flip( (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wanted   = array(
+			'kind_created_status'  => 'ADD KEY `kind_created_status` (`record_kind`, `created_at`, `status`)',
+			'kind_method'          => 'ADD KEY `kind_method` (`record_kind`, `creation_method`)',
+			'kind_status_template' => 'ADD KEY `kind_status_template` (`record_kind`, `status`, `template_id`)',
+			'method_created'       => 'ADD KEY `method_created` (`creation_method`, `created_at`)',
+			'campaign_cover'       => 'ADD KEY `campaign_cover` (`campaign_id`, `record_kind`, `status`, `post_id`)',
+			'status_method'        => 'ADD KEY `status_method` (`status`, `creation_method`)',
+			'kind_status_author'   => 'ADD KEY `kind_status_author` (`record_kind`, `status`, `author_id`, `post_id`)',
+			'kind_method_created'  => 'ADD KEY `kind_method_created` (`record_kind`, `creation_method`, `created_at`)',
+		);
+
+		$clauses = array();
+		foreach ( $wanted as $key_name => $clause ) {
+			if ( ! isset( $existing[ $key_name ] ) ) {
+				$clauses[] = $clause;
+			}
+		}
+
+		if ( empty( $clauses ) ) {
+			return true;
+		}
+
+		$alter_body = implode( ', ', $clauses );
+		$suppress   = $wpdb->suppress_errors( true );
+		$ok         = false !== $wpdb->query( "ALTER TABLE `{$table}` {$alter_body}, ALGORITHM=INPLACE, LOCK=NONE" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $ok ) {
+			$ok = false !== $wpdb->query( "ALTER TABLE `{$table}` {$alter_body}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		$wpdb->suppress_errors( $suppress );
+
+		if ( $ok ) {
+			$this->logger->log( sprintf( 'migrate_performance_audit_indexes: added %d history index(es) in one ALTER TABLE', count( $clauses ) ), 'info' );
+		}
+
+		return $ok;
 	}
 
 	/**
