@@ -26,8 +26,11 @@ if (is_object($history)) {
         $items       = isset($history['items']) ? $history['items'] : array();
         $total_items = isset($history['total']) ? (int) $history['total'] : 0;
     } elseif (method_exists($history, 'get_history')) {
-        $history     = $history->get_history();
+        $history     = $history->get_history(array('fields' => 'list'));
         $history     = is_array($history) ? $history : array();
+        if (isset($history_renderer) && !empty($history['items'])) {
+            $history_renderer->prepare_items_for_display($history['items']);
+        }
         $items       = isset($history['items']) ? $history['items'] : array();
         $total_items = isset($history['total']) ? (int) $history['total'] : 0;
     } else {
@@ -240,7 +243,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                             </thead>
                             <tbody id="aips-history-tbody">
                                 <?php if (!empty($items)): ?>
-                                    <?php echo isset($history_renderer) ? $history_renderer->render_table_rows_html($items, $status_filter) : ''; ?>
+                                    <?php echo isset($history_renderer) ? $history_renderer->render_table_rows_html($items, $status_filter, isset($history['group_max_rows']) ? (int) $history['group_max_rows'] : 0, true) : ''; ?>
                                 <?php else: ?>
                                     <tr>
                                         <td colspan="6" style="text-align:center;padding:40px;">
