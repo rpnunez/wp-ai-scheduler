@@ -6,7 +6,7 @@
 - Plugin app root: `ai-post-scheduler/`; run Composer, PHPUnit, and plugin scripts from that directory.
 - New agents: start with `.github/prompts/aips-developer-onboarding.prompt.md` and `AIPS_AGENT_CONTEXT.md`.
 - Bootstrap/version source: `ai-post-scheduler/ai-post-scheduler.php`.
-- Current plugin version: **3.11.0** (`Version:` header and `AIPS_VERSION`).
+- Current plugin version: **3.11.2** (`Version:` header and `AIPS_VERSION`).
 - Runtime targets: PHP 8.2+ and WordPress 5.8+.
 
 ## Key paths

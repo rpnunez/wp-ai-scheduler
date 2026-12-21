@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed
+- **Notification dedupe without transients (3.11.2):** dispatch now dedupes from `aips_notifications` instead of `aips_notif_*` transients. Email-only deliveries write a hidden already-read receipt. Upgrade deletes leftover `_transient_aips_notif_%` option rows.
+
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
 - templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.

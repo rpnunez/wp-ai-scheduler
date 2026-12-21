@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Notification dedupe cleanup (3.11.2)
+
+Notification dispatch now uses the indexed `aips_notifications` dedupe lookup. Email-only deliveries store an already-read receipt so they retain deduplication without a transient. The versioned cleanup deletes legacy `_transient_aips_notif_%` and `_transient_timeout_aips_notif_%` options. The SQL pattern escapes the literal underscores and is safe to rerun; a failed delete leaves the prior version gate for retry. Existing notification records and the digest queue are preserved. Sites already stamped `3.11.1` still receive this cleanup because the gate is `version_compare( $from_version, '3.11.2', '<' )`.
+
 ## Campaign container (3.11.0)
 
 `migrate_to_3_11_0()` runs three idempotent steps and only acknowledges 3.11.0 when all of them succeed; a failed step restores the previous version gate so the next request retries.
