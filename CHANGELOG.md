@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 ### Changed - Pinned dev-stack versions
-- The Docker dev stack pins WordPress core (`WP_CORE_VERSION`, 7.2), the official AI plugin (`AI_PLUGIN_VERSION`, 1.6.0) and the AI connector plugin (`AI_CONNECTOR_VERSION`, 1.3.1) as defaults in `docker-compose.yml`. The base image moves to `7.2-php8.3-apache`.
+- The Docker dev stack pins WordPress core (`WP_CORE_VERSION`, 7.2.0; a two-part pin such as `7.2` tracks the newest 7.2.x), the official AI plugin (`AI_PLUGIN_VERSION`, 1.6.0) and the AI connector plugin (`AI_CONNECTOR_VERSION`, 1.3.1) as defaults in `docker-compose.yml`. The base image moves to `7.2-php8.3-apache`.
 - `docker-entrypoint.sh` applies the pins on every start. It installs, upgrades or downgrades core and both plugins in the existing volume, so a bump no longer needs a fresh volume. Before this change, core and the plugins were installed once and never updated.
 - New `make check-deps`, `make update-deps` and `make update-deps-local` targets (`scripts/update-deps.sh`) compare the pins with wordpress.org and bump them.
 - `scripts/run-wp-tests-docker.sh` tests against `WP_CORE_VERSION` instead of `latest`.

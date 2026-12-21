@@ -147,14 +147,30 @@ fi
 # defaults in docker-compose.yml, bumped with `make update-deps`) are applied
 # on every start, so a pin change also reaches an existing volume. Each value
 # is an exact version, "latest" (update on every start), or empty (unmanaged).
+# For core, write exact pins as x.y.z ("7.2.0", not "7.2"): an x.y pin means
+# "the newest patch of x.y" and checks wordpress.org on every start.
 # A failed download only warns, so an offline start still boots.
 
-# Normalise a WordPress version for comparison: "7.2.0" -> "7.2".
-normalize_wp_version() {
+# WordPress names x.y.0 releases "x.y". Compare in full form: "7.2" -> "7.2.0".
+full_wp_version() {
+  case "$1" in
+    *.*.*) printf '%s\n' "$1" ;;
+    *.*) printf '%s\n' "$1.0" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# WordPress's own spelling for downloads: "7.2.0" -> "7.2" (there is no wordpress-7.2.0.zip).
+wp_release_name() {
   case "$1" in
     *.*.0) printf '%s\n' "${1%.0}" ;;
     *) printf '%s\n' "$1" ;;
   esac
+}
+
+# "7.2.1" -> "7.2"
+major_minor() {
+  printf '%s\n' "$1" | cut -d. -f1-2
 }
 
 # WP-CLI runs as root; hand what it wrote to the web server user. The
@@ -181,12 +197,24 @@ sync_core_version() {
       echo "[entrypoint] WARNING: WordPress core update failed; keeping ${before:-the installed version}."
       return 0
     }
-  elif [ "$(normalize_wp_version "${before}")" = "$(normalize_wp_version "${pin}")" ]; then
-    echo "[entrypoint] WordPress core ${before} matches WP_CORE_VERSION."
+  elif [[ "${pin}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    # An x.y pin means "the newest x.y.z": switch minor line if needed, then take its latest patch.
+    if [ "$(major_minor "${before}")" != "${pin}" ]; then
+      echo "[entrypoint] WordPress core ${before:-unknown} is not on the ${pin} line; switching..."
+      wp core update --version="${pin}" --force --path=/var/www/html --allow-root || {
+        echo "[entrypoint] WARNING: Could not install WordPress ${pin}; keeping ${before:-the installed version}."
+        return 0
+      }
+    fi
+    wp core update --minor --path=/var/www/html --allow-root || {
+      echo "[entrypoint] WARNING: Could not check for ${pin}.x patch releases."
+    }
+  elif [ "$(full_wp_version "${before}")" = "$(full_wp_version "${pin}")" ]; then
+    echo "[entrypoint] WordPress core ${before} matches WP_CORE_VERSION=${pin}."
     return 0
   else
     echo "[entrypoint] WordPress core ${before:-unknown} differs from WP_CORE_VERSION=${pin}; switching..."
-    wp core update --version="${pin}" --force --path=/var/www/html --allow-root || {
+    wp core update --version="$(wp_release_name "${pin}")" --force --path=/var/www/html --allow-root || {
       echo "[entrypoint] WARNING: Could not install WordPress ${pin}; keeping ${before:-the installed version}."
       return 0
     }

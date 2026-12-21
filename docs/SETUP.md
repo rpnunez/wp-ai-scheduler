@@ -139,13 +139,15 @@ The stack pins three versions. The known-good values are the defaults in `docker
 
 | Variable | Pins | Default |
 |---|---|---|
-| `WP_CORE_VERSION` | WordPress core | `7.2` |
+| `WP_CORE_VERSION` | WordPress core | `7.2.0` |
 | `AI_PLUGIN_VERSION` | Official WordPress AI plugin (`ai`) | `1.6.0` |
 | `AI_CONNECTOR_VERSION` | The plugin named in `DEFAULT_AI_CONNECTOR_PLUGIN` (`ai-provider-for-google`) | `1.3.1` |
 
 On every start the web container compares what is installed in the `wordpress_data_v2` volume with the pins. It installs, upgrades or downgrades to match, then runs `wp core update-db` if core changed. A bump in git therefore reaches existing volumes; you don't need to delete them. A failed download only logs a warning, so an offline start still boots with what is installed.
 
-Each pin takes an exact version, `latest` (update on every start), or an empty value (leave whatever is installed). With `WP_CORE_SOURCE=trunk` the core pin is ignored.
+Each pin takes an exact version, `latest` (update on every start), or an empty value (leave whatever is installed). Write an exact core pin as `x.y.z` (`7.2.0`, not `7.2`). A two-part core pin such as `7.2` means "the newest 7.2.x": the container moves to that line if needed and installs its latest patch, which checks wordpress.org on every start. With `WP_CORE_SOURCE=trunk` the core pin is ignored.
+
+Lowering the core pin downgrades the files with `wp core update --force`, but WordPress has no database downgrade. The database keeps the newer `db_version`, which is harmless in practice. For a clean older install, start from a fresh volume (`docker compose down -v`, which deletes the dev data).
 
 ```bash
 make check-deps          # Compare the pins with the latest wordpress.org releases (exit 1 when behind)

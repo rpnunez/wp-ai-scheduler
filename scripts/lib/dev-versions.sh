@@ -43,11 +43,12 @@ aips_dev_version() {
 	fi
 }
 
-# Normalise a WordPress version for comparison: "7.2.0" -> "7.2".
-aips_normalize_wp_version() {
-	local v="$1"
-	case "$v" in
-		*.*.0) v="${v%.0}" ;;
+# Full x.y.z form of a WordPress version: WordPress names x.y.0 releases "x.y",
+# so "7.2" -> "7.2.0". Core pins are committed in this form.
+aips_full_wp_version() {
+	case "$1" in
+		*.*.*) printf '%s\n' "$1" ;;
+		*.*) printf '%s\n' "$1.0" ;;
+		*) printf '%s\n' "$1" ;;
 	esac
-	printf '%s\n' "$v"
 }

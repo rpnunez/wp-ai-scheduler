@@ -60,10 +60,7 @@ latest_plugin() {
 }
 
 docker_tag_exists() {
-	local code
-	code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
-		"https://hub.docker.com/v2/repositories/library/wordpress/tags/$1" 2>/dev/null || true)"
-	[ "$code" = "200" ]
+	fetch "https://hub.docker.com/v2/repositories/library/wordpress/tags/$1" >/dev/null 2>&1
 }
 
 # Replace the compose default of KEY: "${KEY:-old}" -> "${KEY:-new}".
@@ -88,6 +85,8 @@ CONNECTOR_SLUG="${CONNECTOR_SLUG:-ai-provider-for-google}"
 
 echo "Checking wordpress.org for the latest releases..."
 LATEST_WP_CORE_VERSION="$(latest_core || true)"
+# Pin core as x.y.z: an exact "7.2.0", never "7.2" (which the entrypoint reads as "newest 7.2.x").
+[ -z "$LATEST_WP_CORE_VERSION" ] || LATEST_WP_CORE_VERSION="$(aips_full_wp_version "$LATEST_WP_CORE_VERSION")"
 LATEST_AI_PLUGIN_VERSION="$(latest_plugin ai || true)"
 LATEST_AI_CONNECTOR_VERSION="$(latest_plugin "$CONNECTOR_SLUG" || true)"
 
@@ -124,25 +123,31 @@ for key in $AIPS_DEV_VERSION_KEYS; do
 
 	cmp_pinned="$pinned"; cmp_latest="$latest"
 	if [ "$key" = "WP_CORE_VERSION" ]; then
-		cmp_pinned="$(aips_normalize_wp_version "$pinned")"
-		cmp_latest="$(aips_normalize_wp_version "$latest")"
+		cmp_pinned="$(aips_full_wp_version "$pinned")"
 	fi
 
 	if [ -z "$pinned" ]; then
 		status="unmanaged (empty pin)"
 	elif [ "$pinned" = "latest" ]; then
 		status="tracks latest"
+	elif [ "$key" = "WP_CORE_VERSION" ] && [[ "$pinned" =~ ^[0-9]+\.[0-9]+$ ]] \
+		&& [ "$pinned" = "$(printf '%s' "$latest" | cut -d. -f1-2)" ]; then
+		status="tracks newest ${pinned}.x"
 	elif [ "$cmp_pinned" = "$cmp_latest" ]; then
 		status="up to date"
 	else
 		status="behind"
 		OUTDATED=1
+		new_pin="$latest"
+		if [ "$key" = "WP_CORE_VERSION" ] && [[ "$pinned" =~ ^[0-9]+\.[0-9]+$ ]]; then
+			new_pin="$(printf '%s' "$latest" | cut -d. -f1-2)"
+		fi
 		if [ "$MODE" = "write" ]; then
-			set_compose_default "$key" "$latest"
+			set_compose_default "$key" "$new_pin"
 			status="bumped"
 			CHANGED=1
 		elif [ "$MODE" = "local" ]; then
-			set_env_file_value "$key" "$latest"
+			set_env_file_value "$key" "$new_pin"
 			status="set in .env"
 			CHANGED=1
 		fi
