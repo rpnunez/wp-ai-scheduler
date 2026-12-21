@@ -1,5 +1,38 @@
 ## [Unreleased]
 
+### Changed - JS templates (PR #2283)
+- `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
+- templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.
+- Dashboard tables refreshed by the date filter, plus the planner topic list, AI Assist history and Internal Links pagination, build their markup in templates instead of JS; the dashboard row actions are now translatable.
+- A template that fails to compile or render now logs its ID to the browser console instead of failing silently.
+- JS unit tests run with Node's built-in runner (`make test-js`), with no npm packages.
+
+### Fixed - Duplicated JS templates
+- The Authors tab now shows the same topic actions as the Author Topics tab (the overflow "More actions" menu, edit tooltips and the secondary date column); its older copies of 14 topic templates had drifted. Both tabs now include one partial, `templates/partials/js-templates/author-topics.php`.
+- The Stress Test tab and its History view share one partial for the run modal templates, `templates/partials/js-templates/stress-test-runs.php`; the History view's copies used classes with no CSS.
+- Content Indexer audit rows use the styled `.aips-entity-badge` badge on every screen. The Content page included two different templates with the same ID, and which one won depended on the page.
+- New test: every JS template ID is defined in only one file.
+
+### Fixed - JS escaping and dead template fallbacks
+- Stress-test compare and single-run modals escape case labels, summaries (often raw provider error text), statuses, dates, providers and models instead of inserting them as HTML.
+- The onboarding wizard notice escapes the server message (new `aips-tmpl-onboarding-notice` template; onboarding.js now depends on `aips-templates-script`).
+- Removed the inline-HTML fallbacks in the Content Indexer audit table and Research page for when AIPS.Templates was missing; those scripts always load it. Research and Taxonomy no longer fall back to an escape function that did not escape.
+
+### Performance (PR #2573 / #2572)
+- **Related Posts:** Lazy-load `AIPS_Related_Posts_Service` and `AIPS_Embeddings_Service` so `AIPS_AI_Service` is not instantiated on every request; serve only stored relationships on page views and queue a daily-throttled rebuild when a post with an embedding has too few; enqueue `aips-related-posts` CSS only when auto-append is enabled or when rendered.
+- **Cache:** Hash DB cache keys exceeding 191 characters and log failed writes; add `auto` cache driver default that selects `wp_object_cache` when Redis/Memcached or an external object cache is present.
+- **Upgrade & Heartbeat:** Gate `check_upgrades()` to `is_admin()` (preserving `#2419` self-heal); skip redundant `aips_bg_summary` transient writes when unchanged; move Link Report 5s polling onto WordPress Heartbeat.
+- **Generation Limiter & DB:** Replace `WP_Query` in `AIPS_Post_Generation_Limiter::get_count_for_period()` with a direct `COUNT(*)` query cached for 15 minutes and invalidated on `transition_post_status` / `delete_post`; bump DB version to `3.11.1` to drop redundant leftmost-prefix indexes and autoload `aips_redirects_index`.
+
+### Fixed
+- AI Edit (`aips_get_post_components`, `aips_regenerate_component`) checks `edit_post` on the requested post before it looks up or creates a history record, so a user who cannot edit a post can no longer create history rows for it.
+- AI Edit rejects a `history_id` whose record has no `post_id` (or a different one) instead of skipping the ownership check.
+- `aips_get_post_ai_insights` requires `edit_post` on the post, like the other Post Insights actions.
+- The AI connection test returns plain text and `admin.js` escapes it before inserting it, so provider error text cannot inject HTML. The AI Edit preview error and the Authors topics error are escaped too.
+- `AIPS_Ajax_Response::forbidden()` and `AIPS_Ajax_Response::invalid_nonce()` exist. Post Insights called them, so a denied or bad-nonce request returned a PHP fatal error (HTTP 500) instead of a JSON error.
+- A corrupt `aips_sources_fetch_lease` value no longer blocks source fetching forever; it is taken over like an expired lease.
+- Post editor AI Edit boxes rendered twice: In the block editor each "AI Edit: ..." box (Post Title, Slug, Excerpt, Content, Featured Image, Post Images) appeared once in the sidebar panels and again as a classic meta box below the editor. The classic meta boxes are now flagged classic-editor-only (`__back_compat_meta_box`), as the AI Edit & Directives box already was, so the block editor shows one set. The Classic Editor is unchanged.
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.
@@ -216,6 +249,16 @@
 - **Slug Prompt Context Cap:** Stateless slug prompts (`AIPS_Prompt_Builder_Post_Slug`) now condense the article to 3,000 characters by default (`AIPS_Prompt_Builder_Post_Slug::CONTEXT_MAX_CHARS`) instead of inheriting the 12,000 character `AIPS_Content_Digest` default, matching the title prompt's cap. A slug is three to six keywords and the title is already in the prompt, so the extra article text only inflated the request. The `aips_slug_context_max_chars` filter still overrides the cap; sites that filtered it are unaffected, and sites that relied on the old default now send at most 3,000 characters of context. Conversational runs are unchanged (issue #2405).
 
 ### Added
+- **Interactive "Processing" UI State Infrastructure:**
+  - Introduced `.aips-processing-overlay` and `.aips-row-processing-indicator` CSS in `admin.css` and `admin-post-review.css` featuring frosted-glass backdrop, Dashicon spinner animations (`.aips-spin`), status labels, and green checkmark `.is-success-flash` completion transitions.
+  - Added reusable `AIPS.Utilities.setItemProcessing($elements, isProcessing, options)` and `AIPS.Utilities.finishItemProcessing($elements, isSuccess, options, onComplete)` helpers in `utilities.js` providing multi-tiered visual state handling for cards, panels, and table rows (`tr`).
+  - Integrated the processing state into `admin-post-review.js` for Pending Review bulk publish, bulk delete, bulk regenerate, and single item actions in both Card and List views.
+  - Integrated the processing state into `authors.js` for Author Topics bulk actions, queue generation, and single topic publish/generate.
+  - Integrated the processing state into `admin-history.js` for bulk delete, clear processing runs, and single retry generation.
+  - Registered localized processing strings across `aipsUtilitiesL10n`, `aipsPostReviewL10n`, `aipsAuthorsL10n`, and `aipsHistoryL10n` in `class-aips-admin-assets.php`.
+- **Deterministic Developer Data Seeder Tooling (`seed-dev-data`):**
+  - Added `scripts/seed-dev-data.sh` and `ai-post-scheduler/bin/dev-seeder-runner.php` allowing developers to seed deterministic dummy data (Templates, Pending Review posts, Published posts, Authors, Topics) for UI testing without making external AI API calls.
+  - Added realistic JSON fixtures in `ai-post-scheduler/bin/fixtures/` and integrated the `make seed-dev-data` target with `--clean`, `--preset`, `--count`, and `--include` options.
 - **Refactor Background Callers onto AIPS_Job_Manager (Issue #2390):**
   - **Slice 1:** Retired `AIPS_Bulk_Batch_Processor` and `AIPS_Bulk_Batch_Job_Store` onto `AIPS_Job_Manager` with registered job types `bulk_post_generation` and `bulk_post_publish`. Migrated bulk generation slice execution and all callers (`AIPS_Autolink_Run_Service`, `AIPS_Link_Index_Service`, `AIPS_System_Totals_Repository`, `AIPS_System_Diagnostics_Service`) to `AIPS_Job_Repository`. Added database migration `migrate_to_3_8_0()` copying in-flight records from `wp_aips_bulk_batch_jobs` into `wp_aips_jobs` while retaining the legacy table for historical data safety.
   - **Slice 2:** Retired `AIPS_Schedule_Processor` into `AIPS_Schedule_Generation_Service` integrating directly with `AIPS_Job_Manager` slice execution. Updated `AIPS_Scheduler` to dispatch staggered background post generation jobs (`schedule_post_generation` and `schedule_batch_slice`). Moved legacy hook `aips_process_single_due_schedule` to `AIPS_Cron_Registry::get_legacy_hooks()`.

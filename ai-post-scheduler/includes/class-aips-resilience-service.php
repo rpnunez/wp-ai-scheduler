@@ -34,6 +34,7 @@ class AIPS_Resilience_Service {
     const NON_RETRYABLE_CODES = array(
         'invalid_api_key',
         'context_length_exceeded',
+        'output_token_limit_reached',
         'model_not_found',
         'invalid_request_error',
         'content_policy_violation',
@@ -145,6 +146,11 @@ class AIPS_Resilience_Service {
         'quota exceeded'                => 'insufficient_quota',
         'billing_not_active'            => 'billing_not_active',
         'account is not active'         => 'billing_not_active',
+        // ---- Output token limit errors (distinct from input context overflow) ----
+        'output_token_limit_reached'    => 'output_token_limit_reached',
+        'output-token limit'            => 'output_token_limit_reached',
+        'output token limit'            => 'output_token_limit_reached',
+        'max_output_tokens'             => 'output_token_limit_reached',
         // ---- Context / token limit errors ----
         'maximum context length'        => 'context_length_exceeded',
         'context_length_exceeded'       => 'context_length_exceeded',

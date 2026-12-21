@@ -1206,8 +1206,8 @@
 				}
 			}
 
-			var allChecked = $('.aips-history-cb').length > 0
-				&& $('.aips-history-cb:not(:checked)').length === 0;
+			var $boxes = $('.aips-history-cb, .aips-history-group-cb');
+			var allChecked = $boxes.length > 0 && !$boxes.not(':checked').length;
 			$('#aips-cb-select-all').prop('checked', allChecked);
 		},
 
@@ -1251,7 +1251,57 @@
 			var $children = $('.aips-history-group-child[data-group-id="' + groupId + '"]');
 			var isExpanded = $header.attr('aria-expanded') === 'true';
 
-			if (isExpanded) {
+			if (!$children.length && $header.attr('data-ids')) {
+				this.loadGroup($header, groupId);
+				return;
+			}
+			this.setGroupExpanded($header, $children, !isExpanded);
+		},
+
+		loadGroup: function ($header, groupId) {
+			if ($header.attr('aria-busy') === 'true') {
+				return;
+			}
+			var self = this;
+			var $subtitle = $header.find('.aips-group-subtitle');
+			var original = $subtitle.text();
+			$header.attr('aria-busy', 'true');
+			$subtitle.text(aipsHistoryL10n.loading);
+
+			function failed(message) {
+				if ($header[0].isConnected) {
+					$subtitle.text(original);
+					AIPS.Utilities.showToast(message || aipsHistoryL10n.errorReloading, 'error');
+				}
+			}
+
+			$.post(aipsAjax.ajaxUrl, {
+				action: 'aips_load_history_group',
+				nonce: aipsAjax.nonce,
+				group_id: groupId,
+				ids: $header.attr('data-ids')
+			}, null, 'json').done(function (response) {
+				// A reload may have replaced this table while the request was pending.
+				if (!$header[0].isConnected) {
+					return;
+				}
+				if (!response.success || !response.data || !response.data.items_html) {
+					failed(response.data && response.data.message);
+					return;
+				}
+				var $children = $(response.data.items_html.trim()).filter('.aips-history-group-child');
+				$children.find('.aips-history-cb').prop('checked', $header.find('.aips-history-group-cb').prop('checked'));
+				$header.after($children).data('loaded', true);
+				self.setGroupExpanded($header, $children, true);
+			}).fail(function () {
+				failed();
+			}).always(function () {
+				$header.removeAttr('aria-busy');
+			});
+		},
+
+		setGroupExpanded: function ($header, $children, expand) {
+			if (!expand) {
 				$children.hide();
 				$header.attr('aria-expanded', 'false');
 				$header.find('.aips-history-group-toggle').attr('aria-expanded', 'false');
@@ -1276,7 +1326,7 @@
 		 * Enable or disable the Delete Selected button based on current selections.
 		 */
 		updateDeleteButton: function () {
-			var count = $('.aips-history-cb:checked').length;
+			var count = $('.aips-history-cb:checked, .aips-history-group-cb:checked').length;
 			$('#aips-delete-selected-btn').prop('disabled', count === 0);
 		},
 
@@ -1292,6 +1342,13 @@
 			$('.aips-history-cb:checked').each(function () {
 				ids.push($(this).val());
 			});
+			// Unopened groups have no row checkboxes yet.
+			$('.aips-history-group-cb:checked').each(function () {
+				var $header = $(this).closest('.aips-history-group-header');
+				if (!$header.data('loaded') && $header.attr('data-ids')) {
+					ids = ids.concat($header.attr('data-ids').split(','));
+				}
+			});
 
 			if (!ids.length) {
 				return;
@@ -1304,19 +1361,25 @@
 			AIPS.Utilities.confirm(msg, 'Notice', [
 				{ label: aipsHistoryL10n.cancelLabel || 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{ label: aipsHistoryL10n.confirmDeleteLabel || 'Yes, delete', className: 'aips-btn aips-btn-danger-solid', action: function () {
+					var $rows = $('.aips-history-cb:checked').closest('tr');
+					AIPS.Utilities.setItemProcessing($rows, true, { label: aipsHistoryL10n.deleting || 'Deleting\u2026' });
+
 					var req = $.ajax({
 						url: aipsAjax.ajaxUrl,
 						type: 'POST',
 						data: {
 							action: 'aips_bulk_delete_history',
 							nonce: aipsAjax.nonce,
-							ids: ids
+							ids_csv: ids.join(',')
 						},
 						success: function (response) {
 							if (response.success) {
 								AIPS.Utilities.showToast(aipsHistoryL10n.deletedSuccess || 'Items deleted successfully.', 'success');
-								self.reload();
+								AIPS.Utilities.finishItemProcessing($rows, true, null, function () {
+									self.reload();
+								});
 							} else {
+								AIPS.Utilities.setItemProcessing($rows, false);
 								AIPS.Utilities.showToast(
 									response.data && response.data.message
 										? response.data.message
@@ -1326,6 +1389,7 @@
 							}
 						},
 						error: function () {
+							AIPS.Utilities.setItemProcessing($rows, false);
 							AIPS.Utilities.showToast(aipsHistoryL10n.errorDeleting || 'Error deleting items.', 'error');
 						}
 					});
@@ -1355,6 +1419,11 @@
 			AIPS.Utilities.confirm(msg, 'Close Stalled Runs', [
 				{ label: aipsHistoryL10n.cancelLabel || 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{ label: aipsHistoryL10n.confirmClearLabel || 'Yes, close stalled runs', className: 'aips-btn aips-btn-danger-solid', action: function () {
+					var $rows = $('#aips-history-tbody tr').filter(function () {
+						return $(this).find('.aips-stalled-badge').length > 0;
+					});
+					AIPS.Utilities.setItemProcessing($rows, true, { label: aipsHistoryL10n.clearing || 'Clearing\u2026' });
+
 					var req = $.ajax({
 						url: aipsAjax.ajaxUrl,
 						type: 'POST',
@@ -1373,8 +1442,11 @@
 								if (!response.data || !response.data.stats || (parseInt(response.data.stats.processing || 0, 10) + parseInt(response.data.stats.stalled || 0, 10)) === 0) {
 									$('#aips-clear-processing-btn').hide();
 								}
-								self.reload();
+								AIPS.Utilities.finishItemProcessing($rows, true, null, function () {
+									self.reload();
+								});
 							} else {
+								AIPS.Utilities.setItemProcessing($rows, false);
 								AIPS.Utilities.showToast(
 									response.data && response.data.message
 										? response.data.message
@@ -1384,6 +1456,7 @@
 							}
 						},
 						error: function () {
+							AIPS.Utilities.setItemProcessing($rows, false);
 							AIPS.Utilities.showToast(aipsHistoryL10n.errorClearing || 'Error clearing history.', 'error');
 						}
 					});
@@ -1418,6 +1491,9 @@
 			AIPS.Utilities.confirm(msg, 'Notice', [
 				{ label: aipsHistoryL10n.cancelLabel || 'No, cancel', className: 'aips-btn aips-btn-secondary' },
 				{ label: aipsHistoryL10n.confirmDeleteLabel || 'Yes, delete', className: 'aips-btn aips-btn-danger-solid', action: function () {
+					var $row = $singleBtn.closest('tr');
+					AIPS.Utilities.setItemProcessing($row, true, { label: aipsHistoryL10n.deleting || 'Deleting\u2026' });
+
 					var req = $.ajax({
 						url: aipsAjax.ajaxUrl,
 						type: 'POST',
@@ -1429,8 +1505,11 @@
 						success: function (response) {
 							if (response.success) {
 								AIPS.Utilities.showToast(aipsHistoryL10n.deletedSuccess || 'Item deleted.', 'success');
-								self.reload();
+								AIPS.Utilities.finishItemProcessing($row, true, null, function () {
+									self.reload();
+								});
 							} else {
+								AIPS.Utilities.setItemProcessing($row, false);
 								AIPS.Utilities.showToast(
 									response.data && response.data.message
 										? response.data.message
@@ -1440,6 +1519,7 @@
 							}
 						},
 						error: function () {
+							AIPS.Utilities.setItemProcessing($row, false);
 							AIPS.Utilities.showToast(aipsHistoryL10n.errorDeleting || 'Error deleting item.', 'error');
 						}
 					});
@@ -1467,6 +1547,9 @@
 			var self     = this;
 			var $btn     = $(e.currentTarget);
 			var id       = $btn.data('id');
+			var $row     = $btn.closest('tr');
+
+			AIPS.Utilities.setItemProcessing($row, true, { label: aipsHistoryL10n.retrying || 'Retrying\u2026' });
 
 			var req = $.ajax({
 				url: aipsAjax.ajaxUrl,
@@ -1479,12 +1562,16 @@
 				success: function (response) {
 					if (response.success) {
 						AIPS.Utilities.showToast(response.data.message, 'success');
-						self.reload();
+						AIPS.Utilities.finishItemProcessing($row, true, null, function () {
+							self.reload();
+						});
 					} else {
+						AIPS.Utilities.setItemProcessing($row, false);
 						AIPS.Utilities.showToast(response.data.message, 'error');
 					}
 				},
 				error: function () {
+					AIPS.Utilities.setItemProcessing($row, false);
 					AIPS.Utilities.showToast(aipsHistoryL10n.errorRetrying || 'An error occurred. Please try again.', 'error');
 				}
 			});
@@ -1549,6 +1636,7 @@
 				dataType: 'json',
 				data: {
 					action: 'aips_reload_history',
+					lazy_groups: true,
 					nonce: aipsAjax.nonce,
 					status: self.statusFilter,
 					search: self.searchQuery,

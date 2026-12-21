@@ -66,6 +66,10 @@ cd ai-post-scheduler && composer test
 
 # Repository boundary lint
 cd ai-post-scheduler && composer lint:repository-boundary
+
+# JS unit tests (Node's built-in runner, no npm install); rendering tests need WP core's
+# underscore.min.js via AIPS_UNDERSCORE_PATH, WP_CORE_DIR or `make sync-wp-core`
+make test-js
 ```
 
 Docker development environment:
@@ -171,7 +175,7 @@ Each JS file in `assets/js/` follows the same structure:
 ```
 
 Key JS rules:
-- **HTML generation**: always `AIPS.Templates.render(id, data)` (auto-escaped) or `AIPS.Templates.renderRaw(id, data)` (trusted HTML only). Never string concatenation.
+- **HTML generation**: always `AIPS.Templates.render(id, data)`; never string concatenation. New templates use native `wp.template` syntax (`{{ data.x }}` escaped, `{{{ data.x }}}` raw, `<# if #>` / `<# _.each #>`); `renderRaw()` is for legacy `{{key}}` templates only. See `docs/JS_TEMPLATES.md`.
 - **Toasts**: `AIPS.Utilities.showToast(message, type)` — never `alert()`.
 - **Confirm dialogs**: `AIPS.Utilities.confirm(message, heading, buttons)` — never `confirm()`.
 - **DOM refresh**: re-fetch via AJAX and re-render with `AIPS.Templates`; never `location.reload()`.
