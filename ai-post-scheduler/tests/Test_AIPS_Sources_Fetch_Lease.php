@@ -23,6 +23,17 @@ class Test_AIPS_Sources_Fetch_Lease extends WP_UnitTestCase {
 		$lease->release( 'crashed' );
 		$this->assertFalse( $lease->acquire() );
 	}
+	public function test_corrupt_lease_value_can_be_taken_over() {
+		global $wpdb;
+		// A value with no expiry used to block every later acquire() forever.
+		$wpdb->insert( $wpdb->options, array( 'option_name' => AIPS_Sources_Fetch_Lease::OPTION, 'option_value' => 'not-a-lease', 'autoload' => 'no' ) );
+		$lease = new AIPS_Sources_Fetch_Lease();
+		$owner = $lease->acquire();
+		$this->assertIsString( $owner );
+		$this->assertFalse( $lease->acquire() );
+		$lease->release( $owner );
+		$this->assertIsString( $lease->acquire() );
+	}
 	public function test_nonautoload_lease_preserves_the_sitewide_options_cache() {
 		$alloptions = wp_load_alloptions();
 		wp_cache_set( 'alloptions', $alloptions, 'options' );

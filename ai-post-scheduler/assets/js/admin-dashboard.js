@@ -680,50 +680,15 @@
 				}
 			}
 
-			// 5. Render list tables using AIPS.Templates
+			// 5. Render list tables using AIPS.Templates. The row templates in
+			// templates/admin/dashboard.php decide links and row actions with
+			// native wp.template conditionals, so no HTML is built here.
 			if (window.AIPS && AIPS.Templates) {
 				var tabsConfig = [
-					{
-						panelId: '#tab-posts',
-						dataList: data.recent_posts,
-						templateId: 'aips-tmpl-dashboard-posts-row',
-						processItem: function(item) {
-							item.title_html = item.edit_url 
-								? '<a href="' + item.edit_url + '" class="cell-primary">' + item.generated_title + '</a>'
-								: '<div class="cell-primary">' + item.generated_title + '</div>';
-							item.actions_html = (item.status === 'draft' || item.status === 'pending')
-								? '<div class="aips-row-actions" style="visibility: visible; margin-top: 4px;"><a href="#" class="aips-dashboard-publish-post" data-id="' + item.post_id + '">Publish Now</a></div>'
-								: '';
-						}
-					},
-					{
-						panelId: '#tab-topics',
-						dataList: data.recent_topics,
-						templateId: 'aips-tmpl-dashboard-topics-row',
-						processItem: function(item) {
-							item.actions_html = (item.status === 'pending')
-								? '<div class="aips-row-actions" style="visibility: visible; margin-top: 4px;"><a href="#" class="aips-dashboard-approve-topic" data-id="' + item.id + '">Approve</a> | <a href="#" class="aips-dashboard-reject-topic" style="color:#d63638;" data-id="' + item.id + '">Reject</a></div>'
-								: '';
-						}
-					},
-					{
-						panelId: '#tab-topic-posts',
-						dataList: data.posts_by_topic,
-						templateId: 'aips-tmpl-dashboard-topic-posts-row',
-						processItem: function(item) {
-							item.title_html = item.edit_url 
-								? '<a href="' + item.edit_url + '" class="cell-primary">' + item.generated_title + '</a>'
-								: '<div class="cell-primary">' + item.generated_title + '</div>';
-						}
-					},
-					{
-						panelId: '#tab-schedules',
-						dataList: data.executed_schedules,
-						templateId: 'aips-tmpl-dashboard-schedules-row',
-						processItem: function(item) {
-							item.actions_html = '<div class="aips-row-actions" style="margin-top: 4px;"><a href="#" class="aips-dashboard-run-schedule" data-id="' + item.id + '">Run Now</a></div>';
-						}
-					}
+					{ panelId: '#tab-posts', dataList: data.recent_posts, templateId: 'aips-tmpl-dashboard-posts-row' },
+					{ panelId: '#tab-topics', dataList: data.recent_topics, templateId: 'aips-tmpl-dashboard-topics-row' },
+					{ panelId: '#tab-topic-posts', dataList: data.posts_by_topic, templateId: 'aips-tmpl-dashboard-topic-posts-row' },
+					{ panelId: '#tab-schedules', dataList: data.executed_schedules, templateId: 'aips-tmpl-dashboard-schedules-row' }
 				];
 
 				$.each(tabsConfig, function(i, config) {
@@ -731,10 +696,7 @@
 					if (config.dataList && config.dataList.length > 0) {
 						var html = '';
 						$.each(config.dataList, function(idx, item) {
-							if (config.processItem) {
-								config.processItem(item);
-							}
-							html += AIPS.Templates.renderRaw(config.templateId, item);
+							html += AIPS.Templates.render(config.templateId, item);
 						});
 						$panel.find('.aips-table-wrap').show().find('tbody').html(html);
 						$panel.find('.aips-empty-state').hide();
