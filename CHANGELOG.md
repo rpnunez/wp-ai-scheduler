@@ -7,6 +7,39 @@
 - `scripts/run-wp-tests-docker.sh` tests against `WP_CORE_VERSION` instead of `latest`.
 - `start-dev.sh` no longer writes `WP_IMAGE_TAG` into `.env`, and it removes the old auto-written `7.1-php8.3-apache` value.
 
+### Changed - JS templates (PR #2283)
+- `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
+- templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.
+- Dashboard tables refreshed by the date filter, plus the planner topic list, AI Assist history and Internal Links pagination, build their markup in templates instead of JS; the dashboard row actions are now translatable.
+- A template that fails to compile or render now logs its ID to the browser console instead of failing silently.
+- JS unit tests run with Node's built-in runner (`make test-js`), with no npm packages.
+
+### Fixed - Duplicated JS templates
+- The Authors tab now shows the same topic actions as the Author Topics tab (the overflow "More actions" menu, edit tooltips and the secondary date column); its older copies of 14 topic templates had drifted. Both tabs now include one partial, `templates/partials/js-templates/author-topics.php`.
+- The Stress Test tab and its History view share one partial for the run modal templates, `templates/partials/js-templates/stress-test-runs.php`; the History view's copies used classes with no CSS.
+- Content Indexer audit rows use the styled `.aips-entity-badge` badge on every screen. The Content page included two different templates with the same ID, and which one won depended on the page.
+- New test: every JS template ID is defined in only one file.
+
+### Fixed - JS escaping and dead template fallbacks
+- Stress-test compare and single-run modals escape case labels, summaries (often raw provider error text), statuses, dates, providers and models instead of inserting them as HTML.
+- The onboarding wizard notice escapes the server message (new `aips-tmpl-onboarding-notice` template; onboarding.js now depends on `aips-templates-script`).
+- Removed the inline-HTML fallbacks in the Content Indexer audit table and Research page for when AIPS.Templates was missing; those scripts always load it. Research and Taxonomy no longer fall back to an escape function that did not escape.
+
+### Performance (PR #2573 / #2572)
+- **Related Posts:** Lazy-load `AIPS_Related_Posts_Service` and `AIPS_Embeddings_Service` so `AIPS_AI_Service` is not instantiated on every request; serve only stored relationships on page views and queue a daily-throttled rebuild when a post with an embedding has too few; enqueue `aips-related-posts` CSS only when auto-append is enabled or when rendered.
+- **Cache:** Hash DB cache keys exceeding 191 characters and log failed writes; add `auto` cache driver default that selects `wp_object_cache` when Redis/Memcached or an external object cache is present.
+- **Upgrade & Heartbeat:** Gate `check_upgrades()` to `is_admin()` (preserving `#2419` self-heal); skip redundant `aips_bg_summary` transient writes when unchanged; move Link Report 5s polling onto WordPress Heartbeat.
+- **Generation Limiter & DB:** Replace `WP_Query` in `AIPS_Post_Generation_Limiter::get_count_for_period()` with a direct `COUNT(*)` query cached for 15 minutes and invalidated on `transition_post_status` / `delete_post`; bump DB version to `3.11.1` to drop redundant leftmost-prefix indexes and autoload `aips_redirects_index`.
+
+### Fixed
+- AI Edit (`aips_get_post_components`, `aips_regenerate_component`) checks `edit_post` on the requested post before it looks up or creates a history record, so a user who cannot edit a post can no longer create history rows for it.
+- AI Edit rejects a `history_id` whose record has no `post_id` (or a different one) instead of skipping the ownership check.
+- `aips_get_post_ai_insights` requires `edit_post` on the post, like the other Post Insights actions.
+- The AI connection test returns plain text and `admin.js` escapes it before inserting it, so provider error text cannot inject HTML. The AI Edit preview error and the Authors topics error are escaped too.
+- `AIPS_Ajax_Response::forbidden()` and `AIPS_Ajax_Response::invalid_nonce()` exist. Post Insights called them, so a denied or bad-nonce request returned a PHP fatal error (HTTP 500) instead of a JSON error.
+- A corrupt `aips_sources_fetch_lease` value no longer blocks source fetching forever; it is taken over like an expired lease.
+- Post editor AI Edit boxes rendered twice: In the block editor each "AI Edit: ..." box (Post Title, Slug, Excerpt, Content, Featured Image, Post Images) appeared once in the sidebar panels and again as a classic meta box below the editor. The classic meta boxes are now flagged classic-editor-only (`__back_compat_meta_box`), as the AI Edit & Directives box already was, so the block editor shows one set. The Classic Editor is unchanged.
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.

@@ -92,6 +92,37 @@ class AIPS_Admin_Assets {
 	}
 
 	/**
+	 * Register the shared AIPS.Templates script (assets/js/templates.js).
+	 *
+	 * templates.js is a thin shim over WordPress core's `wp.template`, so it
+	 * must load with the `wp-util` dependency (which brings Underscore). Every
+	 * screen that uses AIPS.Templates (admin pages, the editor, the internal
+	 * links panel) registers it through this one method, so the handle,
+	 * dependencies and version cannot drift apart. Safe to call repeatedly.
+	 *
+	 * @return void
+	 */
+	public static function register_templates_script() {
+		$handle = 'aips-templates-script';
+
+		if (wp_script_is($handle, 'registered')) {
+			$script = wp_scripts()->query($handle, 'registered');
+			if ($script && !in_array('wp-util', (array) $script->deps, true)) {
+				$script->deps[] = 'wp-util';
+			}
+			return;
+		}
+
+		wp_register_script(
+			$handle,
+			AIPS_PLUGIN_URL . 'assets/js/templates.js',
+			array('jquery', 'wp-util'),
+			self::get_asset_version('assets/js/templates.js'),
+			true
+		);
+	}
+
+	/**
 	 * Filter script and style loader URLs to auto-cache-bust in development (WP_DEBUG/SCRIPT_DEBUG).
 	 *
 	 * @param string $src    The source URL of the enqueued style or script.
@@ -431,13 +462,8 @@ class AIPS_Admin_Assets {
 			self::get_asset_version('assets/css/admin-flyout-navigation.css')
 		);
 
-		wp_enqueue_script(
-			'aips-templates-script',
-			AIPS_PLUGIN_URL . 'assets/js/templates.js',
-			array('jquery'),
-			self::get_asset_version('assets/js/templates.js'),
-			true
-		);
+		self::register_templates_script();
+		wp_enqueue_script('aips-templates-script');
 
 		wp_enqueue_script(
 			'aips-admin-flyout-navigation',
@@ -752,13 +778,8 @@ class AIPS_Admin_Assets {
 			true
 		);
 
-		wp_enqueue_script(
-			'aips-templates-script',
-			AIPS_PLUGIN_URL . 'assets/js/templates.js',
-			array('jquery'),
-			AIPS_VERSION,
-			true
-		);
+		self::register_templates_script();
+		wp_enqueue_script('aips-templates-script');
 
 		wp_enqueue_script(
 			'aips-utilities-script',
@@ -857,13 +878,8 @@ class AIPS_Admin_Assets {
             true
         );
 
-        wp_enqueue_script(
-            'aips-templates-script',
-            AIPS_PLUGIN_URL . 'assets/js/templates.js',
-            array('jquery'),
-            AIPS_VERSION,
-            true
-        );
+        self::register_templates_script();
+        wp_enqueue_script('aips-templates-script');
 
         wp_enqueue_script(
             'aips-utilities-script',
@@ -898,7 +914,7 @@ class AIPS_Admin_Assets {
             'aips-admin-history',
             AIPS_PLUGIN_URL . 'assets/js/admin-history.js',
             array('jquery', 'aips-utilities-script', 'heartbeat'),
-            AIPS_VERSION,
+            self::get_asset_version('assets/js/admin-history.js') . '-groups-1',
             true
         );
 
@@ -1897,7 +1913,7 @@ class AIPS_Admin_Assets {
                 'aips-admin-history',
                 AIPS_PLUGIN_URL . 'assets/js/admin-history.js',
                 array('jquery', 'aips-admin-script', 'aips-templates-script'),
-                AIPS_VERSION,
+                self::get_asset_version('assets/js/admin-history.js') . '-groups-1',
                 true
             );
 
@@ -1989,7 +2005,7 @@ class AIPS_Admin_Assets {
             wp_enqueue_script(
                 'aips-admin-onboarding',
                 AIPS_PLUGIN_URL . 'assets/js/onboarding.js',
-                array('aips-admin-script'),
+                array('aips-admin-script', 'aips-templates-script'),
                 AIPS_VERSION,
                 true
             );
@@ -2636,7 +2652,7 @@ class AIPS_Admin_Assets {
         wp_enqueue_script(
             'aips-link-report-script',
             AIPS_PLUGIN_URL . 'assets/js/admin-link-report.js',
-            array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+            array('jquery', 'heartbeat', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
             AIPS_VERSION,
             true
         );

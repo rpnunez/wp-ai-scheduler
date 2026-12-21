@@ -1,8 +1,11 @@
 jQuery(document).ready(function ($) {
 	function showNotice(type, message) {
-		var $wrap = $('#aips-onboarding-notice');
-		var cls = type === 'success' ? 'notice notice-success' : type === 'warning' ? 'notice notice-warning' : 'notice notice-error';
-		$wrap.html('<div class="' + cls + '"><p>' + message + '</p></div>');
+		var noticeClass = type === 'success' ? 'notice-success' : type === 'warning' ? 'notice-warning' : 'notice-error';
+		// render() escapes the message, which can come from the server response.
+		$('#aips-onboarding-notice').html(window.AIPS.Templates.render('aips-tmpl-onboarding-notice', {
+			noticeClass: noticeClass,
+			message: message
+		}));
 	}
 
 	function ajax(action, data, onDone) {

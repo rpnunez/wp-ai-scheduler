@@ -219,7 +219,105 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 		ob_end_clean();
 		$this->fail('Should have thrown WPAjaxDieContinueException');
 	}
-	
+
+	/**
+	 * Run an AI Edit handler and return the decoded JSON response.
+	 *
+	 * @param AIPS_AI_Edit_Controller $controller Controller under test.
+	 * @param string                  $method     Handler method name.
+	 * @param array                   $post       Request fields; a valid nonce is added.
+	 * @return array
+	 */
+	private function run_ai_edit_handler($controller, $method, array $post) {
+		$_POST = array_merge($post, array('nonce' => wp_create_nonce('aips_ajax_nonce')));
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$controller->$method();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected: wp_send_json_* ends the request.
+		}
+
+		return json_decode(ob_get_clean(), true);
+	}
+
+	/**
+	 * A Contributor naming someone else's post is denied before the handler
+	 * looks up or creates a history record for that post.
+	 */
+	public function test_post_scoped_handlers_deny_other_users_post_before_touching_history() {
+		$owner_id = get_current_user_id();
+		$post_id  = $this->factory->post->create(array('post_author' => $owner_id, 'post_status' => 'publish'));
+		wp_set_current_user($this->factory->user->create(array('role' => 'contributor')));
+		$this->assertTrue(current_user_can('edit_posts'));
+		$this->assertFalse(current_user_can('edit_post', $post_id));
+
+		$requests = array(
+			'ajax_get_post_components'  => array('action' => 'aips_get_post_components', 'post_id' => $post_id),
+			'ajax_regenerate_component' => array('action' => 'aips_regenerate_component', 'post_id' => $post_id, 'component' => 'title'),
+		);
+
+		foreach ($requests as $method => $request) {
+			$mock_repo = $this->createMock('AIPS_History_Repository_Interface');
+			$mock_repo->expects($this->never())->method($this->anything());
+
+			$mock_service = $this->getMockBuilder('AIPS_Component_Regeneration_Service')
+				->disableOriginalConstructor()
+				->getMock();
+			$mock_service->expects($this->never())->method('get_generation_context');
+
+			$response = $this->run_ai_edit_handler(new AIPS_AI_Edit_Controller($mock_service, $mock_repo), $method, $request);
+
+			$this->assertFalse($response['success'], $method);
+			$this->assertStringContainsString('permission', $response['data']['message'], $method);
+		}
+	}
+
+	/**
+	 * A history record with no post_id belongs to no post, so it cannot be
+	 * paired with the requested post_id.
+	 */
+	public function test_post_scoped_handlers_reject_history_context_without_post_id() {
+		$post_id = $this->factory->post->create();
+
+		$template = (object) array(
+			'id'              => 9,
+			'name'            => 'Someone Else Template',
+			'prompt_template' => 'Prompt',
+			'title_prompt'    => 'Title prompt',
+			'post_status'     => 'draft',
+			'post_type'       => 'post',
+			'post_category'   => 0,
+			'post_author'     => get_current_user_id(),
+		);
+
+		$requests = array(
+			'ajax_get_post_components'      => array('action' => 'aips_get_post_components', 'post_id' => $post_id, 'history_id' => 404),
+			'ajax_regenerate_component'     => array('action' => 'aips_regenerate_component', 'post_id' => $post_id, 'history_id' => 404, 'component' => 'title'),
+			'ajax_regenerate_all_components' => array('action' => 'aips_regenerate_all_components', 'post_id' => $post_id, 'history_id' => 404),
+		);
+
+		foreach ($requests as $method => $request) {
+			$mock_service = $this->getMockBuilder('AIPS_Component_Regeneration_Service')
+				->disableOriginalConstructor()
+				->getMock();
+			$mock_service->method('get_generation_context')->willReturn(array(
+				'history_id'         => 404,
+				'post_id'            => null,
+				'context_type'       => 'template',
+				'context_name'       => 'Someone Else Template',
+				'generation_context' => new AIPS_Template_Context($template, null, 'Topic'),
+			));
+			$mock_service->expects($this->never())->method('regenerate_title');
+
+			$response = $this->run_ai_edit_handler(new AIPS_AI_Edit_Controller($mock_service), $method, $request);
+
+			$this->assertFalse($response['success'], $method);
+			$this->assertStringContainsString('Invalid history context', $response['data']['message'], $method);
+		}
+	}
+
 	/**
 	 * Test regenerate_component validates component type
 	 */
