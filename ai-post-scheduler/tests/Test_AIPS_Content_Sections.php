@@ -321,6 +321,51 @@ class Test_AIPS_Content_Sections extends WP_UnitTestCase {
 		$this->assertSame( $html, $result['content'] );
 	}
 
+	private function block_markup() {
+		return "<!-- wp:paragraph -->\n<p>Intro&nbsp;text with <a href=\"https://example.test/?a=1&b=2\">a link</a> &amp; \u{201C}quotes\u{201D}.</p>\n<!-- /wp:paragraph -->\n\n"
+			. "<!-- wp:image {\"id\":5,\"sizeSlug\":\"large\"} -->\n<figure class=\"wp-block-image size-large\"><img src=\"a.jpg\" alt=\"\" class=\"wp-image-5\"/><figcaption>Caption</figcaption></figure>\n<!-- /wp:image -->\n\n"
+			. "<!-- wp:embed -->\n<figure class=\"wp-block-embed\"><div class=\"wp-block-embed__wrapper\"><iframe src=\"https://www.youtube.com/embed/x\" width=\"560\" height=\"315\" allowfullscreen></iframe></div></figure>\n<!-- /wp:embed -->\n"
+			. "<p>Line<br/>break <video controls><source src=\"v.mp4\" type=\"video/mp4\"></video></p>\n"
+			. "<p>[gallery ids=\"1,2\"] [post_image index=\"1\"]</p>\n";
+	}
+
+	public function test_content_outside_the_sections_keeps_its_exact_markup() {
+		$outside = $this->block_markup();
+		$html    = $outside
+			. '<h2>Why it matters</h2>' . $outside
+			. '<h2>Pros and Cons</h2><h3>Pros</h3><ul><li>Fast</li></ul><h3>Cons</h3><ul><li>Loud</li></ul>'
+			. '<h2>Who Should Buy</h2><p>Desk workers.</p>'
+			. '<h2>Frequently Asked Questions</h2><h3>Is it loud?</h3><p>No.</p>'
+			. '<h2>Conclusion</h2>' . $outside;
+
+		$result = ( new AIPS_Content_Sections_Service() )->process( $html, $this->all_on() );
+
+		$this->assertSame( array( 'pros_cons', 'who_should_buy', 'faq', 'toc' ), $result['applied'] );
+		// Every copy outside the sections survives byte for byte: block
+		// comments, &nbsp;, the unescaped & in a URL, self-closing tags,
+		// the iframe, <source> without a closing tag, shortcodes.
+		$this->assertSame( 3, substr_count( $result['content'], $outside ) );
+		$this->assertStringStartsWith( $outside . '<nav class="aips-toc"', $result['content'] );
+		$this->assertStringContainsString( '<h2 id="why-it-matters">Why it matters</h2>' . $outside, $result['content'] );
+		$this->assertStringEndsWith( '<h2 id="conclusion">Conclusion</h2>' . $outside, $result['content'] );
+	}
+
+	public function test_toc_keeps_heading_tags_and_their_attributes() {
+		$html   = '<H2 class="x">One</H2><p>a</p><h2 id="two">Two</h2><h3 data-note="1">Three &amp; more</h3>';
+		$result = ( new AIPS_Content_Sections_Service() )->process( $html, array( 'toc' => 1 ) );
+
+		$this->assertStringContainsString( '<H2 id="one" class="x">One</H2><p>a</p><h2 id="two">Two</h2><h3 id="three-more" data-note="1">Three &amp; more</h3>', $result['content'] );
+		$this->assertStringContainsString( '<a href="#three-more">Three &amp; more</a>', $result['content'] );
+	}
+
+	public function test_nothing_is_touched_when_heading_tags_cannot_be_matched_to_the_parsed_headings() {
+		$html   = '<!-- <h2>Old heading</h2> --><h2>A</h2><p>a</p><h2>B</h2><h2>Frequently Asked Questions</h2><h3>Q?</h3><p>A.</p>';
+		$result = ( new AIPS_Content_Sections_Service() )->process( $html, array( 'toc' => 1, 'faq' => 1 ) );
+
+		$this->assertSame( array( 'faq', 'toc' ), $result['missing'] );
+		$this->assertSame( $html, $result['content'] );
+	}
+
 	public function test_held_paragraphs_keep_ad_injection_out_of_sections() {
 		$service = new AIPS_Content_Sections_Service();
 		$held    = $service->process( $this->article_html(), $this->all_on(), array( 'skip_toc' => true, 'hold_paragraphs' => true ) );

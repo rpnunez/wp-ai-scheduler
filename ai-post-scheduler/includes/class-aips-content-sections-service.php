@@ -16,8 +16,14 @@
  *   - Formatting rules: paragraphs and the words between subheadings are
  *     counted and reported; content is never rewritten for them.
  *
- * Content is only re-serialised when a section changed it. When the DOM
- * extension is missing, content is returned unchanged.
+ * The content is parsed with DOMDocument only to find things. Each section
+ * is rebuilt from its own slice (its H2 up to the next top-level H1/H2) and
+ * spliced back, and the table of contents and heading ids are written into
+ * the original string, so markup outside the sections keeps its exact bytes
+ * (block comments, entities, self-closing tags, embeds). A section heading
+ * must be a top-level H2. When heading tags in the string cannot be matched
+ * to the parsed headings, or the DOM extension is missing, content is
+ * returned unchanged.
  *
  * @package AI_Post_Scheduler
  * @since 3.12.0
@@ -140,59 +146,192 @@ class AIPS_Content_Sections_Service {
 		}
 
 		list($doc, $root) = $parsed;
-		$changed = false;
 
-		if ($settings['pros_cons']) {
-			if ($this->apply_pros_cons($doc, $root)) {
-				$result['applied'][] = 'pros_cons';
-				$changed             = true;
-			} else {
-				$result['missing'][] = 'pros_cons';
+		// The formatting check only reads the original content.
+		if ($settings['short_paragraphs'] || $settings['subheadings']) {
+			$result['report'] = $this->check_formatting($root, $settings);
+		}
+
+		// Sections: each is rebuilt from its own slice of the content (its H2
+		// up to the next top-level H1/H2) and spliced back, so markup outside
+		// the sections keeps its exact bytes (block comments, entities,
+		// self-closing tags, embeds).
+		$content = (string) $html;
+		$ranges  = array();
+		$keys    = array_values(array_filter(array('pros_cons', 'who_should_buy', 'faq'), function ($key) use ($settings) {
+			return !empty($settings[ $key ]);
+		}));
+
+		if (!empty($keys)) {
+			$ranges = $this->find_section_ranges($content, $doc, $root, $keys);
+		}
+
+		$applied = array();
+		krsort($ranges); // Splice from the end so earlier offsets stay valid.
+		foreach ($ranges as $range) {
+			$outcome = $this->rebuild_section($content, $range, !empty($options['hold_paragraphs']));
+			if (null === $outcome) {
+				continue;
+			}
+			$content                   = $outcome['content'];
+			$applied[ $range['key'] ] = true;
+			if ('faq' === $range['key']) {
+				$result['faq'] = $outcome['faq'];
 			}
 		}
 
-		if ($settings['who_should_buy']) {
-			if ($this->apply_who_should_buy($doc, $root)) {
-				$result['applied'][] = 'who_should_buy';
-				$changed             = true;
+		foreach ($keys as $key) {
+			if (isset($applied[ $key ])) {
+				$result['applied'][] = $key;
 			} else {
-				$result['missing'][] = 'who_should_buy';
-			}
-		}
-
-		if ($settings['faq']) {
-			$faq = $this->apply_faq($doc, $root);
-			if (!empty($faq)) {
-				$result['faq']       = $faq;
-				$result['applied'][] = 'faq';
-				$changed             = true;
-			} else {
-				$result['missing'][] = 'faq';
+				$result['missing'][] = $key;
 			}
 		}
 
 		if ($settings['toc']) {
-			if ($this->apply_toc($doc, $root)) {
+			$with_toc = $this->apply_toc_to_string($content);
+			if (null !== $with_toc) {
+				$content             = $with_toc;
 				$result['applied'][] = 'toc';
-				$changed             = true;
 			} else {
 				$result['missing'][] = 'toc';
 			}
 		}
 
-		if ($settings['short_paragraphs'] || $settings['subheadings']) {
-			$result['report'] = $this->check_formatting($root, $settings);
-		}
-
-		if (!empty($options['hold_paragraphs']) && $this->hold_section_paragraphs($doc, $root)) {
-			$changed = true;
-		}
-
-		if ($changed) {
-			$result['content'] = $this->inner_html($doc, $root);
-		}
+		$result['content'] = $content;
 
 		return $result;
+	}
+
+	/**
+	 * Locate each enabled section in the content string.
+	 *
+	 * The section heading must be a top-level H2. Its slice runs from the
+	 * heading's opening tag to the next top-level H1/H2 (or the end). Offsets
+	 * come from the opening tags in the string, matched one-to-one with the
+	 * parsed H1/H2 elements; when the two lists disagree (for example a
+	 * heading tag inside a comment or an attribute), nothing is touched.
+	 *
+	 * @param string      $content Content.
+	 * @param DOMDocument $doc     Parsed content.
+	 * @param DOMElement  $root    Root element.
+	 * @param string[]    $keys    Enabled section keys.
+	 * @return array<int,array{key:string,start:int,end:int}> Keyed by start offset.
+	 */
+	private function find_section_ranges($content, DOMDocument $doc, DOMElement $root, array $keys) {
+		$xpath = new DOMXPath($doc);
+		$nodes = array();
+		foreach ($xpath->query('.//h1 | .//h2', $root) as $node) {
+			$nodes[] = $node;
+		}
+
+		$tags = $this->opening_tag_offsets($content, array('h1', 'h2'));
+		if (count($tags) !== count($nodes)) {
+			return array();
+		}
+		foreach ($nodes as $index => $node) {
+			if (strtolower($node->nodeName) !== $tags[ $index ]['name']) {
+				return array();
+			}
+		}
+
+		$ranges = array();
+		foreach ($keys as $key) {
+			foreach ($nodes as $index => $node) {
+				if ('h2' !== strtolower($node->nodeName) || !$node->parentNode->isSameNode($root) || !$this->heading_matches($node, $key)) {
+					continue;
+				}
+
+				$end = strlen($content);
+				for ($next = $index + 1; $next < count($nodes); $next++) {
+					if ($nodes[ $next ]->parentNode->isSameNode($root)) {
+						$end = $tags[ $next ]['offset'];
+						break;
+					}
+				}
+
+				$ranges[ $tags[ $index ]['offset'] ] = array(
+					'key'   => $key,
+					'start' => $tags[ $index ]['offset'],
+					'end'   => $end,
+				);
+				break;
+			}
+		}
+
+		return $ranges;
+	}
+
+	/**
+	 * Rebuild one section slice and splice it back into the content.
+	 *
+	 * @param string $content         Content.
+	 * @param array  $range           Range from find_section_ranges().
+	 * @param bool   $hold_paragraphs Whether to hold the section's paragraphs.
+	 * @return array{content:string,faq:array}|null Null when the section could not be built.
+	 */
+	private function rebuild_section($content, array $range, $hold_paragraphs) {
+		$slice  = substr($content, $range['start'], $range['end'] - $range['start']);
+		$parsed = $this->parse($slice);
+		if (null === $parsed) {
+			return null;
+		}
+
+		list($doc, $root) = $parsed;
+		$faq = array();
+
+		switch ($range['key']) {
+			case 'faq':
+				$faq = $this->apply_faq($doc, $root);
+				$ok  = !empty($faq);
+				break;
+			case 'pros_cons':
+				$ok = $this->apply_pros_cons($doc, $root);
+				break;
+			case 'who_should_buy':
+				$ok = $this->apply_who_should_buy($doc, $root);
+				break;
+			default:
+				$ok = false;
+		}
+
+		if (!$ok) {
+			return null;
+		}
+
+		if ($hold_paragraphs) {
+			$this->hold_section_paragraphs($doc, $root);
+		}
+
+		return array(
+			'content' => substr($content, 0, $range['start']) . $this->inner_html($doc, $root) . substr($content, $range['end']),
+			'faq'     => $faq,
+		);
+	}
+
+	/**
+	 * Byte offsets of the opening tags of the given elements, in order.
+	 *
+	 * @param string   $content Content.
+	 * @param string[] $names   Lower-case tag names.
+	 * @return array<int,array{name:string,offset:int,tag:string}>
+	 */
+	private function opening_tag_offsets($content, array $names) {
+		$pattern = '/<(' . implode('|', array_map('preg_quote', $names)) . ')(?=[\s>\/])[^>]*>/i';
+		if (!preg_match_all($pattern, (string) $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+			return array();
+		}
+
+		$tags = array();
+		foreach ($matches as $match) {
+			$tags[] = array(
+				'name'   => strtolower($match[1][0]),
+				'offset' => (int) $match[0][1],
+				'tag'    => $match[0][0],
+			);
+		}
+
+		return $tags;
 	}
 
 	/**
@@ -572,23 +711,44 @@ class AIPS_Content_Sections_Service {
 	}
 
 	/**
-	 * Build a table of contents from H2/H3 headings and insert it before
-	 * the first of them. Headings without an id get one.
+	 * Build a table of contents from H2/H3 headings and insert it before the
+	 * first of them. Headings without an id get one.
 	 *
-	 * @param DOMDocument $doc  Document.
-	 * @param DOMElement  $root Root element.
-	 * @return bool
+	 * The content is parsed only to read the headings; the ids and the
+	 * table of contents are written into the original string, so nothing
+	 * else in the post is re-serialised.
+	 *
+	 * @param string $content Content.
+	 * @return string|null New content, or null when no table of contents was added.
 	 */
-	private function apply_toc(DOMDocument $doc, DOMElement $root) {
-		if ($this->has_descendant_class($doc, $root, 'aips-toc')) {
-			return false;
+	private function apply_toc_to_string($content) {
+		$parsed = $this->parse($content);
+		if (null === $parsed) {
+			return null;
 		}
 
-		$xpath    = new DOMXPath($doc);
-		$nodes    = $xpath->query('.//h2 | .//h3', $root);
-		$headings = array();
+		list($doc, $root) = $parsed;
+		if ($this->has_descendant_class($doc, $root, 'aips-toc')) {
+			return null;
+		}
 
-		foreach ($nodes as $node) {
+		$xpath = new DOMXPath($doc);
+		$nodes = array();
+		foreach ($xpath->query('.//h2 | .//h3', $root) as $node) {
+			$nodes[] = $node;
+		}
+
+		$tags = $this->opening_tag_offsets($content, array('h2', 'h3'));
+		if (count($tags) !== count($nodes)) {
+			return null;
+		}
+
+		$headings = array();
+		foreach ($nodes as $index => $node) {
+			if (strtolower($node->nodeName) !== $tags[ $index ]['name']) {
+				return null;
+			}
+
 			// FAQ questions and Pros/Cons column headings would only crowd the
 			// list, and injected ads or blocks are not part of the article.
 			$excluded = false;
@@ -601,12 +761,15 @@ class AIPS_Content_Sections_Service {
 			if ($excluded) {
 				continue;
 			}
+
 			$text = $this->clean_text($node->textContent);
 			if ('' === $text) {
 				continue;
 			}
+
 			$headings[] = array(
-				'node'  => $node,
+				'tag'   => $tags[ $index ],
+				'id'    => $node->getAttribute('id'),
 				'level' => 'h2' === strtolower($node->nodeName) ? 2 : 3,
 				'text'  => $text,
 			);
@@ -621,7 +784,7 @@ class AIPS_Content_Sections_Service {
 		 */
 		$min = max(1, (int) apply_filters('aips_toc_min_headings', 3));
 		if (count($headings) < $min) {
-			return false;
+			return null;
 		}
 
 		$used = array();
@@ -629,33 +792,42 @@ class AIPS_Content_Sections_Service {
 			$used[ $with_id->getAttribute('id') ] = true;
 		}
 
-		$nav = $doc->createElement('nav');
+		$nav_doc = new DOMDocument('1.0', 'UTF-8');
+		$nav     = $nav_doc->createElement('nav');
 		$nav->setAttribute('class', 'aips-toc');
 		$nav->setAttribute('aria-label', __('Table of contents', 'ai-post-scheduler'));
+		$nav_doc->appendChild($nav);
 
 		// A div, not a paragraph: ad and block injection counts paragraphs.
-		$title = $doc->createElement('div');
+		$title = $nav_doc->createElement('div');
 		$title->setAttribute('class', 'aips-toc__title');
-		$title->appendChild($doc->createTextNode(__('Contents', 'ai-post-scheduler')));
+		$title->appendChild($nav_doc->createTextNode(__('Contents', 'ai-post-scheduler')));
 		$nav->appendChild($title);
 
-		$list = $doc->createElement('ol');
+		$list = $nav_doc->createElement('ol');
 		$list->setAttribute('class', 'aips-toc__list');
 		$nav->appendChild($list);
 
+		$edits        = array();
 		$last_h2_item = null;
 
 		foreach ($headings as $heading) {
-			$id = $heading['node']->getAttribute('id');
+			$id = $heading['id'];
 			if ('' === $id) {
-				$id = $this->unique_id($heading['text'], $used);
-				$heading['node']->setAttribute('id', $id);
+				$id      = $this->unique_id($heading['text'], $used);
+				$tag     = $heading['tag']['tag'];
+				$name    = substr($tag, 0, 3); // "<h2" / "<h3" in the original case.
+				$edits[] = array(
+					'offset' => $heading['tag']['offset'],
+					'length' => strlen($tag),
+					'text'   => $name . ' id="' . esc_attr($id) . '"' . substr($tag, 3),
+				);
 			}
 
-			$item = $doc->createElement('li');
-			$link = $doc->createElement('a');
+			$item = $nav_doc->createElement('li');
+			$link = $nav_doc->createElement('a');
 			$link->setAttribute('href', '#' . $id);
-			$link->appendChild($doc->createTextNode($heading['text']));
+			$link->appendChild($nav_doc->createTextNode($heading['text']));
 			$item->appendChild($link);
 
 			if (3 === $heading['level'] && null !== $last_h2_item) {
@@ -667,7 +839,7 @@ class AIPS_Content_Sections_Service {
 					}
 				}
 				if (null === $sublist) {
-					$sublist = $doc->createElement('ol');
+					$sublist = $nav_doc->createElement('ol');
 					$last_h2_item->appendChild($sublist);
 				}
 				$sublist->appendChild($item);
@@ -680,10 +852,27 @@ class AIPS_Content_Sections_Service {
 			}
 		}
 
-		$first = $headings[0]['node'];
-		$first->parentNode->insertBefore($nav, $first);
+		$edits[] = array(
+			'offset' => $headings[0]['tag']['offset'],
+			'length' => 0,
+			'text'   => $nav_doc->saveHTML($nav),
+			'first'  => true,
+		);
 
-		return true;
+		// Apply from the end. At the first heading's offset the table of
+		// contents goes in front of that heading's (possibly rewritten) tag.
+		usort($edits, function ($a, $b) {
+			if ($a['offset'] === $b['offset']) {
+				return empty($a['first']) ? -1 : 1;
+			}
+			return $b['offset'] - $a['offset'];
+		});
+
+		foreach ($edits as $edit) {
+			$content = substr($content, 0, $edit['offset']) . $edit['text'] . substr($content, $edit['offset'] + $edit['length']);
+		}
+
+		return $content;
 	}
 
 	/**

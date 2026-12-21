@@ -3047,14 +3047,6 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
-	 * Migrate to 3.11.0: campaign container (PR #2308).
-	 *
-	 * Runs the pivot migration and then the topic-silo column migration. Both
-	 * steps are idempotent, so a partial failure retries on the next request.
-	 *
-	 * @return bool
-	 */
-	/**
 	 * Migration for version 3.12.0.
 	 *
 	 * Adds aips_templates.content_sections (text, NULL by default). NULL means
@@ -3081,6 +3073,14 @@ class AIPS_DB_Migrations {
 		return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'content_sections' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
+	/**
+	 * Migrate to 3.11.0: campaign container (PR #2308).
+	 *
+	 * Runs the pivot migration and then the topic-silo column migration. Both
+	 * steps are idempotent, so a partial failure retries on the next request.
+	 *
+	 * @return bool
+	 */
 	private function migrate_to_3_11_0(): bool {
 		return $this->migrate_campaign_templates_pivot()
 			&& $this->migrate_campaign_silo_columns()
