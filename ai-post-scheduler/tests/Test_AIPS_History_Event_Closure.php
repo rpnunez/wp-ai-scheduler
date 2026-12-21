@@ -294,7 +294,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 
 		ob_start();
 		try {
-			(new AIPS_History())->ajax_clear_history();
+			(new AIPS_History_Controller())->ajax_clear_history();
 		} catch (WPAjaxDieContinueException $e) {
 			// Expected.
 		} catch (WPAjaxDieStopException $e) {
