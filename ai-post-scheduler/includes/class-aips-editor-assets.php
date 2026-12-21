@@ -234,15 +234,7 @@ class AIPS_Editor_Assets {
 		$this->register_styles();
 		wp_enqueue_style('aips-editor-style');
 
-		if (!wp_script_is('aips-templates-script', 'registered')) {
-			wp_register_script(
-				'aips-templates-script',
-				AIPS_PLUGIN_URL . 'assets/js/templates.js',
-				array('jquery'),
-				AIPS_VERSION,
-				true
-			);
-		}
+		AIPS_Admin_Assets::register_templates_script();
 		wp_enqueue_script('aips-templates-script');
 
 		if (!wp_script_is('aips-utilities-script', 'registered')) {
