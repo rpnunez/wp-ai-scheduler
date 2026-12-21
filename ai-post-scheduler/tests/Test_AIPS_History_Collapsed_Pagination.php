@@ -69,6 +69,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 		foreach ($methods as $method) {
 			$wpdb->insert($table, array(
 				'uuid'            => wp_generate_uuid4(),
+				'record_kind'     => 'generation',
 				'post_type'       => self::POST_TYPE,
 				'template_id'     => 1,
 				'status'          => 'completed',
@@ -76,6 +77,49 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 				'created_at'      => $base - $n,
 			));
 			$n++;
+		}
+	}
+
+	public function test_large_tied_run_crosses_scan_boundary_without_offset() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+		$count = AIPS_History_Repository::COLLAPSE_SCAN_BATCH + 3;
+		$values = array();
+		for ($i = 0; $i < $count; $i++) {
+			$values[] = $wpdb->prepare("(%s, %s, 1, 'completed', 'scheduled', 123, 'generation')", wp_generate_uuid4(), self::POST_TYPE);
+		}
+		$this->assertSame($count, $wpdb->query("INSERT INTO {$table}
+			(uuid, post_type, template_id, status, creation_method, created_at, record_kind) VALUES " . implode(',', $values)));
+
+		$repo = new AIPS_History_Repository();
+		$queries = array();
+		$track = static function ($sql) use (&$queries) {
+			if (str_contains($sql, 'AS method_key')) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter('query', $track);
+		try {
+			foreach (array('created_at' => 'DESC', 'completed_at' => 'ASC', 'status' => 'ASC') as $column => $order) {
+				$queries = array();
+				$page = $repo->get_history(array(
+					'post_type' => self::POST_TYPE,
+					'collapse' => true,
+					'orderby' => $column,
+					'order' => $order,
+					'group_max_rows' => 7,
+					'per_page' => 1,
+					'page' => (int) ceil($count / 7),
+				));
+				$this->assertCount(2, $queries);
+				$this->assertStringNotContainsString('OFFSET', implode(' ', $queries));
+				$this->assertSame($count, $page['total']);
+				$this->assertSame((int) ceil($count / 7), $page['total_entries']);
+				$this->assertCount(($count - 1) % 7 + 1, $page['items']);
+			}
+		} finally {
+			remove_filter('query', $track);
 		}
 	}
 
@@ -183,6 +227,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 		for ($i = 0; $i < 6; $i++) {
 			$wpdb->insert($table, array(
 				'uuid'            => wp_generate_uuid4(),
+				'record_kind'     => 'generation',
 				'post_type'       => self::POST_TYPE,
 				'template_id'     => 1,
 				'status'          => 'completed',

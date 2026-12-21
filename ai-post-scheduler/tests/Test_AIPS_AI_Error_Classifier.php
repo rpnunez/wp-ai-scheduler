@@ -45,6 +45,25 @@ class Test_AIPS_AI_Error_Classifier extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Test Output Token Limit classification is distinct from Context Window Exceeded.
+	 */
+	public function test_classify_output_token_limit() {
+		$res1 = AIPS_AI_Error_Classifier::classify( array(
+			'context' => array(
+				'component' => 'content',
+				'error'     => 'output_token_limit_reached: The model reached its output-token limit.',
+			),
+		) );
+		$this->assertSame( AIPS_AI_Error_Classifier::CATEGORY_OUTPUT_TOKEN_LIMIT, $res1['category'] );
+		$this->assertSame( 'aips-badge-warning', $res1['badge_class'] );
+		$this->assertStringContainsString( 'max_tokens', $res1['root_cause'] );
+		$this->assertStringContainsString( 'aips-settings', $res1['action_link'] );
+
+		$res2 = AIPS_AI_Error_Classifier::classify( 'Response stopped because max_output_tokens was reached.' );
+		$this->assertSame( AIPS_AI_Error_Classifier::CATEGORY_OUTPUT_TOKEN_LIMIT, $res2['category'] );
+	}
+
+	/**
 	 * Test Context Length classification for prompt overflow messages.
 	 */
 	public function test_classify_context_length() {

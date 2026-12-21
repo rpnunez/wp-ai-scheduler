@@ -457,6 +457,7 @@
 				if (response.data.backfill && self.isRunningStatus(response.data.backfill.status)) {
 					self.startPolling();
 				} else {
+					self.pollingBackfill = false;
 					clearInterval(self.pollTimer);
 				}
 			}).fail(function() {
@@ -484,6 +485,7 @@
 								AIPS.Utilities.showToast((response && response.data && response.data.message) || l10n.rebuildError, 'error');
 								return;
 							}
+							self.pollingBackfill = false;
 							clearInterval(self.pollTimer);
 							AIPS.Utilities.showToast(response.data.message, 'success');
 							self.renderBackfill(response.data.backfill);
@@ -496,18 +498,51 @@
 		},
 
 		/**
-		 * Begin polling for link-index backfill progress.
+		 * Begin polling for link-index backfill progress via WordPress Heartbeat.
 		 *
 		 * @return {void}
 		 */
 		startPolling: function() {
 			var self = this;
-			// Clear the previous interval so repeated controls cannot multiply polls.
 			clearInterval(this.pollTimer);
+			this.pollingBackfill = true;
 			$('#aips-link-report-rebuild').prop('disabled', true);
-			this.pollTimer = setInterval(function() {
-				self.poll();
-			}, 5000);
+			this.ensureHeartbeatBound();
+		},
+
+		/**
+		 * Bind WordPress Heartbeat send/tick handlers once for link-report polling.
+		 *
+		 * @return {void}
+		 */
+		ensureHeartbeatBound: function() {
+			var self = this;
+			if (this.heartbeatBound) {
+				return;
+			}
+			this.heartbeatBound = true;
+			$(document).on('heartbeat-send.aipsLinkReport', function(e, data) {
+				if (self.pollingBackfill) {
+					data.aips_link_report = 1;
+				}
+			});
+			$(document).on('heartbeat-tick.aipsLinkReport', function(e, data) {
+				if (self.pollingBackfill && data && data.aips_link_report) {
+					var backfill = data.aips_link_report.backfill || null;
+					self.renderBackfill(backfill);
+					if (!backfill || !self.isRunningStatus(backfill.status)) {
+						self.pollingBackfill = false;
+						clearInterval(self.pollTimer);
+						if (backfill && backfill.status === 'completed') {
+							AIPS.Utilities.showToast(aipsLinkReportL10n.rebuildDone, 'success');
+						}
+						self.load();
+					}
+				}
+				if (self.pollingAutolink) {
+					self.pollAutolink();
+				}
+			});
 		},
 
 		/**
@@ -532,6 +567,7 @@
 				self.renderBackfill(backfill);
 
 				if (!backfill || !self.isRunningStatus(backfill.status)) {
+					self.pollingBackfill = false;
 					clearInterval(self.pollTimer);
 					if (backfill && backfill.status === 'completed') {
 						AIPS.Utilities.showToast(l10n.rebuildDone, 'success');
@@ -863,8 +899,9 @@
 			$('#aips-autolink-history-tbody').html(html || AIPS.Templates.render('aips-tmpl-link-report-empty-row', { colspan: 6, message: l10n.noRuns }));
 
 			clearTimeout(this.autolinkTimer);
+			this.pollingAutolink = !!running;
 			if (running) {
-				this.autolinkTimer = setTimeout(function() { self.pollAutolink(); }, 5000);
+				this.ensureHeartbeatBound();
 			}
 		},
 
