@@ -792,10 +792,16 @@ class AIPS_Admin_Assets {
         wp_localize_script('aips-utilities-script', 'aipsUtilitiesL10n', array(
             'closeLabel'               => __('Close notification', 'ai-post-scheduler'),
             'fieldRequired'            => __('%s is required.', 'ai-post-scheduler'),
+            // Processing state strings
+            'processing'               => __('Processing…', 'ai-post-scheduler'),
+            'publishing'               => __('Publishing…', 'ai-post-scheduler'),
+            'deleting'                 => __('Deleting…', 'ai-post-scheduler'),
+            'regenerating'             => __('Regenerating…', 'ai-post-scheduler'),
+            'done'                     => __('Done!', 'ai-post-scheduler'),
             // Progress-bar modal strings (used by AIPS.Utilities.showProgressBar on every admin page)
             'estimatedTimeRemaining'   => __('Estimated time remaining: %s', 'ai-post-scheduler'),
             'generationComplete'       => __('Generation complete!', 'ai-post-scheduler'),
-            'takingLonger'             => __('Taking a little bit longer than expected\u2026', 'ai-post-scheduler'),
+            'takingLonger'             => __('Taking a little bit longer than expected…', 'ai-post-scheduler'),
             'seconds'                  => __('seconds', 'ai-post-scheduler'),
             'minute'                   => __('1 minute', 'ai-post-scheduler'),
             'minutes'                  => __('%d minutes', 'ai-post-scheduler'),
@@ -817,6 +823,35 @@ class AIPS_Admin_Assets {
         ));
 
         $this->enqueue_history_modal_opener_script();
+
+        $page_title_context = array(
+            'pluginTitle' => __('AI Post Scheduler', 'ai-post-scheduler'),
+            'hubTitle'    => '',
+            'defaultTab'  => '',
+            'sectionLabels' => array(),
+        );
+        if (class_exists('AIPS_Admin_Page_Context')) {
+            $current_page_slug = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+            $standalone_pages  = AIPS_Admin_Page_Context::get_standalone_pages();
+            if (isset($standalone_pages[$current_page_slug])) {
+                // Standalone pages (e.g. onboarding) belong to no hub; label them by their own title.
+                $page_title_context['hubTitle'] = (string) $standalone_pages[$current_page_slug];
+            } elseif (AIPS_Admin_Page_Context::is_aips_page($current_page_slug)) {
+                $resolved_ctx = AIPS_Admin_Page_Context::resolve($current_page_slug);
+                $hubs         = AIPS_Admin_Page_Context::get_canonical_hubs();
+                $page_title_context['hubTitle']   = $resolved_ctx->hub_label;
+                if (!empty($hubs[$resolved_ctx->hub_key]['sections']) && is_array($hubs[$resolved_ctx->hub_key]['sections'])) {
+                    foreach ($hubs[$resolved_ctx->hub_key]['sections'] as $section_key => $section_def) {
+                        if (!empty($section_def['label'])) {
+                            $page_title_context['sectionLabels'][(string) $section_key] = (string) $section_def['label'];
+                        }
+                    }
+                }
+                $page_title_context['defaultTab'] = isset($hubs[$resolved_ctx->hub_key]['default_tab'])
+                    ? (string) $hubs[$resolved_ctx->hub_key]['default_tab']
+                    : '';
+            }
+        }
 
         // Shared strings needed on every plugin admin page.
         wp_localize_script('aips-admin-script', 'aipsAdminL10n', array(
@@ -846,6 +881,12 @@ class AIPS_Admin_Assets {
             // Campaign batch execution strings
             'processing'            => __('Processing...', 'ai-post-scheduler'),
             'networkError'          => __('Network error. Please try again.', 'ai-post-scheduler'),
+            // Document title metadata for client-side rail tab switches
+            'pluginTitle'           => $page_title_context['pluginTitle'],
+            'hubTitle'              => $page_title_context['hubTitle'],
+            'defaultTab'            => $page_title_context['defaultTab'],
+            // Section key => label for the current hub, so client-side tab switches can retitle the page.
+            'sectionLabels'         => (object) $page_title_context['sectionLabels'],
         ));
     }
 
@@ -892,9 +933,15 @@ class AIPS_Admin_Assets {
         wp_localize_script('aips-utilities-script', 'aipsUtilitiesL10n', array(
             'closeLabel'               => __('Close notification', 'ai-post-scheduler'),
             'fieldRequired'            => __('%s is required.', 'ai-post-scheduler'),
+            // Processing state strings
+            'processing'               => __('Processing…', 'ai-post-scheduler'),
+            'publishing'               => __('Publishing…', 'ai-post-scheduler'),
+            'deleting'                 => __('Deleting…', 'ai-post-scheduler'),
+            'regenerating'             => __('Regenerating…', 'ai-post-scheduler'),
+            'done'                     => __('Done!', 'ai-post-scheduler'),
             'estimatedTimeRemaining'   => __('Estimated time remaining: %s', 'ai-post-scheduler'),
             'generationComplete'       => __('Generation complete!', 'ai-post-scheduler'),
-            'takingLonger'             => __('Taking a little bit longer than expected\u2026', 'ai-post-scheduler'),
+            'takingLonger'             => __('Taking a little bit longer than expected…', 'ai-post-scheduler'),
             'seconds'                  => __('seconds', 'ai-post-scheduler'),
             'minute'                   => __('1 minute', 'ai-post-scheduler'),
             'minutes'                  => __('%d minutes', 'ai-post-scheduler'),
@@ -1236,6 +1283,10 @@ class AIPS_Admin_Assets {
             'logDetails' => __('Details', 'ai-post-scheduler'),
             // Action strings
             'processing' => __('Processing...', 'ai-post-scheduler'),
+            'publishing' => __('Publishing...', 'ai-post-scheduler'),
+            'deleting' => __('Deleting...', 'ai-post-scheduler'),
+            'generating' => __('Generating...', 'ai-post-scheduler'),
+            'done' => __('Done!', 'ai-post-scheduler'),
             'approveWithFeedback' => __('Approve with Feedback', 'ai-post-scheduler'),
             'rejectWithFeedback' => __('Reject with Feedback', 'ai-post-scheduler'),
             'approveTopicsWithFeedbackTitle' => __('Approve %d Topics with Feedback', 'ai-post-scheduler'),
@@ -1875,6 +1926,9 @@ class AIPS_Admin_Assets {
                 'regenerateError' => __('Failed to regenerate post.', 'ai-post-scheduler'),
                 'loadingError' => __('Failed to load draft posts.', 'ai-post-scheduler'),
                 'loading' => __('Loading...', 'ai-post-scheduler'),
+                'processing' => __('Processing...', 'ai-post-scheduler'),
+                'publishing' => __('Publishing...', 'ai-post-scheduler'),
+                'done' => __('Done!', 'ai-post-scheduler'),
                 'publish' => __('Publish', 'ai-post-scheduler'),
                 'deleting' => __('Deleting...', 'ai-post-scheduler'),
                 'delete' => __('Delete', 'ai-post-scheduler'),
@@ -1987,7 +2041,10 @@ class AIPS_Admin_Assets {
                 'deletedSuccess'       => __('Items deleted successfully.', 'ai-post-scheduler'),
                 'errorDeleting'        => __('Error deleting items.', 'ai-post-scheduler'),
                 'deleting'             => __('Deleting…', 'ai-post-scheduler'),
+                'clearing'             => __('Clearing…', 'ai-post-scheduler'),
                 'retrying'             => __('Retrying…', 'ai-post-scheduler'),
+                'processing'           => __('Processing…', 'ai-post-scheduler'),
+                'done'                 => __('Done!', 'ai-post-scheduler'),
                 'errorRetrying'        => __('An error occurred. Please try again.', 'ai-post-scheduler'),
                 'heartbeatUnavailable' => __('Heartbeat API unavailable.', 'ai-post-scheduler'),
                 'processingGroup'      => __('Processing', 'ai-post-scheduler'),

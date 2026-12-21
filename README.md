@@ -44,6 +44,7 @@ For local development, environment setup, and Docker instructions, see the [deve
 - [Migration guide](docs/MIGRATIONS.md) — database and version migrations
 - [Development guidelines](docs/DEVELOPMENT_GUIDELINES.md) — architecture and contribution conventions
 - [Changelog](CHANGELOG.md) — release history
+- [Agent onboarding prompt](.github/prompts/aips-developer-onboarding.prompt.md) — first-session guide for AI agents, with [AIPS_AGENT_CONTEXT.md](AIPS_AGENT_CONTEXT.md)
 
 ## Contributing
 
