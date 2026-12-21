@@ -38,6 +38,7 @@ class AIPS_Generator {
     private $current_history;
 
     private $template_processor;
+    private $content_ai_variables = array();
     private $image_service;
     private $structure_manager;
     private $post_manager;
@@ -151,11 +152,14 @@ class AIPS_Generator {
         } else {
             $selection = array();
         }
+        // Identify the operation even when the caller supplies an explicit token cap.
+        $options['request_type'] = $options['request_type'] ?? $log_type;
+
         // Snapshot the caller's options for history records. The request options are
         // mutated below to carry the conversation transcript, which holds the whole
         // article and must never be serialized into a history row.
         $loggable_options = $options;
-        unset($loggable_options['_aips_on_submission']);
+        unset($loggable_options['_aips_on_submission'], $loggable_options['api_key'], $loggable_options['apiKey']);
 
         // Log AI request before making the call
         if ($this->current_history) {
@@ -169,12 +173,6 @@ class AIPS_Generator {
                 null,
                 array('component' => $log_type)
             );
-        }
-
-        // Forward the request type so AIPS_AI_Service can calculate max_tokens correctly.
-        // Only set it when the caller has not already provided an explicit token override.
-        if (!isset($options['max_tokens'])) {
-            $options['request_type'] = $log_type;
         }
 
         // Replay the run's transcript so the model can refer back to text it has
@@ -212,6 +210,14 @@ class AIPS_Generator {
         $result_for_length  = is_string($result) ? $result : '';
 
         if (is_wp_error($result)) {
+            $error_options = $loggable_options;
+            if (method_exists($this->ai_service, 'get_last_request_params')) {
+                $resolved_params = $this->ai_service->get_last_request_params();
+                if (is_array($resolved_params) && !empty($resolved_params)) {
+                    $error_options = array_merge($error_options, $resolved_params);
+                }
+            }
+
             // Log the error
             if ($this->current_history) {
                 $this->current_history->record(
@@ -219,7 +225,7 @@ class AIPS_Generator {
                     "AI generation failed for {$log_type}: " . $result->get_error_message(),
                     array(
                         'prompt' => $prompt,
-                        'options' => $loggable_options,
+                        'options' => $error_options,
                     ),
                     null,
                     array('component' => $log_type, 'error' => $result->get_error_message())
@@ -312,6 +318,7 @@ class AIPS_Generator {
      */
     private function start_conversation() {
         $this->conversation = $this->use_conversation() ? new AIPS_AI_Conversation() : null;
+        $this->content_ai_variables = array();
     }
 
     /**
@@ -324,6 +331,7 @@ class AIPS_Generator {
      */
     private function end_conversation() {
         $this->conversation = null;
+        $this->content_ai_variables = array();
     }
 
     /**
@@ -396,6 +404,7 @@ class AIPS_Generator {
      * @return array Associative array of resolved AI variable values.
      */
     public function resolve_ai_variables($template, $content, $voice = null) {
+        $this->content_ai_variables = array();
         // For backward compatibility, convert to context and delegate
         $context = new AIPS_Template_Context($template, $voice, null);
         return $this->resolve_ai_variables_from_context($context, $content);
@@ -434,8 +443,14 @@ class AIPS_Generator {
                 $this->template_processor->extract_ai_variables($additional_instructions)
             )));
         }
-        if (empty($ai_variables)) {
+        $requested_variables = $ai_variables;
+        if (empty($requested_variables)) {
             return array();
+        }
+        $cached_variables = array_intersect_key($this->content_ai_variables, array_flip($requested_variables));
+        $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
+        if (empty($ai_variables)) {
+            return $cached_variables;
         }
 
         // Build context from content prompt and generated content only when AI
@@ -452,11 +467,55 @@ class AIPS_Generator {
             $context_str .= "Generated Article Content:\n" . $this->smart_truncate_content($content, 2000);
         }
 
-        return $this->resolve_ai_variables_for_template_string(
-            $title_prompt . "\n" . $additional_instructions,
+        return array_merge($cached_variables, $this->resolve_ai_variables_for_template_string(
+            implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $ai_variables)),
             $context_str,
             'ai_variables'
-        );
+        ));
+    }
+
+    /**
+     * Resolve custom content AI variables in a prompt before the article request,
+     * leaving code examples and injected source data literal.
+     *
+     * @param string                  $prompt  Built content prompt.
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return string Prompt with resolved content AI variables.
+     */
+    public function prepare_content_prompt($prompt, $context) {
+        return $this->prepare_content_ai_variables($prompt, $context);
+    }
+
+    /**
+     * Resolve custom content AI variables in a prompt before the article request,
+     * leaving code examples and injected source data literal.
+     *
+     * @param string                  $prompt  Built content prompt.
+     * @param AIPS_Generation_Context $context Generation context.
+     * @return string Prompt with resolved content AI variables.
+     */
+    private function prepare_content_ai_variables($prompt, $context) {
+        $this->content_ai_variables = array();
+        $protected_pattern = '/(<source_data\b[^>]*>[\s\S]*?<\/source_data\s*>|<pre\b[^>]*>[\s\S]*?<\/pre\s*>|<code\b[^>]*>[\s\S]*?<\/code\s*>|````[\s\S]*?````|~~~~[\s\S]*?~~~~|```[\s\S]*?```|~~~[\s\S]*?~~~|``[^`\r\n]*``|`[^`\r\n]+`)/i';
+        $parts = preg_split($protected_pattern, $prompt, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) {
+            return $prompt;
+        }
+        $plain = implode("\n", array_filter($parts, static function ($index) { return $index % 2 === 0; }, ARRAY_FILTER_USE_KEY));
+        if (empty($this->template_processor->extract_ai_variables($plain))) {
+            return $prompt;
+        }
+        $this->content_ai_variables = $this->resolve_ai_variables_for_template_string($plain, 'Content Prompt: ' . $plain, 'ai_variables');
+        if (empty($this->content_ai_variables)) {
+            return $prompt;
+        }
+        $topic = $context->get_topic();
+        foreach ($parts as $index => $part) {
+            if ($index % 2 === 0) {
+                $parts[$index] = $this->template_processor->process_with_ai_variables($part, $topic, $this->content_ai_variables);
+            }
+        }
+        return implode('', $parts);
     }
 
     /**
@@ -479,7 +538,11 @@ class AIPS_Generator {
         // Max tokens of 200 is sufficient for JSON responses with typical variable values.
         // This is bookkeeping rather than post content, so it reads the transcript
         // but does not append to it — the title turn should follow the article directly.
-        $options = array('max_tokens' => 200, 'conversation_turn' => false);
+        $options = array(
+            'request_type'      => 'post_ai_variables',
+            'max_tokens'        => 200,
+            'conversation_turn' => false,
+        );
         $result = $this->generate_content($resolve_prompt, $options, $log_type);
 
         if (is_wp_error($result)) {
@@ -579,11 +642,20 @@ class AIPS_Generator {
         $resolved_ai_variables = array();
 
         if ($this->template_processor->has_ai_variables($image_prompt)) {
-            $image_context = ($this->conversation !== null)
-                ? $this->build_featured_image_variable_context_conversational($context)
-                : $this->build_featured_image_variable_context($context, $content, $title);
+            $requested = $this->template_processor->extract_ai_variables($image_prompt);
+            $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
+            $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
 
-            $resolved_ai_variables = $this->resolve_ai_variables_for_template_string($image_prompt, $image_context, 'ai_variables_featured_image');
+            if (!empty($missing)) {
+                $image_context = ($this->conversation !== null)
+                    ? $this->build_featured_image_variable_context_conversational($context)
+                    : $this->build_featured_image_variable_context($context, $content, $title);
+
+                $missing_template = implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $missing));
+                $resolved_ai_variables = array_merge($cached, $this->resolve_ai_variables_for_template_string($missing_template, $image_context, 'ai_variables_featured_image'));
+            } else {
+                $resolved_ai_variables = $cached;
+            }
         }
 
         $processed_prompt = $this->template_processor->process_with_ai_variables($image_prompt, $topic_str, $resolved_ai_variables);
@@ -925,6 +997,15 @@ class AIPS_Generator {
         }
 
         $ai_variables = array_values(array_unique($extracted_variables));
+        if (!empty($this->content_ai_variables)) {
+            $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
+            if ($image_prompt_template !== '') {
+                $image_prompt_template = $this->template_processor->process_with_ai_variables($image_prompt_template, $context->get_topic(), $this->content_ai_variables);
+            }
+            foreach ($content_image_templates as $order => $tpl) {
+                $content_image_templates[$order] = $this->template_processor->process_with_ai_variables($tpl, $context->get_topic(), $this->content_ai_variables);
+            }
+        }
 
         $prompt = $this->get_post_metadata_prompt_builder()->build($context, $ai_variables, $image_prompt_template, $include_slug, $content_image_templates);
         $schema = $this->get_post_metadata_prompt_builder()->get_schema($ai_variables, $image_prompt_template !== '', $include_slug, $content_image_templates);
@@ -940,6 +1021,7 @@ class AIPS_Generator {
         }
 
         $options = array(
+            'request_type' => 'post_metadata',
             'json_schema'  => $schema,
             'max_tokens'   => 1200,
             'conversation' => $this->conversation,
@@ -1126,6 +1208,7 @@ class AIPS_Generator {
         $this->current_source_snapshots = array();
 
         $content_prompt                  = $this->post_content_prompt_builder->build($context);
+        $content_prompt                  = $this->prepare_content_ai_variables($content_prompt, $context);
         $this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
 
         $content_context = $this->prompt_builder->build_content_context($context);
@@ -1277,7 +1360,7 @@ class AIPS_Generator {
         if ($template_or_context instanceof AIPS_Generation_Context) {
             $result = $this->generate_post_from_context($template_or_context);
 
-            if (is_wp_error($result) && $template_or_context->get_creation_method() !== 'scheduled') {
+            if (is_wp_error($result) && !in_array($template_or_context->get_creation_method(), array('scheduled', 'catchup'), true)) {
                 $this->emit_generation_failure_notification($template_or_context, $result);
             }
 
@@ -1421,13 +1504,15 @@ class AIPS_Generator {
         $resource_label = __('Manual generation', 'ai-post-scheduler');
         $dedupe_parts = array('generation_failed', $context->get_type(), $context->get_id(), $error->get_error_code());
 
-        if ($context instanceof AIPS_Template_Context) {
-            $template = $context->get_template();
+        $effective_context = AIPS_Campaign_Context::unwrap($context);
+
+        if ($effective_context instanceof AIPS_Template_Context) {
+            $template = $effective_context->get_template();
             if ($template && !empty($template->name)) {
                 $resource_label = sprintf(__('template "%s"', 'ai-post-scheduler'), $template->name);
             }
-        } elseif ($context instanceof AIPS_Topic_Context && !empty($context->get_topic())) {
-            $resource_label = sprintf(__('author topic "%s"', 'ai-post-scheduler'), $context->get_topic());
+        } elseif ($effective_context instanceof AIPS_Topic_Context && !empty($effective_context->get_topic())) {
+            $resource_label = sprintf(__('author topic "%s"', 'ai-post-scheduler'), $effective_context->get_topic());
         }
 
         do_action('aips_generation_failed', array(
@@ -1513,7 +1598,7 @@ class AIPS_Generator {
                     'request_type'   => 'featured_image_unsplash',
                     'dedupe_key'     => 'integration_error_unsplash_key_missing',
                     'dedupe_window'  => 1800,
-                    'url'            => admin_url('admin.php?page=aips-settings#aips_api_keys_section'),
+                    'url'            => admin_url('admin.php?page=aips-settings&tab=settings-api-keys#aips_api_keys_section_card'),
                 ));
 
                 return null;
@@ -1722,7 +1807,16 @@ class AIPS_Generator {
             } elseif (!empty($image->image_prompt)) {
                 $raw_prompt = $image->image_prompt;
                 if ($this->template_processor->has_ai_variables($raw_prompt)) {
-                    $ai_vars = $this->resolve_ai_variables_for_template_string($raw_prompt, $topic, 'ai_variables_content_image');
+                    $requested = $this->template_processor->extract_ai_variables($raw_prompt);
+                    $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
+                    $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
+
+                    if (!empty($missing)) {
+                        $missing_template = implode(' ', array_map(static function ($name) { return '{{' . $name . '}}'; }, $missing));
+                        $ai_vars = array_merge($cached, $this->resolve_ai_variables_for_template_string($missing_template, $topic, 'ai_variables_content_image'));
+                    } else {
+                        $ai_vars = $cached;
+                    }
                     $resolved['prompt'] = $this->template_processor->process_with_ai_variables($raw_prompt, $topic, $ai_vars);
                 } else {
                     $resolved['prompt'] = $this->template_processor->process($raw_prompt, $topic);
@@ -1905,6 +1999,7 @@ class AIPS_Generator {
 		// Build the full content prompt from context and capture source snapshot usage.
 		$this->current_source_snapshots = array();
 		$content_prompt = $this->post_content_prompt_builder->build($context);
+		$content_prompt = $this->prepare_content_ai_variables($content_prompt, $context);
 		$this->pending_sources_selection = $this->post_content_prompt_builder->get_sources_selection();
 
 		if ($this->current_history) {
@@ -1938,6 +2033,32 @@ class AIPS_Generator {
 		}
 
 		$content = $this->normalize_generated_content_for_wordpress($content);
+		$content = $this->strip_leading_title_block_from_content($content);
+
+		if ($content !== '' && null === $content_error) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$content_validation = $validator->validate_content($content, array(
+				'min_words'     => (int) apply_filters('aips_generator_content_min_words', 1),
+				'require_block' => (bool) apply_filters('aips_generator_content_require_block', false),
+			));
+			if (!$content_validation['valid']) {
+				$content_error = new WP_Error(
+					'invalid_content',
+					sprintf(
+						/* translators: %s: validation failure reason */
+						__('Generated post content failed quality validation (%s).', 'ai-post-scheduler'),
+						$content_validation['reason']
+					)
+				);
+				if ($this->current_history) {
+					$this->current_history->record_error($content_error->get_error_message(), array(
+						'component' => 'content',
+						'reason'    => $content_validation['reason'],
+					));
+				}
+				$content = '';
+			}
+		}
 
 		if ($content === '') {
 			// Keep the provider's reason (rate limit, timeout, quota...) on the run, so
@@ -2105,7 +2226,9 @@ class AIPS_Generator {
 
 		if ($metadata !== null) {
 			// The metadata turn already answered; do not spend another AI call if it left the slug blank.
-			$slug         = isset($metadata['slug']) ? sanitize_title((string) $metadata['slug']) : '';
+			$raw_slug     = isset($metadata['slug']) ? (string) $metadata['slug'] : '';
+			$validator    = new AIPS_Generation_Component_Validator();
+			$slug         = ($raw_slug !== '' && !$validator->has_unresolved_placeholders($raw_slug)) ? sanitize_title($raw_slug) : '';
 			$slug_success = ($slug !== '');
 		} else {
 			$slug = $this->generate_slug_from_context($context, $content, $title, array(), $slug_success);
@@ -2194,8 +2317,9 @@ class AIPS_Generator {
 		}
 
 		$options = array(
-			'json_schema' => $schema,
-			'max_tokens'  => 400,
+			'request_type' => 'post_image_prompt_recovery',
+			'json_schema'  => $schema,
+			'max_tokens'   => 400,
 		);
 		if ($conversation !== null) {
 			$options['conversation'] = $conversation;
@@ -2288,6 +2412,11 @@ class AIPS_Generator {
 
 		$generation_success = true;
 		$slug = trim($result);
+		if ((new AIPS_Generation_Component_Validator())->has_unresolved_placeholders($slug)) {
+			$generation_success = false;
+			return '';
+		}
+
 		$slug = preg_replace('/^["\']|["\']$/', '', $slug);
 
 		return sanitize_title($slug);
@@ -2319,10 +2448,14 @@ class AIPS_Generator {
 			);
 		}
 
+		$validator        = new AIPS_Generation_Component_Validator();
+		$title_validation = is_wp_error($title)
+			? array('valid' => false, 'reason' => 'wp_error')
+			: $validator->validate_title((string) $title, array('min_length' => 1));
+
 		$has_unresolved_placeholders = !is_wp_error($title)
 			&& is_string($title)
-			&& strpos($title, '{{') !== false
-			&& strpos($title, '}}') !== false;
+			&& $validator->has_unresolved_placeholders($title);
 
 		if ($has_unresolved_placeholders) {
 			$warning_context = array(
@@ -2338,7 +2471,7 @@ class AIPS_Generator {
 			}
 		}
 
-		$title_success = !is_wp_error($title) && !$has_unresolved_placeholders;
+		$title_success = $title_validation['valid'];
 
 		if (!$title_success) {
 			$base_title = __('AIPS Generated Post', 'ai-post-scheduler');
@@ -2360,8 +2493,9 @@ class AIPS_Generator {
 		}
 
 		return array(
-			'title'   => $title,
-			'success' => $title_success,
+			'title'          => $title,
+			'success'        => $title_success,
+			'is_placeholder' => !$title_success,
 		);
 	}
 
@@ -2378,17 +2512,7 @@ class AIPS_Generator {
 		if ($metadata !== null) {
 			$excerpt         = self::truncate_excerpt(isset($metadata['excerpt']) ? $metadata['excerpt'] : '');
 			$excerpt_success = ($excerpt !== '');
-			if ($excerpt_success) {
-				if ($this->current_history) {
-					$this->current_history->record(
-						'ai_response',
-						'Post excerpt generated successfully',
-						null,
-						$excerpt,
-						array('component' => 'excerpt')
-					);
-				}
-			} else {
+			if (!$excerpt_success) {
 				$this->logger->log('Metadata turn returned empty excerpt; falling back to separate excerpt generation.', 'warning');
 				if ($this->current_history) {
 					$this->current_history->record(
@@ -2404,6 +2528,32 @@ class AIPS_Generator {
 		} else {
 			$excerpt_success = false;
 			$excerpt         = $this->generate_excerpt_from_context($title, $content, $context, array(), $excerpt_success);
+		}
+
+		if ($excerpt_success) {
+			$validator          = new AIPS_Generation_Component_Validator();
+			$excerpt_validation = $validator->validate_excerpt((string) $excerpt, array(
+				'title'      => (string) $title,
+				'min_length' => 1,
+			));
+			$excerpt_success = $excerpt_validation['valid'];
+
+			if ($excerpt_success && $metadata !== null && $this->current_history) {
+				$this->current_history->record(
+					'ai_response',
+					'Post excerpt generated successfully',
+					null,
+					$excerpt,
+					array('component' => 'excerpt')
+				);
+			} elseif (!$excerpt_success) {
+				$warning_message = sprintf('Generated excerpt failed validation (%s); clearing invalid excerpt.', $excerpt_validation['reason']);
+				$this->logger->log($warning_message, 'warning', array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				if ($this->current_history) {
+					$this->current_history->record('warning', $warning_message, null, null, array('component' => 'excerpt', 'reason' => $excerpt_validation['reason']));
+				}
+				$excerpt = '';
+			}
 		}
 
 		return array(

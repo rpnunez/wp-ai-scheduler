@@ -34,7 +34,13 @@ class AIPS_Affiliate_Links_Controller {
 	 */
 	private $suggestions_repo;
 
-	public function __construct( $repo = null, $service = null, $logger = null, $suggestions_repo = null ) {
+	/**
+	 * @var AIPS_Cloak_Redirect_Service
+	 */
+	private $cloak;
+
+	public function __construct( $repo = null, $service = null, $logger = null, $suggestions_repo = null, $cloak = null ) {
+		$this->cloak            = $cloak            ?: new AIPS_Cloak_Redirect_Service();
 		$this->repo             = $repo             ?: new AIPS_Affiliate_Links_Repository();
 		$this->service          = $service          ?: new AIPS_Affiliate_Links_Service( $this->repo );
 		$this->logger           = $logger           ?: new AIPS_Logger();
@@ -54,6 +60,9 @@ class AIPS_Affiliate_Links_Controller {
 		add_action( 'wp_ajax_aips_affiliate_suggestions_bulk',          array( $this, 'ajax_suggestions_bulk' ) );
 		add_action( 'wp_ajax_aips_affiliate_scan_start',                array( $this, 'ajax_scan_start' ) );
 		add_action( 'wp_ajax_aips_affiliate_url_replace_start',         array( $this, 'ajax_url_replace_start' ) );
+		add_action( 'wp_ajax_aips_affiliate_offer_posts',               array( $this, 'ajax_offer_posts' ) );
+		add_action( 'wp_ajax_aips_affiliate_orphans_scan',              array( $this, 'ajax_orphans_scan' ) );
+		add_action( 'wp_ajax_aips_affiliate_replace_offer',             array( $this, 'ajax_replace_offer' ) );
 	}
 
 	/**
@@ -79,7 +88,10 @@ class AIPS_Affiliate_Links_Controller {
 		$per_page = max( 1, min( 100, absint( isset( $_POST['per_page'] ) ? wp_unslash( $_POST['per_page'] ) : 20 ) ) );
 		$search   = isset( $_POST['search'] ) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '';
 
-		$items = $this->repo->get_paginated( $per_page, $page, $search );
+		$items = array_map(
+			array( 'AIPS_Affiliate_Links_Service', 'prepare_offer_for_response' ),
+			(array) $this->repo->get_paginated( $per_page, $page, $search )
+		);
 		$total = $this->repo->get_paginated_count( $search );
 
 		AIPS_Ajax_Response::success( array(
@@ -103,7 +115,7 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Mapping not found.', 'ai-post-scheduler' ) ) );
 		}
 
-		AIPS_Ajax_Response::success( array( 'item' => $item ) );
+		AIPS_Ajax_Response::success( array( 'item' => AIPS_Affiliate_Links_Service::prepare_offer_for_response( $item ) ) );
 	}
 
 	/**
@@ -122,16 +134,31 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Affiliate URL is required.', 'ai-post-scheduler' ) ) );
 		}
 
+		$expiry = $this->extract_expiry_data( 0 );
+		if ( is_wp_error( $expiry ) ) {
+			AIPS_Ajax_Response::error( array(
+				'message' => $expiry->get_error_message(),
+				'code'    => $expiry->get_error_code(),
+			) );
+		}
+		$data = array_merge( $data, $expiry );
+
 		$id = $this->repo->insert( $data );
 
 		if ( ! $id ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to create mapping.', 'ai-post-scheduler' ) ) );
 		}
 
-		AIPS_Ajax_Response::success( array(
+		$response = array(
 			'id'      => $id,
+			'item'    => AIPS_Affiliate_Links_Service::prepare_offer_for_response( $this->repo->get_by_id( $id ) ),
 			'message' => __( 'Affiliate link mapping created.', 'ai-post-scheduler' ),
-		) );
+		);
+		$sync = $this->cloak->sync_offer( $id, $data['cloak_slug'] ?? '', $data['affiliate_url'] );
+		if ( is_wp_error( $sync ) ) {
+			$response['warning'] = $sync->get_error_message();
+		}
+		AIPS_Ajax_Response::success( $response );
 	}
 
 	/**
@@ -156,13 +183,32 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Affiliate URL is required.', 'ai-post-scheduler' ) ) );
 		}
 
+		$expiry = $this->extract_expiry_data( $id );
+		if ( is_wp_error( $expiry ) ) {
+			AIPS_Ajax_Response::error( array(
+				'message' => $expiry->get_error_message(),
+				'code'    => $expiry->get_error_code(),
+			) );
+		}
+		$data = array_merge( $data, $expiry );
+
 		$result = $this->repo->update( $id, $data );
 
 		if ( false === $result ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to update mapping.', 'ai-post-scheduler' ) ) );
 		}
 
-		AIPS_Ajax_Response::success( array( 'message' => __( 'Affiliate link mapping updated.', 'ai-post-scheduler' ) ) );
+		// The request may omit cloak_slug (preserved), so sync from the saved offer.
+		$offer    = $this->repo->get_by_id( $id );
+		$response = array(
+			'item'    => AIPS_Affiliate_Links_Service::prepare_offer_for_response( $offer ),
+			'message' => __( 'Affiliate link mapping updated.', 'ai-post-scheduler' ),
+		);
+		$sync     = $this->cloak->sync_offer( $id, $offer->cloak_slug ?? '', $data['affiliate_url'] );
+		if ( is_wp_error( $sync ) ) {
+			$response['warning'] = $sync->get_error_message();
+		}
+		AIPS_Ajax_Response::success( $response );
 	}
 
 	/**
@@ -182,6 +228,8 @@ class AIPS_Affiliate_Links_Controller {
 		if ( false === $result ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Failed to delete mapping.', 'ai-post-scheduler' ) ) );
 		}
+
+		$this->cloak->remove_offer( $id );
 
 		AIPS_Ajax_Response::success( array( 'message' => __( 'Mapping deleted.', 'ai-post-scheduler' ) ) );
 	}
@@ -283,6 +331,10 @@ class AIPS_Affiliate_Links_Controller {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Only pending suggestions can be applied.', 'ai-post-scheduler' ) ) );
 		}
 
+		if ( $this->is_suggestion_offer_expired( $suggestion ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'This suggestion\'s offer has expired, so it cannot be applied.', 'ai-post-scheduler' ) ) );
+		}
+
 		$post = get_post( $suggestion->post_id );
 		if ( ! $post ) {
 			AIPS_Ajax_Response::error( array( 'message' => __( 'Post not found.', 'ai-post-scheduler' ) ) );
@@ -352,7 +404,7 @@ class AIPS_Affiliate_Links_Controller {
 		foreach ( $ids as $id ) {
 			if ( 'apply' === $action || 'accept' === $action ) {
 				$suggestion = $this->suggestions_repo->get_by_id( $id );
-				if ( $suggestion && 'pending' === $suggestion->status ) {
+				if ( $suggestion && 'pending' === $suggestion->status && ! $this->is_suggestion_offer_expired( $suggestion ) ) {
 					$post = get_post( $suggestion->post_id );
 					if ( $post && ! empty( $suggestion->after_snippet ) ) {
 						$content = $post->post_content;
@@ -475,6 +527,120 @@ class AIPS_Affiliate_Links_Controller {
 	}
 
 	/**
+	 * AJAX: Get a bounded, paginated page of posts associated with a given offer ID,
+	 * for the admin "Associated Posts" modal.
+	 */
+	public function ajax_offer_posts() {
+		$this->verify_request();
+		$offer_id = isset( $_POST['offer_id'] ) ? absint( wp_unslash( $_POST['offer_id'] ) ) : 0;
+		if ( ! $offer_id ) {
+			AIPS_Ajax_Response::error( array( 'message' => __( 'Invalid offer ID.', 'ai-post-scheduler' ) ) );
+		}
+
+		$page     = max( 1, absint( isset( $_POST['page'] ) ? wp_unslash( $_POST['page'] ) : 1 ) );
+		$per_page = max( 1, min( 100, absint( isset( $_POST['per_page'] ) ? wp_unslash( $_POST['per_page'] ) : 20 ) ) );
+		$total    = $this->repo->count_posts_by_offer_id( $offer_id );
+
+		AIPS_Ajax_Response::success( array(
+			'posts'       => $this->repo->get_posts_by_offer_id_paginated( $offer_id, $per_page, $page ),
+			'total'       => $total,
+			'total_pages' => (int) ceil( $total / $per_page ),
+			'page'        => $page,
+		) );
+	}
+
+	/**
+	 * AJAX: Scan for posts with non-existing/deleted injected offers.
+	 */
+	public function ajax_orphans_scan() {
+		$this->verify_request();
+		AIPS_Ajax_Response::success( array( 'orphans' => $this->repo->find_orphaned_injected_posts() ) );
+	}
+
+	/**
+	 * AJAX: Replace an existing-injected offer ID with a target offer ID across posts.
+	 *
+	 * Optional request params:
+	 * - `rewrite_content` (bool, default true): also start background jobs that
+	 *   rewrite links to the source offer in post content.
+	 * - `dry_run` (bool, default false): only return the affected counts.
+	 */
+	public function ajax_replace_offer() {
+		$this->verify_request();
+		$source_id       = isset( $_POST['source_offer_id'] ) ? absint( wp_unslash( $_POST['source_offer_id'] ) ) : 0;
+		$target_id       = isset( $_POST['target_offer_id'] ) ? absint( wp_unslash( $_POST['target_offer_id'] ) ) : 0;
+		$rewrite_content = isset( $_POST['rewrite_content'] ) ? filter_var( wp_unslash( $_POST['rewrite_content'] ), FILTER_VALIDATE_BOOLEAN ) : true;
+		$dry_run         = isset( $_POST['dry_run'] ) ? filter_var( wp_unslash( $_POST['dry_run'] ), FILTER_VALIDATE_BOOLEAN ) : false;
+
+		$result = $this->service->replace_offer( $source_id, $target_id, $rewrite_content, $dry_run );
+		if ( is_wp_error( $result ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => $result->get_error_message() ) );
+		}
+
+		$result['message'] = $dry_run
+			? sprintf( __( '%d posts reference this offer.', 'ai-post-scheduler' ), $result['meta_posts'] )
+			: sprintf( __( 'Updated %d posts.', 'ai-post-scheduler' ), $result['updated'] );
+
+		AIPS_Ajax_Response::success( $result );
+	}
+
+	/**
+	 * Whether a staged suggestion's offer has expired (issue #2480). Expired
+	 * offers are never newly injected, including through stale suggestions.
+	 *
+	 * @param object $suggestion Suggestion row.
+	 * @return bool
+	 */
+	private function is_suggestion_offer_expired( $suggestion ) {
+		$offer_id = isset( $suggestion->affiliate_link_id ) ? absint( $suggestion->affiliate_link_id ) : 0;
+		$offer    = $offer_id ? $this->repo->get_by_id( $offer_id ) : null;
+		return $offer ? AIPS_Affiliate_Links_Service::is_offer_expired( $offer ) : false;
+	}
+
+	/**
+	 * Read and validate the offer expiry fields (issue #2480) from $_POST.
+	 *
+	 * Each field is only returned when submitted, so a form that does not send
+	 * it leaves the saved value untouched on update.
+	 *
+	 * - `expires_at`: 'Y-m-d' (valid through that day) or 'Y-m-d H:i' in the
+	 *   site timezone; '' clears it. Stored in UTC.
+	 * - `fallback_offer_id`: an existing, enabled offer other than this one
+	 *   whose fallback chain does not lead back here; '' or 0 clears it.
+	 *
+	 * @param int $offer_id Offer being saved (0 when creating).
+	 * @return array|WP_Error Data to merge into the save, or the first validation error.
+	 */
+	private function extract_expiry_data( $offer_id ) {
+		$data = array();
+
+		if ( isset( $_POST['expires_at'] ) ) {
+			$raw        = sanitize_text_field( wp_unslash( $_POST['expires_at'] ) );
+			$expires_at = AIPS_Affiliate_Links_Service::normalize_expiry_input( $raw );
+			if ( is_wp_error( $expires_at ) ) {
+				return $expires_at;
+			}
+			$data['expires_at'] = $expires_at;
+		}
+
+		if ( isset( $_POST['fallback_offer_id'] ) ) {
+			$raw = trim( sanitize_text_field( wp_unslash( $_POST['fallback_offer_id'] ) ) );
+			if ( '' !== $raw && ! ctype_digit( $raw ) ) {
+				return new WP_Error( 'aips_fallback_invalid', __( 'The fallback offer ID is not valid.', 'ai-post-scheduler' ) );
+			}
+
+			$fallback_id = absint( $raw );
+			$validation  = $this->service->validate_fallback_offer( $offer_id, $fallback_id );
+			if ( is_wp_error( $validation ) ) {
+				return $validation;
+			}
+			$data['fallback_offer_id'] = $fallback_id > 0 ? $fallback_id : null;
+		}
+
+		return $data;
+	}
+
+	/**
 	 * Extract and sanitize mapping data from $_POST.
 	 *
 	 * @return array
@@ -486,7 +652,7 @@ class AIPS_Affiliate_Links_Controller {
 		}
 		$category_ids = is_array( $raw_categories ) ? array_map( 'absint', $raw_categories ) : array();
 
-		return array(
+		$data = array(
 			'tag'                => isset( $_POST['tag'] )                ? sanitize_text_field( wp_unslash( $_POST['tag'] ) )                : '',
 			'label'              => isset( $_POST['label'] )              ? sanitize_text_field( wp_unslash( $_POST['label'] ) )              : '',
 			'affiliate_url'      => isset( $_POST['affiliate_url'] )      ? esc_url_raw( wp_unslash( $_POST['affiliate_url'] ) )              : '',
@@ -502,5 +668,23 @@ class AIPS_Affiliate_Links_Controller {
 			'prompt_guidance'    => isset( $_POST['prompt_guidance'] )    ? sanitize_textarea_field( wp_unslash( $_POST['prompt_guidance'] ) ): '',
 			'is_global_fallback' => isset( $_POST['is_global_fallback'] ) ? filter_var( wp_unslash( $_POST['is_global_fallback'] ), FILTER_VALIDATE_BOOLEAN ) : false,
 		);
+
+		// Only pass these through when submitted, so a form that does not know
+		// about them cannot blank saved values on update.
+		foreach ( array( 'promo_code', 'preferred_anchors', 'injection_mode', 'cloak_slug' ) as $field ) {
+			if ( ! isset( $_POST[ $field ] ) ) {
+				continue;
+			}
+			$value = wp_unslash( $_POST[ $field ] );
+			if ( 'cloak_slug' === $field ) {
+				$data[ $field ] = sanitize_title( $value );
+			} elseif ( 'injection_mode' === $field ) {
+				$data[ $field ] = sanitize_key( $value );
+			} else {
+				$data[ $field ] = sanitize_text_field( $value );
+			}
+		}
+
+		return $data;
 	}
 }

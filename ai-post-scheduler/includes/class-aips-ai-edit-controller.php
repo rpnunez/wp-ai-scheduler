@@ -81,6 +81,11 @@ class AIPS_AI_Edit_Controller {
 			AIPS_Ajax_Response::error(__('Invalid request.', 'ai-post-scheduler'));
 		}
 
+		// Check access before anything below can write a history row for this post.
+		if (!current_user_can('edit_post', $post_id)) {
+			AIPS_Ajax_Response::error(__('You do not have permission to edit this post.', 'ai-post-scheduler'));
+		}
+
 		if (!$history_id) {
 			$history_record = $this->history_repository->get_by_post_id($post_id);
 			if (is_object($history_record) && !empty($history_record->id)) {
@@ -94,12 +99,7 @@ class AIPS_AI_Edit_Controller {
 				}
 			}
 		}
-		
-		// Check if user can edit this post
-		if (!current_user_can('edit_post', $post_id)) {
-			AIPS_Ajax_Response::error(__('You do not have permission to edit this post.', 'ai-post-scheduler'));
-		}
-		
+
 		// Get the post
 		$post = get_post($post_id);
 		if (!$post) {
@@ -114,7 +114,7 @@ class AIPS_AI_Edit_Controller {
 		}
 
 		// Ensure the history context belongs to the requested post
-		if (isset($context['post_id']) && absint($context['post_id']) !== $post_id) {
+		if (!$this->history_context_matches_post($context, $post_id)) {
 			AIPS_Ajax_Response::error(__('Invalid history context for this post.', 'ai-post-scheduler'));
 		}
 		
@@ -222,6 +222,15 @@ class AIPS_AI_Edit_Controller {
 			AIPS_Ajax_Response::error(__('Invalid request.', 'ai-post-scheduler'));
 		}
 
+		// Check access before anything below can write a history row for this post.
+		if (!current_user_can('edit_post', $post_id)) {
+			AIPS_Ajax_Response::error(__('You do not have permission to edit this post.', 'ai-post-scheduler'));
+		}
+
+		if (!$this->is_supported_ai_edit_component($component)) {
+			AIPS_Ajax_Response::error(__('Invalid component type.', 'ai-post-scheduler'));
+		}
+
 		if (!$history_id && $post_id) {
 			$history_record = $this->history_repository->get_by_post_id($post_id);
 			if (is_object($history_record) && !empty($history_record->id)) {
@@ -237,16 +246,7 @@ class AIPS_AI_Edit_Controller {
 		if (!$history_id) {
 			AIPS_Ajax_Response::error(__('Invalid request.', 'ai-post-scheduler'));
 		}
-		
-		if (!$this->is_supported_ai_edit_component($component)) {
-			AIPS_Ajax_Response::error(__('Invalid component type.', 'ai-post-scheduler'));
-		}
-		
-		// Check if user can edit this post
-		if (!current_user_can('edit_post', $post_id)) {
-			AIPS_Ajax_Response::error(__('You do not have permission to edit this post.', 'ai-post-scheduler'));
-		}
-		
+
 		// Get generation context
 		$context = $this->service->get_generation_context($history_id);
 		if (is_wp_error($context)) {
@@ -255,7 +255,7 @@ class AIPS_AI_Edit_Controller {
 		}
 		
 		// Ensure the history context belongs to the requested post
-		if (isset($context['post_id']) && absint($context['post_id']) !== $post_id) {
+		if (!$this->history_context_matches_post($context, $post_id)) {
 			AIPS_Ajax_Response::error(__('Invalid history context for this post.', 'ai-post-scheduler'));
 		}
 		
@@ -266,9 +266,12 @@ class AIPS_AI_Edit_Controller {
 		}
 		
 		// Add current post data to context
+		$validator = new AIPS_Generation_Component_Validator();
+		$title_valid = $validator->validate_title((string) $post->post_title, array('min_length' => 1))['valid'];
+
 		$context['post_id'] = $post_id;
 		$context['history_id'] = $history_id;
-		$context['current_title'] = $post->post_title;
+		$context['current_title'] = $title_valid ? $post->post_title : '';
 		$context['current_excerpt'] = $post->post_excerpt;
 		$context['current_content'] = $post->post_content;
 
@@ -431,7 +434,7 @@ class AIPS_AI_Edit_Controller {
 			AIPS_Ajax_Response::error(__('Failed to retrieve generation context.', 'ai-post-scheduler'));
 		}
 
-		if (isset($context['post_id']) && absint($context['post_id']) !== $post_id) {
+		if (!$this->history_context_matches_post($context, $post_id)) {
 			AIPS_Ajax_Response::error(__('Invalid history context for this post.', 'ai-post-scheduler'));
 		}
 
@@ -440,9 +443,12 @@ class AIPS_AI_Edit_Controller {
 			AIPS_Ajax_Response::error(__('Post not found.', 'ai-post-scheduler'));
 		}
 
+		$validator = new AIPS_Generation_Component_Validator();
+		$title_valid = $validator->validate_title((string) $post->post_title, array('min_length' => 1))['valid'];
+
 		$context['post_id'] = $post_id;
 		$context['history_id'] = $history_id;
-		$context['current_title'] = $post->post_title;
+		$context['current_title'] = $title_valid ? $post->post_title : '';
 		$context['current_excerpt'] = $post->post_excerpt;
 		$context['current_content'] = $post->post_content;
 		if (isset($_POST['current_content'])) {
@@ -906,6 +912,21 @@ class AIPS_AI_Edit_Controller {
 	 */
 	private function supported_components() {
 		return array('title', 'slug', 'excerpt', 'content', 'featured_image');
+	}
+
+	/**
+	 * Whether a generation context belongs to the requested post.
+	 *
+	 * A history record with no post_id belongs to no post, so it never matches.
+	 * Otherwise a client could pair its own post_id with another record's
+	 * history_id and read or reuse that record's generation context.
+	 *
+	 * @param array $context Generation context from the regeneration service.
+	 * @param int   $post_id Post ID from the request.
+	 * @return bool
+	 */
+	private function history_context_matches_post($context, $post_id) {
+		return absint($context['post_id'] ?? 0) === absint($post_id) && absint($post_id) > 0;
 	}
 
 	/**

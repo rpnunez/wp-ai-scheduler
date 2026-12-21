@@ -17,9 +17,12 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
+		wp_unschedule_hook( 'aips_process_catchup' );
 		delete_option( 'aips_auto_prune_enabled' );
 		delete_option( 'aips_notif_digest_enabled' );
 		delete_option( 'aips_db_prune_interval' );
+		delete_option( 'aips_catchup_mode' );
+		AIPS_Config::get_instance()->flush_option_cache();
 		parent::tearDown();
 	}
 
@@ -206,6 +209,45 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 		$this->assertContains( AIPS_Cron_Registry::GROUP_SCHEDULES, $as_groups );
 		foreach ( $job_groups as $group ) {
 			$this->assertContains( $group, $as_groups, "ActionScheduler deactivation groups must include job group {$group}" );
+		}
+	}
+
+	public function test_circuit_breaker_closed_schedules_recovery_event_even_when_recurring_is_far_away() {
+		$handlers = $this->registry->get_dispatch_handlers( 'common' );
+		$this->assertArrayHasKey( 'aips_circuit_breaker_closed', $handlers );
+		$callback = $handlers['aips_circuit_breaker_closed']['callback'];
+
+		$intervals_filter = function( $schedules ) {
+			return AIPS_Scheduler::instance()->add_cron_intervals( $schedules );
+		};
+		add_filter( 'cron_schedules', $intervals_filter );
+		wp_unschedule_hook( 'aips_process_catchup' );
+
+		try {
+			// Mode off: does nothing.
+			update_option( 'aips_catchup_mode', 'off' );
+			AIPS_Config::get_instance()->flush_option_cache();
+			call_user_func( $callback );
+			$this->assertFalse( wp_next_scheduled( 'aips_process_catchup', array( 'circuit_breaker_closed' ) ) );
+
+			// Mode auto with 15-minute recurring event 600s away (> +90s): schedules +60s single recovery event with distinct args.
+			update_option( 'aips_catchup_mode', 'auto' );
+			AIPS_Config::get_instance()->flush_option_cache();
+			wp_schedule_event( time() + 600, 'fifteen_minutes', 'aips_process_catchup' );
+
+			call_user_func( $callback );
+			$recovery_ts = wp_next_scheduled( 'aips_process_catchup', array( 'circuit_breaker_closed' ) );
+			$this->assertIsInt( $recovery_ts );
+			$this->assertLessThanOrEqual( time() + 65, $recovery_ts );
+
+			// Calling again does not duplicate, and when recurring is already <= +90s away it does not schedule a second recovery event.
+			wp_unschedule_hook( 'aips_process_catchup' );
+			wp_schedule_event( time() + 30, 'fifteen_minutes', 'aips_process_catchup' );
+			call_user_func( $callback );
+			$this->assertFalse( wp_next_scheduled( 'aips_process_catchup', array( 'circuit_breaker_closed' ) ) );
+		} finally {
+			wp_unschedule_hook( 'aips_process_catchup' );
+			remove_filter( 'cron_schedules', $intervals_filter );
 		}
 	}
 }

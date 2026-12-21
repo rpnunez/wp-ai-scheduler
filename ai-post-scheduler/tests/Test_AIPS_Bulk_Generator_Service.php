@@ -582,4 +582,136 @@ class Test_AIPS_Bulk_Generator_Service extends WP_UnitTestCase {
 
 		$this->assertSame( 7, $result->max_bulk );
 	}
+
+	/**
+	 * run() stops immediately on systemic errors instead of burning remaining items.
+	 */
+	public function test_run_stops_early_on_systemic_error() {
+		$calls  = 0;
+		$result = $this->service->run(
+			array( 1, 2, 3, 4 ),
+			function () use ( &$calls ) {
+				$calls++;
+				if ( 1 === $calls ) {
+					return 101;
+				}
+				return new WP_Error( 'aips_generation_rate_limit_exceeded', 'Hourly cap reached.' );
+			}
+		);
+
+		$this->assertSame( 2, $calls, 'Bulk run must stop after encountering a systemic error.' );
+		$this->assertSame( 1, $result->success_count );
+		$this->assertSame( 1, $result->failed_count );
+	}
+
+	/**
+	 * run() handles string-keyed and sparse numeric-keyed $items without TypeError
+	 * or miscalculating the skipped item count on systemic errors.
+	 */
+	public function test_run_handles_string_and_sparse_numeric_keys_without_type_error() {
+		$calls  = 0;
+		$result = $this->service->run(
+			array( 'first' => 10, 'second' => 20, 'third' => 30 ),
+			function () use ( &$calls ) {
+				$calls++;
+				if ( 1 === $calls ) {
+					return 201;
+				}
+				return new WP_Error( 'insufficient_quota', 'Quota exceeded.' );
+			}
+		);
+
+		$this->assertSame( 2, $calls );
+		$this->assertSame( 1, $result->success_count );
+		$this->assertSame( 1, $result->failed_count );
+
+		$container = $this->history_service->containers_created[0]['container'];
+		$warnings  = array_filter(
+			$container->log_entries,
+			function ( $entry ) {
+				return 'warning' === $entry['log_type'] && false !== strpos( $entry['message'], '1 remaining items skipped' );
+			}
+		);
+		$this->assertNotEmpty( $warnings, 'String-keyed array must log 1 remaining skipped item.' );
+
+		$this->history_service->containers_created = array();
+		$sparse_calls                              = 0;
+		$sparse_result                             = $this->service->run(
+			array( 2 => 100, 5 => 200, 9 => 300 ),
+			function () use ( &$sparse_calls ) {
+				$sparse_calls++;
+				return new WP_Error( 'circuit_breaker_open', 'Breaker open.' );
+			}
+		);
+
+		$this->assertSame( 1, $sparse_calls );
+		$this->assertSame( 0, $sparse_result->success_count );
+		$this->assertSame( 1, $sparse_result->failed_count );
+
+		$sparse_container = $this->history_service->containers_created[0]['container'];
+		$sparse_warnings  = array_filter(
+			$sparse_container->log_entries,
+			function ( $entry ) {
+				return 'warning' === $entry['log_type'] && false !== strpos( $entry['message'], '2 remaining items skipped' );
+			}
+		);
+		$this->assertNotEmpty( $sparse_warnings, 'Sparse numeric-keyed array must log 2 remaining skipped items.' );
+	}
+
+	/**
+	 * handle_generation_slice() stops immediately on systemic errors, records progress,
+	 * and preserves cursor/processed/failed via AIPS_Job_Slice_Result::failure().
+	 */
+	public function test_handle_generation_slice_stops_early_on_systemic_error_and_preserves_progress() {
+		$called_items = array();
+		AIPS_Bulk_Generator_Service::register_strategy( 'systemic_stop_test', function ( $item ) use ( &$called_items ) {
+			$called_items[] = $item;
+			if ( 10 === $item ) {
+				return 501;
+			}
+			return new WP_Error( 'insufficient_quota', 'Credits exhausted.' );
+		} );
+
+		try {
+			$record = new AIPS_Job_Record( array(
+				'job_id'       => 'test-systemic-slice-job',
+				'job_type'     => AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+				'status'       => 'running',
+				'total'        => 6,
+				'processed'    => 0,
+				'cursor'       => 0,
+				'payload_json' => wp_json_encode( array(
+					'items'      => array( 2 => 10, 5 => 20, 7 => 30, 8 => 40, 9 => 50, 11 => 60 ),
+					'strategy'   => 'systemic_stop_test',
+					'batch_size' => 5,
+				) ),
+			) );
+
+			$context = new AIPS_Job_Context( $record );
+			$result  = $this->service->handle_generation_slice( $context );
+
+			$this->assertSame( array( 10, 20 ), $called_items, 'Async slice must stop immediately at systemic error.' );
+			$this->assertTrue( $result->is_failed() );
+			$this->assertSame( 1, $result->get_processed_count() );
+			$this->assertSame( 1, $result->get_failed_count() );
+			$this->assertSame( 1, $result->get_next_cursor(), 'Cursor must remain at failed item index.' );
+			$this->assertTrue( $result->should_update_cursor(), 'Cursor must be persisted on mid-slice systemic stop.' );
+
+			$data = $result->get_result_data();
+			$this->assertSame( array( 501 ), $data['post_ids'] );
+			$this->assertSame( array( 'Credits exhausted.' ), $data['errors'] );
+
+			$container = $this->history_service->containers_created[0]['container'];
+			$this->assertSame( 'failure', $container->completed );
+			$skip_warnings = array_filter(
+				$container->log_entries,
+				function ( $entry ) {
+					return 'warning' === $entry['log_type'] && false !== strpos( $entry['message'], '4 remaining items skipped' );
+				}
+			);
+			$this->assertNotEmpty( $skip_warnings );
+		} finally {
+			AIPS_Bulk_Generator_Service::reset_strategies();
+		}
+	}
 }

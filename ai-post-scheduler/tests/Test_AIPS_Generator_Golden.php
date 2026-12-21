@@ -11,8 +11,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-require_once __DIR__ . '/helpers/class-aips-fake-ai-provider.php';
-require_once __DIR__ . '/helpers/class-aips-golden-helper.php';
+require_once __DIR__ . '/helpers/class-aips-generator-fake-ai-provider.php';
+require_once __DIR__ . '/helpers/class-aips-generator-golden-helper.php';
 
 class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
 
@@ -30,7 +30,7 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
 
         add_filter('aips_template_variables', array($this, 'filter_template_variables'));
 
-        $this->fake_provider = new AIPS_Fake_AI_Provider();
+        $this->fake_provider = new AIPS_Generator_Fake_AI_Provider();
         $this->ai_service    = new AIPS_AI_Service(null, null, null, $this->fake_provider);
         $this->generator     = new AIPS_Generator(null, $this->ai_service);
     }
@@ -59,7 +59,7 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
      * Helper to format captured calls into a snapshot array/string.
      */
     private function format_captured_calls(): string {
-        $normalized_calls = AIPS_Golden_Helper::normalize($this->fake_provider->calls);
+        $normalized_calls = AIPS_Generator_Golden_Helper::normalize($this->fake_provider->calls);
         return json_encode($normalized_calls, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
     }
 
@@ -98,7 +98,7 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
         $actual = $this->format_captured_calls();
         $golden_path = __DIR__ . '/golden/generator-pipeline/template_basic.golden.json';
 
-        AIPS_Golden_Helper::assert_golden($golden_path, $actual, $this);
+        AIPS_Generator_Golden_Helper::assert_golden($golden_path, $actual, $this);
     }
 
     /**
@@ -132,7 +132,7 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
         $actual = $this->format_captured_calls();
         $golden_path = __DIR__ . '/golden/generator-pipeline/topic_basic.golden.json';
 
-        AIPS_Golden_Helper::assert_golden($golden_path, $actual, $this);
+        AIPS_Generator_Golden_Helper::assert_golden($golden_path, $actual, $this);
     }
 
     /**
@@ -195,6 +195,6 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
         $actual = $this->format_captured_calls();
         $golden_path = __DIR__ . '/golden/generator-pipeline/template_sources.golden.json';
 
-        AIPS_Golden_Helper::assert_golden($golden_path, $actual, $this);
+        AIPS_Generator_Golden_Helper::assert_golden($golden_path, $actual, $this);
     }
 }

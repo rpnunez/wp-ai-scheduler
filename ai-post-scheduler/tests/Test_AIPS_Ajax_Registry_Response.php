@@ -92,7 +92,7 @@ class Test_AIPS_Ajax_Registry_Response extends WP_UnitTestCase {
 			'AIPS_Generated_Posts_Controller',
 			'AIPS_Structures_Controller',
 			'AIPS_Research_Controller',
-			'AIPS_History',
+			'AIPS_History_Controller',
 			'AIPS_Voices',
 			'AIPS_Post_Review',
 			'AIPS_Admin_Bar',
@@ -242,6 +242,38 @@ class Test_AIPS_Ajax_Registry_Response extends WP_UnitTestCase {
 
 		$this->assertFalse( $response['success'] );
 		$this->assertSame( 'Legacy message', $response['data']['message'] );
+	}
+
+	/**
+	 * AIPS_Ajax_Response::error() must accept a WP_Error directly and
+	 * extract its code and message.
+	 */
+	public function test_ajax_response_error_accepts_wp_error() {
+		$response = $this->capture_ajax_response( function() {
+			AIPS_Ajax_Response::error( new WP_Error( 'aips_test_error', 'From a WP_Error.' ) );
+		} );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'From a WP_Error.', $response['data']['message'] );
+		$this->assertSame( 'aips_test_error', $response['data']['code'] );
+	}
+
+	/**
+	 * AIPS_Ajax_Response::error() must merge a WP_Error's attached data into
+	 * the response, and use an 'http_status' entry in that data as the HTTP
+	 * status code rather than echoing it into the response body.
+	 */
+	public function test_ajax_response_error_wp_error_with_data() {
+		$response = $this->capture_ajax_response( function() {
+			AIPS_Ajax_Response::error(
+				new WP_Error( 'http_error', 'HTTP 404', array( 'http_status' => 404, 'source_id' => 7 ) )
+			);
+		} );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'http_error', $response['data']['code'] );
+		$this->assertSame( 7, $response['data']['source_id'] );
+		$this->assertArrayNotHasKey( 'http_status', $response['data'] );
 	}
 
 	/**

@@ -88,4 +88,100 @@ class Test_AIPS_Schedule_Controller_Save extends WP_UnitTestCase {
 		$this->assertTrue( $response['success'] );
 		$this->assertEquals( 99, $response['data']['schedule_id'] );
 	}
+	public function test_ajax_save_schedule_passes_posted_campaign_id() {
+		wp_set_current_user( $this->admin_user_id );
+
+		$campaign_id = AIPS_Campaigns_Repository::instance()->create_campaign( array( 'name' => 'Schedule save campaign' ) );
+		$this->assertNotEmpty( $campaign_id );
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce( 'aips_ajax_nonce' ),
+			'template_id' => 42,
+			'frequency'   => 'daily',
+			'is_active'   => '1',
+			'campaign_id' => (string) $campaign_id,
+		);
+		$_REQUEST = $_POST;
+
+		$this->scheduler->expects( $this->once() )
+			->method( 'save_schedule' )
+			->with(
+				$this->callback(
+					function ( $data ) use ( $campaign_id ) {
+						return isset( $data['campaign_id'] ) && (int) $campaign_id === $data['campaign_id'];
+					}
+				)
+			)
+			->willReturn( 100 );
+
+		$response = $this->call_ajax( array( $this->controller, 'ajax_save_schedule' ) );
+
+		$this->assertTrue( $response['success'] );
+	}
+
+	public function test_ajax_save_schedule_omits_campaign_id_when_not_posted() {
+		wp_set_current_user( $this->admin_user_id );
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce( 'aips_ajax_nonce' ),
+			'template_id' => 42,
+			'frequency'   => 'daily',
+			'is_active'   => '1',
+		);
+		$_REQUEST = $_POST;
+
+		$this->scheduler->expects( $this->once() )
+			->method( 'save_schedule' )
+			->with(
+				$this->callback(
+					function ( $data ) {
+						return ! array_key_exists( 'campaign_id', $data );
+					}
+				)
+			)
+			->willReturn( 101 );
+
+		$response = $this->call_ajax( array( $this->controller, 'ajax_save_schedule' ) );
+
+		$this->assertTrue( $response['success'] );
+	}
+
+	public function test_ajax_save_schedule_rejects_unknown_campaign() {
+		wp_set_current_user( $this->admin_user_id );
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce( 'aips_ajax_nonce' ),
+			'template_id' => 42,
+			'frequency'   => 'daily',
+			'is_active'   => '1',
+			'campaign_id' => '987654',
+		);
+		$_REQUEST = $_POST;
+
+		$this->scheduler->expects( $this->never() )->method( 'save_schedule' );
+
+		$response = $this->call_ajax( array( $this->controller, 'ajax_save_schedule' ) );
+
+		$this->assertFalse( $response['success'] );
+	}
+
+	public function test_ajax_save_schedule_requires_campaign_for_campaign_rotation() {
+		wp_set_current_user( $this->admin_user_id );
+
+		$_POST = array(
+			'nonce'            => wp_create_nonce( 'aips_ajax_nonce' ),
+			'template_id'      => 42,
+			'frequency'        => 'daily',
+			'is_active'        => '1',
+			'rotation_pattern' => 'campaign_rotate',
+			'campaign_id'      => '0',
+		);
+		$_REQUEST = $_POST;
+
+		$this->scheduler->expects( $this->never() )->method( 'save_schedule' );
+
+		$response = $this->call_ajax( array( $this->controller, 'ajax_save_schedule' ) );
+
+		$this->assertFalse( $response['success'] );
+	}
 }

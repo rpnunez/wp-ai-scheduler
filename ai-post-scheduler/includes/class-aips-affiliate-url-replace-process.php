@@ -105,13 +105,9 @@ class AIPS_Affiliate_Url_Replace_Process {
 			);
 		}
 
-		$processed = 0;
-		$failed    = 0;
+		$processed  = 0;
+		$failed     = 0;
 		$new_cursor = $cursor;
-		$old_variants = array_unique(array($old_url, $old_esc, $old_amp));
-		$old_pattern  = implode('|', array_map(static function($u) {
-			return preg_quote($u, '/');
-		}, $old_variants));
 		$link_index_table = $this->wpdb->prefix . 'aips_link_index';
 		$has_link_index   = ($this->wpdb->get_var($this->wpdb->prepare('SHOW TABLES LIKE %s', $link_index_table)) === $link_index_table);
 
@@ -120,33 +116,14 @@ class AIPS_Affiliate_Url_Replace_Process {
 			$new_cursor = $post_id;
 			$content    = (string) $post->post_content;
 
-			// Replace <a ... href="old_url" ...> with new_url while keeping other attributes
-			$updated_content = preg_replace_callback(
-				'/<a\s+([^>]*?)href=(["\'])(' . $old_pattern . ')\2([^>]*?)>/i',
-				function($m) use ($new_url) {
-					$before = $m[1];
-					$quote  = $m[2];
-					$after  = $m[4];
-					$attrs  = trim($before . ' ' . $after);
-					$prefix = '' !== $attrs ? ' ' . $attrs : '';
-					return '<a' . $prefix . ' href=' . $quote . esc_url($new_url) . $quote . '>';
-				},
-				$content
-			);
-
-			// Replace markdown links [anchor](old_url) and standalone raw URLs without re-matching inside new_url
-			$updated_content = preg_replace_callback(
-				'/(?<![A-Za-z0-9\-._~:?#\[\]@!$&\'()*+,;=%])(' . $old_pattern . ')(?![A-Za-z0-9\-._~:?#\[\]@!$&\'()*+,;=%])/i',
-				function() use ($new_url) {
-					return $new_url;
-				},
-				$updated_content
-			);
+			$updated_content = $this->replace_url_in_content($content, $old_url, $new_url);
 
 			if ($updated_content !== $content) {
+				// wp_update_post() unslashes its input, so slash the content to
+				// keep backslashes (e.g. \u0026 in Gutenberg block attributes) intact.
 				$res = wp_update_post(array(
 					'ID'           => $post_id,
-					'post_content' => $updated_content,
+					'post_content' => wp_slash($updated_content),
 				));
 
 				if (is_wp_error($res) || ! $res) {
@@ -192,5 +169,62 @@ class AIPS_Affiliate_Url_Replace_Process {
 		);
 
 		return $done ? $result : $result->with_retry_delay(3);
+	}
+
+	/**
+	 * Replace every exact occurrence of an affiliate URL in a content string.
+	 *
+	 * Rewrites the href of `<a>` tags whose href is exactly the old URL (raw,
+	 * esc_url()-encoded or HTML-entity-encoded), keeping every other attribute,
+	 * and standalone/markdown occurrences of the old URL. A URL that merely
+	 * starts with the old URL (e.g. extra query parameters or path segments)
+	 * is not touched, so unrelated links are preserved.
+	 *
+	 * @param string $content Content to rewrite.
+	 * @param string $old_url URL to replace.
+	 * @param string $new_url Replacement URL.
+	 * @return string Rewritten content (unchanged when nothing matched).
+	 */
+	public function replace_url_in_content(string $content, string $old_url, string $new_url): string {
+		$old_url = esc_url_raw($old_url);
+		$new_url = esc_url_raw($new_url);
+
+		if ('' === $old_url || '' === $new_url || $old_url === $new_url || '' === $content) {
+			return $content;
+		}
+
+		$old_variants = array_unique(array($old_url, esc_url($old_url), htmlspecialchars($old_url, ENT_QUOTES, 'UTF-8')));
+		$old_pattern  = implode('|', array_map(static function($u) {
+			return preg_quote($u, '/');
+		}, $old_variants));
+
+		// Replace <a ... href="old_url" ...> with new_url while keeping other attributes
+		$updated = preg_replace_callback(
+			'/<a\s+([^>]*?)href=(["\'])(' . $old_pattern . ')\2([^>]*?)>/i',
+			static function($m) use ($new_url) {
+				$before = $m[1];
+				$quote  = $m[2];
+				$after  = $m[4];
+				$attrs  = trim(rtrim($before) . ' ' . ltrim($after));
+				$prefix = '' !== $attrs ? ' ' . $attrs : '';
+				return '<a' . $prefix . ' href=' . $quote . esc_url($new_url) . $quote . '>';
+			},
+			$content
+		);
+
+		if (null === $updated) {
+			return $content;
+		}
+
+		// Replace markdown links [anchor](old_url) and standalone raw URLs without re-matching inside new_url
+		$updated = preg_replace_callback(
+			'/(?<![A-Za-z0-9\-._~:?#\[\]@!$&\'()*+,;=%])(' . $old_pattern . ')(?![A-Za-z0-9\-._~:?#\[\]@!$&\'()*+,;=%])/i',
+			static function() use ($new_url) {
+				return $new_url;
+			},
+			$updated
+		);
+
+		return null === $updated ? $content : $updated;
 	}
 }

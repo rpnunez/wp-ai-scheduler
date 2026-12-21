@@ -190,6 +190,42 @@ class AIPS_Interval_Calculator {
     }
 
     /**
+     * Enumerate missed occurrence timestamps in the half-open interval [$from, $to).
+     *
+     * Handles fixed, weekly/day-specific, monthly, and DST-aware calendar intervals,
+     * capped at $cap entries to bound memory and runtime.
+     *
+     * @param string $frequency Frequency identifier.
+     * @param int    $from      Inclusive start UTC Unix timestamp.
+     * @param int    $to        Exclusive end UTC Unix timestamp.
+     * @param int    $cap       Maximum occurrences to return. Default 100.
+     * @return int[] Sorted ascending list of UTC Unix timestamps.
+     */
+    public function get_missed_occurrences( $frequency, $from, $to, $cap = 100 ) {
+        $from = (int) $from;
+        $to   = (int) $to;
+        $cap  = max( 0, (int) $cap );
+
+        if ( $cap === 0 || $from <= 0 || $from >= $to || 'once' === $frequency ) {
+            return array();
+        }
+
+        $occurrences = array();
+        $cursor      = $from;
+
+        while ( $cursor < $to && count( $occurrences ) < $cap ) {
+            $occurrences[] = $cursor;
+            $next          = (int) $this->calculate_next_timestamp( $frequency, $cursor );
+            if ( $next <= $cursor ) {
+                break;
+            }
+            $cursor = $next;
+        }
+
+        return $occurrences;
+    }
+
+    /**
      * Calculate the first scheduled occurrence on or after a given target date.
      *
      * All values are UTC Unix timestamps.
@@ -223,13 +259,13 @@ class AIPS_Interval_Calculator {
     /**
      * Calculate the next run timestamp for a given frequency.
      *
-     * Internal method that performs the actual timestamp calculations.
+     * Performs single-step timestamp calculation from a base timestamp.
      *
      * @param string $frequency The frequency identifier.
      * @param int    $base_time The base timestamp to calculate from.
      * @return int The next run timestamp.
      */
-    private function calculate_next_timestamp($frequency, $base_time) {
+    public function calculate_next_timestamp($frequency, $base_time) {
         $dt = AIPS_DateTime::fromTimestamp($base_time);
         switch ($frequency) {
             case 'fifteen_minutes':

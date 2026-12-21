@@ -58,6 +58,11 @@ class AIPS_Background_Processes_Controller {
 	private $relationships_recompute_service;
 
 	/**
+	 * @var AIPS_Deal_Expiration_Service
+	 */
+	private $offer_expiration_service;
+
+	/**
 	 * @var AIPS_Link_Index_Service|null
 	 */
 	private $link_index_service;
@@ -79,6 +84,7 @@ class AIPS_Background_Processes_Controller {
 		$this->author_embeddings_service       = new AIPS_Author_Embeddings_Service();
 		$this->internal_links_indexing_service = new AIPS_Internal_Links_Indexing_Service();
 		$this->relationships_recompute_service = new AIPS_Relationships_Recompute_Service();
+		$this->offer_expiration_service        = new AIPS_Deal_Expiration_Service( null, null, null, null, $this->job_manager, $this->job_repo );
 
 		add_action( 'wp_ajax_aips_bg_list', array( $this, 'ajax_list' ) );
 		add_action( 'wp_ajax_aips_bg_estimate', array( $this, 'ajax_estimate' ) );
@@ -218,6 +224,7 @@ class AIPS_Background_Processes_Controller {
 			$this->get_snapshot( 'bulk_generation' ),
 			$this->get_snapshot( AIPS_Affiliate_Scan_Process::KEY ),
 			$this->get_snapshot( AIPS_Affiliate_Url_Replace_Process::KEY ),
+			$this->get_snapshot( AIPS_Deal_Expiration_Service::KEY ),
 		);
 	}
 
@@ -277,6 +284,9 @@ class AIPS_Background_Processes_Controller {
 					AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
 					__( 'Affiliate URL Replace', 'ai-post-scheduler' )
 				);
+
+			case AIPS_Deal_Expiration_Service::KEY:
+				return $this->get_offer_expiration_snapshot();
 
 			case 'link_index_scan':
 				return $this->get_link_index_scan_snapshot();
@@ -571,6 +581,67 @@ class AIPS_Background_Processes_Controller {
 	}
 
 	/**
+	 * Snapshot for Offer Expiration (the offer_expiration job).
+	 *
+	 * An open job (pending, running or paused) shows its progress with Pause,
+	 * Resume and Stop. Otherwise the process is idle, with Start when posts
+	 * are waiting; the hourly cron also starts it then.
+	 *
+	 * @return array
+	 */
+	private function get_offer_expiration_snapshot(): array {
+		$key         = AIPS_Deal_Expiration_Service::KEY;
+		$type        = AIPS_Job_Registry::TYPE_OFFER_EXPIRATION;
+		$label       = $this->offer_expiration_service->get_label();
+		$description = $this->offer_expiration_service->get_description();
+
+		$active_jobs = $this->job_repo->get_active_jobs( $type );
+		$job         = ! empty( $active_jobs ) ? $active_jobs[0] : null;
+
+		if ( ! $job ) {
+			$paused = $this->job_repo->query( array(
+				'job_type' => $type,
+				'status'   => AIPS_Job_Record::STATUS_PAUSED,
+			), 1 );
+			$job = ! empty( $paused ) ? $paused[0] : null;
+		}
+
+		if ( $job ) {
+			return $this->make_snapshot( array(
+				'key'         => $key,
+				'label'       => $label,
+				'description' => $description,
+				'uses_ai'     => false,
+				'status'      => $job->is_paused() ? 'paused' : 'running',
+				'processed'   => $job->get_processed(),
+				'total'       => $job->get_total(),
+				'failed'      => $job->get_failed(),
+				'started_at'  => $job->get_created_at(),
+				'updated_at'  => $job->get_updated_at(),
+				'next_run_at' => $job->get_next_run_at(),
+				'run_id'      => $job->get_job_id(),
+			) );
+		}
+
+		$remaining = $this->offer_expiration_service->count_remaining();
+		$recent    = $this->job_repo->query( array( 'job_type' => $type ), 1 );
+		$last_job  = ! empty( $recent ) ? $recent[0] : null;
+
+		return $this->make_snapshot( array(
+			'key'              => $key,
+			'label'            => $label,
+			'description'      => $description,
+			'uses_ai'          => false,
+			'status'           => self::STATUS_IDLE,
+			'total'            => $remaining,
+			'processed'        => 0,
+			'can_start'        => $remaining > 0,
+			'last_status'      => $last_job ? $last_job->get_status() : '',
+			'last_finished_at' => $last_job ? $last_job->get_finished_at() : 0,
+		) );
+	}
+
+	/**
 	 * Snapshot for Link Index Scan.
 	 *
 	 * @return array
@@ -749,6 +820,18 @@ class AIPS_Background_Processes_Controller {
 			'bulk_generation'                         => array(
 				'label'     => self::get_inline_process_label( 'bulk_generation' ),
 				'job_types' => self::get_bulk_generation_job_types(),
+			),
+			AIPS_Affiliate_Scan_Process::KEY          => array(
+				'label'     => __( 'Affiliate Links Scan', 'ai-post-scheduler' ),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN ),
+			),
+			AIPS_Affiliate_Url_Replace_Process::KEY   => array(
+				'label'     => __( 'Affiliate URL Replace', 'ai-post-scheduler' ),
+				'job_types' => array( AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE ),
+			),
+			AIPS_Deal_Expiration_Service::KEY         => array(
+				'label'     => $this->offer_expiration_service->get_label(),
+				'job_types' => array( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION ),
 			),
 		);
 	}
@@ -998,6 +1081,17 @@ class AIPS_Background_Processes_Controller {
 					__( 'No relationships to compute.', 'ai-post-scheduler' )
 				);
 
+			case AIPS_Deal_Expiration_Service::KEY:
+				return $this->dispatch_single_flight_job(
+					AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
+					function () {
+						return $this->offer_expiration_service->count_remaining();
+					},
+					$this->offer_expiration_service->build_payload(),
+					__( 'Offer expiration is already running.', 'ai-post-scheduler' ),
+					__( 'No expired deals or offers are waiting.', 'ai-post-scheduler' )
+				);
+
 			case 'link_index_scan':
 				// Delegate HTML link backfill startup to AIPS_Link_Index_Service.
 				$result = $this->get_link_index_service()->start_backfill( AIPS_Link_Index_Service::MODE_MISSING );
@@ -1095,6 +1189,9 @@ class AIPS_Background_Processes_Controller {
 			case AIPS_Relationships_Recompute_Service::KEY:
 				return $this->pause_active_job_of_type( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
 
+			case AIPS_Deal_Expiration_Service::KEY:
+				return $this->pause_active_job_of_type( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION );
+
 			case 'link_index_scan':
 				return $this->get_link_index_service()->pause_backfill();
 
@@ -1140,6 +1237,9 @@ class AIPS_Background_Processes_Controller {
 			case AIPS_Relationships_Recompute_Service::KEY:
 				return $this->resume_paused_job_of_type( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
 
+			case AIPS_Deal_Expiration_Service::KEY:
+				return $this->resume_paused_job_of_type( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION );
+
 			case 'link_index_scan':
 				return $this->get_link_index_service()->resume_backfill();
 
@@ -1184,6 +1284,9 @@ class AIPS_Background_Processes_Controller {
 
 			case AIPS_Relationships_Recompute_Service::KEY:
 				return $this->cancel_open_job_of_type( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+
+			case AIPS_Deal_Expiration_Service::KEY:
+				return $this->cancel_open_job_of_type( AIPS_Job_Registry::TYPE_OFFER_EXPIRATION );
 
 			case 'link_index_scan':
 				return $this->get_link_index_service()->cancel_backfill();
@@ -1315,6 +1418,22 @@ class AIPS_Background_Processes_Controller {
 			case AIPS_Relationships_Recompute_Service::KEY:
 				return $this->relationships_recompute_service->get_estimate( $options );
 
+			case AIPS_Deal_Expiration_Service::KEY:
+				$items = $this->offer_expiration_service->count_remaining();
+				return array(
+					'items'      => $items,
+					'ai_calls'   => 0,
+					'days'       => 0,
+					'daily_rate' => 0,
+					'message'    => $items <= 0
+						? __( 'No expired deals or offers are waiting.', 'ai-post-scheduler' )
+						: sprintf(
+							/* translators: %s: number of posts. */
+							_n( '%s post will be checked for an expired deal or offer. No AI calls.', '%s posts will be checked for an expired deal or offer. No AI calls.', $items, 'ai-post-scheduler' ),
+							number_format_i18n( $items )
+						),
+				);
+
 			default:
 				return array(
 					'items'      => 0,
@@ -1332,8 +1451,11 @@ class AIPS_Background_Processes_Controller {
 	 * @return array
 	 */
 	public function get_heartbeat_payload(): array {
-		$snapshots = $this->get_snapshots();
-		set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
+		$snapshots        = $this->get_snapshots();
+		$cached_snapshots = get_transient( self::SUMMARY_TRANSIENT );
+		if ( $snapshots !== $cached_snapshots ) {
+			set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
+		}
 
 		$active_jobs  = $this->job_manager ? $this->job_manager->get_active_jobs() : array();
 		$active_ids   = array();
@@ -1395,6 +1517,7 @@ class AIPS_Background_Processes_Controller {
 			AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH,
 			AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
 			AIPS_Job_Registry::TYPE_AFFILIATE_URL_REPLACE,
+			AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
 			'review_publish',
 		);
 

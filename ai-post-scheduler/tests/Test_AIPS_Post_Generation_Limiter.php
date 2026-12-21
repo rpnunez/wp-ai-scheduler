@@ -24,8 +24,14 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->config  = AIPS_Config::get_instance();
+		$this->config->flush_option_cache();
 		$this->limiter = new AIPS_Post_Generation_Limiter($this->config);
 		$this->limiter->clear_cache();
+		if (class_exists('AIPS_Container') && AIPS_Container::get_instance()->has(AIPS_Post_Generation_Limiter::class)) {
+			$container_limiter = AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class);
+			$container_limiter->clear_cache();
+			$container_limiter->release_generation_slot();
+		}
 		delete_transient(AIPS_Post_Generation_Limiter::NOTIF_COOLDOWN_TRANSIENT);
 		delete_option(AIPS_Post_Generation_Limiter::RESERVATIONS_OPTION);
 		delete_option(AIPS_Post_Generation_Limiter::RESERVATION_LOCK_OPTION);
@@ -39,10 +45,17 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 		delete_option('aips_generation_limit_daily');
 		delete_option('aips_generation_limit_weekly');
 		delete_option('aips_generation_limit_monthly');
+		$this->config->flush_option_cache();
 	}
 
 	public function tearDown(): void {
 		$this->limiter->clear_cache();
+		$this->limiter->release_generation_slot();
+		if (class_exists('AIPS_Container') && AIPS_Container::get_instance()->has(AIPS_Post_Generation_Limiter::class)) {
+			$container_limiter = AIPS_Container::get_instance()->make(AIPS_Post_Generation_Limiter::class);
+			$container_limiter->clear_cache();
+			$container_limiter->release_generation_slot();
+		}
 		delete_transient(AIPS_Post_Generation_Limiter::NOTIF_COOLDOWN_TRANSIENT);
 		delete_option(AIPS_Post_Generation_Limiter::RESERVATIONS_OPTION);
 		delete_option(AIPS_Post_Generation_Limiter::RESERVATION_LOCK_OPTION);
@@ -54,6 +67,7 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 		delete_option('aips_generation_limit_daily');
 		delete_option('aips_generation_limit_weekly');
 		delete_option('aips_generation_limit_monthly');
+		$this->config->flush_option_cache();
 		parent::tearDown();
 	}
 
@@ -391,25 +405,30 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 
 	public function test_overlapping_cron_runs_cannot_reserve_past_hourly_ceiling() {
 		update_option('aips_generation_limit_hourly', 1);
-		$this->limiter->clear_cache();
-		$this->limiter->init();
+		$this->config->flush_option_cache();
+
+		$worker_a = new AIPS_Post_Generation_Limiter($this->config);
+		$worker_b = new AIPS_Post_Generation_Limiter($this->config);
+		$worker_a->clear_cache();
+		$worker_b->clear_cache();
+
 		$context = new class {
 			public function get_creation_method() { return 'scheduled'; }
 			public function get_post_type() { return 'post'; }
 		};
 
-		$first = apply_filters('aips_pre_generate_post', null, $context);
+		$first = $worker_a->check_pre_generate(null, $context);
 		$this->assertNull($first, 'The first cron run should reserve the only available slot.');
 
-		$overlap = apply_filters('aips_pre_generate_post', null, $context);
+		$overlap = $worker_b->check_pre_generate(null, $context);
 		$this->assertWPError($overlap);
 		$this->assertSame('aips_generation_rate_limit_exceeded', $overlap->get_error_code());
 		$this->assertSame(1, $overlap->get_error_data()['count']);
 
-		$this->limiter->release_generation_slot();
-		$after_release = apply_filters('aips_pre_generate_post', null, $context);
+		$worker_a->release_generation_slot();
+		$after_release = $worker_b->check_pre_generate(null, $context);
 		$this->assertNull($after_release, 'A later run should proceed after the active run releases its reservation.');
-		$this->limiter->release_generation_slot();
+		$worker_b->release_generation_slot();
 	}
 
 	public function test_post_statuses_sanitization() {
@@ -449,5 +468,60 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 		$arbitrary_context = (object) array('foo' => 'bar');
 		$result = $this->limiter->check_limits(false, $arbitrary_context);
 		$this->assertTrue($result);
+	}
+
+	public function test_hourly_window_uses_gmt_cutoff_under_new_york_timezone() {
+		$prev_tz = get_option('timezone_string');
+		update_option('timezone_string', 'America/New_York');
+
+		try {
+			$now = time();
+
+			// Post 30 minutes ago in GMT: must be counted in hourly window.
+			$recent_id = wp_insert_post(array(
+				'post_title'    => 'Recent NY Post',
+				'post_status'   => 'publish',
+				'post_type'     => 'post',
+				'post_date'     => get_date_from_gmt(gmdate('Y-m-d H:i:s', $now - 1800)),
+				'post_date_gmt' => gmdate('Y-m-d H:i:s', $now - 1800),
+			));
+			update_post_meta($recent_id, '_aips_generated_post', '1');
+
+			// Post 2 hours ago in GMT: must NOT be counted in hourly window
+			// even when site timezone is UTC-4/UTC-5 (America/New_York).
+			$old_id = wp_insert_post(array(
+				'post_title'    => 'Old NY Post',
+				'post_status'   => 'publish',
+				'post_type'     => 'post',
+				'post_date'     => get_date_from_gmt(gmdate('Y-m-d H:i:s', $now - 7200)),
+				'post_date_gmt' => gmdate('Y-m-d H:i:s', $now - 7200),
+			));
+			update_post_meta($old_id, '_aips_generated_post', '1');
+
+			$this->limiter->clear_cache();
+			$hourly_count = $this->limiter->get_count_for_period('hourly');
+			$this->assertSame(1, $hourly_count, 'Hourly window must be 60 minutes in GMT even under America/New_York.');
+		} finally {
+			if (false === $prev_tz || '' === $prev_tz) {
+				delete_option('timezone_string');
+			} else {
+				update_option('timezone_string', $prev_tz);
+			}
+		}
+	}
+
+	public function test_get_usage_marks_exempt_post_type_not_reached() {
+		update_option('aips_generation_limit_hourly', 1);
+		update_option('aips_generation_limiter_post_types', array('post'));
+
+		$this->create_test_post('publish', '', true, 'post');
+		$this->create_test_post('publish', '', true, 'page');
+		$this->limiter->clear_cache();
+
+		$global_usage = $this->limiter->get_usage();
+		$this->assertTrue($global_usage['hourly']['reached']);
+
+		$exempt_usage = $this->limiter->get_usage('page');
+		$this->assertFalse($exempt_usage['hourly']['reached'], 'Exempt post type must not report reached=true in get_usage().');
 	}
 }

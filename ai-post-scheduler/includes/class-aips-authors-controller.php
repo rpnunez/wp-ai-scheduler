@@ -325,7 +325,7 @@ class AIPS_Authors_Controller {
 		}
 		
 		// Tabs use the same mutually exclusive buckets as the status counts.
-		if (in_array($status, array('pending', 'approved', 'rejected', 'posts_generated'), true)) {
+		if (in_array($status, array('pending', 'approved', 'rejected', 'posts_generated', 'needs_attention'), true)) {
 			$topics = $this->topics_repository->get_by_author_bucket($author_id, $status);
 		} else {
 			$topics = $this->topics_repository->get_by_author($author_id, $status);

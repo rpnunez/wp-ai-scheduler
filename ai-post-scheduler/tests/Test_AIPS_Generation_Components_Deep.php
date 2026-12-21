@@ -344,6 +344,8 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 
 		$three_lines = $component->rewrite_with_directive('Draft sentence.', 'Vary tone', 3, array('ai_service' => $local_ai));
 		$this->assertSame(array('Fallback line 1', 'Fallback line 2', 'Fallback line 3'), $three_lines);
+		$request_types = array_column(array_column($local_ai->get_call_log(), 'options'), 'request_type');
+		$this->assertSame(array('content', 'content_variants', 'content_variants'), $request_types);
 	}
 
 	/**
@@ -422,6 +424,9 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 		$bad_slug_variants = $slug_comp->generate_variants($post_id, $context, 2, array('ai_service' => $variant_ai));
 		$this->assertWPError($bad_slug_variants);
 		$this->assertSame('slug_generation_failed', $bad_slug_variants->get_error_code());
+
+		$request_types = array_column(array_column($variant_ai->get_call_log(), 'options'), 'request_type');
+		$this->assertSame(array('title_variants', 'excerpt_variants', 'slug_variants', 'slug_variants'), $request_types);
 
 		// Abstract base generate_variants() loop partial break vs immediate error.
 		$custom_post_comp = new class() extends AIPS_Abstract_Post_Component {

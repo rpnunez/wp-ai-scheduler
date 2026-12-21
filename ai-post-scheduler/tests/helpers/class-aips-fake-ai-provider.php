@@ -2,255 +2,248 @@
 /**
  * Shared Fake AI Provider for Mirror Golden Tests
  *
- * Implements AIPS_AI_Provider_Interface to record all calls (prompt, params, call type, order)
- * and return scripted canned responses without making real AI network calls.
- *
  * @package AI_Post_Scheduler
  */
 
 if (!defined('ABSPATH')) {
-    exit;
+	exit;
 }
-
-require_once dirname(__DIR__, 2) . '/includes/interface-aips-ai-provider-interface.php';
 
 if (!class_exists('AIPS_Fake_AI_Provider')) {
 
-    class AIPS_Fake_AI_Provider implements AIPS_AI_Provider_Interface {
+	/**
+	 * Class AIPS_Fake_AI_Provider
+	 */
+	class AIPS_Fake_AI_Provider implements AIPS_AI_Provider_Interface {
 
-        /**
-         * Log of all calls received by this fake provider.
-         *
-         * @var array
-         */
-        public $calls = array();
+		/**
+		 * @var array Recorded AI provider calls.
+		 */
+		public array $calls = array();
 
-        /**
-         * Scripted text responses for generate_text calls.
-         *
-         * @var array
-         */
-        private $scripted_text_responses = array();
+		/**
+		 * @var array Scripted responses by call index or turn.
+		 */
+		private array $scripted_responses = array();
 
-        /**
-         * Scripted json responses for generate_json calls.
-         *
-         * @var array
-         */
-        private $scripted_json_responses = array();
+		/**
+		 * @var \Throwable|null Exception or Error to throw on generate call.
+		 */
+		private ?\Throwable $error_to_throw = null;
 
-        /**
-         * Scripted image responses for generate_image calls.
-         *
-         * @var array
-         */
-        private $scripted_image_responses = array();
+		/**
+		 * Set canned responses to return sequentially.
+		 *
+		 * @param array $responses Canned response strings or arrays.
+		 * @return void
+		 */
+		public function set_scripted_responses(array $responses): void {
+			$this->scripted_responses = array_values($responses);
+		}
 
-        /**
-         * Scripted embedding responses for generate_embedding calls.
-         *
-         * @var array
-         */
-        private $scripted_embedding_responses = array();
+		/**
+		 * Script provider to throw an exception on generate call.
+		 *
+		 * @param \Throwable $throwable Exception to throw.
+		 * @return void
+		 */
+		public function set_error_to_throw(\Throwable $throwable): void {
+			$this->error_to_throw = $throwable;
+		}
 
-        /**
-         * Default text response when script queue is empty.
-         *
-         * @var string
-         */
-        public $default_text_response = 'Default fake AI generated text response.';
+		/**
+		 * Get list of recorded calls.
+		 *
+		 * @return array
+		 */
+		public function get_calls(): array {
+			return $this->calls;
+		}
 
-        /**
-         * Default image response when script queue is empty.
-         *
-         * @var string
-         */
-        public $default_image_response = 'https://example.com/fake-image.jpg';
+		/**
+		 * Stable machine identifier for this provider.
+		 *
+		 * @return string
+		 */
+		public function get_id(): string {
+			return 'fake_provider';
+		}
 
-        /**
-         * Default embedding response when script queue is empty.
-         *
-         * @var array
-         */
-        public $default_embedding_response = array(0.1, 0.2, 0.3);
+		/**
+		 * Human-readable label.
+		 *
+		 * @return string
+		 */
+		public function get_label(): string {
+			return 'Fake AI Provider';
+		}
 
-        /**
-         * Exception to throw on generate call if set.
-         *
-         * @var Exception|null
-         */
-        public $throw_exception = null;
+		/**
+		 * Check if provider is available.
+		 *
+		 * @return bool
+		 */
+		public function is_available(): bool {
+			return true;
+		}
 
-        public function get_id(): string {
-            return 'fake_mirror_provider';
-        }
+		/**
+		 * Explain why provider cannot currently serve requests.
+		 *
+		 * @return string
+		 */
+		public function get_unavailable_reason(): string {
+			return '';
+		}
 
-        public function get_label(): string {
-            return 'Fake Mirror AI Provider';
-        }
+		/**
+		 * Generate text from a prompt.
+		 *
+		 * @param string $prompt Prompt text.
+		 * @param array  $params Canonical parameters.
+		 * @return string
+		 * @throws Exception On scripted failure.
+		 */
+		public function generate_text(string $prompt, array $params): string {
+			if ($this->error_to_throw !== null) {
+				throw $this->error_to_throw;
+			}
 
-        public function is_available(): bool {
-            return true;
-        }
+			$index = count($this->calls);
 
-        public function get_unavailable_reason(): string {
-            return '';
-        }
+			$this->calls[] = array(
+				'index'  => $index,
+				'type'   => 'text',
+				'prompt' => $prompt,
+				'params' => $params,
+			);
 
-        public function supports_native_json(): bool {
-            return true;
-        }
+			if (isset($this->scripted_responses[$index])) {
+				return (string) $this->scripted_responses[$index];
+			}
 
-        public function supports_embeddings(): bool {
-            return true;
-        }
+			return 'Canned response #' . ($index + 1);
+		}
 
-        public function supports_conversation(): bool {
-            return true;
-        }
+		/**
+		 * Generate structured JSON output natively.
+		 *
+		 * @param string|null $prompt Prompt text.
+		 * @param array       $params Canonical parameters.
+		 * @return array|null
+		 */
+		public function generate_json(?string $prompt, array $params): ?array {
+			if ($this->error_to_throw !== null) {
+				throw $this->error_to_throw;
+			}
 
-        public function extract_error_code(string $message): string {
-            if (strpos($message, 'rate_limit') !== false) {
-                return 'rate_limit_exceeded';
-            }
-            return '';
-        }
+			$index = count($this->calls);
 
-        /**
-         * Script a text response for the queue.
-         *
-         * @param string|Exception $response
-         * @return self
-         */
-        public function script_text_response($response): self {
-            $this->scripted_text_responses[] = $response;
-            return $this;
-        }
+			$this->calls[] = array(
+				'index'  => $index,
+				'type'   => 'json',
+				'prompt' => $prompt,
+				'params' => $params,
+			);
 
-        /**
-         * Script a JSON response for the queue.
-         *
-         * @param array|null|Exception $response
-         * @return self
-         */
-        public function script_json_response($response): self {
-            $this->scripted_json_responses[] = $response;
-            return $this;
-        }
+			if (isset($this->scripted_responses[$index]) && is_array($this->scripted_responses[$index])) {
+				return $this->scripted_responses[$index];
+			}
 
-        /**
-         * Script an image response for the queue.
-         *
-         * @param string|Exception $response
-         * @return self
-         */
-        public function script_image_response($response): self {
-            $this->scripted_image_responses[] = $response;
-            return $this;
-        }
+			return null;
+		}
 
-        public function generate_text(string $prompt, array $params): string {
-            if ($this->throw_exception) {
-                throw $this->throw_exception;
-            }
+		/**
+		 * Generate an image from a prompt.
+		 *
+		 * @param string $prompt Prompt text.
+		 * @param array  $params Canonical parameters.
+		 * @return string
+		 */
+		public function generate_image(string $prompt, array $params): string {
+			if ($this->error_to_throw !== null) {
+				throw $this->error_to_throw;
+			}
 
-            $this->calls[] = array(
-                'type'   => 'text',
-                'order'  => count($this->calls) + 1,
-                'prompt' => $prompt,
-                'params' => $params,
-            );
+			$index = count($this->calls);
 
-            if (!empty($this->scripted_text_responses)) {
-                $response = array_shift($this->scripted_text_responses);
-                if ($response instanceof Exception) {
-                    throw $response;
-                }
-                return (string) $response;
-            }
+			$this->calls[] = array(
+				'index'  => $index,
+				'type'   => 'image',
+				'prompt' => $prompt,
+				'params' => $params,
+			);
 
-            return $this->default_text_response;
-        }
+			if (isset($this->scripted_responses[$index])) {
+				return (string) $this->scripted_responses[$index];
+			}
 
-        public function generate_json(?string $prompt, array $params): ?array {
-            if ($this->throw_exception) {
-                throw $this->throw_exception;
-            }
+			return 'https://example.com/fake-generated-image.jpg';
+		}
 
-            $this->calls[] = array(
-                'type'   => 'json',
-                'order'  => count($this->calls) + 1,
-                'prompt' => $prompt,
-                'params' => $params,
-            );
+		/**
+		 * Generate an embedding vector for a text string.
+		 *
+		 * @param string $text   Text to embed.
+		 * @param array  $params Canonical parameters.
+		 * @return array
+		 */
+		public function generate_embedding(string $text, array $params): array {
+			if ($this->error_to_throw !== null) {
+				throw $this->error_to_throw;
+			}
 
-            if (!empty($this->scripted_json_responses)) {
-                $response = array_shift($this->scripted_json_responses);
-                if ($response instanceof Exception) {
-                    throw $response;
-                }
-                return $response;
-            }
+			$index = count($this->calls);
 
-            return null;
-        }
+			$this->calls[] = array(
+				'index'  => $index,
+				'type'   => 'embedding',
+				'prompt' => $text,
+				'params' => $params,
+			);
 
-        public function generate_image(string $prompt, array $params): string {
-            if ($this->throw_exception) {
-                throw $this->throw_exception;
-            }
+			if (isset($this->scripted_responses[$index]) && is_array($this->scripted_responses[$index])) {
+				return $this->scripted_responses[$index];
+			}
 
-            $this->calls[] = array(
-                'type'   => 'image',
-                'order'  => count($this->calls) + 1,
-                'prompt' => $prompt,
-                'params' => $params,
-            );
+			return array(0.1, 0.2, 0.3, 0.4);
+		}
 
-            if (!empty($this->scripted_image_responses)) {
-                $response = array_shift($this->scripted_image_responses);
-                if ($response instanceof Exception) {
-                    throw $response;
-                }
-                return (string) $response;
-            }
+		/**
+		 * Whether this provider exposes a native structured-JSON generation path.
+		 *
+		 * @return bool
+		 */
+		public function supports_native_json(): bool {
+			return false;
+		}
 
-            return $this->default_image_response;
-        }
+		/**
+		 * Whether this provider can generate embeddings.
+		 *
+		 * @return bool
+		 */
+		public function supports_embeddings(): bool {
+			return true;
+		}
 
-        public function generate_embedding(string $text, array $params): array {
-            if ($this->throw_exception) {
-                throw $this->throw_exception;
-            }
+		/**
+		 * Whether this provider can replay prior turns as conversation history.
+		 *
+		 * @return bool
+		 */
+		public function supports_conversation(): bool {
+			return true;
+		}
 
-            $this->calls[] = array(
-                'type'   => 'embedding',
-                'order'  => count($this->calls) + 1,
-                'text'   => $text,
-                'params' => $params,
-            );
-
-            if (!empty($this->scripted_embedding_responses)) {
-                $response = array_shift($this->scripted_embedding_responses);
-                if ($response instanceof Exception) {
-                    throw $response;
-                }
-                return (array) $response;
-            }
-
-            return $this->default_embedding_response;
-        }
-
-        /**
-         * Reset call log and queues.
-         */
-        public function reset(): void {
-            $this->calls = array();
-            $this->scripted_text_responses = array();
-            $this->scripted_json_responses = array();
-            $this->scripted_image_responses = array();
-            $this->scripted_embedding_responses = array();
-            $this->throw_exception = null;
-        }
-    }
+		/**
+		 * Classify a backend error message into a canonical provider error code.
+		 *
+		 * @param string $message Raw exception/error message.
+		 * @return string
+		 */
+		public function extract_error_code(string $message): string {
+			return '';
+		}
+	}
 }
