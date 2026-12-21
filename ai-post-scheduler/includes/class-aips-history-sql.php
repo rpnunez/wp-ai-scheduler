@@ -83,6 +83,26 @@ class AIPS_History_Sql {
 	}
 
 	/**
+	 * SQL condition for rows that carry any linkage (method, template, topic, post or
+	 * author). The default History list excludes legacy orphaned containers without it.
+	 *
+	 * Uses the indexed virtual `has_context` column when the 3.11.3 migration created
+	 * it, otherwise the equivalent five-column expression.
+	 *
+	 * @param string $alias Optional table alias (without the dot).
+	 * @return string
+	 */
+	public static function has_context_condition($alias = '') {
+		$prefix = ($alias !== '') ? $alias . '.' : '';
+
+		if ('1' === (string) get_option('aips_history_has_context', '0')) {
+			return "{$prefix}has_context = 1";
+		}
+
+		return "NOT ({$prefix}creation_method IS NULL AND {$prefix}template_id IS NULL AND {$prefix}topic_id IS NULL AND {$prefix}post_id IS NULL AND {$prefix}author_id IS NULL)";
+	}
+
+	/**
 	 * Derived table holding the newest completed/partial generation run per post.
 	 *
 	 * Join on `latest_history_id = h.id`. Event rows are always newer than the run

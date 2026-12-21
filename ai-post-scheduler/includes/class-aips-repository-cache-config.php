@@ -35,6 +35,43 @@ class AIPS_Repository_Cache_Config {
 		self::$driver_name_cache = null;
 	}
 
+	/** Autoloaded option holding the last repository mutation time (one global epoch). */
+	const SLOW_EPOCH_OPTION = 'aips_rc_epoch';
+
+	/**
+	 * Current invalidation epoch for slow-result transients.
+	 *
+	 * Folded into their keys, so bumping it orphans every entry at once. It is
+	 * global rather than per repository because aggregates (Dashboard, Diagnostics)
+	 * read tables other repositories write. Reading it costs no query (autoloaded).
+	 *
+	 * @return string
+	 */
+	public static function slow_epoch(): string {
+		return (string) get_option( self::SLOW_EPOCH_OPTION, '0' );
+	}
+
+	/**
+	 * Invalidate every slow-result transient.
+	 *
+	 * Writes are throttled to one per second: a burst of mutations (a generation
+	 * run writes dozens of history rows) costs one option write, and anything cached
+	 * inside that second is at most a second stale.
+	 *
+	 * @return void
+	 */
+	public static function bump_slow_epoch(): void {
+		static $last = 0.0;
+
+		$now = microtime( true );
+		if (( $now - $last ) < 1.0) {
+			return;
+		}
+		$last = $now;
+
+		update_option( self::SLOW_EPOCH_OPTION, (string) $now, true );
+	}
+
 	/**
 	 * Cache a result in a transient, but only when computing it was slow.
 	 *
@@ -50,6 +87,8 @@ class AIPS_Repository_Cache_Config {
 	 * @return mixed
 	 */
 	public static function remember_if_slow( string $key, int $ttl, callable $callback, int $threshold = 150 ) {
+		// Any repository mutation bumps the epoch, which retires every stored result.
+		$key    = substr( $key, 0, 150 ) . '_' . substr( md5( self::slow_epoch() ), 0, 8 );
 		$cached = get_transient( $key );
 		if (is_array( $cached ) && array_key_exists( 'v', $cached )) {
 			return $cached['v'];
@@ -195,8 +234,7 @@ class AIPS_Repository_Cache_Config {
 			return self::$driver_name_cache;
 		}
 
-		$driver_name = get_option( 'aips_cache_driver', 'array' );
-		$driver_name = is_scalar( $driver_name ) ? strtolower( trim( (string) $driver_name ) ) : 'array';
+		$driver_name = AIPS_Cache_Factory::resolve_driver_name( get_option( 'aips_cache_driver', 'auto' ) );
 		$driver_name = '' !== $driver_name ? $driver_name : 'array';
 
 		self::$driver_name_cache = $driver_name;

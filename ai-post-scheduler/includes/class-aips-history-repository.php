@@ -238,7 +238,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             $where_clauses[] = AIPS_History_Sql::kind_condition(array(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::JOB), 'h');
         }
         // Keep excluding legacy orphaned containers that have no contextual linkage.
-        $where_clauses[] = "NOT (h.creation_method IS NULL AND h.template_id IS NULL AND h.topic_id IS NULL AND h.post_id IS NULL AND h.author_id IS NULL)";
+        $where_clauses[] = AIPS_History_Sql::has_context_condition('h');
 
         if (!empty($args['status'])) {
             if ($args['status'] === 'completed') {

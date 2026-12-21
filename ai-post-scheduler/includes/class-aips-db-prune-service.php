@@ -128,6 +128,22 @@ class AIPS_DB_Prune_Service {
 	}
 
 	/**
+	 * Delete expired rows from the database cache table.
+	 *
+	 * The DB cache driver only removes an expired row when that exact key is read
+	 * again, so entries that are never re-requested accumulate forever.
+	 *
+	 * @return array<string, mixed> Operation outcome details.
+	 */
+	public function prune_expired_cache() {
+		$deleted = (new AIPS_Cache_Db_Driver())->purge_expired();
+
+		return array(
+			'deleted' => false === $deleted ? 0 : (int) $deleted,
+		);
+	}
+
+	/**
 	 * Get the configured history run cutoff timestamp.
 	 *
 	 * @return int UTC cutoff timestamp.
@@ -286,7 +302,8 @@ class AIPS_DB_Prune_Service {
 		}
 
 		$tasks = array(
-			'history_logs' => array($this, 'prune_history_logs'),
+			'history_logs'  => array($this, 'prune_history_logs'),
+			'expired_cache' => array($this, 'prune_expired_cache'),
 		);
 
 		if ((bool) $this->config->get_option('aips_history_retention_enabled', false)) {

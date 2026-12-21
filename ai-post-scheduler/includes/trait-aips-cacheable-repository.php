@@ -76,7 +76,8 @@ trait AIPS_Cacheable_Repository {
 		if (!empty( $tier_config['persistent_allowed'] ) && 'array' === $tier_config['driver_name'] && empty( $orig_opts['bypass_cache'] )) {
 			$inner = $callback;
 			$ttl   = min( 120, max( 30, (int) ( $policy['ttl'] ?? 120 ) ) );
-			$key   = 'aips_rc_' . md5( $this->repository_cache_group() . '|' . $operation_id . '|' . wp_json_encode( $args ) );
+			$group = $this->repository_cache_group();
+			$key   = 'aips_rc_' . md5( $group . '|' . $operation_id . '|' . wp_json_encode( $args ) . '|' . AIPS_Repository_Cache_Config::slow_epoch() );
 
 			$callback = static function () use ( $inner, $ttl, $key ) {
 				return AIPS_Repository_Cache_Config::remember_if_slow( $key, $ttl, $inner, 150 );
@@ -291,6 +292,9 @@ trait AIPS_Cacheable_Repository {
 		foreach ( $this->get_memoized_invalidation_caches() as $cache ) {
 			$cache->bump_tag_versions( $tags, $this->repository_cache_group() );
 		}
+
+		// Also retire slow-result transients kept for the per-request default driver.
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 
 		$this->record_repository_cache_invalidation(
 			$this->cached_repository_cache_observer(),

@@ -94,6 +94,12 @@ class AIPS_DB_Migrations {
 			return false;
 		}
 
+		// Optimisation columns are created by migrations that run once per version. If
+		// one lost a race or hit a lock timeout, retry it on the daily verification.
+		if ( '1' !== (string) get_option( self::HISTORY_CONTEXT_OPTION, '0' ) ) {
+			( new self() )->migrate_to_3_11_3();
+		}
+
 		update_option( self::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . time(), true );
 		return true;
 	}
@@ -422,6 +428,13 @@ class AIPS_DB_Migrations {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Campaign container migration failed; database upgrade will retry.', 'error' );
 			return;
+		}
+
+		// migrate_to_3_11_3() adds the virtual aips_history.has_context column and its
+		// index. It is an optimisation only (queries fall back to the long expression),
+		// so a database that cannot create it never blocks the upgrade.
+		if ( version_compare( $from_version, '3.11.3', '<' ) ) {
+			$this->migrate_to_3_11_3();
 		}
 
 		// Use AIPS_Config::set_option() so the per-request option cache is
@@ -3227,6 +3240,64 @@ class AIPS_DB_Migrations {
 		}
 
 		$this->logger->log( 'migrate_to_3_11_0: schedule campaign template cursor column ready', 'info' );
+		return true;
+	}
+
+	/**
+	 * Option recording whether aips_history.has_context exists and is usable.
+	 */
+	const HISTORY_CONTEXT_OPTION = 'aips_history_has_context';
+
+	/**
+	 * History "has context" flag (3.11.3).
+	 *
+	 * The default History list hides rows with no linkage by testing five nullable
+	 * columns, which no index can serve. A VIRTUAL generated column computes the
+	 * same test, and an index over (record_kind, has_context, created_at) lets the
+	 * list filter and sort from the index. Virtual columns are added without
+	 * rebuilding the table. Not part of get_schema(): dbDelta cannot parse
+	 * generated columns, and older databases that lack support keep the plain
+	 * expression (see AIPS_History_Sql::has_context_condition()).
+	 *
+	 * @return bool True when the column and index are ready.
+	 */
+	public function migrate_to_3_11_3(): bool {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return true;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists ) {
+			$suppress = $wpdb->suppress_errors( true );
+			$added    = $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `has_context` TINYINT(1) GENERATED ALWAYS AS (creation_method IS NOT NULL OR template_id IS NOT NULL OR topic_id IS NOT NULL OR post_id IS NOT NULL OR author_id IS NOT NULL) VIRTUAL" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->suppress_errors( $suppress );
+
+			// A concurrent request may have added it first; only a column that still
+			// does not exist means the database cannot create one.
+			if ( false === $added && ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->logger->log( 'migrate_to_3_11_3: generated column unsupported; History list keeps the expression fallback.', 'warning' );
+				return false;
+			}
+		}
+
+		$has_index = $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $has_index ) {
+			$suppress = $wpdb->suppress_errors( true );
+			$indexed  = $wpdb->query( "ALTER TABLE `{$table}` ADD KEY `kind_context_created` (`record_kind`, `has_context`, `created_at`)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->suppress_errors( $suppress );
+
+			if ( false === $indexed && ! $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->logger->log( 'migrate_to_3_11_3: could not index has_context; History list keeps the expression fallback.', 'warning' );
+				return false;
+			}
+		}
+
+		update_option( self::HISTORY_CONTEXT_OPTION, '1', true );
+		$this->logger->log( 'migrate_to_3_11_3: history has_context column ready', 'info' );
+
 		return true;
 	}
 }

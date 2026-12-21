@@ -16,8 +16,6 @@ class Test_AIPS_History_Scale_Fixes extends WP_UnitTestCase {
 			$wpdb->delete($wpdb->prefix . 'aips_history', array('id' => $id), array('%d'));
 		}
 		$this->ids = array();
-		delete_transient('aips_test_slow_key');
-		delete_transient('aips_test_fast_key');
 		parent::tearDown();
 	}
 

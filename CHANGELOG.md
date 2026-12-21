@@ -20,7 +20,9 @@
 - Opt-in history run retention (`aips_history_retention_enabled`, off by default; `aips_history_retention_value` 365, `aips_history_retention_unit` days). The automated prune deletes finished runs older than the window unless their post still exists; their log rows are cleaned up as orphans. Lifetime totals shrink with the pruned rows.
 - Partial-generation reconciliation runs once per post state instead of twice per `wp_update_post()` (`save_post` and `wp_after_insert_post`).
 - Orphan analysis starts the link index backfill in the background (at most once an hour) when the index is unbuilt, so the slow content-scan fallback goes away on its own.
-- Schema 3.11.2: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
+- Cache system: new default driver `auto` (WP object cache when a persistent backend is installed, otherwise request-scoped; saved choices are kept); slow-result transients are retired by a global epoch bumped on any repository mutation; expired rows in the DB cache table are pruned by the automated prune; the WP object-cache driver shares flush generations between instances and `delete_group()` now works.
+- History: virtual indexed `aips_history.has_context` column (migration 3.11.3, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
+- Schema 3.11.3: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
 - Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.11.1. Large sites should expect the upgrade request to build these indexes.
 
 ### Changed - AIPS_History split into focused classes and removed
