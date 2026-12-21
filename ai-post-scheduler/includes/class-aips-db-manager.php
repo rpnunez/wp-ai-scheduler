@@ -171,7 +171,6 @@ class AIPS_DB_Manager {
             timestamp bigint(20) unsigned NOT NULL DEFAULT 0,
             details longtext,
             PRIMARY KEY  (id),
-            KEY history_type_id (history_type_id),
             KEY history_type_ts (history_type_id, timestamp),
             KEY history_type_timestamp (history_id, history_type_id, timestamp),
             KEY event_status (event_status),
@@ -200,7 +199,6 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
-            KEY is_active (is_active),
             KEY is_archived (is_archived),
             KEY campaign_mode (campaign_mode),
             KEY default_article_structure_id (default_article_structure_id),
@@ -220,7 +218,6 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             UNIQUE KEY campaign_template (campaign_id, template_id),
-            KEY campaign_id (campaign_id),
             KEY template_id (template_id)
         ) $charset_collate;";
 
@@ -912,7 +909,6 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
-            KEY post_id (post_id),
             KEY config_image_id (config_image_id),
             KEY post_status (post_id, status)
         ) $charset_collate;";

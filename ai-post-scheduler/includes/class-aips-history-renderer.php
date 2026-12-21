@@ -31,7 +31,7 @@ class AIPS_History_Renderer {
     public function render_timeline_html(array $items) {
         $timeline_items = array_slice($items, 0, self::TIMELINE_MAX_ITEMS);
         $now_timestamp = current_time('timestamp', true);
-        $history_handler = $this;
+        $history_renderer = $this;
 
         ob_start();
         include AIPS_PLUGIN_DIR . 'templates/partials/history-timeline.php';
@@ -199,7 +199,7 @@ class AIPS_History_Renderer {
                     'is_group'        => true,
                     'group_id'        => 'grp_' . $group_index . '_' . $first_item->id,
                     'method'          => $current_method,
-                    'label'           => AIPS_History::get_creation_method_label( $current_method ),
+                    'label'           => AIPS_History_Labels::get_creation_method_label( $current_method ),
                     'count'           => $run_length,
                     'items'           => $slice,
                     'completed_count' => $completed,
@@ -239,6 +239,45 @@ class AIPS_History_Renderer {
         return !in_array($status_filter, array('processing', 'stalled', 'failed'), true);
     }
 
+	/**
+	 * Resolve each edit URL once, including posts in collapsed groups.
+	 *
+	 * @param object[] $items History rows on this page.
+	 * @return array<int,string> Edit URLs keyed by post ID.
+	 */
+	private function get_page_edit_links( array $items ): array {
+		$ids = array();
+		foreach ( $items as $item ) {
+			$id = (int) ( $item->post_id ?? 0 );
+			if ( $id > 0 ) {
+				$ids[ $id ] = $id;
+			}
+		}
+
+		$links = array();
+		foreach ( array_chunk( $ids, 500 ) as $batch ) {
+			_prime_post_caches( $batch, false, false );
+			foreach ( $batch as $id ) {
+				// Deleted posts stay uncached. Avoid an individual lookup on each miss.
+				if ( wp_cache_get( $id, 'posts' ) ) {
+					$links[ $id ] = (string) get_edit_post_link( $id );
+				}
+			}
+		}
+		return $links;
+	}
+
+	/** Render one expanded group using the same row actions as the initial list. */
+	public function render_group_children(array $items, string $group_id): string {
+		$edit_links = $this->get_page_edit_links($items);
+		$is_child_row = true;
+		ob_start();
+		foreach ($items as $item) {
+			include AIPS_PLUGIN_DIR . 'templates/partials/history-row.php';
+		}
+		return (string) ob_get_clean();
+	}
+
     /**
      * Render the table rows HTML (with contiguous grouping) for a list of items.
      * When filtered by a specific status (e.g. processing or failed), grouping is bypassed
@@ -247,19 +286,24 @@ class AIPS_History_Renderer {
      * @param array  $items Prepared history item objects.
      * @param string $status_filter Optional active status filter.
      * @param int    $max_rows Maximum rows per group (0 = repository default).
+     * @param bool $lazy Defer child markup and edit links until expansion.
      * @return string HTML of rows.
      */
-    public function render_table_rows_html( array $items, string $status_filter = '', int $max_rows = 0 ): string {
+    public function render_table_rows_html( array $items, string $status_filter = '', int $max_rows = 0, bool $lazy = false ): string {
         $should_group = $this->should_collapse( $status_filter );
         $grouped_entries = $should_group ? $this->group_contiguous_items( $items, $max_rows ) : array_map( function( $item ) {
             return array( 'is_group' => false, 'item' => $item );
         }, $items );
 
         ob_start();
+		$edit_links = $this->get_page_edit_links($lazy ? array_column($grouped_entries, 'item') : $items);
         foreach ( $grouped_entries as $entry ) {
             if ( $entry['is_group'] ) {
                 $group = $entry;
                 include AIPS_PLUGIN_DIR . 'templates/partials/history-group-row.php';
+				if ($lazy) {
+					continue;
+				}
                 foreach ( $entry['items'] as $item ) {
                     $is_child_row = true;
                     $group_id     = $entry['group_id'];
