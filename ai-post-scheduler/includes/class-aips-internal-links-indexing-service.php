@@ -104,9 +104,29 @@ class AIPS_Internal_Links_Indexing_Service {
 			return AIPS_Job_Slice_Result::failure( array( $can->get_error_message() ) );
 		}
 
-		$record = $context->get_record();
-		$cursor = (int) $record->get_cursor();
-		$limit  = max( 1, $context->get_batch_size() );
+		$record  = $context->get_record();
+		$payload = $record->get_payload();
+		$cursor  = (int) $record->get_cursor();
+		$budget  = isset( $payload['ai_budget'] ) ? max( 0, (int) $payload['ai_budget'] ) : 0;
+		$limit   = max( 1, $context->get_batch_size() );
+
+		// Budget semantics: ai_budget caps the number of provider calls a run may make.
+		// Both a successful index and a genuine failure spend a call, so budget consumption
+		// is measured as processed + failed rather than successes alone.
+		$budget_used = $record->get_processed() + $record->get_failed();
+
+		// Enforce per-run AI call budget before starting an indexing slice.
+		if ( $budget > 0 ) {
+			$budget_remaining = max( 0, $budget - $budget_used );
+			if ( $budget_remaining <= 0 ) {
+				if ( $this->count_remaining() <= 0 ) {
+					return new AIPS_Job_Slice_Result( 0, 0, $cursor, true );
+				}
+				AIPS_Container::get_instance()->get_job_manager()->pause( $record->get_job_id() );
+				return new AIPS_Job_Slice_Result( 0, 0, $cursor, false );
+			}
+			$limit = min( $limit, $budget_remaining );
+		}
 
 		$result     = $this->service->process_indexing_batch( $limit, $cursor );
 		$success    = isset( $result['success'] ) ? (int) $result['success'] : 0;
@@ -134,6 +154,17 @@ class AIPS_Internal_Links_Indexing_Service {
 		}
 
 		$is_complete = ! empty( $result['done'] ) && ( ( $success + $failed ) === 0 || 0 === $this->count_remaining() );
+
+		// Pause the job when the configured AI call budget is reached while unindexed posts remain.
+		// Count both successes and genuine failures from this slice toward the budget.
+		if ( $budget > 0 && ( $budget_used + $success + $failed ) >= $budget ) {
+			if ( $this->count_remaining() <= 0 ) {
+				$is_complete = true;
+			} else {
+				AIPS_Container::get_instance()->get_job_manager()->pause( $record->get_job_id() );
+				return new AIPS_Job_Slice_Result( $success, $failed, $new_cursor, false );
+			}
+		}
 
 		return new AIPS_Job_Slice_Result(
 			$success,

@@ -77,7 +77,7 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 			if ( ! in_array( $control_type, array( AIPS_Setting_Definition::CONTROL_SELECT, AIPS_Setting_Definition::CONTROL_MULTISELECT ), true ) ) {
 				continue;
 			}
-			if ( AIPS_Setting_Definition::CONTROL_MULTISELECT === $control_type && ! empty( $definition->get_control_option( 'visual_parent' ) ) ) {
+			if ( ! empty( $definition->get_control_option( 'visual_parent' ) ) ) {
 				continue;
 			}
 
@@ -236,5 +236,61 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$approval_def = $registry->get_definition( 'aips_author_topic_auto_approval_mode' );
 		$this->assertNotNull( $approval_def );
 		$this->assertTrue( is_callable( $approval_def->get_render_callback() ) );
+	}
+
+	public function test_retired_telemetry_and_cache_monitor_options_are_not_registered() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$this->assertFalse( $registry->has_definition( 'aips_enable_telemetry' ) );
+		$this->assertFalse( $registry->has_definition( 'aips_telemetry_retention_value' ) );
+		$this->assertFalse( $registry->has_definition( 'aips_telemetry_retention_unit' ) );
+		$this->assertFalse( $registry->has_definition( 'aips_telemetry_prune_interval' ) );
+		$this->assertFalse( $registry->has_definition( 'aips_cache_monitor_enabled' ) );
+		$this->assertTrue( $registry->has_definition( 'aips_db_prune_interval' ) );
+		$this->assertArrayNotHasKey( 'aips_cache_monitor_section', $registry->get_sections_by_tab( 'settings-cache' ) );
+	}
+
+	public function test_catchup_settings_sanitization_and_bounds() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$mode_def = $registry->get_definition( 'aips_catchup_mode' );
+		$this->assertNotNull( $mode_def );
+		$this->assertSame( 'off', $mode_def->sanitize( 'off' ) );
+		$this->assertSame( 'manual', $mode_def->sanitize( 'manual' ) );
+		$this->assertSame( 'auto', $mode_def->sanitize( 'auto' ) );
+		$this->assertSame( 'off', $mode_def->sanitize( 'invalid_mode' ) );
+		$this->assertSame( 'off', $mode_def->sanitize( array( 'auto' ) ) );
+
+		$pub_def = $registry->get_definition( 'aips_catchup_publish_mode' );
+		$this->assertNotNull( $pub_def );
+		$this->assertSame( 'now', $pub_def->sanitize( 'now' ) );
+		$this->assertSame( 'stagger_future', $pub_def->sanitize( 'stagger_future' ) );
+		$this->assertSame( 'now', $pub_def->sanitize( 'invalid_publish_mode' ) );
+
+		foreach ( array( 'aips_catchup_max_age_hours', 'aips_catchup_max_posts_per_tick', 'aips_catchup_max_attempts' ) as $num_key ) {
+			$def = $registry->get_definition( $num_key );
+			$this->assertNotNull( $def );
+			$this->assertSame( 1, $def->get_control_option( 'min' ) );
+			$this->assertSame( 1, $def->sanitize( 0 ) );
+			$this->assertSame( 1, $def->sanitize( '0' ) );
+			$this->assertSame( 5, $def->sanitize( -5 ) );
+			$this->assertSame( 10, $def->sanitize( '10' ) );
+		}
+	}
+
+	public function test_partial_repair_options_are_registered_in_resilience_retry_section() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$auto_repair = $registry->get_definition( 'aips_partial_auto_repair' );
+		$this->assertNotNull( $auto_repair );
+		$this->assertFalse( $auto_repair->get_default() );
+		$this->assertSame( 'settings-resilience', $auto_repair->get_tab() );
+		$this->assertSame( 'aips_resilience_retry_section', $auto_repair->get_section() );
+
+		$max_retries = $registry->get_definition( 'aips_partial_max_retries' );
+		$this->assertNotNull( $max_retries );
+		$this->assertSame( 3, $max_retries->get_default() );
+		$this->assertSame( 'settings-resilience', $max_retries->get_tab() );
+		$this->assertSame( 'aips_resilience_retry_section', $max_retries->get_section() );
 	}
 }

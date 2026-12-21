@@ -420,6 +420,22 @@ class AIPS_Config {
             'timeout' => (int) $this->get_option('aips_circuit_breaker_timeout'),
         );
     }
+
+    /**
+     * Get post generation limiter configuration.
+     *
+     * @return array<string, mixed>
+     */
+    public function get_post_generation_limiter_config() {
+        return array(
+            'disabled'      => (bool) $this->get_option('aips_disable_generation_limiter', false),
+            'bypass_manual' => (bool) $this->get_option('aips_generation_limiter_bypass_manual', true),
+            'hourly_limit'  => (int) $this->get_option('aips_generation_limit_hourly', 50),
+            'daily_limit'   => (int) $this->get_option('aips_generation_limit_daily', 200),
+            'weekly_limit'  => (int) $this->get_option('aips_generation_limit_weekly', 1000),
+            'monthly_limit' => (int) $this->get_option('aips_generation_limit_monthly', 3500),
+        );
+    }
     
     /**
      * Get logging configuration.
@@ -441,10 +457,11 @@ class AIPS_Config {
      */
     public function get_token_config() {
         return array(
-            'max_tokens_limit'   => (int) $this->get_option('aips_max_tokens_limit'),
-            'max_tokens_title'   => (int) $this->get_option('aips_max_tokens_title'),
-            'max_tokens_excerpt' => (int) $this->get_option('aips_max_tokens_excerpt'),
-            'max_tokens_content' => (int) $this->get_option('aips_max_tokens_content'),
+            'max_tokens_limit'         => (int) $this->get_option('aips_max_tokens_limit'),
+            'max_tokens_title'         => (int) $this->get_option('aips_max_tokens_title'),
+            'max_tokens_excerpt'       => (int) $this->get_option('aips_max_tokens_excerpt'),
+            'max_tokens_content'       => (int) $this->get_option('aips_max_tokens_content'),
+            'max_tokens_auto_escalate' => (bool) $this->get_option('aips_max_tokens_auto_escalate'),
         );
     }
 

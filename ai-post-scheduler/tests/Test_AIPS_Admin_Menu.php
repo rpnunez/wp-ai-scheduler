@@ -118,9 +118,13 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
 		$this->assertEquals('aips-diagnostics', $result);
 
-		$_GET['page'] = 'aips-telemetry';
+		$_GET['page'] = 'aips-content-indexer';
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
-		$this->assertEquals('aips-diagnostics', $result);
+		$this->assertEquals('aips-generated-posts', $result);
+
+		$_GET['page'] = 'aips-content-intelligence';
+		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
+		$this->assertEquals('aips-generated-posts', $result);
 
 		$_GET['page'] = 'some-other-page';
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
@@ -218,51 +222,6 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		);
 
 		update_option('aips_developer_mode', false);
-		AIPS_Config::get_instance()->flush_option_cache();
-	}
-
-	/**
-	 * Cache Monitor is an internal introspection tool and must be disabled by default.
-	 */
-	public function test_cache_monitor_page_is_not_registered_by_default() {
-		global $submenu, $_registered_pages;
-
-		$submenu           = array();
-		$_registered_pages = array();
-
-		update_option('aips_cache_monitor_enabled', false);
-		AIPS_Config::get_instance()->flush_option_cache();
-
-		$this->admin_menu->add_menu_pages();
-
-		$this->assertArrayNotHasKey(
-			'admin_page_aips-cache-monitor',
-			$_registered_pages,
-			'Cache Monitor should not be registered when aips_cache_monitor_enabled is disabled.'
-		);
-	}
-
-	/**
-	 * Cache Monitor becomes reachable once explicitly enabled.
-	 */
-	public function test_cache_monitor_page_is_registered_when_enabled() {
-		global $submenu, $_registered_pages;
-
-		$submenu           = array();
-		$_registered_pages = array();
-
-		update_option('aips_cache_monitor_enabled', true);
-		AIPS_Config::get_instance()->flush_option_cache();
-
-		$this->admin_menu->add_menu_pages();
-
-		$this->assertArrayHasKey(
-			'admin_page_aips-cache-monitor',
-			$_registered_pages,
-			'Cache Monitor should be registered for direct admin.php?page= access when enabled.'
-		);
-
-		update_option('aips_cache_monitor_enabled', false);
 		AIPS_Config::get_instance()->flush_option_cache();
 	}
 
@@ -371,6 +330,50 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 			AIPS_PLUGIN_DIR . 'templates/admin/sections.php',
 			'sections.php template must not exist.'
 		);
+	}
+
+	/**
+	 * Test that admin_title filter is registered and formats AIPS admin titles.
+	 */
+	public function test_filter_admin_title() {
+		$this->assertNotFalse(
+			has_filter('admin_title', array($this->admin_menu, 'filter_admin_title')),
+			'admin_title filter should be registered'
+		);
+
+		$_GET['page'] = 'aips-diagnostics';
+		$_GET['tab']  = 'stress-test';
+		$result = $this->admin_menu->filter_admin_title(
+			'Diagnostics &lsaquo; DevStackTips &#8212; WordPress',
+			'Diagnostics'
+		);
+		$this->assertSame(
+			'Stress Test &lsaquo; Diagnostics &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$result
+		);
+
+		$_GET['page'] = 'aips-settings';
+		unset($_GET['tab']);
+		$settings_result = $this->admin_menu->filter_admin_title(
+			'Settings &lsaquo; DevStackTips &#8212; WordPress',
+			'Settings'
+		);
+		$this->assertSame(
+			'Settings &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$settings_result
+		);
+
+		$_GET['page'] = 'some-other-plugin';
+		$other_result = $this->admin_menu->filter_admin_title(
+			'Other Plugin &lsaquo; DevStackTips &#8212; WordPress',
+			'Other Plugin'
+		);
+		$this->assertSame(
+			'Other Plugin &lsaquo; DevStackTips &#8212; WordPress',
+			$other_result
+		);
+
+		unset($_GET['page'], $_GET['tab']);
 	}
 
 }

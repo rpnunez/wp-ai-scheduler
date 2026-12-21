@@ -11,6 +11,9 @@
  */
 
 class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
+	/** @var AIPS_History_Maintenance_Repository */
+	private $history_maintenance;
+
 
 	/** @var AIPS_History_Repository */
 	private $history;
@@ -24,6 +27,7 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->history = new AIPS_History_Repository();
+		$this->history_maintenance = new AIPS_History_Maintenance_Repository();
 	}
 
 	public function tearDown(): void {
@@ -195,7 +199,7 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 		$post_id = $this->make_post('page');
 		$run_id  = $this->insert_history($post_id, 'scheduled');
 
-		$changed = $this->history->backfill_post_type();
+		$changed = $this->history_maintenance->backfill_post_type();
 
 		$this->assertGreaterThanOrEqual(1, $changed);
 		$this->assertSame('page', $this->history->get_by_id($run_id)->post_type);
@@ -205,7 +209,7 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 		$post_id = $this->make_post('post');
 		$run_id  = $this->insert_history($post_id, null);
 
-		$this->history->backfill_post_type();
+		$this->history_maintenance->backfill_post_type();
 
 		$this->assertSame('post', $this->history->get_by_id($run_id)->post_type);
 	}
@@ -215,7 +219,7 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 		$event_id = $this->insert_history($post_id, 'topic_post_generation');
 		$index_id = $this->insert_history($post_id, 'content_indexing');
 
-		$this->history->backfill_post_type();
+		$this->history_maintenance->backfill_post_type();
 
 		$this->assertNull($this->history->get_by_id($event_id)->post_type);
 		$this->assertNull($this->history->get_by_id($index_id)->post_type);
@@ -225,7 +229,7 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 		$post_id = $this->make_post('page');
 		$run_id  = $this->insert_history($post_id, 'scheduled', 'completed', null, 'post');
 
-		$this->history->backfill_post_type();
+		$this->history_maintenance->backfill_post_type();
 
 		$this->assertSame('post', $this->history->get_by_id($run_id)->post_type);
 	}
@@ -233,7 +237,7 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 	public function test_backfill_skips_rows_whose_post_no_longer_exists() {
 		$run_id = $this->insert_history(999999991, 'scheduled');
 
-		$this->history->backfill_post_type();
+		$this->history_maintenance->backfill_post_type();
 
 		$this->assertNull($this->history->get_by_id($run_id)->post_type);
 	}
@@ -244,8 +248,8 @@ class Test_AIPS_Generation_Run_Partial_Campaign extends WP_UnitTestCase {
 			$ids[] = $this->insert_history($this->make_post(), 'scheduled');
 		}
 
-		$first  = $this->history->backfill_post_type(2);
-		$second = $this->history->backfill_post_type(2);
+		$first  = $this->history_maintenance->backfill_post_type(2);
+		$second = $this->history_maintenance->backfill_post_type(2);
 
 		$this->assertGreaterThanOrEqual(5, $first);
 		$this->assertSame(0, $second);

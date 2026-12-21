@@ -449,8 +449,8 @@ class AIPS_Autolink_Run_Service {
 	 * @return void
 	 */
 	public function ensure_scheduled(): void {
-		$state = $this->get_raw_current();
-		if ($state && in_array($state['status'], array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true) && !wp_next_scheduled(self::TICK_HOOK, array($state['job_id']))) {
+		$state = $this->get_synced_current();
+		if ($state && $state['status'] === AIPS_Job_Record::STATUS_RUNNING && !wp_next_scheduled(self::TICK_HOOK, array($state['job_id']))) {
 			$this->schedule_tick($state['job_id'], 0);
 		}
 	}
@@ -461,8 +461,72 @@ class AIPS_Autolink_Run_Service {
 	 * @return array|null
 	 */
 	public function get_current(): ?array {
-		$state = $this->get_raw_current();
+		$state = $this->get_synced_current();
 		return $state ? $this->public_state($state) : null;
+	}
+
+	/**
+	 * Current run state, brought in line with its job row.
+	 *
+	 * The run state option and the aips_jobs row are written together, but
+	 * the row can change without the option (e.g. the 3.8.0 job migration
+	 * copied runs as bulk generation jobs). An active run whose row is gone,
+	 * belongs to another job type, or has finished can never tick again, so
+	 * it is retired instead of showing as running forever. The legacy
+	 * 'processing' status is normalised to 'running'.
+	 *
+	 * @return array|null
+	 */
+	private function get_synced_current(): ?array {
+		$state = $this->get_raw_current();
+		if (!$state || !in_array($state['status'], self::active_statuses(), true)) {
+			return $state;
+		}
+
+		$job    = $this->job_repo->find($state['job_id']);
+		$status = null;
+
+		if ($job && $job->job_type === self::JOB_TYPE) {
+			$status = $job->status;
+			if ($status === 'processing') {
+				$status = AIPS_Job_Record::STATUS_RUNNING;
+			}
+			if ($status === AIPS_Job_Record::STATUS_PENDING) {
+				// Never written by this service; claim it as running so ticks proceed.
+				$this->job_repo->update($state['job_id'], array('status' => AIPS_Job_Record::STATUS_RUNNING));
+				$status = AIPS_Job_Record::STATUS_RUNNING;
+			}
+		}
+
+		if (in_array($status, array(AIPS_Job_Record::STATUS_RUNNING, AIPS_Link_Index_Service::STATUS_PAUSED), true)) {
+			if ($state['status'] !== $status) {
+				$state['status'] = $status;
+				$this->save_current($state);
+				if ($status !== AIPS_Job_Record::STATUS_RUNNING) {
+					wp_clear_scheduled_hook(self::TICK_HOOK, array($state['job_id']));
+				}
+			}
+			return $state;
+		}
+
+		// Missing, foreign or finished job row: the run cannot continue.
+		$finished = array(AIPS_Job_Record::STATUS_COMPLETED, AIPS_Job_Record::STATUS_CANCELLED, AIPS_Job_Record::STATUS_FAILED);
+		$state['status']      = in_array($status, $finished, true) ? $status : AIPS_Job_Record::STATUS_FAILED;
+		$state['finished_at'] = time();
+		wp_clear_scheduled_hook(self::TICK_HOOK, array($state['job_id']));
+		$this->save_current($state);
+		$this->archive($state);
+
+		return $state;
+	}
+
+	/**
+	 * Statuses of a run that is still going (running or paused).
+	 *
+	 * @return string[]
+	 */
+	private static function active_statuses(): array {
+		return array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Link_Index_Service::STATUS_PAUSED);
 	}
 
 	/**
@@ -557,14 +621,8 @@ class AIPS_Autolink_Run_Service {
 	 * @return bool
 	 */
 	private function transition(array $from, string $to): bool {
-		$state = $this->get_raw_current();
-		if (!$state) {
-			return false;
-		}
-
-		$job    = $this->job_repo->find($state['job_id']);
-		$status = $job ? $job->status : $state['status'];
-		if (!in_array($status, $from, true)) {
+		$state = $this->get_synced_current();
+		if (!$state || !in_array($state['status'], $from, true)) {
 			return false;
 		}
 

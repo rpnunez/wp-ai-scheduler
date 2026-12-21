@@ -24,12 +24,11 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 		};
 	}
 
-	private function make_template($campaign_id = 0) {
+	private function make_template() {
 		return (object) array(
 			'id'              => 7,
 			'name'            => 'Weekly Roundup',
 			'prompt_template' => 'Write about {{topic}}',
-			'campaign_id'     => $campaign_id,
 		);
 	}
 
@@ -56,6 +55,7 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 			'author topic generation' => array('author_topic_generation', 'scheduled'),
 			'author post generation' => array('author_post_generation', 'scheduled'),
 			'author embeddings'      => array('author_embeddings', 'scheduled'),
+			'catchup'                => array('catchup', 'scheduled'),
 			'content indexing'       => array('content_indexing', 'unknown'),
 			'notification sent'      => array('notification_sent', 'unknown'),
 			'unrecognised'           => array('something_new', 'unknown'),
@@ -122,14 +122,24 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 		$this->assertStringContainsString('Topic "AI trends"', $result['source_message']);
 	}
 
-	public function test_describe_includes_campaign_when_template_has_one() {
-		$context = new AIPS_Template_Context($this->make_template(99), null, null, 'scheduled');
+	/**
+	 * Since #2308 a run's campaign comes from the AIPS_Campaign_Context wrapper,
+	 * not from the template (templates no longer have a campaign_id column).
+	 */
+	public function test_describe_includes_campaign_from_campaign_context() {
+		$context = new AIPS_Campaign_Context(
+			new AIPS_Template_Context($this->make_template(), null, null, 'scheduled'),
+			(object) array('id' => 99, 'name' => 'Spring')
+		);
 
 		$result = AIPS_Generation_Trigger::describe($context);
 
 		$this->assertSame(99, $result['source']['campaign_id']);
-		$this->assertStringContainsString('Campaign', $result['source_message']);
-		$this->assertStringContainsString('ID 99', $result['source_message']);
+		$this->assertSame('Spring', $result['source']['campaign_name']);
+		$this->assertSame(7, $result['source']['template_id']);
+		$this->assertSame('Weekly Roundup', $result['source']['template_name']);
+		$this->assertStringContainsString('Campaign "Spring" (ID 99)', $result['source_message']);
+		$this->assertStringContainsString('Template "Weekly Roundup" (ID 7)', $result['source_message']);
 	}
 
 	public function test_describe_context_without_creation_method_is_manual() {
@@ -209,11 +219,7 @@ class Test_AIPS_Generation_Trigger extends WP_UnitTestCase {
 	// -- History modal (Overview) ------------------------------------------------
 
 	private function extract_trigger_info(array $logs, $history_item, array $container) {
-		$history = new AIPS_History();
-		$method  = new ReflectionMethod($history, 'extract_history_trigger_info');
-		$method->setAccessible(true);
-
-		return $method->invoke($history, $logs, $history_item, $container);
+		return (new AIPS_History_Trigger_Resolver())->resolve($logs, $history_item, $container);
 	}
 
 	private function make_log($log_type, $message, array $input) {

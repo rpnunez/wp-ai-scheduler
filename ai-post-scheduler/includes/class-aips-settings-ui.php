@@ -558,24 +558,6 @@ class AIPS_Settings_UI {
      */
 
     /**
-     * Render the enable telemetry setting field.
-     *
-     * Displays a checkbox to enable or disable request-level telemetry
-     * recording (staging/dev use only).
-     *
-     * @return void
-     */
-
-    /**
-     * Render the cache monitor setting field.
-     *
-     * Displays a checkbox to enable or disable the Cache Monitor
-     * admin page and its AJAX endpoints (internal cache introspection tool).
-     *
-     * @return void
-     */
-
-    /**
      * Render the review notifications email setting field.
      *
      * Displays an email input field for the notifications recipient.
@@ -1090,7 +1072,7 @@ class AIPS_Settings_UI {
      */
 
     public function sanitize_cache_driver( $value ) {
-        $allowed = array('array', 'db', 'wp_object_cache');
+        $allowed = array('auto', 'array', 'db', 'wp_object_cache');
         $legacy  = array('session', 'redis');
         $value   = sanitize_text_field( (string) $value );
 
@@ -2053,12 +2035,6 @@ class AIPS_Settings_UI {
 
 	/**
 	 * Render the automated pruning master toggle.
-	 *
-	 * @return void
-	 */
-
-	/**
-	 * Render the telemetry retention period field (number + unit).
 	 *
 	 * @return void
 	 */

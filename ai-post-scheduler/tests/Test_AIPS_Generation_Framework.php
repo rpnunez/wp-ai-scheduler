@@ -617,6 +617,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			public function get_include_sources() { return false; }
 			public function get_source_group_ids() { return array(); }
 			public function get_affiliate_links_enabled() { return false; }
+			public function get_affiliate_link_override_id() { return 0; }
 			public function to_array() { return array('type' => 'template'); }
 		};
 

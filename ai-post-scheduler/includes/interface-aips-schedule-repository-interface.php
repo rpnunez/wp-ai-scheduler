@@ -97,6 +97,15 @@ interface AIPS_Schedule_Repository_Interface {
 	public function update_last_run($id, $timestamp = null);
 
 	/**
+	 * Update last-success-run timestamp.
+	 *
+	 * @param int      $id        Schedule ID.
+	 * @param int|null $timestamp UTC Unix timestamp. Default current time.
+	 * @return bool
+	 */
+	public function update_last_success_run($id, $timestamp = null);
+
+	/**
 	 * Set active/inactive state.
 	 *
 	 * @param int  $id Schedule ID.

@@ -140,9 +140,6 @@
 		 * Bind all UI event listeners.
 		 */
 		bindEvents: function () {
-			// Tab navigation
-			$(document).on('click', '.aips-tab-link', this.onTabClick.bind(this));
-
 			// Status filter
 			$(document).on('change', '#aips-il-status-filter', this.onStatusFilterChange.bind(this));
 			$(document).on('change', '#aips-il-origin-filter', this.onOriginFilterChange.bind(this));
@@ -207,20 +204,6 @@
 		// -----------------------------------------------------------------------
 		// Event handlers
 		// -----------------------------------------------------------------------
-
-		/**
-		 * Switch the visible tab panel.
-		 *
-		 * @param {Event} e Click event from a `.aips-tab-link` element.
-		 */
-		onTabClick: function (e) {
-			e.preventDefault();
-			var tab = $(e.currentTarget).data('tab');
-			$('.aips-tab-link').removeClass('active');
-			$(e.currentTarget).addClass('active');
-			$('.aips-tab-content').hide().attr('aria-hidden', 'true');
-			$('#' + tab + '-tab').show().attr('aria-hidden', 'false');
-		},
 
 		/**
 		 * Reload the suggestions table when the status filter changes.
@@ -1021,37 +1004,36 @@
 			}
 
 			$toolbar.show();
-			var html = '';
+			var buttons = [];
 
 			if (self.currentPage > 1) {
-				html += AIPS.Templates.render('aips-tmpl-il-page-btn', {
+				buttons.push({
 					page:    self.currentPage - 1,
 					classes: 'aips-btn-secondary',
 					label:   '\u00ab',
-				}) + ' ';
+				});
 			}
 
 			var start = Math.max(1, self.currentPage - 2);
 			var end   = Math.min(totalPages, self.currentPage + 2);
 
 			for (var p = start; p <= end; p++) {
-				var classes = p === self.currentPage ? 'aips-btn-primary' : 'aips-btn-secondary';
-				html += AIPS.Templates.render('aips-tmpl-il-page-btn', {
+				buttons.push({
 					page:    p,
-					classes: classes,
+					classes: p === self.currentPage ? 'aips-btn-primary' : 'aips-btn-secondary',
 					label:   p,
-				}) + ' ';
+				});
 			}
 
 			if (self.currentPage < totalPages) {
-				html += AIPS.Templates.render('aips-tmpl-il-page-btn', {
+				buttons.push({
 					page:    self.currentPage + 1,
 					classes: 'aips-btn-secondary',
 					label:   '\u00bb',
 				});
 			}
 
-			$wrap.html(html);
+			$wrap.html(AIPS.Templates.render('aips-tmpl-il-page-btn', { buttons: buttons }));
 		},
 
 		// -----------------------------------------------------------------------

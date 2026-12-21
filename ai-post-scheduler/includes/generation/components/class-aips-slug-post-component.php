@@ -153,10 +153,10 @@ class AIPS_Slug_Post_Component extends AIPS_Abstract_Post_Component {
 		$title     = isset($options['current_title']) ? (string) $options['current_title'] : '';
 		$content   = isset($options['current_content']) ? (string) $options['current_content'] : '';
 
-		if ($title === '' && $post_id) {
+		if (!array_key_exists('current_title', $options) && $post_id) {
 			$title = (string) get_the_title($post_id);
 		}
-		if ($content === '' && $post_id) {
+		if (!array_key_exists('current_content', $options) && $post_id) {
 			$content = (string) get_post_field('post_content', $post_id);
 		}
 
@@ -210,7 +210,7 @@ class AIPS_Slug_Post_Component extends AIPS_Abstract_Post_Component {
 		$prompt .= "Each slug must be 3 to 6 words, lowercase, with words separated by hyphens, and must omit stop words.\n";
 		$prompt .= "Return ONLY a valid JSON array of {$count} strings: [\"slug-one\", \"slug-two\", \"slug-three\"]. No extra text.";
 
-		$response = $ai_service->generate_text($prompt);
+		$response = $ai_service->generate_text($prompt, array('request_type' => 'slug_variants'));
 		if (is_wp_error($response)) {
 			return $response;
 		}
@@ -258,7 +258,12 @@ class AIPS_Slug_Post_Component extends AIPS_Abstract_Post_Component {
 		}
 
 		$post = get_post($post_id);
-		return $post && '' !== trim((string) $post->post_name);
+		if (!$post) {
+			return false;
+		}
+
+		$check = (new AIPS_Generation_Component_Validator())->validate_slug((string) $post->post_name);
+		return $check['valid'];
 	}
 
 	/**

@@ -770,14 +770,8 @@ class AIPS_Embeddings_Repository {
 		$this->decoded_memory_cache = array();
 
 		// Flush AIPS_Cache group
-		if (class_exists('AIPS_Cache_Monitor_Service')) {
-			$container = AIPS_Container::get_instance();
-			$monitor_service = $container->has(AIPS_Cache_Monitor_Service::class)
-				? $container->make(AIPS_Cache_Monitor_Service::class)
-				: null;
-			if ($monitor_service) {
-				$monitor_service->flush_group('aips_embeddings');
-			}
+		if (class_exists('AIPS_Cache_Factory')) {
+			AIPS_Cache_Factory::instance()->flush_group('aips_embeddings');
 		}
 
 		// Flush WordPress transients
@@ -1202,6 +1196,23 @@ class AIPS_Embeddings_Repository {
 		);
 
 		return array_map('intval', (array) $results);
+	}
+
+	/**
+	 * Get the distinct embedding models present in the stored vectors.
+	 *
+	 * @return string[] Model IDs.
+	 */
+	public function get_stored_models() {
+		if (!$this->table_exists()) {
+			return array();
+		}
+
+		$results = $this->wpdb->get_col(
+			"SELECT DISTINCT model FROM {$this->table} WHERE model != '' ORDER BY model ASC"
+		);
+
+		return array_map('strval', (array) $results);
 	}
 
 	/**

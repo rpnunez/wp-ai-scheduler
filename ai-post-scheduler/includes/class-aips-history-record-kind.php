@@ -56,7 +56,7 @@ class AIPS_History_Record_Kind {
 	/**
 	 * creation_method values that are background jobs.
 	 *
-	 * Methods that match AIPS_History_Repository::is_chain_method() (content_index,
+	 * Methods that match self::is_chain_method() (content_index,
 	 * embedding, batch, internal_link, bulk) are jobs as well, unless they are named as
 	 * a generation run or an event.
 	 *
@@ -80,6 +80,83 @@ class AIPS_History_Record_Kind {
 	}
 
 	/**
+	 * creation_method values that are events or configuration changes rather than
+	 * generation runs. They never own a generated post's components, so lookups by
+	 * post must skip them.
+	 *
+	 * @return string[]
+	 */
+	public static function event_only_creation_methods() {
+		return array_merge(
+			AIPS_History_Event_Recorder::lifecycle_creation_methods(),
+			array(
+				'notification_sent', 'topic_post_generation', 'bulk_delete', 'bulk_delete_feedback',
+				'bulk_schedule', 'settings_connection_test', 'stress_test', 'taxonomy_generation',
+			)
+		);
+	}
+
+	/**
+	 * creation_method values written by real post-generation runs.
+	 *
+	 * These classify a row as a generation run when it is written without an explicit
+	 * record_kind, and during the one-off backfill of existing rows (see
+	 * AIPS_History_Record_Kind). Queries never use this list: they filter on the stored
+	 * record_kind through AIPS_History_Sql::generation_run_condition(). The generator tags every run
+	 * explicitly, so this list only matters for rows written some other way.
+	 *
+	 * 'bulk_generate' is the Planner's per-post run; the bulk summary container shares
+	 * the value, so the bulk service tags that container 'job' explicitly.
+	 * 'post_generation' is the run container's own type, which becomes its
+	 * creation_method when the caller passes none.
+	 *
+	 * @return string[]
+	 */
+	public static function generation_run_creation_methods() {
+		$methods = array('scheduled', 'manual', 'regenerate', 'retry', 'bulk_generate', 'post_generation', 'author_post_gen', 'ai_edit', 'catchup');
+
+		/**
+		 * Filters the creation_method values classified as post-generation runs when a
+		 * row is written without an explicit record_kind, and by the backfill.
+		 *
+		 * It does not change rows that are already stored: after adding a method here,
+		 * run AIPS_History_Maintenance_Repository::backfill_record_kind() to promote its existing
+		 * rows (only rows still marked 'event' are touched).
+		 *
+		 * @param string[] $methods creation_method values.
+		 */
+		$methods = apply_filters('aips_generation_run_creation_methods', $methods);
+
+		return array_values(array_unique(array_filter(array_map('strval', (array) $methods))));
+	}
+
+	/**
+	 * creation_method LIKE patterns of chained, long-running jobs.
+	 *
+	 * @return string[]
+	 */
+	public static function chain_method_patterns() {
+		return array('%content_index%', '%embedding%', '%batch%', '%internal_link%', '%bulk%');
+	}
+
+	/**
+	 * Whether a creation method belongs to a chained, long-running job.
+	 *
+	 * @param string|null $creation_method Raw creation_method.
+	 * @return bool
+	 */
+	public static function is_chain_method($creation_method) {
+		$creation_method = (string) $creation_method;
+		foreach (self::chain_method_patterns() as $pattern) {
+			if ($creation_method !== '' && strpos($creation_method, trim($pattern, '%')) !== false) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * creation_method values that are events.
 	 *
 	 * The event-only list plus the author-topic wrappers that surround a generation
@@ -90,7 +167,7 @@ class AIPS_History_Record_Kind {
 	 */
 	public static function event_creation_methods() {
 		return array_merge(
-			AIPS_History_Repository::event_only_creation_methods(),
+			self::event_only_creation_methods(),
 			array('manual_generation', 'manual_regeneration', 'topic_generation')
 		);
 	}
@@ -118,7 +195,7 @@ class AIPS_History_Record_Kind {
 			return self::EVENT;
 		}
 
-		if (in_array($method, AIPS_History_Repository::generation_run_creation_methods(), true)) {
+		if (in_array($method, self::generation_run_creation_methods(), true)) {
 			return self::GENERATION;
 		}
 
@@ -126,7 +203,7 @@ class AIPS_History_Record_Kind {
 			return self::EVENT;
 		}
 
-		if (in_array($method, self::job_creation_methods(), true) || AIPS_History_Repository::is_chain_method($method)) {
+		if (in_array($method, self::job_creation_methods(), true) || self::is_chain_method($method)) {
 			return self::JOB;
 		}
 

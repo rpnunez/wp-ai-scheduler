@@ -1366,6 +1366,33 @@
 		},
 
 		/**
+		 * Return a copy of template data with every value HTML-escaped except
+		 * the listed keys, which must already hold safe HTML (for example rows
+		 * built with AIPS.Templates.render()). Use before renderRaw() so run
+		 * details such as provider names and error summaries are never
+		 * inserted as markup.
+		 *
+		 * @param {Object}   data    - Template data.
+		 * @param {string[]} rawKeys - Keys to leave unescaped.
+		 * @return {Object} Escaped copy of the data.
+		 */
+		escapeTemplateData: function (data, rawKeys) {
+			var safe = {};
+
+			Object.keys(data).forEach(function (key) {
+				var value = data[key];
+
+				if (rawKeys.indexOf(key) !== -1) {
+					safe[key] = value;
+				} else {
+					safe[key] = (value === null || value === undefined) ? '' : AIPS.Templates.escape(value);
+				}
+			});
+
+			return safe;
+		},
+
+		/**
 		 * Render comparative diff modal view using AIPS.Templates.
 		 */
 		renderDiffModal: function (diff) {
@@ -1386,7 +1413,7 @@
 				var rawA = (c.raw_status_a || c.status_a || '').toLowerCase();
 				var rawB = (c.raw_status_b || c.status_b || '').toLowerCase();
 
-				rowsHtml += AIPS.Templates.renderRaw('aips-tmpl-stress-diff-row', {
+				rowsHtml += AIPS.Templates.render('aips-tmpl-stress-diff-row', {
 					changeClass:       changeClass,
 					label:             c.label || c.case,
 					summary:           c.summary_b || c.summary_a || '',
@@ -1406,7 +1433,7 @@
 			var rawRunA = (runA.raw_status || runA.status || '').toLowerCase();
 			var rawRunB = (runB.raw_status || runB.status || '').toLowerCase();
 
-			var modalHtml = AIPS.Templates.renderRaw('aips-tmpl-stress-diff-modal', {
+			var modalHtml = AIPS.Templates.renderRaw('aips-tmpl-stress-diff-modal', this.escapeTemplateData({
 				runAId:         runA.id,
 				runAStatus:     runA.status,
 				runABadgeClass: rawRunA === 'completed' ? 'aips-badge-success' : 'aips-badge-warning',
@@ -1429,7 +1456,7 @@
 				durBadgeClass:  durBadgeClass,
 				durBadgeLabel:  totalsDiff.duration_diff_label || '',
 				rowsHtml:       rowsHtml
-			});
+			}, ['rowsHtml']));
 
 			$('#aips-stress-diff-body').html(modalHtml);
 		},
@@ -1453,7 +1480,7 @@
 			});
 
 			var rawRunStatus = (run.raw_status || run.status || '').toLowerCase();
-			var modalHtml = AIPS.Templates.renderRaw('aips-tmpl-stress-single-run', {
+			var modalHtml = AIPS.Templates.renderRaw('aips-tmpl-stress-single-run', this.escapeTemplateData({
 				id:         run.id,
 				status:     run.status,
 				badgeClass: rawRunStatus === 'completed' ? 'aips-badge-success' : 'aips-badge-warning',
@@ -1465,7 +1492,7 @@
 				total:      (run.totals && run.totals.cases) || 0,
 				duration:   (run.totals && run.totals.duration_formatted) || '0 ms',
 				rowsHtml:   rowsHtml
-			});
+			}, ['rowsHtml']));
 
 			$('#aips-stress-diff-body').html(modalHtml);
 		}

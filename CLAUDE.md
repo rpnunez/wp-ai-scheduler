@@ -26,7 +26,7 @@ Project-scoped subagents live in `.claude/agents/` and are auto-delegated by Cla
 | `pr-xray-report-assembler` | Writing PR Xray reports and creating a validated downloadable ZIP |
 
 Skills (step-by-step implementation guides) live in `.claude/skills/`:
-`ajax-controller-changes`, `db-changes`, `feature-slicing`, `generation-changes`, `pr-portfolio-triage`, `pr-xray`, `matrix-review`, `admin-ui-changes`, `batch-job-changes`, `sql-batch` (read-only SQL diagnostics on dev/prod via `make sql-batch`).
+`ajax-controller-changes`, `db-changes`, `feature-slicing`, `generation-changes`, `pr-portfolio-triage`, `pr-xray`, `matrix-review`, `admin-ui-changes`, `batch-job-changes`, `sql-batch` (read-only SQL diagnostics on dev/prod via `make sql-batch`), `atlas-refactor` (scan / refactor / scheduled / propose; measured ranking; advisory Atlas PR count; scheduled requires targeted PHPUnit; handbook [`docs/ATLAS_REFACTOR.md`](docs/ATLAS_REFACTOR.md)), `aips-grill-me` (one-question-at-a-time requirements interview, with a recommended default each time, for underspecified tasks before implementation).
 
 Saved multi-agent workflows live in `.claude/workflows/`:
 - `.claude/workflows/ajax-security-sweep.md` — fans out one agent per AJAX controller to audit security compliance.
@@ -66,6 +66,10 @@ cd ai-post-scheduler && composer test
 
 # Repository boundary lint
 cd ai-post-scheduler && composer lint:repository-boundary
+
+# JS unit tests (Node's built-in runner, no npm install); rendering tests need WP core's
+# underscore.min.js via AIPS_UNDERSCORE_PATH, WP_CORE_DIR or `make sync-wp-core`
+make test-js
 ```
 
 Docker development environment:
@@ -149,7 +153,7 @@ Background jobs (post generation, indexing, embeddings, recomputes, scans) are u
 
 ### Background processes
 
-Background jobs and processes are coordinated through `AIPS_Job_Manager` and `AIPS_Background_Processes_Controller`. Domain services (`AIPS_Author_Embeddings_Service`, `AIPS_Internal_Links_Indexing_Service`, `AIPS_Relationships_Recompute_Service`, `AIPS_Schedule_Generation_Service`, `AIPS_Bulk_Generator_Service`, `AIPS_Link_Index_Service`) act as job slice handlers. The UI (admin bar pulse, Internal Links card, Diagnostics → Background Processes) is driven by `assets/js/background-processes.js` over the Heartbeat API; never poll separately. New heavy background jobs should register in `AIPS_Job_Registry`.
+Background jobs and processes are coordinated through `AIPS_Job_Manager` and `AIPS_Background_Processes_Controller`. Domain services (`AIPS_Author_Embeddings_Service`, `AIPS_Internal_Links_Indexing_Service`, `AIPS_Relationships_Recompute_Service`, `AIPS_Schedule_Generation_Service`, `AIPS_Bulk_Generator_Service`, `AIPS_Link_Index_Service`) act as job slice handlers. The UI (admin bar pulse, Internal Links card, Diagnostics → Background Processes) is driven by `assets/js/background-processes.js` over the Heartbeat API; never poll separately. The Diagnostics tab shows two levels of the same work: **Processes** (`AIPS_Background_Processes_Controller`, one row per process with Start/Pause/Resume/Stop) and **Jobs** (`AIPS_Background_Jobs_Controller` + `assets/js/background-jobs.js`, every `wp_aips_jobs` row with filters, details, Stop and Retry). Per-job Stop/Retry is allowed only for types registered in `AIPS_Job_Registry`; process-owned job types are listed in `AIPS_Background_Processes_Controller::get_process_directory()`. New heavy background jobs should register in `AIPS_Job_Registry`.
 
 ### JavaScript module pattern
 
@@ -171,7 +175,7 @@ Each JS file in `assets/js/` follows the same structure:
 ```
 
 Key JS rules:
-- **HTML generation**: always `AIPS.Templates.render(id, data)` (auto-escaped) or `AIPS.Templates.renderRaw(id, data)` (trusted HTML only). Never string concatenation.
+- **HTML generation**: always `AIPS.Templates.render(id, data)`; never string concatenation. New templates use native `wp.template` syntax (`{{ data.x }}` escaped, `{{{ data.x }}}` raw, `<# if #>` / `<# _.each #>`); `renderRaw()` is for legacy `{{key}}` templates only. See `docs/JS_TEMPLATES.md`.
 - **Toasts**: `AIPS.Utilities.showToast(message, type)` — never `alert()`.
 - **Confirm dialogs**: `AIPS.Utilities.confirm(message, heading, buttons)` — never `confirm()`.
 - **DOM refresh**: re-fetch via AJAX and re-render with `AIPS.Templates`; never `location.reload()`.

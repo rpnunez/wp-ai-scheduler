@@ -539,6 +539,7 @@ class AIPS_Component_Regeneration_Service {
 		$title = $this->regenerate_title($context);
 		if (is_wp_error($title)) {
 			$result['errors']['title'] = $title->get_error_message();
+			$context['current_title']  = '';
 		} else {
 			$result['regenerated']['title'] = $title;
 			$context['current_title']       = $title;

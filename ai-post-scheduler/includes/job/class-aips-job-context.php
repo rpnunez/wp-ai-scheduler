@@ -141,27 +141,20 @@ class AIPS_Job_Context {
 		return false;
 	}
 
+	/**
+	 * Resolve PHP's memory_limit to bytes via WordPress core's wp_convert_hr_to_bytes().
+	 *
+	 * @return int Memory limit in bytes. 0 means unlimited ('-1') or unknown
+	 *             (unset/empty), which disables the memory guard in should_yield().
+	 */
 	private function calculate_memory_limit(): int {
-		$memory_limit = ini_get( 'memory_limit' );
-		if ( ! $memory_limit || '-1' === $memory_limit ) {
+		$limit = ini_get( 'memory_limit' );
+		if ( false === $limit || '' === trim( $limit ) ) {
 			return 0;
 		}
 
-		$value = (int) $memory_limit;
-		$unit  = strtolower( substr( trim( $memory_limit ), -1 ) );
+		$bytes = wp_convert_hr_to_bytes( $limit );
 
-		switch ( $unit ) {
-			case 'g':
-				$value *= 1024 * 1024 * 1024;
-				break;
-			case 'm':
-				$value *= 1024 * 1024;
-				break;
-			case 'k':
-				$value *= 1024;
-				break;
-		}
-
-		return $value;
+		return $bytes > 0 ? $bytes : 0;
 	}
 }

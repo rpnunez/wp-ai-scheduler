@@ -186,4 +186,20 @@ abstract class AIPS_Abstract_Generation_Context implements AIPS_Generation_Conte
 	public function get_affiliate_links_enabled() {
 		return false;
 	}
+
+	/**
+	 * {@inheritdoc}
+	 */
+	public function get_affiliate_link_override_id() {
+		return 0;
+	}
+
+	/**
+	 * Get the Ad-Slot Profile ID assigned to this generation context.
+	 *
+	 * @return int
+	 */
+	public function get_ad_slot_profile_id() {
+		return 0;
+	}
 }

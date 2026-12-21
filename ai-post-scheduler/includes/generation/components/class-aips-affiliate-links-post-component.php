@@ -165,20 +165,30 @@ class AIPS_Affiliate_Links_Post_Component extends AIPS_Abstract_Post_Component {
 			return $content;
 		}
 
-		if (strpos($content, $match) === false) {
+		$pos = strpos($content, $match);
+		if ($pos === false) {
 			$this->get_logger()->log('Affiliate AI injection: match sentence not found in content.', 'warning');
 			return $content;
 		}
 
+		$enforce_sponsored = (bool) AIPS_Config::get_instance()->get_option('aips_affiliate_enforce_sponsored_rel', true);
+		$rel_attr          = $enforce_sponsored ? ' rel="nofollow sponsored noopener"' : ' rel="noopener"';
+		$did_link          = false;
+
 		$linked = preg_replace_callback(
 			'/\[\[(.*?)\]\]/s',
-			static function ($m) use ($affiliate_url) {
-				return '<a href="' . esc_url($affiliate_url) . '" rel="nofollow sponsored" target="_blank">' . esc_html($m[1]) . '</a>';
+			static function ($m) use ($affiliate_url, $rel_attr, &$did_link) {
+				$did_link = true;
+				return '<a href="' . esc_url($affiliate_url) . '"' . $rel_attr . ' target="_blank">' . esc_html($m[1]) . '</a>';
 			},
 			$replacement
 		);
 
-		return str_replace($match, (string) $linked, $content);
+		if (!$did_link) {
+			return $content;
+		}
+
+		return substr_replace($content, (string) $linked, $pos, strlen($match));
 	}
 
 	/**

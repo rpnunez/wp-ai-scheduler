@@ -385,6 +385,8 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-topic'                => $item['topic'] ?? '',
 			'data-article-structure-id' => $item['article_structure_id'] ?? '',
 			'data-rotation-pattern'     => $item['rotation_pattern'] ?? '',
+			'data-campaign-id'          => $item['campaign_id'] ?? 0,
+			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
 		);
 
@@ -446,9 +448,15 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 
 		if (!empty($item['campaign_id']) && isset($this->campaign_map[(int) $item['campaign_id']])) {
 			$campaign     = $this->campaign_map[(int) $item['campaign_id']];
-			$campaign_url = add_query_arg(array('page' => 'aips-generated-posts', 'campaign_id' => absint($item['campaign_id'])), admin_url('admin.php'));
+			$campaign_url = add_query_arg(array('page' => 'aips-campaign-detail', 'campaign_id' => absint($item['campaign_id'])), admin_url('admin.php'));
 			$html .= '<span class="aips-sched-meta-sep" aria-hidden="true">·</span>';
 			$html .= '<a class="aips-sched-campaign" href="' . esc_url($campaign_url) . '">' . esc_html($campaign->name) . '</a>';
+		}
+
+		$rotation_label = $this->get_campaign_rotation_label($item);
+		if ('' !== $rotation_label) {
+			$html .= '<span class="aips-sched-meta-sep" aria-hidden="true">·</span>';
+			$html .= '<span class="aips-sched-rotation">' . esc_html($rotation_label) . '</span>';
 		}
 		$html .= '</div>';
 
@@ -686,6 +694,8 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-topic'                => $item['topic'] ?? '',
 			'data-article-structure-id' => $item['article_structure_id'] ?? '',
 			'data-rotation-pattern'     => $item['rotation_pattern'] ?? '',
+			'data-campaign-id'          => $item['campaign_id'] ?? 0,
+			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
 			'data-is-active'            => !empty($item['is_active']) ? '1' : '0',
 		);
@@ -696,6 +706,26 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 		}
 
 		return implode(' ', $parts);
+	}
+
+	/**
+	 * Label for a schedule that runs its campaign's templates instead of one template.
+	 *
+	 * @param array<string, mixed> $item Schedule item data.
+	 * @return string Unescaped label, or an empty string for single-template schedules.
+	 */
+	protected function get_campaign_rotation_label($item) {
+		$pattern = isset($item['rotation_pattern']) ? (string) $item['rotation_pattern'] : '';
+
+		if ('campaign_all' === $pattern) {
+			return __('All campaign templates each run', 'ai-post-scheduler');
+		}
+
+		if ('campaign_rotate' === $pattern) {
+			return __('Rotates campaign templates', 'ai-post-scheduler');
+		}
+
+		return '';
 	}
 
 	/**

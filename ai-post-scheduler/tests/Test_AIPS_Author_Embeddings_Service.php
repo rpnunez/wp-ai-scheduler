@@ -120,4 +120,87 @@ class Test_AIPS_Author_Embeddings_Service extends WP_UnitTestCase {
 		$this->assertTrue( $result->is_completed() );
 		$this->assertSame( 2, $this->generated );
 	}
+
+	public function test_ai_budget_caps_slice_and_pauses_job_until_resumed() {
+		$this->topic( 1 );
+		$this->topic( 1 );
+		$this->topic( 1 );
+		$this->topic( 1 );
+
+		$service = $this->make_service();
+		$job_id  = $this->job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			array(
+				'author_id' => 1,
+				'ai_budget' => 2,
+			),
+			array( 'total' => 4 )
+		);
+
+		$record  = $this->job_manager->get_job( $job_id );
+		$result  = $service->handle_job_slice( new AIPS_Job_Context( $record ) );
+		$updated = $this->job_manager->get_job( $job_id );
+
+		$this->assertSame( 2, $result->get_processed_count(), 'Slice must stop at ai_budget=2' );
+		$this->assertSame( 2, $this->generated );
+		$this->assertFalse( $result->is_complete() );
+		$this->assertTrue( $updated->is_paused(), 'Job must transition to paused when ai_budget is reached' );
+		$this->assertSame( 2, $service->count_remaining( 1 ) );
+	}
+
+	/**
+	 * A genuine failure still spends a provider call, so it must count toward ai_budget.
+	 * With budget=2 and one failure + one success the run must pause after this slice
+	 * (budget_used = processed + failed), rather than continuing and overshooting the budget.
+	 */
+	public function test_ai_budget_counts_failed_attempts_to_avoid_overshoot() {
+		$this->topic( 1 );
+		$this->topic( 1 );
+		$this->topic( 1 );
+		$this->topic( 1 );
+
+		$limiter = $this->limiter;
+		$repo    = $this->embeddings_repo;
+		$test    = $this;
+		$calls   = 0;
+
+		$embeddings = $this->getMockBuilder( 'AIPS_Embeddings_Service' )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'is_enabled', 'compute_topic_embedding', 'get_rate_limiter', 'get_embeddings_repository' ) )
+			->getMock();
+		$embeddings->method( 'is_enabled' )->willReturn( true );
+		$embeddings->method( 'get_rate_limiter' )->willReturn( $limiter );
+		$embeddings->method( 'get_embeddings_repository' )->willReturn( $repo );
+		$embeddings->method( 'compute_topic_embedding' )->willReturnCallback( function ( $topic_id ) use ( $limiter, $repo, $test, &$calls ) {
+			$calls++;
+			$limiter->record_usage( 1 );
+			// First attempt is a genuine (non rate-limit) provider failure; it still spent a call.
+			if ( 1 === $calls ) {
+				return new WP_Error( 'provider_error', 'Transient provider failure' );
+			}
+			$test->generated++;
+			$repo->upsert( 'topic', $topic_id, array( 0.1, 0.2 ), 'm', 2, md5( (string) $topic_id ) );
+			return array( 0.1, 0.2 );
+		} );
+
+		$service = new AIPS_Author_Embeddings_Service( $embeddings, AIPS_Config::get_instance(), $repo );
+		$job_id  = $this->job_manager->dispatch(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			array(
+				'author_id' => 1,
+				'ai_budget' => 2,
+			),
+			array( 'total' => 4 )
+		);
+
+		$record  = $this->job_manager->get_job( $job_id );
+		$result  = $service->handle_job_slice( new AIPS_Job_Context( $record ) );
+		$updated = $this->job_manager->get_job( $job_id );
+
+		$this->assertSame( 2, $calls, 'Slice must attempt exactly budget_remaining (2) items' );
+		$this->assertSame( 1, $result->get_processed_count() );
+		$this->assertSame( 1, $result->get_failed_count() );
+		$this->assertFalse( $result->is_complete() );
+		$this->assertTrue( $updated->is_paused(), 'Failed attempt must count toward budget so the run pauses instead of overshooting' );
+	}
 }

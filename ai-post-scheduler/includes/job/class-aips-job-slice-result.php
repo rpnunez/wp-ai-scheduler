@@ -145,15 +145,20 @@ class AIPS_Job_Slice_Result {
 	/**
 	 * Terminal failure. $errors are stored on the job and the slice is not retried.
 	 *
-	 * @param array $errors Error messages.
-	 * @param int   $cursor Cursor to keep. Not written unless with a continue result.
+	 * @param array $errors        Error messages.
+	 * @param int   $cursor        Cursor to keep. Not written unless $update_cursor is true.
+	 * @param int   $processed     Number of items processed before the terminal failure.
+	 * @param int   $failed        Number of items that failed before/on the terminal failure.
+	 * @param array $result_data   Additional result data to preserve alongside errors.
+	 * @param bool  $update_cursor Whether the runner should persist $cursor.
 	 * @return self
 	 */
-	public static function failure( array $errors, int $cursor = 0 ): self {
+	public static function failure( array $errors, int $cursor = 0, int $processed = 0, int $failed = 0, array $result_data = array(), bool $update_cursor = false ): self {
 		$messages                  = array_values( array_map( 'strval', $errors ) );
-		$result_obj                = new self( 0, 0, $cursor, true, array( 'errors' => $messages ) );
+		$payload                   = array_merge( $result_data, array( 'errors' => $messages ) );
+		$result_obj                = new self( $processed, $failed, $cursor, true, $payload );
 		$result_obj->is_failed     = true;
-		$result_obj->update_cursor = false;
+		$result_obj->update_cursor = $update_cursor;
 		return $result_obj;
 	}
 

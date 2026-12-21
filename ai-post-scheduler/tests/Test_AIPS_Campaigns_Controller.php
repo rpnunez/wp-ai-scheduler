@@ -240,6 +240,7 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 			'detail_action' => 'save',
 			'campaign_name' => 'Renamed Campaign',
 			'content_goal' => 'Updated goal',
+			'current_tab'  => 'directives',
 		);
 
 		$redirect_location = '';
@@ -258,6 +259,366 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$this->assertStringContainsString('page=aips-campaign-detail', $redirect_location);
 		$this->assertStringContainsString('campaign_id=14', $redirect_location);
 		$this->assertStringContainsString('detail_notice=save', $redirect_location);
+		$this->assertStringContainsString('tab=directives', $redirect_location);
+	}
+
+	public function test_ajax_quick_create_campaign_success() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('create_campaign'))
+			->getMock();
+		$repository->method('create_campaign')->willReturn(88);
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'        => wp_create_nonce('aips_ajax_nonce'),
+			'name'         => 'Quick Campaign',
+			'content_goal' => 'Reach tech audience',
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_quick_create_campaign'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame(88, $response['data']['campaign_id']);
+		$this->assertStringContainsString('campaign_id=88', $response['data']['redirect_url']);
+		$this->assertStringContainsString('campaign_id=88', $response['data']['detail_url']);
+	}
+
+	public function test_ajax_update_campaign_template_overrides_maps_aliases_and_casts() {
+		$captured_overrides = null;
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('update_template_overrides'))
+			->getMock();
+		$repository->method('update_template_overrides')
+			->willReturnCallback(function($campaign_id, $template_id, $overrides) use (&$captured_overrides) {
+				$captured_overrides = $overrides;
+				return true;
+			});
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$author_id = $this->factory->user->create(array('role' => 'author'));
+		$news_id   = $this->factory->category->create(array('name' => 'News'));
+		$tech_id   = $this->factory->category->create(array('name' => 'Tech'));
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 5,
+			'overrides'   => array(
+				'author_id'            => (string) $author_id,
+				'categories'           => 'News, Tech',
+				'tags'                 => 'ai, auto',
+				'article_structure_id' => '12',
+				'voice_id'             => '3',
+				'post_status'          => 'publish',
+			),
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_update_campaign_template_overrides'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame($author_id, $captured_overrides['post_author']);
+		$this->assertSame(array($news_id, $tech_id), $captured_overrides['post_category']);
+		$this->assertSame('ai, auto', $captured_overrides['post_tags']);
+		$this->assertSame(12, $captured_overrides['article_structure_id']);
+		$this->assertSame(3, $captured_overrides['voice_id']);
+		$this->assertSame('publish', $captured_overrides['post_status']);
+	}
+
+	public function test_ajax_link_campaign_template_success() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('link_template'))
+			->getMock();
+		$repository->method('link_template')->willReturn(true);
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 5,
+			'overrides'   => array('post_status' => 'draft'),
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_link_campaign_template'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame('Template linked to campaign.', $response['data']['message']);
+	}
+
+	public function test_ajax_unlink_campaign_template_success() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('unlink_template'))
+			->getMock();
+		$repository->method('unlink_template')->willReturn(true);
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 5,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_unlink_campaign_template'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame('Template unlinked from campaign.', $response['data']['message']);
+	}
+
+	public function test_ajax_update_campaign_template_overrides_success() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('update_template_overrides'))
+			->getMock();
+		$repository->method('update_template_overrides')->willReturn(true);
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 5,
+			'overrides'   => array('post_status' => 'publish', 'voice_id' => 3),
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_update_campaign_template_overrides'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame('Template overrides updated.', $response['data']['message']);
+	}
+
+	public function test_ajax_run_campaign_all_templates_without_templates_returns_error() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_campaign_by_id', 'get_templates_by_campaign'))
+			->getMock();
+		$repository->method('get_campaign_by_id')->willReturn((object) array(
+			'id'          => 14,
+			'is_active'   => 1,
+			'is_archived' => 0,
+		));
+		$repository->method('get_templates_by_campaign')->willReturn(array());
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('no_templates', $response['data']['code']);
+	}
+
+	public function test_ajax_run_campaign_all_templates_inactive_campaign_returns_error() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_campaign_by_id'))
+			->getMock();
+		$repository->method('get_campaign_by_id')->willReturn((object) array(
+			'id'          => 14,
+			'is_active'   => 0,
+			'is_archived' => 0,
+		));
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('campaign_not_runnable', $response['data']['code']);
+	}
+
+	public function test_ajax_run_campaign_all_templates_with_all_inactive_templates_returns_error() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_campaign_by_id', 'get_templates_by_campaign'))
+			->getMock();
+		$repository->method('get_campaign_by_id')->willReturn((object) array(
+			'id'          => 14,
+			'is_active'   => 1,
+			'is_archived' => 0,
+		));
+		$repository->method('get_templates_by_campaign')->willReturn(array(
+			(object) array('id' => 101, 'name' => 'Inactive T1', 'is_active' => 0),
+			(object) array('id' => 102, 'name' => 'Inactive T2', 'is_active' => '0'),
+		));
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('no_active_templates', $response['data']['code']);
+	}
+
+	public function test_ajax_run_campaign_all_templates_without_template_id_returns_active_template_plan() {
+		$repository = $this->get_runnable_campaign_repository();
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame(14, $response['data']['campaign_id']);
+		$this->assertSame(
+			array(
+				array('id' => 101, 'name' => 'Active T1'),
+				array('id' => 103, 'name' => 'Active T3'),
+			),
+			$response['data']['templates']
+		);
+	}
+
+	public function test_ajax_run_campaign_all_templates_rejects_template_outside_campaign() {
+		$repository = $this->get_runnable_campaign_repository();
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 102,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('template_not_in_campaign', $response['data']['code']);
+	}
+
+	public function test_ajax_run_campaign_all_templates_refuses_while_campaign_is_locked() {
+		$repository = $this->get_runnable_campaign_repository();
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$this->assertTrue(AIPS_Lock::acquire('aips_campaign_run_14', 60));
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 101,
+		);
+		$_REQUEST = $_POST;
+
+		try {
+			$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+		} finally {
+			AIPS_Lock::release('aips_campaign_run_14');
+		}
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('campaign_run_locked', $response['data']['code']);
+	}
+
+	public function test_read_campaign_defaults_silo_enabled_string_false_deserializes_to_zero() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->getMock();
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array('silo_enabled' => 'false');
+
+		$method = new ReflectionMethod('AIPS_Campaigns_Controller', 'read_campaign_defaults_from_request');
+		$method->setAccessible(true);
+		$data = $method->invoke($controller, false);
+
+		$this->assertSame(0, $data['silo_enabled']);
+	}
+
+	public function test_ajax_update_campaign_template_overrides_rejects_unknown_post_status() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('update_template_overrides'))
+			->getMock();
+		$repository->expects($this->never())->method('update_template_overrides');
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 5,
+			'overrides'   => array('post_status' => 'not-a-status'),
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_update_campaign_template_overrides'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('invalid_overrides', $response['data']['code']);
+	}
+
+	public function test_ajax_update_campaign_template_overrides_rejects_unknown_author() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('update_template_overrides'))
+			->getMock();
+		$repository->expects($this->never())->method('update_template_overrides');
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+			'template_id' => 5,
+			'overrides'   => array('post_author' => 999999),
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_update_campaign_template_overrides'));
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('invalid_overrides', $response['data']['code']);
+	}
+
+	private function get_runnable_campaign_repository() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_campaign_by_id', 'get_templates_by_campaign'))
+			->getMock();
+		$repository->method('get_campaign_by_id')->willReturn((object) array(
+			'id'          => 14,
+			'is_active'   => 1,
+			'is_archived' => 0,
+		));
+		$repository->method('get_templates_by_campaign')->willReturn(array(
+			(object) array('id' => 101, 'name' => 'Active T1', 'is_active' => 1),
+			(object) array('id' => 102, 'name' => 'Inactive T2', 'is_active' => '0'),
+			(object) array('id' => 103, 'name' => 'Active T3', 'is_active' => '1'),
+		));
+
+		return $repository;
 	}
 
 	private function capture_ajax(callable $callable) {
@@ -285,6 +646,8 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 			'next_run' => 0,
 			'last_run' => 0,
 			'linked_schedule_count' => 0,
+			'active_schedule_count' => 0,
+			'generated_posts_count' => 0,
 			'primary_schedule_id' => 0,
 		);
 	}
