@@ -152,7 +152,7 @@ class AIPS_Autoloader_Test extends WP_UnitTestCase {
 			'AIPS_Generator',
 			'AIPS_Scheduler',
 			'AIPS_Templates',
-			'AIPS_History',
+			'AIPS_History_Controller',
 			'AIPS_Config',
 			'AIPS_Logger',
 		);

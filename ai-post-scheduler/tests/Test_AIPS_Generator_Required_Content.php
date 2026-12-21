@@ -146,6 +146,91 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 		$this->assertTrue($post_manager->created_post_data['generation_incomplete']);
 	}
 
+	public function test_heading_only_and_heading_plus_refusal_content_fail_hard_gate() {
+		$heading_only_ai = new AIPS_Test_Generator_Required_Content_AI_Service(array(
+			'<h1>Only A Heading</h1>',
+		));
+		$post_manager = new AIPS_Test_Generator_Required_Content_Post_Manager();
+		$generator    = new AIPS_Generator(
+			null,
+			$heading_only_ai,
+			null,
+			null,
+			null,
+			$post_manager,
+			new AIPS_Test_Generator_Required_Content_History_Service()
+		);
+
+		$res1 = $generator->generate_post($this->make_context());
+		$this->assertWPError($res1);
+		$this->assertSame('aips_generation_missing_required_content', $res1->get_error_code());
+		$this->assertSame(0, $post_manager->create_post_call_count);
+
+		$heading_refusal_ai = new AIPS_Test_Generator_Required_Content_AI_Service(array(
+			"<h1>Topic Heading</h1><p>I'm sorry, but I cannot assist with that request.</p>",
+		));
+		$generator2 = new AIPS_Generator(
+			null,
+			$heading_refusal_ai,
+			null,
+			null,
+			null,
+			$post_manager,
+			new AIPS_Test_Generator_Required_Content_History_Service()
+		);
+
+		$res2 = $generator2->generate_post($this->make_context());
+		$this->assertWPError($res2);
+		$this->assertSame('aips_generation_missing_required_content', $res2->get_error_code());
+		$this->assertSame('invalid_content', $res2->get_error_data()['cause_code']);
+		$this->assertSame(0, $post_manager->create_post_call_count);
+	}
+
+	public function test_invalid_excerpt_and_placeholder_slug_are_not_persisted() {
+		$ai_service = new AIPS_Test_Generator_Required_Content_AI_Service(array(
+			'<p>Generated body content with enough detail.</p>',
+			'Valid Post Title',
+			'{{MissingExcerpt}}',
+			'{{MissingSlug}}',
+		));
+		$post_manager = new AIPS_Test_Generator_Required_Content_Post_Manager();
+		$generator    = new AIPS_Generator(
+			null,
+			$ai_service,
+			null,
+			null,
+			null,
+			$post_manager,
+			new AIPS_Test_Generator_Required_Content_History_Service()
+		);
+
+		$template = (object) array(
+			'id'                       => 124,
+			'name'                     => 'Required Content Test',
+			'prompt_template'          => 'Write the post body.',
+			'title_prompt'             => 'Write the post title.',
+			'generate_slug'            => 1,
+			'slug_prompt'              => 'Write slug.',
+			'image_prompt'             => '',
+			'generate_featured_image'  => false,
+			'post_status'              => 'draft',
+			'post_type'                => 'post',
+			'post_category'            => '',
+			'post_tags'                => '',
+			'post_author'              => 1,
+			'article_structure_id'     => null,
+		);
+		$context = new AIPS_Template_Context($template, null, 'Test Topic', 'scheduled');
+
+		$generator->generate_post($context);
+
+		$this->assertSame('', $post_manager->created_post_data['excerpt']);
+		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_excerpt']);
+		$this->assertTrue($post_manager->created_post_data['generation_incomplete']);
+		$this->assertSame('valid-post-title', $post_manager->created_post_data['slug']);
+		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_slug']);
+	}
+
 	private function make_context() {
 		$template = (object) array(
 			'id'                       => 123,

@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 
 $is_child_row = !empty($is_child_row);
 $group_id = !empty($group_id) ? $group_id : '';
+$edit_link = $edit_links[ (int) ( $item->post_id ?? 0 ) ] ?? '';
 $row_classes = array('aips-history-row', 'aips-view-history-logs');
 if ($is_child_row) {
     $row_classes[] = 'aips-history-group-child';
@@ -29,7 +30,7 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
     }
 }
 ?>
-<tr class="<?php echo esc_attr(implode(' ', $row_classes)); ?>" data-id="<?php echo esc_attr($item->id); ?>" <?php if ($is_child_row): ?>data-group-id="<?php echo esc_attr($group_id); ?>" style="display: none;"<?php endif; ?> tabindex="0" aria-label="<?php echo esc_attr(sprintf(__('Open details for %s', 'ai-post-scheduler'), AIPS_History::get_display_title($item))); ?>">
+<tr class="<?php echo esc_attr(implode(' ', $row_classes)); ?>" data-id="<?php echo esc_attr($item->id); ?>" <?php if ($is_child_row): ?>data-group-id="<?php echo esc_attr($group_id); ?>" style="display: none;"<?php endif; ?> tabindex="0" aria-label="<?php echo esc_attr(sprintf(__('Open details for %s', 'ai-post-scheduler'), AIPS_History_Labels::get_display_title($item))); ?>">
     <th scope="row" class="check-column">
         <label class="screen-reader-text" for="cb-select-<?php echo esc_attr($item->id); ?>">
             <?php esc_html_e('Select Item', 'ai-post-scheduler'); ?>
@@ -41,9 +42,9 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
             <?php if ($is_child_row): ?>
             <span class="dashicons dashicons-arrow-right-alt2 aips-history-child-arrow" aria-hidden="true"></span>
             <?php endif; ?>
-            <?php $display_title = AIPS_History::get_display_title( $item ); ?>
-            <?php if ($item->post_id): ?>
-            <a href="<?php echo esc_url(get_edit_post_link($item->post_id)); ?>">
+            <?php $display_title = AIPS_History_Labels::get_display_title( $item ); ?>
+            <?php if ($edit_link): ?>
+            <a href="<?php echo esc_url($edit_link); ?>">
                 <strong class="aips-history-title"><?php echo esc_html($display_title); ?></strong>
             </a>
             <?php else: ?>
@@ -62,7 +63,7 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
     <td class="column-post-type">
         <?php if (!empty($item->post_type)): ?>
         <span class="aips-badge aips-badge-neutral">
-            <?php echo esc_html(AIPS_History::humanize_post_type_label($item->post_type)); ?>
+            <?php echo esc_html(AIPS_History_Labels::humanize_post_type_label($item->post_type)); ?>
         </span>
         <?php else: ?>
         <span class="aips-meta-text">&mdash;</span>
@@ -110,7 +111,7 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
         <?php endif; ?>
     </td>
     <td class="column-type">
-        <strong><?php echo !empty($item->creation_method) ? esc_html(AIPS_History::get_creation_method_label($item->creation_method)) : '&mdash;'; ?></strong>
+        <strong><?php echo !empty($item->creation_method) ? esc_html(AIPS_History_Labels::get_creation_method_label($item->creation_method)) : '&mdash;'; ?></strong>
         <span class="aips-history-activity-meta">
             <?php if (!empty($item->duration_label)): ?>
                 <span><?php echo esc_html($item->duration_label); ?></span>
@@ -151,14 +152,23 @@ if (isset($item->status) && $item->status === 'processing' && !empty($item->crea
                     <span class="dashicons dashicons-update" aria-hidden="true"></span>
                     <span><?php esc_html_e('AI Edit', 'ai-post-scheduler'); ?></span>
                 </button>
-                <a href="<?php echo esc_url(get_edit_post_link($item->post_id)); ?>"
+                <?php if ($edit_link): ?>
+                <a href="<?php echo esc_url($edit_link); ?>"
                    class="aips-row-action-item"
                    target="_blank"
                    rel="noopener noreferrer">
                     <?php esc_html_e('View Post', 'ai-post-scheduler'); ?>
                 </a>
                 <?php endif; ?>
-                <?php if ($item->status === 'failed' && $item->template_id): ?>
+                <?php endif; ?>
+                <?php
+                $has_retry_context = !empty($item->template_id) || (!empty($item->author_id) && !empty($item->topic_id));
+                $can_retry         = (
+                    ($item->status === 'failed' && $has_retry_context)
+                    || ($item->status === 'partial' && (!empty($item->post_id) || $has_retry_context))
+                );
+                if ($can_retry):
+                ?>
                 <button type="button"
                         class="aips-row-action-item aips-retry-generation"
                         data-id="<?php echo esc_attr($item->id); ?>">

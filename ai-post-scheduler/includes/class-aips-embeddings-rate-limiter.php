@@ -376,7 +376,7 @@ class AIPS_Embeddings_Rate_Limiter {
 			'error_message' => $error_message,
 			'dedupe_key'    => 'quota_alert_embedding_' . sanitize_key($period),
 			'dedupe_window' => 1800,
-			'url'           => admin_url('admin.php?page=aips-settings#settings-ai'),
+			'url'           => admin_url('admin.php?page=aips-settings&tab=settings-ai'),
 			'ai_model'      => (string) $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small'),
 		));
 	}
@@ -638,6 +638,17 @@ class AIPS_Embeddings_Rate_Limiter {
 		}
 
 		return min((int) ceil($limit * $ratio), $limit - 1);
+	}
+
+	/**
+	 * Configured daily (24-hour sliding window) embedding call limit.
+	 *
+	 * 0 means unlimited.
+	 *
+	 * @return int
+	 */
+	public function get_daily_limit(): int {
+		return (int) $this->config->get_option( 'aips_embeddings_daily_limit', 50 );
 	}
 
 	/**

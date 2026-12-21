@@ -31,6 +31,8 @@ if ('engine' === $active_settings_tab || 'settings-engine' === $active_settings_
 	$active_settings_tab = 'settings-api-keys';
 } elseif ('developers' === $active_settings_tab || 'dev' === $active_settings_tab || 'debug' === $active_settings_tab) {
 	$active_settings_tab = 'settings-developers';
+} elseif ('monetization' === $active_settings_tab || 'affiliate' === $active_settings_tab || 'settings-monetization' === $active_settings_tab) {
+	$active_settings_tab = 'settings-monetization';
 }
 
 $settings_rail_items = array();
@@ -50,8 +52,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 	$active_settings_tab
 );
 ?>
-<div class="wrap aips-wrap aips-settings-wrap">
-	<div class="aips-page-container">
+<?php AIPS_Admin_UI_Primitives::render_wrap_open('aips-settings-wrap'); ?>
 		<?php AIPS_Admin_UI_Primitives::render_page_header($page_context); ?>
 
 		<!-- Vertical Sidebar Rail Layout -->
@@ -113,7 +114,6 @@ $page_context = AIPS_Admin_Page_Context::resolve(
 			</main>
 		</div>
 
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
 <?php include AIPS_PLUGIN_DIR . 'templates/partials/ai-assistance.php'; ?>

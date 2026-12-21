@@ -6,6 +6,9 @@
  */
 
 class AIPS_History_Repository_Test extends WP_UnitTestCase {
+	/** @var AIPS_History_Analytics_Repository */
+	private $history_analytics;
+
 
 	private $repository;
 	private $template_repository;
@@ -16,6 +19,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_analytics = new AIPS_History_Analytics_Repository();
 		$this->template_repository = new AIPS_Template_Repository();
 		
 		// Create test template
@@ -74,9 +78,11 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 					'generated_content' => 'Test content ' . $i . ' with more details',
 					'prompt' => 'Test prompt ' . $i . ' with full context',
 					'error_message' => null,
-					'created_at' => current_time('mysql'),
+					// Keep shared rows outside the daily analytics fixtures.
+					'created_at' => AIPS_DateTime::now()->timestamp() - 30 * DAY_IN_SECONDS,
+					'record_kind' => AIPS_History_Record_Kind::GENERATION,
 				),
-				array('%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s')
+				array('%d', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s')
 			);
 			$this->test_history_ids[] = $wpdb->insert_id;
 		}
@@ -123,6 +129,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 	public function test_get_history_returns_all_fields() {
 		$result = $this->repository->get_history(array(
 			'fields' => 'all',
+			'template_id' => $this->test_template_id,
 			'per_page' => 10,
 			'page' => 1,
 		));
@@ -151,6 +158,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 	public function test_get_history_returns_only_list_fields() {
 		$result = $this->repository->get_history(array(
 			'fields' => 'list',
+			'template_id' => $this->test_template_id,
 			'per_page' => 10,
 			'page' => 1,
 		));
@@ -182,6 +190,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		// Get with all fields
 		$all_result = $this->repository->get_history(array(
 			'fields' => 'all',
+			'template_id' => $this->test_template_id,
 			'per_page' => 10,
 			'page' => 1,
 		));
@@ -189,6 +198,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		// Get with list fields
 		$list_result = $this->repository->get_history(array(
 			'fields' => 'list',
+			'template_id' => $this->test_template_id,
 			'per_page' => 10,
 			'page' => 1,
 		));
@@ -215,6 +225,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 	 */
 	public function test_get_history_defaults_to_all_fields() {
 		$result = $this->repository->get_history(array(
+			'template_id' => $this->test_template_id,
 			'per_page' => 10,
 			'page' => 1,
 		));
@@ -296,21 +307,19 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 			@$wpdb->postmeta = $postmeta_table;
 		}
 
-		// Our mock sets get_col_return_val, but our codebase uses get_col instead of querying
-		// get_col natively. If we check the mock wpdb in limited mode, it doesn't return
-		// get_col_return_val correctly for get_col, it only uses it for specific returns or
-		// we must use get_results_return_val.
+		// Never add mock-only properties to real wpdb. Other tests use them to detect stubs.
 		$is_mocked = property_exists($wpdb, 'get_col_return_val');
 		if ($is_mocked) {
-			$old_val = clone $wpdb;
-			$wpdb->get_col_return_val = [30, 20, 10];
-		} else {
-			$wpdb->get_col_return_val = [30, 20, 10];
-			$is_mocked = true;
-			$old_val = clone $wpdb;
+			$old_val = $wpdb->get_col_return_val;
+			$wpdb->get_col_return_val = array(30, 20, 10);
 		}
-
-		$estimate = $this->repository->get_estimated_generation_time(3);
+		try {
+			$estimate = $this->history_analytics->get_estimated_generation_time(3);
+		} finally {
+			if ($is_mocked) {
+				$wpdb->get_col_return_val = $old_val;
+			}
+		}
 
 		$this->assertIsArray($estimate);
 		$this->assertArrayHasKey('per_post_seconds', $estimate);
@@ -323,10 +332,6 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 
 		if (function_exists('wp_delete_post')) {
 			wp_delete_post($post_id, true);
-		}
-
-		if ($is_mocked) {
-			$wpdb->get_col_return_val = $old_val->get_col_return_val;
 		}
 	}
 
@@ -386,7 +391,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		);
 		$extra_ids[] = $wpdb->insert_id;
 
-		$result = $this->repository->get_daily_generation_counts(14);
+		$result = $this->history_analytics->get_daily_generation_counts(14);
 
 		// Today's bucket must contain the correct values.
 		$this->assertArrayHasKey($today, $result, 'Today should have a bucket in the result.' );
@@ -421,7 +426,7 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 		// Request counts for a narrow window where we know no extra records exist
 		// (14 days), but verify the return value is an array (possibly empty for
 		// dates with no activity).
-		$result = $this->repository->get_daily_generation_counts(1);
+		$result = $this->history_analytics->get_daily_generation_counts(1);
 
 		$this->assertIsArray($result);
 
@@ -460,10 +465,11 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 				'template_id'     => $this->test_template_id,
 				'status'          => 'partial',
 				'creation_method' => $flow,
+				'record_kind'     => AIPS_History_Record_Kind::GENERATION,
 				'created_at'      => $now,
 				'completed_at'    => 0,
 			),
-			array('%d', '%s', '%s', '%d', '%d')
+			array('%d', '%s', '%s', '%s', '%d', '%d')
 		);
 		$this->test_history_ids[] = $wpdb->insert_id;
 
@@ -474,16 +480,17 @@ class AIPS_History_Repository_Test extends WP_UnitTestCase {
 				'template_id'     => $this->test_template_id,
 				'status'          => 'completed',
 				'creation_method' => $flow,
+				'record_kind'     => AIPS_History_Record_Kind::GENERATION,
 				'created_at'      => $now,
 				'completed_at'    => $now + 42,
 			),
-			array('%d', '%s', '%s', '%d', '%d')
+			array('%d', '%s', '%s', '%s', '%d', '%d')
 		);
 		$this->test_history_ids[] = $wpdb->insert_id;
 
 		$wpdb->last_error = '';
 
-		$rows = $this->repository->get_average_duration_by_flow(30);
+		$rows = $this->history_analytics->get_average_duration_by_flow(30);
 
 		$this->assertSame('', $wpdb->last_error, 'Incomplete rows must not trigger an unsigned-underflow error.');
 		$this->assertIsArray($rows);

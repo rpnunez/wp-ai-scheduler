@@ -190,7 +190,8 @@ class Test_AIPS_AI_Service extends WP_UnitTestCase {
             
             $log = $this->service->get_call_log();
             $this->assertArrayHasKey('timestamp', $log[0]);
-            $this->assertMatchesRegularExpression('/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/', $log[0]['timestamp']);
+            // AIPS_DateTime::toIso8601() uses format('c'): 2026-01-01T12:00:00+00:00.
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/', $log[0]['timestamp']);
         } else {
             $this->markTestSkipped('AI Engine is available, cannot test failure scenario');
         }
@@ -415,7 +416,7 @@ class Test_AIPS_AI_Service extends WP_UnitTestCase {
             $this->assertGreaterThan(0, $capture->params['maxTokens'], 'The Meow-native token parameter must be positive.');
             // max_tokens is an output-only cap, so the prompt length is not a factor:
             // result = output_tokens + ceil(output_tokens * 0.25).
-            $output_tokens = (int) get_option('aips_max_tokens_content', 4000);
+            $output_tokens = (int) get_option('aips_max_tokens_content', 8000);
             $buffer        = (int) ceil($output_tokens * 0.25);
             $expected      = $output_tokens + $buffer;
             $this->assertSame($expected, $capture->params['maxTokens'], 'Dynamic max_tokens should size the output budget only.');
