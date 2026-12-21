@@ -73,7 +73,7 @@ class Test_AIPS_System_Info_Provider extends WP_UnitTestCase {
 	}
 
 	public function test_totals_rows_render_counts() {
-		delete_option(AIPS_AI_Call_Counter::OPTION);
+		delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
 		$rows = $this->make_provider()->get_system_info()['totals_counts'];
 
 		$this->assertSame(number_format_i18n(1234), $rows['generated_posts']['value']);
@@ -93,7 +93,7 @@ class Test_AIPS_System_Info_Provider extends WP_UnitTestCase {
 	}
 
 	public function test_provider_rows_always_list_both_providers() {
-		delete_option(AIPS_AI_Call_Counter::OPTION);
+		delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
 		$rows = $this->make_provider()->get_system_info()['totals_counts'];
 
 		$this->assertArrayHasKey('ai_calls_wp_ai_client', $rows);
@@ -103,7 +103,7 @@ class Test_AIPS_System_Info_Provider extends WP_UnitTestCase {
 	}
 
 	public function test_provider_rows_use_counter_values() {
-		delete_option(AIPS_AI_Call_Counter::OPTION);
+		delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
 		AIPS_AI_Call_Counter::increment('meow', 'text');
 		AIPS_AI_Call_Counter::increment('meow', 'text', false);
 		AIPS_AI_Call_Counter::increment('meow', 'embedding');
@@ -120,5 +120,21 @@ class Test_AIPS_System_Info_Provider extends WP_UnitTestCase {
 
 		$this->assertStringContainsString('#### Totals & Counts', $report);
 		$this->assertStringContainsString('| Posts Generated |', $report);
+	}
+
+	public function test_database_info_uses_one_schema_query_instead_of_one_per_table() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$provider = $this->make_provider();
+		$method   = new ReflectionMethod( $provider, 'get_database_info' );
+		$method->setAccessible( true );
+
+		$before = $wpdb->num_queries;
+		$info   = $method->invoke( $provider );
+		$used   = $wpdb->num_queries - $before;
+
+		$this->assertSame( 'ok', $info['plugin_tables']['status'], implode( '; ', (array) $info['plugin_tables']['details'] ) );
+		$this->assertLessThanOrEqual( 3, $used, 'The schema check used ' . $used . ' queries; it must not run SHOW COLUMNS per table.' );
 	}
 }

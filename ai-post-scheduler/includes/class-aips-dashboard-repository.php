@@ -358,19 +358,27 @@ class AIPS_Dashboard_Repository {
 				'limit'   => (int) $limit,
 			),
 			function() use ( $from_ts, $to_ts, $limit ) {
+				// Take the newest rows first, then join: the OR join to schedules used to be evaluated for
+				// every history row in the range before LIMIT applied (seconds at 30x data).
 				return $this->wpdb->get_results($this->wpdb->prepare(
 					"SELECT h.id, h.uuid, h.status, h.completed_at, h.created_at, h.creation_method,
 							s.title as schedule_title, t.name as template_name, a.name as author_name
-					 FROM {$this->history_table} h
+					 FROM (
+						SELECT id, uuid, status, completed_at, created_at, creation_method, template_id, author_id
+						FROM {$this->history_table}
+						WHERE created_at >= %d AND created_at <= %d
+						  AND creation_method IN ('scheduled', 'author_topic_gen', 'author_post_gen', 'batch_job')
+						ORDER BY created_at DESC
+						LIMIT %d
+					 ) h
 					 LEFT JOIN {$this->schedule_table} s ON (h.template_id = s.template_id OR h.author_id = s.author_id)
 					 LEFT JOIN {$this->templates_table} t ON h.template_id = t.id
 					 LEFT JOIN {$this->authors_table} a ON h.author_id = a.id
-					 WHERE h.created_at >= %d AND h.created_at <= %d
-					   AND h.creation_method IN ('scheduled', 'author_topic_gen', 'author_post_gen', 'batch_job')
 					 ORDER BY h.created_at DESC
 					 LIMIT %d",
 					(int) $from_ts,
 					(int) $to_ts,
+					(int) $limit,
 					(int) $limit
 				));
 			}

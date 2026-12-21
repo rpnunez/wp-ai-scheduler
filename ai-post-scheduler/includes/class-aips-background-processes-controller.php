@@ -28,7 +28,11 @@ class AIPS_Background_Processes_Controller {
 	const ACTION_CANCEL = 'cancel';
 
 	const SUMMARY_TRANSIENT = 'aips_bg_summary';
-	const SUMMARY_TTL       = 15;
+	/** Seconds a cached summary is served as fresh. */
+	const SUMMARY_TTL       = 60;
+	/** Seconds a stale summary may still be served while one request refreshes it. */
+	const SUMMARY_STALE_TTL = 3600;
+	const SUMMARY_LOCK      = 'aips_bg_summary_lock';
 
 	const STATUS_IDLE = 'idle';
 
@@ -235,14 +239,68 @@ class AIPS_Background_Processes_Controller {
 	 */
 	public function get_summary(): array {
 		$cached = get_transient( self::SUMMARY_TRANSIENT );
-		if ( is_array( $cached ) ) {
-			return $cached;
+
+		if ( is_array( $cached ) && isset( $cached['at'], $cached['data'] ) && is_array( $cached['data'] ) ) {
+			if ( ( time() - (int) $cached['at'] ) >= self::SUMMARY_TTL ) {
+				$this->schedule_summary_refresh();
+			}
+			// Stale data is acceptable for the toolbar's first paint; Heartbeat corrects it live.
+			return $cached['data'];
 		}
 
+		return $this->rebuild_summary();
+	}
+
+	/**
+	 * Build snapshots and store them with a timestamp.
+	 *
+	 * @return array[]
+	 */
+	private function rebuild_summary(): array {
 		$snapshots = $this->get_snapshots();
-		set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
+		$this->store_summary( $snapshots );
 
 		return $snapshots;
+	}
+
+	/**
+	 * @param array[] $snapshots Snapshots.
+	 * @return void
+	 */
+	private function store_summary( array $snapshots ): void {
+		set_transient(
+			self::SUMMARY_TRANSIENT,
+			array( 'at' => time(), 'data' => $snapshots ),
+			self::SUMMARY_STALE_TTL
+		);
+	}
+
+	/**
+	 * Refresh a stale summary once, after the response is sent, so no page load pays for it.
+	 * A short lock keeps concurrent requests from all rebuilding.
+	 *
+	 * @return void
+	 */
+	private function schedule_summary_refresh(): void {
+		if ( get_transient( self::SUMMARY_LOCK ) ) {
+			return;
+		}
+		set_transient( self::SUMMARY_LOCK, 1, 30 );
+
+		add_action(
+			'shutdown',
+			function () {
+				try {
+					if ( function_exists( 'fastcgi_finish_request' ) ) {
+						fastcgi_finish_request();
+					}
+					$this->rebuild_summary();
+				} finally {
+					delete_transient( self::SUMMARY_LOCK );
+				}
+			},
+			PHP_INT_MAX - 1
+		);
 	}
 
 	/**
@@ -1452,7 +1510,7 @@ class AIPS_Background_Processes_Controller {
 	 */
 	public function get_heartbeat_payload(): array {
 		$snapshots = $this->get_snapshots();
-		set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
+		$this->store_summary( $snapshots );
 
 		$active_jobs  = $this->job_manager ? $this->job_manager->get_active_jobs() : array();
 		$active_ids   = array();

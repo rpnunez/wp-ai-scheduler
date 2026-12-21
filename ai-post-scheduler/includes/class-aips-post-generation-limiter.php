@@ -19,6 +19,9 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_Post_Generation_Limiter {
 
+	/** Option holding the cache version that keys the count transients. */
+	const CACHE_VERSION_OPTION = 'aips_limiter_cache_version';
+
 	/**
 	 * Transient key prefix for count caches.
 	 *
@@ -235,7 +238,8 @@ class AIPS_Post_Generation_Limiter {
 	private function get_transient_key(string $period, array $post_types, array $statuses): string {
 		sort($post_types);
 		sort($statuses);
-		return self::TRANSIENT_PREFIX . $period . '_' . md5(implode(',', $post_types) . '|' . implode(',', $statuses));
+		$version = (string) get_option(self::CACHE_VERSION_OPTION, '0');
+		return self::TRANSIENT_PREFIX . $period . '_' . md5(implode(',', $post_types) . '|' . implode(',', $statuses) . '|' . $version);
 	}
 
 	/**
@@ -737,15 +741,10 @@ class AIPS_Post_Generation_Limiter {
 	public function clear_cache(): void {
 		$this->in_memory_counts = array();
 		self::$session_notified = false;
-		$post_types             = $this->get_counted_post_types();
-		$statuses               = $this->get_counted_post_statuses();
-		$periods                = array('hourly', 'daily', 'weekly', 'monthly');
 
-		foreach ($periods as $period) {
-			delete_transient($this->get_transient_key($period, $post_types, $statuses));
-			foreach ($post_types as $pt) {
-				delete_transient($this->get_transient_key($period, array($pt), $statuses));
-			}
-		}
+		// One write instead of 4 x (1 + N) transient deletes: counts are keyed by
+		// this version, so bumping it orphans every cached count at once (they
+		// expire on their own within 60 s).
+		update_option(self::CACHE_VERSION_OPTION, (string) microtime(true), true);
 	}
 }

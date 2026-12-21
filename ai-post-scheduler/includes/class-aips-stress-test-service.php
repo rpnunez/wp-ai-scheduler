@@ -2425,11 +2425,14 @@ class AIPS_Stress_Test_Service {
         $config   = AIPS_Config::get_instance();
         $provider = AIPS_AI_Provider_Factory::create();
 
+        // Availability probes the connector; ask once, not once per field.
+        $available = (bool) $provider->is_available();
+
         return array(
             'provider'        => $provider->get_label(),
             'provider_id'     => $provider->get_id(),
-            'available'       => $provider->is_available(),
-            'reason'          => $provider->is_available() ? '' : $provider->get_unavailable_reason(),
+            'available'       => $available,
+            'reason'          => $available ? '' : $provider->get_unavailable_reason(),
             'model'           => (string) $config->get_option('aips_ai_model'),
             'native_json'     => $provider->supports_native_json(),
             'conversation'    => $provider->supports_conversation(),

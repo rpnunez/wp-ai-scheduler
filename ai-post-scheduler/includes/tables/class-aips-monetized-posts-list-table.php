@@ -216,6 +216,8 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			$args[]  = $like;
 		}
 
+		$base_args  = $args;
+		$needles    = array();
 		$all_offers = $this->affiliate_repo->get_all();
 		$offer_map  = array();
 		$url_conditions = array();
@@ -224,17 +226,17 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			$target_offer = $this->affiliate_repo->get_by_id($selected_offer_id);
 			if ($target_offer && !empty($target_offer->affiliate_url)) {
 				$offer_map[$target_offer->affiliate_url] = $target_offer;
-				$url_conditions[] = "(p.post_content LIKE %s OR p.post_content LIKE %s)";
-				$args[] = '%' . $this->wpdb->esc_like($target_offer->affiliate_url) . '%';
-				$args[] = '%' . $this->wpdb->esc_like(esc_url($target_offer->affiliate_url)) . '%';
+				$url_conditions[] = true;
+				$needles[]        = $target_offer->affiliate_url;
+				$needles[]        = esc_url($target_offer->affiliate_url);
 			}
 		} else {
 			foreach ($all_offers as $off) {
 				if (!empty($off->affiliate_url)) {
 					$offer_map[$off->affiliate_url] = $off;
-					$url_conditions[] = "(p.post_content LIKE %s OR p.post_content LIKE %s)";
-					$args[] = '%' . $this->wpdb->esc_like($off->affiliate_url) . '%';
-					$args[] = '%' . $this->wpdb->esc_like(esc_url($off->affiliate_url)) . '%';
+					$url_conditions[] = true;
+					$needles[]        = $off->affiliate_url;
+					$needles[]        = esc_url($off->affiliate_url);
 				}
 			}
 		}
@@ -250,34 +252,42 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			return;
 		}
 
-		$where[] = '(' . implode(' OR ', $url_conditions) . ')';
 		$where_sql = implode(' AND ', $where);
 
-		$count_query = "SELECT COUNT(DISTINCT p.ID) FROM {$this->wpdb->posts} p WHERE {$where_sql}";
-		$this->total_items = !empty($args)
-			? (int) $this->wpdb->get_var($this->wpdb->prepare($count_query, ...$args))
-			: (int) $this->wpdb->get_var($count_query);
-
 		$allowed_orderby = array(
-			'title' => 'p.post_title',
-			'date'  => 'p.post_date',
+			'title' => 'post_title',
+			'date'  => 'post_date',
 		);
 		$orderby_key = isset($_GET['orderby']) ? sanitize_key($_GET['orderby']) : 'date';
-		$orderby_col = isset($allowed_orderby[$orderby_key]) ? $allowed_orderby[$orderby_key] : 'p.post_date';
+		$orderby_col = isset($allowed_orderby[$orderby_key]) ? $allowed_orderby[$orderby_key] : 'post_date';
 		$order_dir   = (isset($_GET['order']) && 'asc' === strtolower(sanitize_key($_GET['order']))) ? 'ASC' : 'DESC';
 
-		$query_args = $args;
-		$query = "SELECT p.ID, p.post_title, p.post_status, p.post_date, p.post_content
-		          FROM {$this->wpdb->posts} p
-		          WHERE {$where_sql}
-		          ORDER BY {$orderby_col} {$order_dir}
-		          LIMIT %d OFFSET %d";
-		$query_args[] = $per_page;
-		$query_args[] = $offset;
+		// One OR of two LIKE '%url%' terms per offer forced a full scan of post_content per offer
+		// (55 s per query at ~30k posts and 600 offers). Scan once in keyset batches and match in PHP,
+		// then cache the ordered ID list until any post changes.
+		$matching_ids      = $this->get_matching_post_ids($where_sql, $base_args, array_values(array_unique($needles)), $orderby_col, $order_dir);
+		$this->total_items = count($matching_ids);
+		$page_ids          = array_slice($matching_ids, $offset, $per_page);
 
-		$posts = $this->wpdb->get_results(
-			$this->wpdb->prepare($query, ...$query_args)
-		);
+		$posts = array();
+		if (!empty($page_ids)) {
+			$placeholders = implode(',', array_fill(0, count($page_ids), '%d'));
+			$rows         = $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT p.ID, p.post_title, p.post_status, p.post_date, p.post_content FROM {$this->wpdb->posts} p WHERE p.ID IN ({$placeholders})",
+					...$page_ids
+				)
+			);
+			$by_id = array();
+			foreach ((array) $rows as $row) {
+				$by_id[(int) $row->ID] = $row;
+			}
+			foreach ($page_ids as $page_id) {
+				if (isset($by_id[$page_id])) {
+					$posts[] = $by_id[$page_id];
+				}
+			}
+		}
 
 		foreach ($posts as $p) {
 			$p->id              = (int) $p->ID;
@@ -313,5 +323,68 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			'per_page'    => $per_page,
 			'total_pages' => (int) ceil($this->total_items / $per_page),
 		));
+	}
+
+	/**
+	 * IDs of posts whose content links to any offer URL, ordered for display.
+	 *
+	 * @param string   $where_sql    Base WHERE (aliased `p`), without URL conditions.
+	 * @param array    $base_args    Arguments for $where_sql.
+	 * @param string[] $needles      Offer URLs (raw and escaped variants).
+	 * @param string   $orderby_col  post_title|post_date.
+	 * @param string   $order_dir    ASC|DESC.
+	 * @return int[]
+	 */
+	private function get_matching_post_ids(string $where_sql, array $base_args, array $needles, string $orderby_col, string $order_dir): array {
+		$needles = array_values(array_filter($needles, 'strlen'));
+		if (empty($needles)) {
+			return array();
+		}
+
+		$cache_key = 'aips_monetized_' . md5(wp_json_encode(array($where_sql, $base_args, $needles, $orderby_col, $order_dir)))
+			. '_' . wp_cache_get_last_changed('posts');
+		$cached = get_transient($cache_key);
+		if (is_array($cached)) {
+			return array_map('intval', $cached);
+		}
+
+		$pattern = '/' . implode('|', array_map(static function ($needle) {
+			return preg_quote($needle, '/');
+		}, $needles)) . '/i'; // Case-insensitive, like the LIKE it replaces.
+
+		$matches = array();
+		$last_id = 0;
+		$batch   = 300;
+
+		do {
+			$sql  = "SELECT p.ID, p.post_title, p.post_date, p.post_content FROM {$this->wpdb->posts} p WHERE {$where_sql} AND p.ID > %d ORDER BY p.ID ASC LIMIT %d";
+			$rows = $this->wpdb->get_results($this->wpdb->prepare($sql, ...array_merge($base_args, array($last_id, $batch))));
+			$rows = is_array($rows) ? $rows : array();
+
+			foreach ($rows as $row) {
+				$last_id = (int) $row->ID;
+				if (preg_match($pattern, (string) $row->post_content)) {
+					$matches[] = array(
+						'id'    => (int) $row->ID,
+						'title' => (string) $row->post_title,
+						'date'  => (string) $row->post_date,
+					);
+				}
+			}
+		} while (count($rows) === $batch);
+
+		$key = 'post_title' === $orderby_col ? 'title' : 'date';
+		usort($matches, static function ($a, $b) use ($key, $order_dir) {
+			$cmp = strcmp($a[$key], $b[$key]);
+			if (0 === $cmp) {
+				$cmp = $a['id'] <=> $b['id'];
+			}
+			return 'ASC' === $order_dir ? $cmp : -$cmp;
+		});
+
+		$ids = array_column($matches, 'id');
+		set_transient($cache_key, $ids, 10 * MINUTE_IN_SECONDS);
+
+		return $ids;
 	}
 }

@@ -256,4 +256,25 @@ class Test_AIPS_Post_Review_Repository extends WP_UnitTestCase {
 		$this->assertTrue($found_active_partial, 'Expected active partial generation post to be returned.');
 		$this->assertTrue($found_resolved_partial, 'Expected resolved historical partial post to be returned.');
 	}
+
+	public function test_get_draft_count_is_cached_between_calls() {
+		global $wpdb;
+		AIPS_Post_Review_Repository::flush_draft_count_cache();
+
+		$first  = $this->repository->get_draft_count();
+		$before = $wpdb->num_queries;
+		$second = $this->repository->get_draft_count();
+
+		$this->assertSame( $first, $second );
+		$this->assertSame( $before, $wpdb->num_queries, 'The cached draft count must not hit the database.' );
+	}
+
+	public function test_post_status_transition_flushes_the_draft_count_cache() {
+		AIPS_Post_Review_Repository::flush_draft_count_cache();
+		$before = $this->repository->get_draft_count();
+
+		$this->create_test_post_with_history( 'draft', 1 );
+
+		$this->assertSame( $before + 1, $this->repository->get_draft_count(), 'Creating a draft must invalidate the cached count.' );
+	}
 }

@@ -47,6 +47,9 @@ class AIPS_Embeddings_Repository {
 	 */
 	private static array $table_exists_cache = array();
 
+	/** Object-cache group memoizing get_stats() (the Content screen asked for it six times per request). */
+	private const STATS_CACHE_GROUP = 'aips_embeddings_stats';
+
 	/**
 	 * Initialize the repository.
 	 *
@@ -591,6 +594,7 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false Number of affected rows or false on failure.
 	 */
 	public function upsert($object_type, $object_id, array $embedding, $model = '', $dimensions = 0, $content_hash = '', $object_post_type = '') {
+		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		$object_type      = sanitize_key($object_type);
 		$object_id        = absint($object_id);
 		$dimensions       = $dimensions > 0 ? absint($dimensions) : count($embedding);
@@ -654,6 +658,7 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete($object_type, $object_id) {
+		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		$res = $this->wpdb->delete(
 			$this->table,
 			array(
@@ -675,6 +680,7 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete_by_post_id($post_id) {
+		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		return $this->delete('post', $post_id);
 	}
 
@@ -685,6 +691,7 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete_by_topic_id($topic_id) {
+		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		return $this->delete('topic', $topic_id);
 	}
 
@@ -695,6 +702,7 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete_by_author_id($author_id) {
+		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		return $this->delete('author', $author_id);
 	}
 
@@ -705,6 +713,7 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function clear_all($object_type = '') {
+		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		$this->flush_embeddings_cache();
 
 		if (!empty($object_type)) {
@@ -1072,6 +1081,11 @@ class AIPS_Embeddings_Repository {
 	 * @return array Index statistics breakdown.
 	 */
 	public function get_stats() {
+		$memo = wp_cache_get($this->table, self::STATS_CACHE_GROUP);
+		if (is_array($memo)) {
+			return $memo;
+		}
+
 		if (!$this->table_exists()) {
 			return array(
 				'total'        => 0,
@@ -1108,13 +1122,16 @@ class AIPS_Embeddings_Repository {
 			}
 		}
 
-		return array(
+		$stats = array(
 			'total'        => $total_embeddings,
 			'posts'        => $post_embeddings,
 			'topics'       => $topic_embeddings,
 			'by_post_type' => $post_type_map,
 			'models'       => $models,
 		);
+		wp_cache_set($this->table, $stats, self::STATS_CACHE_GROUP);
+
+		return $stats;
 	}
 
 	/**

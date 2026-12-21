@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+### Performance - audit fixes (#2576)
+- Source scheduling no longer takes the fetch lease or queries sources on every request; it reconciles only when sources change, the event is missing, or the plugin version changes (`aips_sources_cron_state`, `aips_sources_changed`). Removes an `wp_options` INSERT and DELETE from every admin page load.
+- The critical-table check (`SHOW TABLES` x2) is cached for a day per plugin version (`aips_critical_tables_verified`).
+- Background-process toolbar summary is served stale-while-revalidate (60 s fresh, refreshed once after the response) instead of rebuilding about 39 queries on a 15 s timer.
+- Draft-post count shown in the menu on every admin page is cached for 60 s and flushed on post status changes.
+- Diagnostics "Plugin Database Schema" uses one `information_schema` query instead of 86 `SHOW COLUMNS` queries.
+- Monetized Posts list matches affiliate URLs in one cached PHP pass instead of an OR of two `LIKE '%url%'` terms per offer.
+- Dashboard "executed schedules" limits history rows before joining schedules.
+- `AIPS_Embeddings_Repository::get_stats()` is memoized in the object cache and invalidated by writes.
+- WP AI connector health is not rewritten on every successful call (at most every 5 minutes while healthy).
+- AI call counter buffers increments in memory and writes the option once per request (on `shutdown`, or on the next read).
+- Generation limiter `clear_cache()` bumps one version option instead of deleting 4 x (1 + N) transients per generated post.
+- Orphan detection's content-scan fallback (used while the link index is unbuilt) caches results for an hour and is capped at 5 uncached lookups per request; unmeasured posts are not flagged as unlinked.
+- Repeated identical embedding failures (provider paused) are logged once per minute instead of once per post.
+- Stress Test page asks the provider for availability once instead of twice.
+- Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.11.1. Large sites should expect the upgrade request to build these indexes.
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.

@@ -18,6 +18,17 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_Similarity_Evaluator {
 
+	/** Max uncached content-scan lookups per request while the link index is unbuilt. */
+	const FALLBACK_SCAN_BUDGET = 5;
+
+	/** @var int Content-scan lookups spent in this request. */
+	private static $fallback_scans = 0;
+
+	/** Reset the per-request fallback budget (tests). */
+	public static function reset_fallback_budget(): void {
+		self::$fallback_scans = 0;
+	}
+
 	/**
 	 * @var AIPS_Config
 	 */
@@ -1580,7 +1591,11 @@ class AIPS_Similarity_Evaluator {
 			$incoming_links = $use_link_index
 				? (isset($link_counts[$pid]) ? $link_counts[$pid]['inbound'] : 0)
 				: $this->count_incoming_internal_links($pid);
+			// null means "not measured yet" (fallback budget spent): never flag as unlinked.
 			$is_unlinked = ($incoming_links === 0);
+			if ($incoming_links === null) {
+				$incoming_links = 0;
+			}
 
 			$qualifies = false;
 			$orphan_type = '';
@@ -1978,9 +1993,21 @@ class AIPS_Similarity_Evaluator {
 	 * Count incoming internal links to a post across published content.
 	 *
 	 * @param int $post_id
-	 * @return int
+	 * @return int|null Null when the per-request scan budget is spent (unknown).
 	 */
-	private function count_incoming_internal_links(int $post_id): int {
+	private function count_incoming_internal_links(int $post_id): ?int {
+		$cache_key = 'aips_inlinks_' . $post_id . '_' . md5((string) wp_cache_get_last_changed('posts'));
+		$cached    = get_transient($cache_key);
+		if (false !== $cached && is_numeric($cached)) {
+			return (int) $cached;
+		}
+
+		// Each uncached lookup is a full wp_posts content scan. Bound them per
+		// request; the rest are measured on later loads (results are cached).
+		if (self::$fallback_scans >= self::FALLBACK_SCAN_BUDGET) {
+			return null;
+		}
+
 		$permalink = get_permalink($post_id);
 		if (empty($permalink)) {
 			return 0;
@@ -1989,6 +2016,10 @@ class AIPS_Similarity_Evaluator {
 		$path = wp_parse_url($permalink, PHP_URL_PATH);
 		$search_term = !empty($path) ? $path : $permalink;
 
-		return $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
+		self::$fallback_scans++;
+		$count = $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
+		set_transient($cache_key, $count, HOUR_IN_SECONDS);
+
+		return $count;
 	}
 }

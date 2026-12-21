@@ -68,6 +68,38 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The critical-table check is cached so ordinary requests run no SHOW TABLES.
+	 */
+	public function test_critical_tables_verified_caches_positive_result() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		delete_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION );
+
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		$this->assertStringStartsWith( AIPS_VERSION . '|', (string) get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
+
+		$before = $wpdb->num_queries;
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		$this->assertSame( $before, $wpdb->num_queries, 'A cached verification must not query the database.' );
+	}
+
+	/**
+	 * A stale or other-version marker forces a real check again (self-heal).
+	 */
+	public function test_critical_tables_verified_rechecks_when_marker_is_stale_or_other_version() {
+		AIPS_DB_Manager::install_tables();
+
+		update_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . ( time() - DAY_IN_SECONDS - 5 ), true );
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		list( , $stamp ) = explode( '|', (string) get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
+		$this->assertGreaterThan( time() - 60, (int) $stamp, 'A stale marker must be refreshed.' );
+
+		update_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION, '0.0.1|' . time(), true );
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		$this->assertStringStartsWith( AIPS_VERSION . '|', (string) get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
+	}
+
+	/**
 	 * install_tables() must create the composite indexes on aips_notifications
 	 * so that get_unread() and was_recently_sent() can use covering scans.
 	 */
@@ -1607,6 +1639,35 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 				$wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$wpdb->prefix}aips_affiliate_links` LIKE %s", $wpdb->esc_like( $column ) ) ),
 				"Fresh install must include the {$column} column on aips_affiliate_links."
 			);
+		}
+	}
+
+	/**
+	 * Indexes added from the performance audit (#2576) must exist after install_tables().
+	 */
+	public function test_install_tables_creates_performance_audit_indexes() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$expected = array(
+			'aips_history'    => array(
+				'kind_created_status'  => array( 'record_kind', 'created_at', 'status' ),
+				'kind_method'          => array( 'record_kind', 'creation_method' ),
+				'kind_status_template' => array( 'record_kind', 'status', 'template_id' ),
+				'method_created'       => array( 'creation_method', 'created_at' ),
+				'campaign_cover'       => array( 'campaign_id', 'record_kind', 'status', 'post_id' ),
+			),
+			'aips_link_index' => array(
+				'link_summary' => array( 'link_type', 'source_post_id', 'target_post_id' ),
+			),
+		);
+
+		foreach ( $expected as $table => $indexes ) {
+			$full = $wpdb->prefix . $table;
+			foreach ( $indexes as $name => $columns ) {
+				$actual = $wpdb->get_col( $wpdb->prepare( "SHOW INDEX FROM `{$full}` WHERE Key_name = %s", $name ), 4 );
+				$this->assertSame( $columns, $actual, "{$table}.{$name} must index " . implode( ', ', $columns ) );
+			}
 		}
 	}
 }

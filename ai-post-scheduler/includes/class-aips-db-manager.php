@@ -159,6 +159,11 @@ class AIPS_DB_Manager {
             KEY template_status (template_id, status),
             KEY post_status (post_id, status),
             KEY record_kind_status_post (record_kind, status, post_id),
+            KEY kind_created_status (record_kind, created_at, status),
+            KEY kind_method (record_kind, creation_method),
+            KEY kind_status_template (record_kind, status, template_id),
+            KEY method_created (creation_method, created_at),
+            KEY campaign_cover (campaign_id, record_kind, status, post_id),
             KEY correlation_id (correlation_id)
         ) $charset_collate;";
 
@@ -678,7 +683,8 @@ class AIPS_DB_Manager {
             KEY source_post_id (source_post_id),
             KEY target_link (target_post_id, link_type),
             KEY url_hash (url_hash),
-            KEY link_type (link_type)
+            KEY link_type (link_type),
+            KEY link_summary (link_type, source_post_id, target_post_id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_link_clicks (

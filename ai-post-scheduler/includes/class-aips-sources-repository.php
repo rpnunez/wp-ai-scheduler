@@ -119,7 +119,20 @@ class AIPS_Sources_Repository {
 
 		$result = $this->wpdb->insert($this->table_name, $insert_data, $format);
 
+		if ($result) {
+			$this->notify_changed();
+		}
+
 		return $result ? $this->wpdb->insert_id : false;
+	}
+
+	/**
+	 * Announce that source rows changed so scheduling state can be reconciled lazily.
+	 *
+	 * @return void
+	 */
+	private function notify_changed() {
+		do_action('aips_sources_changed');
 	}
 
 	/**
@@ -160,13 +173,19 @@ class AIPS_Sources_Repository {
 		$update_data['updated_at'] = AIPS_DateTime::now()->timestamp();
 		$format[]                  = '%d';
 
-		return $this->wpdb->update(
+		$ok = $this->wpdb->update(
 			$this->table_name,
 			$update_data,
 			array('id' => $id),
 			$format,
 			array('%d')
 		) !== false;
+
+		if ($ok) {
+			$this->notify_changed();
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -176,11 +195,17 @@ class AIPS_Sources_Repository {
 	 * @return bool True on success, false on failure.
 	 */
 	public function delete($id) {
-		return $this->wpdb->delete(
+		$ok = $this->wpdb->delete(
 			$this->table_name,
 			array('id' => $id),
 			array('%d')
 		) !== false;
+
+		if ($ok) {
+			$this->notify_changed();
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -432,13 +457,19 @@ class AIPS_Sources_Repository {
 		$data['updated_at'] = AIPS_DateTime::now()->timestamp();
 		$format[]           = '%d';
 
-		return $this->wpdb->update(
+		$ok = $this->wpdb->update(
 			$this->table_name,
 			$data,
 			array( 'id' => absint( $id ) ),
 			$format,
 			array( '%d' )
 		) !== false;
+
+		if ( $ok ) {
+			$this->notify_changed();
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -494,6 +525,7 @@ class AIPS_Sources_Repository {
 			$format,
 			array( '%d' )
 		);
+		$this->notify_changed();
 	}
 
 	/**

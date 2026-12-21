@@ -32,6 +32,9 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	/** Default connector cooldown after a provider-specific failure. */
 	private const CONNECTOR_COOLDOWN_SECONDS = 60;
 
+	/** Minimum seconds between healthy-state rewrites of the connector health transient. */
+	private const CONNECTOR_SUCCESS_REFRESH_SECONDS = 300;
+
 	/** Longer cooldown for credential, billing, and quota failures. */
 	private const CONNECTOR_CONFIGURATION_COOLDOWN_SECONDS = 900;
 
@@ -446,6 +449,17 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	 * @return void
 	 */
 	private function record_connector_success(string $connector_id): void {
+		// Skip the rewrite while the connector is already healthy and was marked recently:
+		// every AI call used to rewrite this transient (2 to 3 option writes per call).
+		$current = $this->get_connector_health($connector_id);
+		if (
+			isset($current['state'], $current['last_success'])
+			&& 'healthy' === $current['state']
+			&& (time() - (int) $current['last_success']) < self::CONNECTOR_SUCCESS_REFRESH_SECONDS
+		) {
+			return;
+		}
+
 		set_transient(
 			$this->get_connector_health_key($connector_id),
 			array(

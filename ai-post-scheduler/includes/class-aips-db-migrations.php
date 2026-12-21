@@ -59,10 +59,43 @@ class AIPS_DB_Migrations {
 	public static function check_and_run() {
 		$current_version = AIPS_Config::get_instance()->get_option( 'aips_db_version' );
 
-		if ( empty( $current_version ) || version_compare( $current_version, AIPS_VERSION, '<' ) || ! self::critical_tables_exist() ) {
+		if ( empty( $current_version ) || version_compare( $current_version, AIPS_VERSION, '<' ) || ! self::critical_tables_verified() ) {
 			$instance = new self();
 			$instance->run_upgrade( (string) $current_version );
 		}
+	}
+
+	/**
+	 * Option holding "<AIPS_VERSION>|<unix time>" of the last successful critical-table check.
+	 */
+	const TABLES_VERIFIED_OPTION = 'aips_critical_tables_verified';
+
+	/**
+	 * Re-verify critical tables at most once a day per plugin version.
+	 *
+	 * The raw check costs two SHOW TABLES queries, which used to run on every
+	 * request. A positive result is cached in an autoloaded option (no query on
+	 * ordinary requests); a missing table still self-heals within a day, and
+	 * immediately after any version change.
+	 *
+	 * @return bool
+	 */
+	public static function critical_tables_verified(): bool {
+		$cached = (string) get_option( self::TABLES_VERIFIED_OPTION, '' );
+		if ( '' !== $cached ) {
+			$parts = explode( '|', $cached, 2 );
+			if ( AIPS_VERSION === $parts[0] && isset( $parts[1] ) && ( time() - (int) $parts[1] ) < DAY_IN_SECONDS ) {
+				return true;
+			}
+		}
+
+		if ( ! self::critical_tables_exist() ) {
+			delete_option( self::TABLES_VERIFIED_OPTION );
+			return false;
+		}
+
+		update_option( self::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . time(), true );
+		return true;
 	}
 
 	/**

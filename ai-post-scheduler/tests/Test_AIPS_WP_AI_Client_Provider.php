@@ -827,4 +827,34 @@ class Test_AIPS_WP_AI_Client_Provider extends WP_UnitTestCase {
         $aips_wp_ai_client_test_builder = new AIPS_Test_WP_AI_Client_Builder();
         $this->assertFalse($provider->supports_text_generation(), 'Cached null must be honoured; provider must not re-probe.');
     }
+
+	public function test_connector_success_is_not_rewritten_while_recently_healthy() {
+		$provider = new AIPS_WP_AI_Client_Provider();
+		$method   = new ReflectionMethod( $provider, 'record_connector_success' );
+		$method->setAccessible( true );
+		$key      = 'aips_wp_ai_health_' . md5( 'google' );
+		$recent   = time() - 10;
+
+		set_transient( $key, array( 'state' => 'healthy', 'failures' => 0, 'last_success' => $recent ), DAY_IN_SECONDS );
+		$method->invoke( $provider, 'google' );
+
+		$this->assertSame( $recent, get_transient( $key )['last_success'], 'A recently healthy connector must not be rewritten on every call.' );
+	}
+
+	public function test_connector_success_refreshes_after_the_window_and_after_failures() {
+		$provider = new AIPS_WP_AI_Client_Provider();
+		$method   = new ReflectionMethod( $provider, 'record_connector_success' );
+		$method->setAccessible( true );
+		$key      = 'aips_wp_ai_health_' . md5( 'google' );
+
+		set_transient( $key, array( 'state' => 'healthy', 'failures' => 0, 'last_success' => time() - 1000 ), DAY_IN_SECONDS );
+		$method->invoke( $provider, 'google' );
+		$this->assertGreaterThan( time() - 30, get_transient( $key )['last_success'] );
+
+		set_transient( $key, array( 'state' => 'cooling_down', 'failures' => 2, 'cooldown_until' => time() + 60 ), DAY_IN_SECONDS );
+		$method->invoke( $provider, 'google' );
+		$health = get_transient( $key );
+		$this->assertSame( 'healthy', $health['state'], 'A success after failures must always clear the cooldown.' );
+		$this->assertSame( 0, $health['failures'] );
+	}
 }

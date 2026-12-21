@@ -33,10 +33,18 @@ class AIPS_Post_Review_Repository {
 	/**
 	 * Initialize the repository.
 	 */
+	/** Transient caching the draft count (it is rendered in the menu on every admin page). */
+	const DRAFT_COUNT_TRANSIENT = 'aips_draft_count';
+	const DRAFT_COUNT_TTL       = 60;
+
+	/** @var bool Whether cache-invalidation hooks are registered. */
+	private static $cache_hooks_registered = false;
+
 	public function __construct() {
 		global $wpdb;
 		$this->wpdb = $wpdb;
 		$this->table_name = $wpdb->prefix . 'aips_history';
+		self::register_cache_hooks();
 	}
 	
 	/**
@@ -242,6 +250,11 @@ class AIPS_Post_Review_Repository {
 	 * @return int Number of draft posts.
 	 */
 	public function get_draft_count() {
+		$cached = get_transient(self::DRAFT_COUNT_TRANSIENT);
+		if (false !== $cached) {
+			return (int) $cached;
+		}
+
 		$posts_table = $this->wpdb->posts;
 		$latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('post_status' => 'draft'));
 		
@@ -253,6 +266,33 @@ class AIPS_Post_Review_Repository {
 			WHERE p.post_status = 'draft'
 		");
 		
+		set_transient(self::DRAFT_COUNT_TRANSIENT, (int) $count, self::DRAFT_COUNT_TTL);
+
 		return (int) $count;
+	}
+
+	/**
+	 * Drop the cached draft count (post status changed, post generated or deleted).
+	 *
+	 * @return void
+	 */
+	public static function flush_draft_count_cache() {
+		delete_transient(self::DRAFT_COUNT_TRANSIENT);
+	}
+
+	/**
+	 * Register invalidation hooks once per request.
+	 *
+	 * @return void
+	 */
+	private static function register_cache_hooks() {
+		if (self::$cache_hooks_registered) {
+			return;
+		}
+		self::$cache_hooks_registered = true;
+
+		add_action('transition_post_status', array(__CLASS__, 'flush_draft_count_cache'), 10, 0);
+		add_action('deleted_post', array(__CLASS__, 'flush_draft_count_cache'), 10, 0);
+		add_action('aips_post_generated', array(__CLASS__, 'flush_draft_count_cache'), 10, 0);
 	}
 }
