@@ -232,7 +232,7 @@ seed-dev-data: ## Seed deterministic test data without AI calls (PRESET=ui-proce
 
 composer-install: ## Install Composer dependencies in plugin
 	@echo "$(BLUE)Installing Composer dependencies...$(NC)"
-	docker compose exec web bash -c "cd /var/www/html/wp-content/plugins/ai-post-scheduler && composer install"
+	docker compose exec -T web bash -c "cd /var/www/html/wp-content/plugins/ai-post-scheduler && composer install --no-interaction"
 
 composer-update: ## Update Composer dependencies in plugin
 	@echo "$(YELLOW)Updating Composer dependencies...$(NC)"

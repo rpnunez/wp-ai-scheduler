@@ -43,7 +43,7 @@ jobs:
           load: true
           set: |
             web.cache-from=type=gha,scope=aips-web
-            web.cache-to=type=gha,scope=aips-web,mode=max
+            web.cache-to=type=gha,scope=aips-web,mode=max,ignore-error=true
 
       - name: Pull the DB image
         run: docker compose pull db
@@ -55,6 +55,7 @@ jobs:
         run: make composer-install
 
       - name: Run the full PHPUnit suite
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.coverage) }}
         run: make test
 
       - name: Generate coverage report
@@ -62,7 +63,7 @@ jobs:
         run: make test-coverage
 
       - name: Upload coverage report
-        if: github.event_name == 'workflow_dispatch' && inputs.coverage
+        if: (!cancelled()) && github.event_name == 'workflow_dispatch' && inputs.coverage
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
@@ -87,15 +88,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build and start the full stack
+      - name: Build and start db and web
         run: |
-          docker compose build
-          docker compose up -d --wait --wait-timeout 420
+          docker compose build web
+          docker compose up -d --wait --wait-timeout 420 db web
 
       - name: Verify the plugin is active
         run: |
           docker compose exec -T web wp core is-installed --allow-root
           docker compose exec -T web wp plugin is-active ai-post-scheduler --allow-root
+
+      - name: Verify the site responds
+        run: curl -sf http://localhost:8080/ -o /dev/null
 
       - name: Check logs for PHP fatal/parse errors
         run: |
@@ -103,9 +107,6 @@ jobs:
             echo "::error::Found a PHP fatal/parse error in the web container logs."
             exit 1
           fi
-
-      - name: Verify the site responds
-        run: curl -sf http://localhost:8080/ -o /dev/null
 
       - name: Dump container logs on failure
         if: failure()
