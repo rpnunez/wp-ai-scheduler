@@ -56,29 +56,23 @@ class AIPS_Settings_AJAX {
 		}
 
 		AIPS_Settings::register_setting_schema(new AIPS_Settings_UI());
-		$registered_settings = AIPS_Settings::get_registered_settings_args();
+		$registry = AIPS_Settings_Registry::instance();
 		$updated = array();
 
 		foreach ($settings as $option_name => $raw_value) {
 			$option_name = is_string($option_name) ? sanitize_key($option_name) : '';
 
-			if (empty($option_name) || !isset($registered_settings[$option_name])) {
+			if (empty($option_name) || !$registry->has_definition($option_name)) {
 				continue;
 			}
 
-			$array_settings = array(
-				'aips_notification_preferences',
-				'aips_ai_assistance_contexts',
-				'aips_wp_ai_connector_ids',
-				'aips_indexer_post_types',
-				'aips_research_niches',
-			);
-
-			if (is_array($raw_value) && !in_array($option_name, $array_settings, true)) {
+			$definition = $registry->get_definition($option_name);
+			if (is_array($raw_value) && $definition->get_type() !== AIPS_Setting_Definition::TYPE_ARRAY) {
 				continue;
 			}
 
-			$sanitized_value = sanitize_option($option_name, $raw_value);
+			$sanitized_value = $definition->sanitize($raw_value);
+			$sanitized_value = sanitize_option($option_name, $sanitized_value);
 			AIPS_Config::get_instance()->set_option($option_name, $sanitized_value);
 			$updated[] = $option_name;
 		}
@@ -145,7 +139,7 @@ class AIPS_Settings_AJAX {
 				)
 			);
 
-			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+			AIPS_Ajax_Response::error(array('message' => wp_strip_all_tags($result->get_error_message())));
 		}
 
 		$history->record(
@@ -156,9 +150,10 @@ class AIPS_Settings_AJAX {
 		);
 		$history->complete_success();
 
-		// SECURITY: Escape the AI response before sending it to the browser to prevent XSS.
-		// Even though the prompt is hardcoded ("Say Hello World"), the AI response should be treated as untrusted.
-		AIPS_Ajax_Response::success(array('message' => __('Connection successful! AI response: ', 'ai-post-scheduler') . esc_html($result)));
+		// SECURITY: Both messages are plain text. The AI response and provider error
+		// text are untrusted, so every client must insert them as text or escape
+		// them first (admin.js escapes; admin-ai-errors.js uses .text()).
+		AIPS_Ajax_Response::success(array('message' => __('Connection successful! AI response: ', 'ai-post-scheduler') . wp_strip_all_tags((string) $result)));
 	}
 
 	/**

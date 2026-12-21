@@ -219,7 +219,105 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 		ob_end_clean();
 		$this->fail('Should have thrown WPAjaxDieContinueException');
 	}
-	
+
+	/**
+	 * Run an AI Edit handler and return the decoded JSON response.
+	 *
+	 * @param AIPS_AI_Edit_Controller $controller Controller under test.
+	 * @param string                  $method     Handler method name.
+	 * @param array                   $post       Request fields; a valid nonce is added.
+	 * @return array
+	 */
+	private function run_ai_edit_handler($controller, $method, array $post) {
+		$_POST = array_merge($post, array('nonce' => wp_create_nonce('aips_ajax_nonce')));
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$controller->$method();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected: wp_send_json_* ends the request.
+		}
+
+		return json_decode(ob_get_clean(), true);
+	}
+
+	/**
+	 * A Contributor naming someone else's post is denied before the handler
+	 * looks up or creates a history record for that post.
+	 */
+	public function test_post_scoped_handlers_deny_other_users_post_before_touching_history() {
+		$owner_id = get_current_user_id();
+		$post_id  = $this->factory->post->create(array('post_author' => $owner_id, 'post_status' => 'publish'));
+		wp_set_current_user($this->factory->user->create(array('role' => 'contributor')));
+		$this->assertTrue(current_user_can('edit_posts'));
+		$this->assertFalse(current_user_can('edit_post', $post_id));
+
+		$requests = array(
+			'ajax_get_post_components'  => array('action' => 'aips_get_post_components', 'post_id' => $post_id),
+			'ajax_regenerate_component' => array('action' => 'aips_regenerate_component', 'post_id' => $post_id, 'component' => 'title'),
+		);
+
+		foreach ($requests as $method => $request) {
+			$mock_repo = $this->createMock('AIPS_History_Repository_Interface');
+			$mock_repo->expects($this->never())->method($this->anything());
+
+			$mock_service = $this->getMockBuilder('AIPS_Component_Regeneration_Service')
+				->disableOriginalConstructor()
+				->getMock();
+			$mock_service->expects($this->never())->method('get_generation_context');
+
+			$response = $this->run_ai_edit_handler(new AIPS_AI_Edit_Controller($mock_service, $mock_repo), $method, $request);
+
+			$this->assertFalse($response['success'], $method);
+			$this->assertStringContainsString('permission', $response['data']['message'], $method);
+		}
+	}
+
+	/**
+	 * A history record with no post_id belongs to no post, so it cannot be
+	 * paired with the requested post_id.
+	 */
+	public function test_post_scoped_handlers_reject_history_context_without_post_id() {
+		$post_id = $this->factory->post->create();
+
+		$template = (object) array(
+			'id'              => 9,
+			'name'            => 'Someone Else Template',
+			'prompt_template' => 'Prompt',
+			'title_prompt'    => 'Title prompt',
+			'post_status'     => 'draft',
+			'post_type'       => 'post',
+			'post_category'   => 0,
+			'post_author'     => get_current_user_id(),
+		);
+
+		$requests = array(
+			'ajax_get_post_components'      => array('action' => 'aips_get_post_components', 'post_id' => $post_id, 'history_id' => 404),
+			'ajax_regenerate_component'     => array('action' => 'aips_regenerate_component', 'post_id' => $post_id, 'history_id' => 404, 'component' => 'title'),
+			'ajax_regenerate_all_components' => array('action' => 'aips_regenerate_all_components', 'post_id' => $post_id, 'history_id' => 404),
+		);
+
+		foreach ($requests as $method => $request) {
+			$mock_service = $this->getMockBuilder('AIPS_Component_Regeneration_Service')
+				->disableOriginalConstructor()
+				->getMock();
+			$mock_service->method('get_generation_context')->willReturn(array(
+				'history_id'         => 404,
+				'post_id'            => null,
+				'context_type'       => 'template',
+				'context_name'       => 'Someone Else Template',
+				'generation_context' => new AIPS_Template_Context($template, null, 'Topic'),
+			));
+			$mock_service->expects($this->never())->method('regenerate_title');
+
+			$response = $this->run_ai_edit_handler(new AIPS_AI_Edit_Controller($mock_service), $method, $request);
+
+			$this->assertFalse($response['success'], $method);
+			$this->assertStringContainsString('Invalid history context', $response['data']['message'], $method);
+		}
+	}
+
 	/**
 	 * Test regenerate_component validates component type
 	 */
@@ -306,7 +404,7 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 			'action' => 'aips_save_post_components',
 			'post_id' => $post_id,
 			'components' => array(
-				'title' => 'AI Generated Post: New Title',
+				'title' => 'Updated AI Edit Title',
 				'excerpt' => 'New excerpt',
 				'content' => 'New content',
 				'slug' => 'brand-new-slug',
@@ -337,7 +435,7 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 		
 		// Verify post was updated
 		$updated_post = get_post($post_id);
-		$this->assertEquals('AI Generated Post: New Title', $updated_post->post_title);
+		$this->assertEquals('Updated AI Edit Title', $updated_post->post_title);
 		$this->assertEquals('New excerpt', $updated_post->post_excerpt);
 		$this->assertEquals('New content', $updated_post->post_content);
 		$this->assertEquals('brand-new-slug', $updated_post->post_name);
@@ -1532,9 +1630,15 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 			'generation_context' => $this->createMock(AIPS_Generation_Context::class),
 		));
 		$service_mock->method('capture_component_revision')->willReturn(true);
+		// Override persistence lives in the service; run the real implementation.
+		$real_service = new AIPS_Component_Regeneration_Service();
+		$service_mock->method('resolve_and_persist_component_overrides')
+			->willReturnCallback(function (...$args) use ($real_service) {
+				return $real_service->resolve_and_persist_component_overrides(...$args);
+			});
 		$service_mock->expects($this->once())
-			->method('regenerate_title')
-			->with($this->callback(function ($context) {
+			->method('regenerate_component')
+			->with('title', $this->callback(function ($context) {
 				return isset($context['custom_directive'])
 					&& $context['custom_directive'] === 'Make it punchier and shorter'
 					&& isset($context['directive_preset'])
@@ -2048,5 +2152,263 @@ class Test_AIPS_AI_Edit_Controller extends WP_UnitTestCase {
 		}
 		$response = json_decode(ob_get_clean(), true);
 		$this->assertFalse($response['success']);
+	}
+
+	public function test_get_editable_components_requires_nonce() {
+		$_POST = array(
+			'action'       => 'aips_get_editable_components',
+			'strategy_key' => 'posts',
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_get_editable_components();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('Invalid nonce.', $response['data']['message']);
+	}
+
+	public function test_get_editable_components_requires_manage_options() {
+		wp_set_current_user($this->factory->user->create(array('role' => 'subscriber')));
+
+		$_POST = array(
+			'action'       => 'aips_get_editable_components',
+			'strategy_key' => 'posts',
+			'nonce'        => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_get_editable_components();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('permission_denied', $response['data']['code']);
+	}
+
+	public function test_get_editable_components_returns_registered_components() {
+		$_POST = array(
+			'action'       => 'aips_get_editable_components',
+			'strategy_key' => 'author_topics',
+			'nonce'        => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_get_editable_components();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertTrue($response['success']);
+		$this->assertIsArray($response['data']['components']);
+		$keys = wp_list_pluck($response['data']['components'], 'key');
+		$this->assertContains('topic_title', $keys);
+	}
+
+	public function test_universal_ai_edit_requires_nonce() {
+		$_POST = array(
+			'action'        => 'aips_universal_ai_edit',
+			'strategy_key'  => 'posts',
+			'component_key' => 'post_title',
+			'target_id'     => 1,
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_universal_ai_edit();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('Invalid nonce.', $response['data']['message']);
+	}
+
+	public function test_universal_ai_edit_requires_manage_options() {
+		wp_set_current_user($this->factory->user->create(array('role' => 'subscriber')));
+
+		$_POST = array(
+			'action'        => 'aips_universal_ai_edit',
+			'strategy_key'  => 'posts',
+			'component_key' => 'post_title',
+			'target_id'     => 1,
+			'nonce'         => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_universal_ai_edit();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('permission_denied', $response['data']['code']);
+	}
+
+	public function test_universal_ai_edit_validates_required_parameters() {
+		$_POST = array(
+			'action'        => 'aips_universal_ai_edit',
+			'strategy_key'  => 'posts',
+			'component_key' => '',
+			'target_id'     => 0,
+			'nonce'         => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_universal_ai_edit();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('invalid_request', $response['data']['code']);
+	}
+
+	public function test_universal_ai_edit_rejects_unsupported_component() {
+		$post_id = $this->factory->post->create();
+
+		$_POST = array(
+			'action'        => 'aips_universal_ai_edit',
+			'strategy_key'  => 'posts',
+			'component_key' => 'nonexistent_component_key',
+			'target_id'     => $post_id,
+			'nonce'         => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_universal_ai_edit();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('unsupported_component', $response['data']['code']);
+	}
+
+	public function test_universal_ai_edit_enforces_edit_post_capability_on_apply() {
+		$post_id = $this->factory->post->create(array(
+			'post_title' => 'Original Post Title',
+		));
+
+		$filter = function ($allcaps, $caps, $args) use ($post_id) {
+			if (isset($args[0]) && $args[0] === 'edit_post' && isset($args[2]) && (int) $args[2] === $post_id) {
+				$allcaps['edit_post'] = false;
+				$allcaps['edit_posts'] = false;
+				$allcaps['edit_others_posts'] = false;
+				$allcaps['edit_published_posts'] = false;
+			}
+			return $allcaps;
+		};
+		add_filter('user_has_cap', $filter, 10, 3);
+
+		$_POST = array(
+			'action'        => 'aips_universal_ai_edit',
+			'strategy_key'  => 'posts',
+			'component_key' => 'post_title',
+			'target_id'     => $post_id,
+			'directive'     => 'Make it exciting',
+			'apply'         => 'true',
+			'nonce'         => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_universal_ai_edit();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+		remove_filter('user_has_cap', $filter, 10);
+
+		$this->assertFalse($response['success']);
+		$this->assertSame('permission_denied', $response['data']['code']);
+	}
+
+	public function test_universal_ai_edit_executes_successfully() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'   => 'Original Post Title',
+			'post_content' => 'Post content here.',
+		));
+		$this->history_repository->create(array(
+			'post_id' => $post_id,
+			'status'  => 'completed',
+		));
+
+		$mock_component = $this->createMock(AIPS_Generation_Component_Interface::class);
+		$mock_component->method('get_key')->willReturn('post_title');
+		$mock_component->method('get_strategy_key')->willReturn('posts');
+		$mock_component->method('supports_ai_edit')->willReturn(true);
+		$mock_component->method('apply')->willReturn(true);
+
+		$mock_coordinator = $this->getMockBuilder(AIPS_Component_Regeneration_Coordinator::class)
+			->disableOriginalConstructor()
+			->getMock();
+
+		$registry = new AIPS_Generation_Component_Registry();
+		$registry->register($mock_component);
+
+		$mock_coordinator->method('get_registry')->willReturn($registry);
+		$mock_coordinator->method('regenerate')->willReturn(
+			AIPS_Generation_Result::from_data(
+				'Updated Post Title',
+				AIPS_Generation_Result::STATUS_COMPLETED,
+				array('post_title' => true),
+				array(),
+				0,
+				0.2
+			)
+		);
+
+		$container = AIPS_Container::get_instance();
+		$container->singleton(AIPS_Component_Regeneration_Coordinator::class, function() use ($mock_coordinator) {
+			return $mock_coordinator;
+		});
+
+		$_POST = array(
+			'action'        => 'aips_universal_ai_edit',
+			'strategy_key'  => 'posts',
+			'component_key' => 'post_title',
+			'target_id'     => $post_id,
+			'directive'     => 'Make it exciting',
+			'apply'         => 'true',
+			'nonce'         => wp_create_nonce('aips_ajax_nonce'),
+		);
+		$this->sync_request_from_post();
+
+		ob_start();
+		try {
+			$this->controller->ajax_universal_ai_edit();
+		} catch (WPAjaxDieContinueException $e) {
+			// Expected.
+		}
+		$response = json_decode(ob_get_clean(), true);
+
+		$this->assertTrue($response['success']);
+		$this->assertSame('Updated Post Title', $response['data']['value']);
+		$this->assertTrue($response['data']['applied']);
 	}
 }

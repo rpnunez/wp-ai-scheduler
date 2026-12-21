@@ -61,7 +61,9 @@ class AIPS_Prompt_Builder_Diversity_Injector {
 	 * @return string
 	 */
 	public function build_avoid_titles_block($subject) {
-		$limit = $this->get_limit($subject);
+		// Campaign runs share the wrapped template's or author's title history.
+		$subject = AIPS_Campaign_Context::unwrap($subject);
+		$limit   = $this->get_limit($subject);
 		$titles = array();
 
 		if ($subject instanceof AIPS_Template_Context) {
@@ -319,7 +321,8 @@ class AIPS_Prompt_Builder_Diversity_Injector {
 		// changes after every completed generation. A static memo (shared across
 		// all instances and keyed without the repository) froze the rotation for
 		// every later post built in the same long-running cron/batch request.
-		$args = array(
+		$subject = AIPS_Campaign_Context::unwrap($subject);
+		$args    = array(
 			'status'   => 'generated',
 			'per_page' => 1,
 			'page'     => 1,

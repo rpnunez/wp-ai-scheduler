@@ -54,7 +54,17 @@ class AIPS_Admin_Menu {
             array($this, 'render_dashboard_page')
         );
 
-        // 2. Automations
+        // 2. Campaigns (Center Stage Container)
+        add_submenu_page(
+            'ai-post-scheduler',
+            __('Campaigns', 'ai-post-scheduler'),
+            __('Campaigns', 'ai-post-scheduler'),
+            'manage_options',
+            'aips-campaigns',
+            array($this, 'render_campaigns_page')
+        );
+
+        // 3. Automations
         $automations_hook = add_submenu_page(
             'ai-post-scheduler',
             __('Automations', 'ai-post-scheduler'),
@@ -263,17 +273,6 @@ class AIPS_Admin_Menu {
             array($this, 'render_operations_insights_page')
         );
 
-        if (AIPS_Config::get_instance()->get_option('aips_enable_telemetry')) {
-            add_submenu_page(
-                null,
-                __('Telemetry', 'ai-post-scheduler'),
-                __('Telemetry', 'ai-post-scheduler'),
-                'manage_options',
-                'aips-telemetry',
-                array($this, 'render_telemetry_page')
-            );
-        }
-
         add_submenu_page(
             null,
             __('Stress Test', 'ai-post-scheduler'),
@@ -283,17 +282,6 @@ class AIPS_Admin_Menu {
             array($this, 'render_stress_test_page')
         );
 
-        if (AIPS_Config::get_instance()->get_option('aips_cache_monitor_enabled')) {
-            add_submenu_page(
-                null,
-                __('Cache Monitor', 'ai-post-scheduler'),
-                __('Cache Monitor', 'ai-post-scheduler'),
-                'manage_options',
-                'aips-cache-monitor',
-                array($this, 'render_cache_monitor_page')
-            );
-        }
-      
         if (AIPS_Config::get_instance()->get_option('aips_developer_mode')) {
             add_submenu_page(
                 null,
@@ -304,6 +292,15 @@ class AIPS_Admin_Menu {
                 array($this, 'render_dev_tools_page')
             );
         }
+
+        add_submenu_page(
+            null,
+            __('Logs', 'ai-post-scheduler'),
+            __('Logs', 'ai-post-scheduler'),
+            'manage_options',
+            'aips-logs',
+            array($this, 'render_logs_page')
+        );
     }
 
     /**
@@ -317,7 +314,7 @@ class AIPS_Admin_Menu {
      */
     public function fix_author_topics_parent_file($parent_file) {
         $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
-        if ($page === 'aips-author-topics' || $page === AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG || $this->is_diagnostics_child_page($page) || $this->is_automations_child_page($page) || $this->is_studio_child_page($page)) {
+        if ($page === 'aips-author-topics' || $page === AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG || $this->is_diagnostics_child_page($page) || $this->is_automations_child_page($page) || $this->is_studio_child_page($page) || $this->is_content_child_page($page)) {
             return 'ai-post-scheduler';
         }
         return $parent_file;
@@ -335,6 +332,9 @@ class AIPS_Admin_Menu {
      */
     public function fix_author_topics_submenu_file($submenu_file) {
         $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        if ($page === AIPS_Campaigns_Controller::PAGE_SLUG || $page === AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG || $page === 'aips-campaigns') {
+            return 'aips-campaigns';
+        }
         if ($this->is_diagnostics_child_page($page)) {
             return 'aips-diagnostics';
         }
@@ -343,6 +343,9 @@ class AIPS_Admin_Menu {
         }
         if ($this->is_studio_child_page($page)) {
             return 'aips-studio';
+        }
+        if ($this->is_content_child_page($page)) {
+            return 'aips-generated-posts';
         }
         return $submenu_file;
     }
@@ -370,7 +373,7 @@ class AIPS_Admin_Menu {
         if (class_exists('AIPS_Admin_Page_Context') && AIPS_Admin_Page_Context::is_child_page($page, AIPS_Admin_Page_Context::HUB_AUTOMATIONS)) {
             return true;
         }
-        return in_array($page, array(AIPS_Campaigns_Controller::PAGE_SLUG, AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG), true);
+        return false;
     }
 
     /**
@@ -384,6 +387,16 @@ class AIPS_Admin_Menu {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Determine whether a hidden page belongs under Content.
+     *
+     * @param string $page Current admin page slug.
+     * @return bool
+     */
+    private function is_content_child_page($page) {
+        return class_exists('AIPS_Admin_Page_Context') && AIPS_Admin_Page_Context::is_child_page($page, AIPS_Admin_Page_Context::HUB_CONTENT);
     }
 
     /**
@@ -542,16 +555,24 @@ class AIPS_Admin_Menu {
         }
 
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'aips-generated-posts';
-        if ('aips-pending-review' !== $tab) {
+        if ('aips-pending-review' === $tab) {
+            $table = new AIPS_Pending_Review_List_Table();
+            AIPS_List_Table::register_screen_options($screen->id, $table->get_hideable_columns(), array(
+                'label'   => __('Drafts per page', 'ai-post-scheduler'),
+                'option'  => AIPS_Pending_Review_List_Table::PER_PAGE_OPTION,
+                'default' => AIPS_Pending_Review_List_Table::PER_PAGE_DEFAULT,
+            ));
             return;
         }
 
-        $table = new AIPS_Pending_Review_List_Table();
-        AIPS_List_Table::register_screen_options($screen->id, $table->get_hideable_columns(), array(
-            'label'   => __('Drafts per page', 'ai-post-scheduler'),
-            'option'  => AIPS_Pending_Review_List_Table::PER_PAGE_OPTION,
-            'default' => AIPS_Pending_Review_List_Table::PER_PAGE_DEFAULT,
-        ));
+        if ('aips-monetized-posts' === $tab || 'monetized-posts' === $tab || 'monetized' === $tab) {
+            $table = new AIPS_Monetized_Posts_List_Table();
+            AIPS_List_Table::register_screen_options($screen->id, $table->get_columns(), array(
+                'label'   => __('Monetized posts per page', 'ai-post-scheduler'),
+                'option'  => AIPS_Monetized_Posts_List_Table::PER_PAGE_OPTION,
+                'default' => AIPS_Monetized_Posts_List_Table::PER_PAGE_DEFAULT,
+            ));
+        }
     }
 
     /**
@@ -772,14 +793,13 @@ class AIPS_Admin_Menu {
     /**
      * Render the History page.
      *
-     * Delegates rendering to the AIPS_History class.
+     * Delegates rendering to AIPS_History_Page.
      *
      * @return void
      */
     public function render_history_page() {
         AIPS_Admin_Menu_Helper::safe_render(function() {
-            $history_handler = new AIPS_History();
-            $history_handler->render_page();
+            (new AIPS_History_Page())->render();
         }, __('History', 'ai-post-scheduler'));
     }
 
@@ -797,15 +817,6 @@ class AIPS_Admin_Menu {
 
     public function render_operations_insights_page() {
         $this->redirect_to_hub('aips-diagnostics', 'insights');
-    }
-
-    /**
-     * Render the Telemetry page.
-     *
-     * @return void
-     */
-    public function render_telemetry_page() {
-        $this->redirect_to_hub('aips-diagnostics', 'telemetry');
     }
 
     /**
@@ -856,15 +867,6 @@ class AIPS_Admin_Menu {
     }
 
     /**
-     * Render the Cache Monitor page.
-     *
-     * @return void
-     */
-    public function render_cache_monitor_page() {
-        $this->redirect_to_hub('aips-diagnostics', 'cache-monitor');
-    }
-
-    /**
      * Render the System Status page.
      *
      * Delegates rendering to the AIPS_System_Status class.
@@ -872,7 +874,7 @@ class AIPS_Admin_Menu {
      * @return void
      */
     public function render_status_page() {
-        $this->redirect_to_hub('aips-diagnostics', 'status');
+        $this->redirect_to_hub('aips-diagnostics', 'system-info');
     }
 
     /**
@@ -895,6 +897,15 @@ class AIPS_Admin_Menu {
      */
     public function render_dev_tools_page() {
         $this->redirect_to_hub('aips-diagnostics', 'dev-tools');
+    }
+
+    /**
+     * Render the Logs page by redirecting to the Diagnostics hub logs tab.
+     *
+     * @return void
+     */
+    public function render_logs_page() {
+        $this->redirect_to_hub('aips-diagnostics', 'logs');
     }
 
     /**
@@ -925,18 +936,18 @@ class AIPS_Admin_Menu {
     }
 
     public function render_content_intelligence_page() {
-        $this->redirect_to_hub('aips-content', 'content-indexer');
+        $this->redirect_to_hub('aips-generated-posts', 'aips-content-indexer');
     }
 
     public function render_post_clusters_page() {
-        $this->redirect_to_hub('aips-content', 'clusters');
+        $this->redirect_to_hub('aips-generated-posts', 'aips-content-clusters');
     }
 
     public function render_cannibalization_page() {
-        $this->redirect_to_hub('aips-content', 'cannibalization');
+        $this->redirect_to_hub('aips-generated-posts', 'aips-content-cannibalization');
     }
 
     public function render_content_indexer_page() {
-        $this->redirect_to_hub('aips-content', 'content-indexer');
+        $this->redirect_to_hub('aips-generated-posts', 'aips-content-indexer');
     }
 }

@@ -8,6 +8,9 @@
  */
 
 class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
+	/** @var AIPS_History_Maintenance_Repository */
+	private $history_maintenance;
+
 
 	/** @var AIPS_History_Repository */
 	private $repository;
@@ -18,6 +21,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->repository = new AIPS_History_Repository();
+		$this->history_maintenance = new AIPS_History_Maintenance_Repository();
 		$this->service    = new AIPS_History_Service($this->repository);
 	}
 
@@ -166,7 +170,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$failed = $this->open_event_container('post_review_action', 'failed', array('post_id' => 6));
 		$other  = $this->open_event_container('author_embeddings', 'success', array('author_id' => 1));
 
-		$closed = $this->repository->close_orphaned_event_rows(array('post_review_action'));
+		$closed = $this->history_maintenance->close_orphaned_event_rows(array('post_review_action'));
 
 		$this->assertSame(2, $closed);
 		$this->assertSame('completed', $this->status_of($ok->get_id()));
@@ -178,7 +182,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$done = $this->open_event_container('post_review_action', 'failed', array('post_id' => 8));
 		$done->complete_success();
 
-		$this->assertSame(0, $this->repository->close_orphaned_event_rows(array('post_review_action')));
+		$this->assertSame(0, $this->history_maintenance->close_orphaned_event_rows(array('post_review_action')));
 		$this->assertSame('completed', $this->status_of($done->get_id()));
 	}
 
@@ -187,7 +191,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$this->age_row($container->get_id(), 7200);
 		$last_activity = AIPS_DateTime::now()->timestamp() - 7200;
 
-		$this->repository->close_orphaned_event_rows(array('topic_post_generation'));
+		$this->history_maintenance->close_orphaned_event_rows(array('topic_post_generation'));
 
 		$this->assertSame($last_activity, (int) $this->row($container->get_id())->completed_at);
 	}
@@ -198,7 +202,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$stale = $this->open_event_container('author_embeddings', 'success', array('author_id' => 1));
 		$this->age_row($stale->get_id(), 3 * HOUR_IN_SECONDS);
 
-		$closed = $this->repository->close_stale_processing_rows(HOUR_IN_SECONDS);
+		$closed = $this->history_maintenance->close_stale_processing_rows(HOUR_IN_SECONDS);
 
 		$this->assertSame(1, $closed);
 		$row = $this->row($stale->get_id());
@@ -213,7 +217,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		// Fresh log activity on an old row means the job is still working.
 		$old->record('activity', 'Batch completed', array('event_type' => 'embeddings_batch_complete', 'event_status' => 'success'));
 
-		$this->assertSame(0, $this->repository->close_stale_processing_rows(HOUR_IN_SECONDS));
+		$this->assertSame(0, $this->history_maintenance->close_stale_processing_rows(HOUR_IN_SECONDS));
 		$this->assertSame('processing', $this->status_of($old->get_id()));
 	}
 
@@ -221,7 +225,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$lifecycle = $this->open_event_container('schedule_lifecycle', 'success', array('schedule_id' => 1));
 		$this->age_row($lifecycle->get_id(), 30 * DAY_IN_SECONDS);
 
-		$closed = $this->repository->close_stale_processing_rows(
+		$closed = $this->history_maintenance->close_stale_processing_rows(
 			HOUR_IN_SECONDS,
 			AIPS_History_Event_Recorder::lifecycle_creation_methods()
 		);
@@ -234,7 +238,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$fresh = $this->open_event_container('author_embeddings', 'success', array('author_id' => 4));
 
 		// A zero/negative threshold is clamped so a running job is never closed.
-		$this->assertSame(0, $this->repository->close_stale_processing_rows(0));
+		$this->assertSame(0, $this->history_maintenance->close_stale_processing_rows(0));
 		$this->assertSame('processing', $this->status_of($fresh->get_id()));
 	}
 
@@ -250,7 +254,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$lifecycle = $this->open_event_container('schedule_lifecycle', 'success', array('schedule_id' => 1));
 		$this->age_row($lifecycle->get_id(), 30 * DAY_IN_SECONDS);
 
-		$closed = $this->repository->close_stalled_processing_rows(AIPS_History_Event_Recorder::lifecycle_creation_methods());
+		$closed = $this->history_maintenance->close_stalled_processing_rows(AIPS_History_Event_Recorder::lifecycle_creation_methods());
 
 		$this->assertSame(1, $closed);
 		$this->assertSame('terminated', $this->status_of($stalled->get_id()));
@@ -270,7 +274,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 		$this->age_row($lifecycle->get_id(), 30 * DAY_IN_SECONDS);
 
 		// Default close_stalled_processing_rows closes generation runs only.
-		$closed = $this->repository->close_stalled_processing_rows();
+		$closed = $this->history_maintenance->close_stalled_processing_rows();
 
 		$this->assertSame(1, $closed);
 		$this->assertSame('terminated', $this->status_of($stalled_run->get_id()));
@@ -290,7 +294,7 @@ class Test_AIPS_History_Event_Closure extends WP_UnitTestCase {
 
 		ob_start();
 		try {
-			(new AIPS_History())->ajax_clear_history();
+			(new AIPS_History_Controller())->ajax_clear_history();
 		} catch (WPAjaxDieContinueException $e) {
 			// Expected.
 		} catch (WPAjaxDieStopException $e) {

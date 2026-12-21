@@ -11,11 +11,14 @@ if (!defined('ABSPATH')) {
 }
 
 class AIPS_Operations_Insights_Controller {
-	private $history_repository;
+	/**
+	 * @var AIPS_History_Analytics_Repository
+	 */
+	private $history_analytics;
 
 	public function __construct() {
 		$container = AIPS_Container::get_instance();
-		$this->history_repository = $container->make(AIPS_History_Repository::class);
+		$this->history_analytics = $container->make(AIPS_History_Analytics_Repository::class);
 
 		add_action('admin_post_aips_operations_insights_export', array($this, 'handle_export'));
 	}
@@ -27,12 +30,11 @@ class AIPS_Operations_Insights_Controller {
 
 		$days = isset($_GET['days']) ? max(1, min(90, absint($_GET['days']))) : 14;
 
-		$history_trend = $this->history_repository->get_daily_success_failure_trend($days);
-		$duration_by_flow = $this->history_repository->get_average_duration_by_flow($days);
-		$failure_reasons = $this->history_repository->get_top_failure_reasons($days, 8);
-		$retry_counts = AIPS_Telemetry::is_enabled() ? $this->history_repository->get_retry_counts_by_service($days) : array();
+		$history_trend = $this->history_analytics->get_daily_success_failure_trend($days);
+		$duration_by_flow = $this->history_analytics->get_average_duration_by_flow($days);
+		$failure_reasons = $this->history_analytics->get_top_failure_reasons($days, 8);
+		$retry_counts = $this->history_analytics->get_retry_counts_by_service($days);
 		$recommended_actions = $this->build_recommended_actions($failure_reasons, $retry_counts);
-		$telemetry_enabled = AIPS_Telemetry::is_enabled();
 
 		include AIPS_PLUGIN_DIR . 'templates/admin/operations-insights.php';
 	}
@@ -47,13 +49,12 @@ class AIPS_Operations_Insights_Controller {
 		$days   = isset($_GET['days']) ? max(1, min(90, absint($_GET['days']))) : 14;
 
 		$data = array(
-			'generated_at'      => AIPS_DateTime::now()->toIso8601(),
-			'days'              => $days,
-			'telemetry_enabled' => AIPS_Telemetry::is_enabled(),
-			'history_trend'     => $this->history_repository->get_daily_success_failure_trend($days),
-			'duration_by_flow'  => $this->history_repository->get_average_duration_by_flow($days),
-			'retry_counts'      => AIPS_Telemetry::is_enabled() ? $this->history_repository->get_retry_counts_by_service($days) : array(),
-			'failure_reasons'   => $this->history_repository->get_top_failure_reasons($days, 25),
+			'generated_at'     => AIPS_DateTime::now()->toIso8601(),
+			'days'             => $days,
+			'history_trend'    => $this->history_analytics->get_daily_success_failure_trend($days),
+			'duration_by_flow' => $this->history_analytics->get_average_duration_by_flow($days),
+			'retry_counts'     => $this->history_analytics->get_retry_counts_by_service($days),
+			'failure_reasons'  => $this->history_analytics->get_top_failure_reasons($days, 25),
 		);
 
 		if ($format === 'csv') {

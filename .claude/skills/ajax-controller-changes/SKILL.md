@@ -1,37 +1,21 @@
+---
+name: ajax-controller-changes
+description: Add or modify wp_ajax endpoints, controller handlers, and AIPS_Ajax_Registry routes in wp-ai-scheduler with proper nonce checks, capability checks, input sanitization, and AIPS_Ajax_Response JSON formatting.
+---
+
 # AJAX Controller Changes Skill
 
-Use this skill when adding or modifying plugin AJAX endpoints and handlers.
+Canonical cross-agent skill specification: [`.agents/skills/ajax-controller-changes/SKILL.md`](../../../.agents/skills/ajax-controller-changes/SKILL.md)
 
-## Scope
-- `wp_ajax_*` handlers, controller constructors, and action routing.
-- Registry mapping in `AIPS_Ajax_Registry`.
+Use this skill when adding or modifying plugin AJAX endpoints and controller handlers in `wp-ai-scheduler`.
 
 ## Required workflow
-1. **Route first**
-   - Add/confirm the action in `AIPS_Ajax_Registry::$map`.
-   - Ensure the action resolves to exactly one responsible controller class.
-2. **Controller responsibilities**
-   - Register hooks in the controller constructor.
-   - Handle nonce checks (pass `false` as the third arg to `check_ajax_referer`), capability checks, sanitization, and response formatting.
-   - Return `AIPS_Ajax_Response::error()` on nonce/capability failure — never rely on `wp_die()`.
-3. **Repository boundary**
-   - Keep SQL/persistence in repository classes.
-   - Call repositories/services from controller methods.
-4. **Response consistency**
-   - Use `AIPS_Ajax_Response` for JSON replies.
-   - Return predictable error payloads for validation/capability failures.
-5. **Validation**
-   - Add/extend PHPUnit tests for both success and failure paths.
 
-## Guardrails
-- Never bypass `current_user_can('manage_options')` for admin-only actions.
-- Do not introduce anonymous ad hoc AJAX actions outside registry routing.
+Follow [`.agents/skills/ajax-controller-changes/SKILL.md`](../../../.agents/skills/ajax-controller-changes/SKILL.md):
 
-## Useful files
-- `ai-post-scheduler/includes/class-aips-ajax-registry.php`
-- `ai-post-scheduler/includes/class-aips-ajax-response.php`
-- `ai-post-scheduler/includes/class-aips-settings-ajax.php`
-- `ai-post-scheduler/tests/Test_AIPS_Ajax_Registry_Response.php`
+1. **Route & authorize**: Register every `wp_ajax_*` action in `AIPS_Ajax_Registry::$map`, bind hooks in the controller constructor, verify nonces with `check_ajax_referer(..., 'nonce', false)` and `current_user_can('manage_options')`, and return `AIPS_Ajax_Response::error()` on failure rather than `wp_die()`.
+2. **Sanitize & isolate persistence**: Sanitize inputs with WordPress helpers, parse booleans with `filter_var($val, FILTER_VALIDATE_BOOLEAN)`, format responses with `AIPS_Ajax_Response`, and keep all `$wpdb` SQL inside repository classes.
+3. **Validate**: Run `php -l` and PHPUnit tests covering both authorized happy paths and denied/invalid requests via `make test-session ARGS="..."` per `TESTING.md`.
 
 ## Useful agents
-- `.claude/agents/ajax-controller-reviewer.md` — review pass after implementation
+- `.claude/agents/ajax-controller-reviewer.md` — post-implementation review of routing, authorization, typed input, and responses

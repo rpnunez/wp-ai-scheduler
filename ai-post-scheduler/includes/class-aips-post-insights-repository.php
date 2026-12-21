@@ -298,4 +298,115 @@ class AIPS_Post_Insights_Repository {
 			array('%d', '%s')
 		);
 	}
+
+	/**
+	 * Check whether an exact title already exists for a post type.
+	 *
+	 * @param string $title     Exact title to check.
+	 * @param string $post_type Post type.
+	 * @return bool True when a matching title exists.
+	 */
+	public function post_title_exists(string $title, string $post_type = 'post'): bool {
+		$existing_id = $this->wpdb->get_var($this->wpdb->prepare(
+			"SELECT ID FROM {$this->wpdb->posts}
+			WHERE post_type = %s
+			AND post_title = %s
+			AND post_status NOT IN ('trash', 'auto-draft', 'inherit')
+			LIMIT 1",
+			$post_type,
+			$title
+		));
+
+		return !empty($existing_id);
+	}
+
+	/**
+	 * Retrieve the post ID matching a given postmeta key/value, or 0 if none exists.
+	 *
+	 * @param string $meta_key   Postmeta key.
+	 * @param string $meta_value Postmeta value.
+	 * @return int Post ID or 0.
+	 */
+	public function get_post_id_by_meta_value(string $meta_key, string $meta_value): int {
+		$existing_id = $this->wpdb->get_var($this->wpdb->prepare(
+			"SELECT p.ID
+			FROM {$this->wpdb->postmeta} pm
+			INNER JOIN {$this->wpdb->posts} p ON p.ID = pm.post_id
+			WHERE pm.meta_key = %s
+			AND pm.meta_value = %s
+			AND p.post_status NOT IN ('trash', 'auto-draft', 'inherit')
+			LIMIT 1",
+			$meta_key,
+			$meta_value
+		));
+
+		return !empty($existing_id) ? (int) $existing_id : 0;
+  }
+  
+  /*
+	 * Get distinct post IDs that have a 'similar' relationship within a similarity range.
+	 *
+	 * @param float      $min_similarity Inclusive lower bound.
+	 * @param float|null $max_similarity Optional exclusive upper bound.
+	 * @return int[]
+	 */
+	public function get_post_ids_by_similarity_range(float $min_similarity, ?float $max_similarity = null): array {
+		if ($max_similarity !== null) {
+			$sql = $this->wpdb->prepare(
+				"SELECT DISTINCT source_id FROM {$this->relationships_table}
+				 WHERE source_type = 'post' AND relation_type = 'similar' AND similarity >= %f AND similarity < %f
+				 UNION
+				 SELECT DISTINCT target_id FROM {$this->relationships_table}
+				 WHERE target_type = 'post' AND relation_type = 'similar' AND similarity >= %f AND similarity < %f",
+				$min_similarity,
+				$max_similarity,
+				$min_similarity,
+				$max_similarity
+			);
+		} else {
+			$sql = $this->wpdb->prepare(
+				"SELECT DISTINCT source_id FROM {$this->relationships_table}
+				 WHERE source_type = 'post' AND relation_type = 'similar' AND similarity >= %f
+				 UNION
+				 SELECT DISTINCT target_id FROM {$this->relationships_table}
+				 WHERE target_type = 'post' AND relation_type = 'similar' AND similarity >= %f",
+				$min_similarity,
+				$min_similarity
+			);
+		}
+
+		$ids = $this->wpdb->get_col($sql);
+		return !empty($ids) ? array_map('intval', $ids) : array();
+	}
+
+	/**
+	 * Get distinct post IDs that currently have an embedding record.
+	 *
+	 * @return int[]
+	 */
+	public function get_indexed_post_ids(): array {
+		$ids = $this->wpdb->get_col(
+			"SELECT DISTINCT object_id FROM {$this->embeddings_table} WHERE object_type = 'post' AND object_id > 0"
+		);
+		return !empty($ids) ? array_map('intval', $ids) : array();
+	}
+
+	/**
+	 * Apply SQL join and orderby clauses to sort posts by maximum similarity score.
+	 *
+	 * @param array  $clauses WP_Query posts_clauses array.
+	 * @param string $order   Sort direction ('ASC' or 'DESC').
+	 * @return array
+	 */
+	public function apply_similarity_order_clauses(array $clauses, string $order): array {
+		$direction = strtoupper($order) === 'ASC' ? 'ASC' : 'DESC';
+		$clauses['join'] .= " LEFT JOIN (
+			SELECT source_id AS rel_post_id, MAX(similarity) AS max_sim
+			FROM {$this->relationships_table}
+			WHERE source_type = 'post' AND relation_type = 'similar'
+			GROUP BY source_id
+		) AS aips_sim ON aips_sim.rel_post_id = {$this->wpdb->posts}.ID";
+		$clauses['orderby'] = "COALESCE(aips_sim.max_sim, 0) {$direction}, {$this->wpdb->posts}.post_date DESC";
+		return $clauses;
+	}
 }

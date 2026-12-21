@@ -59,14 +59,18 @@
 					return;
 				}
 
+				var iconHtml = '';
+				if (action.icon) {
+					iconHtml = '<span class="dashicons ' + $('<div>').text(String(action.icon)).html() + '" aria-hidden="true"></span>';
+				}
+
 				if (action.class && action.class.indexOf('aips-ai-edit-btn') !== -1) {
-					actionsHtml += '<button type="button" class="' + $('<div>').text(String(action.class)).html() + '"'
+					actionsHtml += '<button type="button" class="aips-history-modal-header-link ' + $('<div>').text(String(action.class)).html() + '"'
 						+ ' data-post-id="' + (action.post_id ? $('<div>').text(String(action.post_id)).html() : '') + '"'
 						+ ' data-history-id="' + (action.history_id ? $('<div>').text(String(action.history_id)).html() : '') + '"'
-						+ ' title="' + (action.title ? $('<div>').text(String(action.title)).html() : '') + '"'
-						+ ' style="background:none;border:none;padding:0;color:#2271b1;text-decoration:underline;cursor:pointer;font-size:inherit;display:inline-flex;align-items:center;gap:4px;">'
-						+ '<span class="dashicons dashicons-update" style="font-size:14px;width:14px;height:14px;"></span> '
-						+ $('<div>').text(String(action.label)).html()
+						+ ' title="' + (action.title ? $('<div>').text(String(action.title)).html() : '') + '">'
+						+ (iconHtml || '<span class="dashicons dashicons-update" aria-hidden="true"></span>')
+						+ '<span>' + $('<div>').text(String(action.label)).html() + '</span>'
 						+ '</button>';
 					return;
 				}
@@ -75,39 +79,25 @@
 					return;
 				}
 
-				actionsHtml += '<a href="' + $('<div>').text(String(action.url)).html() + '" target="_blank" rel="noopener noreferrer">'
-					+ $('<div>').text(String(action.label)).html()
+				actionsHtml += '<a href="' + $('<div>').text(String(action.url)).html() + '" class="aips-history-modal-header-link" target="_blank" rel="noopener noreferrer">'
+					+ iconHtml
+					+ '<span>' + $('<div>').text(String(action.label)).html() + '</span>'
 					+ '</a>';
 			});
 
 			if (container && container.status && container.status_class) {
+				var statusText = container.status_label
+					? String(container.status_label)
+					: (String(container.status).charAt(0).toUpperCase() + String(container.status).slice(1));
 				statusHtml = '<span class="aips-badge '
 					+ $('<div>').text(String(container.status_class)).html()
 					+ '">'
-					+ $('<div>').text(String(container.status)).html()
+					+ $('<div>').text(statusText).html()
 					+ '</span>';
 			}
 
 			$actions.html(actionsHtml);
 			$status.html(statusHtml);
-			this.renderDiagnosticButton($modal, container && container.diagnostic_text);
-		},
-
-		/**
-		 * Render (or clear) the "Copy diagnostic" button under the header close button.
-		 *
-		 * @param {jQuery} $modal Modal element.
-		 * @param {string} text   Diagnostic text; empty clears the button.
-		 */
-		renderDiagnosticButton: function ($modal, text) {
-			var $slot = $modal.find('.aips-history-modal-header-diagnostic').empty();
-			if (!text) {
-				return;
-			}
-			$('<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-copy-diagnostic"></button>')
-				.text((window.aipsHistoryL10n && aipsHistoryL10n.copyDiagnostic) || 'Copy diagnostic')
-				.attr('data-diagnostic', text)
-				.appendTo($slot);
 		},
 
 		/**
@@ -133,7 +123,6 @@
 			if (settings.statusSelector) {
 				$modal.find(settings.statusSelector).empty();
 			}
-			this.renderDiagnosticButton($modal, '');
 		},
 
 		/**
@@ -657,7 +646,6 @@
 			// Log type filter tabs inside the modal
 			$(document).on('click', '.aips-log-type-filter-btn', this.filterLogsByType.bind(this));
 			$(document).on('change', '.aips-json-viewer-toggle', this.toggleJsonViewerMode.bind(this));
-			$(document).on('click', '.aips-copy-diagnostic', this.copyDiagnostic.bind(this));
 
 			// Close modal via close button or backdrop click.
 			$(document).on('click', '#aips-history-logs-modal .aips-modal-close', this.closeLogsModal.bind(this));
@@ -881,16 +869,6 @@
 		onHistoryRowKeydown: function (e) {
 			if (e.key === 'Enter' || e.key === ' ') {
 				this.openLogsModal(e);
-			}
-		},
-
-		copyDiagnostic: function (e) {
-			e.preventDefault();
-			var text = $(e.currentTarget).data('diagnostic') || '';
-			if (navigator.clipboard && navigator.clipboard.writeText) {
-				navigator.clipboard.writeText(text).then(function () {
-					AIPS.Utilities.showToast(aipsHistoryL10n.copiedDetails || 'Copied!', 'success');
-				});
 			}
 		},
 
@@ -1228,8 +1206,8 @@
 				}
 			}
 
-			var allChecked = $('.aips-history-cb').length > 0
-				&& $('.aips-history-cb:not(:checked)').length === 0;
+			var $boxes = $('.aips-history-cb, .aips-history-group-cb');
+			var allChecked = $boxes.length > 0 && !$boxes.not(':checked').length;
 			$('#aips-cb-select-all').prop('checked', allChecked);
 		},
 
@@ -1273,7 +1251,57 @@
 			var $children = $('.aips-history-group-child[data-group-id="' + groupId + '"]');
 			var isExpanded = $header.attr('aria-expanded') === 'true';
 
-			if (isExpanded) {
+			if (!$children.length && $header.attr('data-ids')) {
+				this.loadGroup($header, groupId);
+				return;
+			}
+			this.setGroupExpanded($header, $children, !isExpanded);
+		},
+
+		loadGroup: function ($header, groupId) {
+			if ($header.attr('aria-busy') === 'true') {
+				return;
+			}
+			var self = this;
+			var $subtitle = $header.find('.aips-group-subtitle');
+			var original = $subtitle.text();
+			$header.attr('aria-busy', 'true');
+			$subtitle.text(aipsHistoryL10n.loading);
+
+			function failed(message) {
+				if ($header[0].isConnected) {
+					$subtitle.text(original);
+					AIPS.Utilities.showToast(message || aipsHistoryL10n.errorReloading, 'error');
+				}
+			}
+
+			$.post(aipsAjax.ajaxUrl, {
+				action: 'aips_load_history_group',
+				nonce: aipsAjax.nonce,
+				group_id: groupId,
+				ids: $header.attr('data-ids')
+			}, null, 'json').done(function (response) {
+				// A reload may have replaced this table while the request was pending.
+				if (!$header[0].isConnected) {
+					return;
+				}
+				if (!response.success || !response.data || !response.data.items_html) {
+					failed(response.data && response.data.message);
+					return;
+				}
+				var $children = $(response.data.items_html.trim()).filter('.aips-history-group-child');
+				$children.find('.aips-history-cb').prop('checked', $header.find('.aips-history-group-cb').prop('checked'));
+				$header.after($children).data('loaded', true);
+				self.setGroupExpanded($header, $children, true);
+			}).fail(function () {
+				failed();
+			}).always(function () {
+				$header.removeAttr('aria-busy');
+			});
+		},
+
+		setGroupExpanded: function ($header, $children, expand) {
+			if (!expand) {
 				$children.hide();
 				$header.attr('aria-expanded', 'false');
 				$header.find('.aips-history-group-toggle').attr('aria-expanded', 'false');
@@ -1298,7 +1326,7 @@
 		 * Enable or disable the Delete Selected button based on current selections.
 		 */
 		updateDeleteButton: function () {
-			var count = $('.aips-history-cb:checked').length;
+			var count = $('.aips-history-cb:checked, .aips-history-group-cb:checked').length;
 			$('#aips-delete-selected-btn').prop('disabled', count === 0);
 		},
 
@@ -1313,6 +1341,13 @@
 			var ids = [];
 			$('.aips-history-cb:checked').each(function () {
 				ids.push($(this).val());
+			});
+			// Unopened groups have no row checkboxes yet.
+			$('.aips-history-group-cb:checked').each(function () {
+				var $header = $(this).closest('.aips-history-group-header');
+				if (!$header.data('loaded') && $header.attr('data-ids')) {
+					ids = ids.concat($header.attr('data-ids').split(','));
+				}
 			});
 
 			if (!ids.length) {
@@ -1332,7 +1367,7 @@
 						data: {
 							action: 'aips_bulk_delete_history',
 							nonce: aipsAjax.nonce,
-							ids: ids
+							ids_csv: ids.join(',')
 						},
 						success: function (response) {
 							if (response.success) {
@@ -1571,6 +1606,7 @@
 				dataType: 'json',
 				data: {
 					action: 'aips_reload_history',
+					lazy_groups: true,
 					nonce: aipsAjax.nonce,
 					status: self.statusFilter,
 					search: self.searchQuery,
@@ -1580,6 +1616,7 @@
 					correlation_id: self.correlationId,
 					date_from: self.dateFrom,
 					date_to: self.dateTo,
+					campaign_id: $('#aips-history-campaign-id').val() || 0,
 					paged: paged
 				},
 				success: function (response) {
@@ -1906,6 +1943,7 @@
 			form.append($('<input type="hidden" name="correlation_id">').val(this.correlationId));
 			form.append($('<input type="hidden" name="date_from">').val(this.dateFrom));
 			form.append($('<input type="hidden" name="date_to">').val(this.dateTo));
+			form.append($('<input type="hidden" name="campaign_id">').val($('#aips-history-campaign-id').val() || 0));
 			$('body').append(form);
 			form.submit();
 			form.remove();

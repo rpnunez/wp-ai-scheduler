@@ -13,6 +13,11 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 	private $repository;
 
 	/**
+	 * @var AIPS_History_Error_Repository
+	 */
+	private $errors;
+
+	/**
 	 * @var AIPS_Diagnostics_Controller
 	 */
 	private $controller;
@@ -24,7 +29,8 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		parent::setUp();
 
 		$this->repository = new AIPS_History_Repository();
-		$this->controller = new AIPS_Diagnostics_Controller( $this->repository );
+		$this->errors     = new AIPS_History_Error_Repository();
+		$this->controller = new AIPS_Diagnostics_Controller( $this->errors );
 
 		global $wpdb;
 		$wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}aips_history_log" );
@@ -62,7 +68,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 	 * Test get_ai_errors returns empty structure when no records exist.
 	 */
 	public function test_get_ai_errors_empty() {
-		$results = $this->repository->get_ai_errors();
+		$results = $this->errors->get_ai_errors();
 
 		$this->assertIsArray( $results );
 		$this->assertArrayHasKey( 'items', $results );
@@ -108,13 +114,13 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		$this->repository->add_log_entry( $history_id, $general_error_details, AIPS_History_Type::ERROR );
 
 		// Default scope: 'ai_only' should return only the AI generation failure
-		$ai_only_results = $this->repository->get_ai_errors( array( 'error_scope' => 'ai_only' ) );
+		$ai_only_results = $this->errors->get_ai_errors( array( 'error_scope' => 'ai_only' ) );
 		$this->assertSame( 1, $ai_only_results['total'] );
 		$this->assertSame( 'content', $ai_only_results['items'][0]['component'] );
 		$this->assertStringContainsString( 'Rate limit reached', $ai_only_results['items'][0]['error_message'] );
 
 		// Scope 'all' should return both error records
-		$all_results = $this->repository->get_ai_errors( array( 'error_scope' => 'all' ) );
+		$all_results = $this->errors->get_ai_errors( array( 'error_scope' => 'all' ) );
 		$this->assertSame( 2, $all_results['total'] );
 	}
 
@@ -164,12 +170,12 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		);
 
 		// Component filter: title only
-		$title_results = $this->repository->get_ai_errors( array( 'component' => 'title' ) );
+		$title_results = $this->errors->get_ai_errors( array( 'component' => 'title' ) );
 		$this->assertSame( 1, $title_results['total'] );
 		$this->assertSame( 'title', $title_results['items'][0]['component'] );
 
 		// Date filter: before 1700020000 (should only get entry 1)
-		$date_results = $this->repository->get_ai_errors( array(
+		$date_results = $this->errors->get_ai_errors( array(
 			'date_from' => 1700000000,
 			'date_to'   => 1700020000,
 		) );
@@ -202,7 +208,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		);
 		$log_id = $this->repository->add_log_entry( $history_id, $details, AIPS_History_Type::ERROR );
 
-		$record = $this->repository->get_ai_error_by_id( $log_id );
+		$record = $this->errors->get_ai_error_by_id( $log_id );
 
 		$this->assertNotNull( $record );
 		$this->assertSame( $log_id, $record['id'] );
@@ -283,7 +289,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		}
 
 		// Test pagination: page 1 of 2 per page
-		$page1 = $this->repository->get_ai_errors( array(
+		$page1 = $this->errors->get_ai_errors( array(
 			'page'     => 1,
 			'per_page' => 2,
 		) );
@@ -294,7 +300,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		$this->assertSame( 'Python Concurrency Patterns', $page1['items'][0]['post_title'] );
 
 		// Test pagination: page 2
-		$page2 = $this->repository->get_ai_errors( array(
+		$page2 = $this->errors->get_ai_errors( array(
 			'page'     => 2,
 			'per_page' => 2,
 		) );
@@ -302,14 +308,14 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		$this->assertSame( 'React Optimization Tips', $page2['items'][0]['post_title'] );
 
 		// Test search by container title
-		$search_title = $this->repository->get_ai_errors( array(
+		$search_title = $this->errors->get_ai_errors( array(
 			'search' => 'NodeJS',
 		) );
 		$this->assertSame( 1, $search_title['total'] );
 		$this->assertSame( 'NodeJS Performance Secrets', $search_title['items'][0]['post_title'] );
 
 		// Test search by error message
-		$search_msg = $this->repository->get_ai_errors( array(
+		$search_msg = $this->errors->get_ai_errors( array(
 			'search' => 'Error number 1',
 		) );
 		$this->assertSame( 1, $search_msg['total'] );
@@ -363,7 +369,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 			'context' => array( 'component' => 'content' ),
 		), AIPS_History_Type::ERROR );
 
-		$stats = $this->repository->get_ai_error_summary_stats();
+		$stats = $this->errors->get_ai_error_summary_stats();
 
 		$this->assertSame( 3, $stats['total_errors'] );
 		$this->assertArrayHasKey( 'rate_limit', $stats['categories'] );
@@ -409,7 +415,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 			),
 		), AIPS_History_Type::ERROR );
 
-		$stats = $this->repository->get_ai_error_summary_stats();
+		$stats = $this->errors->get_ai_error_summary_stats();
 
 		$this->assertSame( 2, $stats['total_errors'] );
 		$this->assertSame( 1, $stats['categories']['rate_limit']['count'] );
@@ -422,9 +428,9 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		}
 		$this->assertSame( $stats['total_errors'], $sum );
 
-		$this->assertSame( 1, $this->repository->get_ai_errors( array( 'category' => 'rate_limit' ) )['total'] );
-		$this->assertSame( 0, $this->repository->get_ai_errors( array( 'category' => 'auth' ) )['total'] );
-		$this->assertSame( 1, $this->repository->get_ai_errors( array( 'category' => 'general' ) )['total'] );
+		$this->assertSame( 1, $this->errors->get_ai_errors( array( 'category' => 'rate_limit' ) )['total'] );
+		$this->assertSame( 0, $this->errors->get_ai_errors( array( 'category' => 'auth' ) )['total'] );
+		$this->assertSame( 1, $this->errors->get_ai_errors( array( 'category' => 'general' ) )['total'] );
 	}
 
 	/**
@@ -449,16 +455,16 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 			), AIPS_History_Type::ERROR );
 		}
 
-		$list = $this->repository->get_ai_errors( array(
+		$list = $this->errors->get_ai_errors( array(
 			'per_page' => 2000,
 		) );
 		$this->assertSame( $total, $list['total'] );
-		$this->assertSame( AIPS_History_Repository::AI_ERROR_LIST_MAX_PER_PAGE, $list['per_page'] );
-		$this->assertCount( AIPS_History_Repository::AI_ERROR_LIST_MAX_PER_PAGE, $list['items'] );
+		$this->assertSame( AIPS_History_Error_Repository::AI_ERROR_LIST_MAX_PER_PAGE, $list['per_page'] );
+		$this->assertCount( AIPS_History_Error_Repository::AI_ERROR_LIST_MAX_PER_PAGE, $list['items'] );
 
-		$page2 = $this->repository->get_ai_errors( array(
+		$page2 = $this->errors->get_ai_errors( array(
 			'page'     => 2,
-			'per_page' => AIPS_History_Repository::AI_ERROR_LIST_MAX_PER_PAGE,
+			'per_page' => AIPS_History_Error_Repository::AI_ERROR_LIST_MAX_PER_PAGE,
 		) );
 		$this->assertCount( 1, $page2['items'] );
 
@@ -468,7 +474,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		$this->assertSame( $total, $export['total_count'] );
 		$this->assertSame( $total, $export['exported_count'] );
 		$this->assertFalse( $export['truncated'] );
-		$this->assertSame( AIPS_History_Repository::AI_ERROR_EXPORT_MAX_ROWS, $export['export_limit'] );
+		$this->assertSame( AIPS_History_Error_Repository::AI_ERROR_EXPORT_MAX_ROWS, $export['export_limit'] );
 		$this->assertCount( $total, $export['items'] );
 
 		$messages = array();
@@ -514,11 +520,11 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 			'message' => 'AI generation failed for excerpt: Unexpected response structure from experimental model',
 		), AIPS_History_Type::ERROR );
 
-		$filtered = $this->repository->get_ai_errors( array( 'category' => 'rate_limit' ) );
+		$filtered = $this->errors->get_ai_errors( array( 'category' => 'rate_limit' ) );
 		$this->assertSame( 1, $filtered['total'] );
 		$this->assertSame( 'rate_limit', $filtered['items'][0]['category'] );
 
-		$general_filtered = $this->repository->get_ai_errors( array( 'category' => 'general' ) );
+		$general_filtered = $this->errors->get_ai_errors( array( 'category' => 'general' ) );
 		$this->assertSame( 1, $general_filtered['total'] );
 		$this->assertSame( 'general', $general_filtered['items'][0]['category'] );
 	}
@@ -572,7 +578,7 @@ class Test_AIPS_AI_Errors_Diagnostics extends WP_UnitTestCase {
 		$this->assertSame( 1, $result['deleted'] );
 
 		// Verify remaining logs: only the recent one remains
-		$remaining = $this->repository->get_ai_errors();
+		$remaining = $this->errors->get_ai_errors();
 		$this->assertSame( 1, $remaining['total'] );
 		$this->assertStringContainsString( 'Recent failure', $remaining['items'][0]['error_message'] );
 	}

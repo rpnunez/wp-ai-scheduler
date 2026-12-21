@@ -160,6 +160,15 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the Ad-Slot Profile ID assigned to this template.
+	 *
+	 * @return int
+	 */
+	public function get_ad_slot_profile_id() {
+		return isset($this->template->ad_slot_profile_id) ? absint($this->template->ad_slot_profile_id) : 0;
+	}
+
+	/**
 	 * Get media library image IDs.
 	 *
 	 * @return string Media library IDs.
@@ -196,7 +205,7 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 		$images = array();
 		$template_id = $this->get_id();
 
-		if (!empty($this->template->post_images) && is_array($this->template->post_images)) {
+		if (isset($this->template->post_images) && is_array($this->template->post_images)) {
 			$images = $this->template->post_images;
 		} elseif ($template_id > 0) {
 			$images = (new AIPS_Post_Images_Repository())->get_content_images_for_entity('template', $template_id);
@@ -230,7 +239,7 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	 * @return int|string Post category ID(s).
 	 */
 	public function get_post_category() {
-		return $this->template->post_category;
+		return isset($this->template->post_category) ? $this->template->post_category : 0;
 	}
 
 	/**
@@ -351,6 +360,10 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 
 	public function get_affiliate_links_enabled() {
 		return !empty($this->template->affiliate_links_enabled);
+	}
+
+	public function get_affiliate_link_override_id() {
+		return isset($this->template->affiliate_link_override_id) ? (int) $this->template->affiliate_link_override_id : 0;
 	}
 
 	/**

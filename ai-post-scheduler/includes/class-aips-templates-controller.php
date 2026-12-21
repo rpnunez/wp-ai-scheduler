@@ -6,9 +6,11 @@ if (!defined('ABSPATH')) {
 class AIPS_Templates_Controller {
 
     private $templates;
+	private $voices_repository;
 
-    public function __construct($templates = null) {
+	public function __construct($templates = null, $voices_repository = null) {
         $this->templates = $templates ?: new AIPS_Templates();
+		$this->voices_repository = $voices_repository ?: new AIPS_Voices_Repository();
 
         add_action('wp_ajax_aips_save_template', array($this, 'ajax_save_template'));
         add_action('wp_ajax_aips_delete_template', array($this, 'ajax_delete_template'));
@@ -150,20 +152,27 @@ class AIPS_Templates_Controller {
             'featured_image_source' => (new AIPS_Post_Images_Service())->normalize_source(isset($_POST['featured_image_source']) ? wp_unslash($_POST['featured_image_source']) : 'ai_prompt'),
             'featured_image_unsplash_keywords' => isset($_POST['featured_image_unsplash_keywords']) ? sanitize_textarea_field(wp_unslash($_POST['featured_image_unsplash_keywords'])) : '',
             'featured_image_media_ids' => isset($_POST['featured_image_media_ids']) ? sanitize_text_field(wp_unslash($_POST['featured_image_media_ids'])) : '',
+            'generate_slug' => isset($_POST['generate_slug']) ? $this->normalize_boolean_flag($_POST['generate_slug']) : 0,
+            'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'post_status' => isset($_POST['post_status']) ? sanitize_text_field(wp_unslash($_POST['post_status'])) : 'draft',
             'post_category' => $this->extract_post_categories( isset($_POST['post_category']) ? $_POST['post_category'] : null ),
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
             'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
-            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) ? 1 : 0,
+            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
                 : wp_json_encode(array()),
-            'is_active' => isset($_POST['is_active']) ? 1 : 0,
+            'is_active' => isset($_POST['is_active']) ? (filter_var(wp_unslash($_POST['is_active']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0) : 1,
         );
 
         if ($data['include_sources'] && empty(array_filter(json_decode($data['source_group_ids'], true)))) {
             AIPS_Ajax_Response::error(__('Select at least one source group when sources are enabled.', 'ai-post-scheduler'));
+        }
+
+        if (isset($_POST['ad_slot_profile_id'])) {
+            $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
         }
 
         // post_type is write-once: only honor it when creating a new template
@@ -232,12 +241,14 @@ class AIPS_Templates_Controller {
 
         $template = $this->templates->get($id);
 
-        if ($template && !empty($template->campaign_id)) {
-            AIPS_Ajax_Response::error(__('This template cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler'));
-        }
-
         if ($this->templates->delete($id)) {
             (new AIPS_Post_Images_Repository())->delete_for_entity('template', $id);
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                foreach ($campaigns_repo->get_campaign_ids_by_template($id) as $cid) {
+                    $campaigns_repo->unlink_template((int) $cid, $id);
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_DELETED, $id, ($template && !empty($template->name)) ? (string) $template->name : '', true);
 
@@ -273,6 +284,13 @@ class AIPS_Templates_Controller {
         $template = $this->templates->get($id);
 
         if ($template) {
+			$template->voice_name = '';
+			if (!empty($template->voice_id)) {
+				$voice = $this->voices_repository->get_by_id((int) $template->voice_id);
+				if ($voice) {
+					$template->voice_name = (string) $voice->name;
+				}
+			}
             $post_images_repo = new AIPS_Post_Images_Repository();
             $template->post_images = $post_images_repo->get_content_images_for_entity('template', $id);
             AIPS_Ajax_Response::success(array('template' => $template));
@@ -323,6 +341,8 @@ class AIPS_Templates_Controller {
             'post_author' => $template->post_author,
             'include_sources' => isset($template->include_sources) ? $template->include_sources : 0,
             'affiliate_links_enabled' => isset($template->affiliate_links_enabled) ? $template->affiliate_links_enabled : 0,
+            'affiliate_link_override_id' => isset($template->affiliate_link_override_id) ? $template->affiliate_link_override_id : 0,
+            'ad_slot_profile_id' => isset($template->ad_slot_profile_id) ? absint($template->ad_slot_profile_id) : 0,
             'source_group_ids' => isset($template->source_group_ids) ? $template->source_group_ids : wp_json_encode(array()),
             'is_active' => $template->is_active,
         );
@@ -335,6 +355,22 @@ class AIPS_Templates_Controller {
 
             $post_images_repo = new AIPS_Post_Images_Repository();
             $post_images_repo->clone_for_entity('template', $id, 'template', $new_id);
+
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                $campaign_links = $campaigns_repo->get_campaign_links_by_template($id);
+                if (!empty($campaign_links)) {
+                    foreach ($campaign_links as $link) {
+                        $overrides = !empty($link->overrides) ? json_decode($link->overrides, true) : array();
+                        $campaigns_repo->link_template(
+                            (int) $link->campaign_id,
+                            (int) $new_id,
+                            is_array($overrides) ? $overrides : array(),
+                            isset($link->sort_order) ? (int) $link->sort_order : 0
+                        );
+                    }
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_CLONED, absint($new_id), $new_data['name'], true, array('cloned_from' => $id));
 
@@ -378,6 +414,8 @@ class AIPS_Templates_Controller {
             'post_quantity' => 1,
             'image_prompt' => isset($_POST['image_prompt']) ? wp_kses_post(wp_unslash($_POST['image_prompt'])) : '',
             'generate_featured_image' => $this->normalize_boolean_flag($generate_featured_image),
+            'generate_slug' => isset($_POST['generate_slug']) ? $this->normalize_boolean_flag($_POST['generate_slug']) : 0,
+            'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'featured_image_source' => isset($_POST['featured_image_source']) ? sanitize_text_field(wp_unslash($_POST['featured_image_source'])) : 'ai_prompt',
             'featured_image_unsplash_keywords' => isset($_POST['featured_image_unsplash_keywords']) ? sanitize_textarea_field(wp_unslash($_POST['featured_image_unsplash_keywords'])) : '',
             'featured_image_media_ids' => isset($_POST['featured_image_media_ids']) ? sanitize_text_field(wp_unslash($_POST['featured_image_media_ids'])) : '',
@@ -385,6 +423,9 @@ class AIPS_Templates_Controller {
             'post_category' => $this->extract_post_categories( isset($_POST['post_category']) ? $_POST['post_category'] : null ),
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
+            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
         );
 
         if (empty(trim($data['prompt_template']))) {
@@ -393,6 +434,16 @@ class AIPS_Templates_Controller {
 
         if (mb_strlen($data['name']) > 255) {
             AIPS_Ajax_Response::error(__('Template name cannot exceed 255 characters.', 'ai-post-scheduler'));
+        }
+
+        $raw_post_images = null;
+        if (isset($_POST['post_images'])) {
+            $raw_post_images = is_string($_POST['post_images']) ? json_decode(wp_unslash($_POST['post_images']), true) : $_POST['post_images'];
+        } elseif (isset($_POST['template_post_images'])) {
+            $raw_post_images = is_string($_POST['template_post_images']) ? json_decode(wp_unslash($_POST['template_post_images']), true) : $_POST['template_post_images'];
+        }
+        if (is_array($raw_post_images)) {
+            $data['post_images'] = $raw_post_images;
         }
 
         // Convert to object for context
@@ -450,9 +501,13 @@ class AIPS_Templates_Controller {
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
             'image_prompt' => isset($_POST['image_prompt']) ? wp_kses_post(wp_unslash($_POST['image_prompt'])) : '',
             'generate_featured_image' => $this->normalize_boolean_flag($generate_featured_image),
+            'generate_slug' => isset($_POST['generate_slug']) ? $this->normalize_boolean_flag($_POST['generate_slug']) : 0,
+            'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'featured_image_source' => isset($_POST['featured_image_source']) ? sanitize_text_field(wp_unslash($_POST['featured_image_source'])) : 'ai_prompt',
             'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
-            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) ? 1 : 0,
+            'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
                 : wp_json_encode(array()),
@@ -464,14 +519,15 @@ class AIPS_Templates_Controller {
 
         // Use Prompt Builder to build all prompts
         $prompt_builder = new AIPS_Prompt_Builder();
-        
+
         // Get voice if selected
         $voice = $prompt_builder->get_voice($template_data->voice_id);
 
         $sample_topic = 'Example Topic';
 
         // Build content prompt
-        $content_prompt = $prompt_builder->get_post_content_builder()->build($template_data, $sample_topic, $voice);
+        $preview_context = new AIPS_Template_Context($template_data, $voice, $sample_topic);
+        $content_prompt  = $prompt_builder->get_post_content_builder()->build($preview_context);
 
         // Build title prompt
         $sample_content = '[Generated article content would appear here]';

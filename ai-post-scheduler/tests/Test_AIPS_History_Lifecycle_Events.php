@@ -114,7 +114,7 @@ class Test_AIPS_History_Lifecycle_Events extends WP_UnitTestCase {
 
 		// The dashboard and the stats count generation runs only, so lifecycle containers
 		// are never counted there either.
-		$this->assertEmpty(array_intersect($shared, AIPS_History_Repository::generation_run_creation_methods()));
+		$this->assertEmpty(array_intersect($shared, AIPS_History_Record_Kind::generation_run_creation_methods()));
 	}
 
 	public function test_new_event_types_are_registered() {
@@ -317,10 +317,9 @@ class Test_AIPS_History_Lifecycle_Events extends WP_UnitTestCase {
 			'scheduled'
 		);
 		$found   = $this->latest_container('source_fetch');
-		$history = new AIPS_History();
 		$item    = (new AIPS_History_Repository())->get_by_id((int) $found['row']->id);
 
-		$payload   = $this->call_private($history, 'prepare_history_modal_view_data', array($item, false));
+		$payload   = (new AIPS_History_Modal_Builder())->prepare_history_modal_view_data($item, false);
 		$cards     = array();
 		foreach ($payload['container']['detail_cards'] as $card) {
 			$cards[$card['label']] = $card['value'];
@@ -343,7 +342,7 @@ class Test_AIPS_History_Lifecycle_Events extends WP_UnitTestCase {
 		));
 		$item = $repo->get_by_id((int) $id);
 
-		$payload = $this->call_private(new AIPS_History(), 'prepare_history_modal_view_data', array($item, false));
+		$payload = (new AIPS_History_Modal_Builder())->prepare_history_modal_view_data($item, false);
 		$labels  = array_column($payload['container']['detail_cards'], 'label');
 
 		$this->assertNotContains('Trigger Type', $labels);
@@ -376,11 +375,11 @@ class Test_AIPS_History_Lifecycle_Events extends WP_UnitTestCase {
 	}
 
 	public function test_modal_summary_does_not_call_post_generation_topic_generation() {
-		$history = new AIPS_History();
-		$base    = array('status' => 'completed', 'template_name' => '');
+		$analyzer = new AIPS_History_Run_Summary_Analyzer();
+		$base     = array('status' => 'completed', 'template_name' => '');
 
-		$post_run  = $this->call_private($history, 'analyze_history_modal_summary', array($base + array('creation_method' => 'author_topic_post'), array()));
-		$topic_run = $this->call_private($history, 'analyze_history_modal_summary', array($base + array('creation_method' => 'author_topic_generation'), array()));
+		$post_run  = $analyzer->analyze($base + array('creation_method' => 'author_topic_post'), array());
+		$topic_run = $analyzer->analyze($base + array('creation_method' => 'author_topic_generation'), array());
 
 		$this->assertNotSame('Author topic generation', $post_run['what_happened']);
 		$this->assertSame('Author topic generation', $topic_run['what_happened']);

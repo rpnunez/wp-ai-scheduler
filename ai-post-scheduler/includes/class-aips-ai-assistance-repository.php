@@ -52,7 +52,7 @@ class AIPS_AI_Assistance_Repository {
 	 *     @type string   $prompt          Full prompt sent to the AI.
 	 *     @type string   $response        AI-generated response text.
 	 * }
-	 * @return int|false New record ID on success, false on failure.
+	 * @return int|false New record ID on success, 0 when history is disabled (retention 0), false on failure.
 	 */
 	public function create( array $data ) {
 		if ( AIPS_Settings::get_ai_assistance_retention_days() === 0 ) {
@@ -88,17 +88,24 @@ class AIPS_AI_Assistance_Repository {
 	 */
 	public function get_by_session_and_field( string $session_id, string $form_context, string $field_key, int $limit = 15 ): array {
 		$this->delete_expired();
+		$cutoff = $this->get_retention_cutoff();
+		if ( null === $cutoff ) {
+			return array();
+		}
+
 		return $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT id, session_id, form_context, field_key, request_object, response, created_at FROM {$this->table_name}
+				"SELECT id, session_id, form_context, field_key, request_object, prompt, response, created_at FROM {$this->table_name}
 				WHERE session_id = %s
 				AND form_context = %s
 				AND field_key = %s
+				AND created_at >= %d
 				ORDER BY created_at DESC
 				LIMIT %d",
 				$session_id,
 				$form_context,
 				$field_key,
+				$cutoff,
 				$limit
 			)
 		);
@@ -114,15 +121,22 @@ class AIPS_AI_Assistance_Repository {
 	 */
 	public function get_by_field( string $form_context, string $field_key, int $limit = 20 ): array {
 		$this->delete_expired();
+		$cutoff = $this->get_retention_cutoff();
+		if ( null === $cutoff ) {
+			return array();
+		}
+
 		return $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT id, session_id, form_context, field_key, request_object, response, created_at FROM {$this->table_name}
+				"SELECT id, session_id, form_context, field_key, request_object, prompt, response, created_at FROM {$this->table_name}
 				WHERE form_context = %s
 				AND field_key = %s
+				AND created_at >= %d
 				ORDER BY created_at DESC
 				LIMIT %d",
 				$form_context,
 				$field_key,
+				$cutoff,
 				$limit
 			)
 		);
@@ -152,18 +166,42 @@ class AIPS_AI_Assistance_Repository {
 	}
 
 	/**
+	 * Oldest created_at timestamp the retention setting still keeps.
+	 *
+	 * Reads filter on this so expired rows never show while the throttled
+	 * delete_expired() has not run yet, or right after the setting is lowered.
+	 *
+	 * @return int|null Cutoff timestamp, or null when history is disabled (retention 0).
+	 */
+	private function get_retention_cutoff() {
+		$days = AIPS_Settings::get_ai_assistance_retention_days();
+		if ( $days === 0 ) {
+			return null;
+		}
+
+		return AIPS_DateTime::now()->timestamp() - ( $days * DAY_IN_SECONDS );
+	}
+
+	/**
 	 * Remove records outside the selected retention period.
+	 *
+	 * Runs at most once an hour; reads apply the same cutoff themselves.
 	 *
 	 * @return void
 	 */
 	public function delete_expired(): void {
-		$days = AIPS_Settings::get_ai_assistance_retention_days();
-		if ( $days === 0 ) {
+		$throttle_key = 'aips_ai_assist_pruned';
+		if ( get_transient( $throttle_key ) ) {
+			return;
+		}
+		set_transient( $throttle_key, 1, HOUR_IN_SECONDS );
+
+		$cutoff = $this->get_retention_cutoff();
+		if ( null === $cutoff ) {
 			$this->clear_all();
 			return;
 		}
 
-		$cutoff = AIPS_DateTime::now()->timestamp() - ($days * DAY_IN_SECONDS);
 		$this->wpdb->query(
 			$this->wpdb->prepare(
 				"DELETE FROM {$this->table_name} WHERE created_at < %d",

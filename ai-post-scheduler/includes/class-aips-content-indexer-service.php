@@ -4,7 +4,7 @@
  *
  * Centralized semantic indexing engine for posts, custom post types, and topics.
  * Manages dual-engine batch processing (interactive AJAX & WP-Cron), vectorization,
- * relationship precomputation, and History API telemetry.
+ * relationship precomputation, and History API logging.
  *
  * @package AI_Post_Scheduler
  * @since 3.0.0
@@ -67,6 +67,11 @@ class AIPS_Content_Indexer_Service {
 	private $similarity_evaluator;
 
 	/**
+	 * @var AIPS_Cron_Backend_Interface
+	 */
+	private $cron_backend;
+
+	/**
 	 * @var AIPS_Relationship_Builder|null
 	 */
 	private $relationship_builder = null;
@@ -82,7 +87,8 @@ class AIPS_Content_Indexer_Service {
 		?AIPS_Logger_Interface $logger = null,
 		?AIPS_Config $config = null,
 		?AIPS_Author_Topics_Repository $topics_repo = null,
-		?AIPS_Similarity_Evaluator $similarity_evaluator = null
+		?AIPS_Similarity_Evaluator $similarity_evaluator = null,
+		?AIPS_Cron_Backend_Interface $cron_backend = null
 	) {
 		$container = AIPS_Container::get_instance();
 
@@ -94,6 +100,7 @@ class AIPS_Content_Indexer_Service {
 		$this->config               = $config ?: AIPS_Config::get_instance();
 		$this->topics_repo          = $topics_repo ?: ($container->has(AIPS_Author_Topics_Repository::class) ? $container->make(AIPS_Author_Topics_Repository::class) : new AIPS_Author_Topics_Repository());
 		$this->similarity_evaluator = $similarity_evaluator ?: ($container->has(AIPS_Similarity_Evaluator::class) ? $container->make(AIPS_Similarity_Evaluator::class) : new AIPS_Similarity_Evaluator($this->config, $this->embeddings_repo, $this->embeddings_service));
+		$this->cron_backend         = $cron_backend ?: ($container->has(AIPS_Cron_Backend_Interface::class) ? $container->make(AIPS_Cron_Backend_Interface::class) : AIPS_Cron_Backend_Resolver::resolve());
 	}
 
 	/**
@@ -630,17 +637,51 @@ class AIPS_Content_Indexer_Service {
 			return $result;
 		}
 
+		$result['cooldown'] = $this->format_cooldown($cooldown);
+
+		return $result;
+	}
+
+	/**
+	 * Shape a rate-limiter cooldown status the way admin-content-indexer.js reads it.
+	 *
+	 * @param array $cooldown AIPS_Embeddings_Rate_Limiter::get_cooldown_status().
+	 * @return array{active:bool,until:int,remaining_seconds:int,reason:string}
+	 */
+	private function format_cooldown(array $cooldown): array {
 		$paused_until = isset($cooldown['paused_until']) ? (int) $cooldown['paused_until'] : 0;
 		$now          = AIPS_DateTime::now()->timestamp();
 
-		$result['cooldown'] = array(
-			'active'            => true,
+		return array(
+			'active'            => !empty($cooldown['is_paused']) && $paused_until > $now,
 			'until'             => $paused_until,
 			'remaining_seconds' => max(0, $paused_until - $now),
 			'reason'            => isset($cooldown['reason']) ? (string) $cooldown['reason'] : '',
 		);
+	}
 
-		return $result;
+	/**
+	 * Live scan state for every open Content Intelligence tab (sent over Heartbeat).
+	 *
+	 * @param array $post_types Post types the scan covers.
+	 * @return array
+	 */
+	public function get_live_state(array $post_types): array {
+		$stored_models = array_values(array_filter(array_map('strval', (array) $this->embeddings_repo->get_stored_models())));
+		$active_model  = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_dims   = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
+		$stored_dims   = array_map('intval', (array) $this->embeddings_repo->get_stored_dimensions());
+
+		return array(
+			'status'         => $this->get_indexing_status($post_types),
+			'scan'           => (new AIPS_Indexer_Scan_State())->get(),
+			'cooldown'       => $this->format_cooldown($this->embeddings_service->get_rate_limiter()->get_cooldown_status()),
+			'active_model'   => $active_model,
+			'active_dims'    => $active_dims,
+			'model_mismatch' => !empty($stored_models) && (count($stored_models) > 1 || !in_array($active_model, $stored_models, true)),
+			// Same rule as the Content Intelligence banner, so Heartbeat never hides a real mismatch.
+			'dimension_mismatch' => !empty($stored_dims) && (count($stored_dims) > 1 || !in_array($active_dims, $stored_dims, true)),
+		);
 	}
 
 	/**
@@ -814,10 +855,7 @@ class AIPS_Content_Indexer_Service {
 		}
 
 		if (empty($object_type)) {
-			if (function_exists('as_unschedule_all_actions')) {
-				as_unschedule_all_actions('aips_process_pending_indexer_queue', array(), 'aips-indexer');
-			}
-			wp_clear_scheduled_hook('aips_process_pending_indexer_queue');
+			$this->unschedule_queue_worker();
 		}
 	}
 
@@ -964,16 +1002,12 @@ class AIPS_Content_Indexer_Service {
 	/**
 	 * Check if the background indexer queue worker is already scheduled.
 	 *
-	 * Checks Action Scheduler if available, falling back to WP-Cron.
+	 * Checks via the central cron backend adapter (Action Scheduler when available, else WP-Cron).
 	 *
 	 * @return bool
 	 */
 	public function is_queue_worker_scheduled(): bool {
-		if (function_exists('as_has_scheduled_action') && as_has_scheduled_action('aips_process_pending_indexer_queue', array(), 'aips-indexer')) {
-			return true;
-		}
-
-		return (bool) wp_next_scheduled('aips_process_pending_indexer_queue');
+		return $this->cron_backend->has_scheduled('aips_process_pending_indexer_queue', array(), AIPS_Cron_Registry::GROUP_INDEXER);
 	}
 
 	/**
@@ -1004,15 +1038,12 @@ class AIPS_Content_Indexer_Service {
 	}
 
 	/**
-	 * Remove the scheduled queue worker from Action Scheduler and WP-Cron.
+	 * Remove the scheduled queue worker via the central cron backend adapter.
 	 *
 	 * @return void
 	 */
 	public function unschedule_queue_worker(): void {
-		if (function_exists('as_unschedule_all_actions')) {
-			as_unschedule_all_actions('aips_process_pending_indexer_queue', array(), 'aips-indexer');
-		}
-		wp_clear_scheduled_hook('aips_process_pending_indexer_queue');
+		$this->cron_backend->unschedule_all('aips_process_pending_indexer_queue', AIPS_Cron_Registry::GROUP_INDEXER);
 	}
 
 	/**
@@ -1045,7 +1076,7 @@ class AIPS_Content_Indexer_Service {
 	}
 
 	/**
-	 * Schedule background indexer queue worker via Action Scheduler (if available) or WP-Cron.
+	 * Schedule background indexer queue worker via the central cron backend adapter.
 	 *
 	 * @param int $timestamp Unix timestamp to run.
 	 * @return void
@@ -1055,11 +1086,7 @@ class AIPS_Content_Indexer_Service {
 			return;
 		}
 
-		if (function_exists('as_schedule_single_action')) {
-			as_schedule_single_action($timestamp, 'aips_process_pending_indexer_queue', array(), 'aips-indexer');
-		} else {
-			wp_schedule_single_event($timestamp, 'aips_process_pending_indexer_queue');
-		}
+		$this->cron_backend->schedule_single($timestamp, 'aips_process_pending_indexer_queue', array(), AIPS_Cron_Registry::GROUP_INDEXER);
 	}
 
 	/**

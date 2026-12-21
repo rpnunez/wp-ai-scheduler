@@ -45,6 +45,25 @@ class Test_AIPS_AI_Error_Classifier extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Test Output Token Limit classification is distinct from Context Window Exceeded.
+	 */
+	public function test_classify_output_token_limit() {
+		$res1 = AIPS_AI_Error_Classifier::classify( array(
+			'context' => array(
+				'component' => 'content',
+				'error'     => 'output_token_limit_reached: The model reached its output-token limit.',
+			),
+		) );
+		$this->assertSame( AIPS_AI_Error_Classifier::CATEGORY_OUTPUT_TOKEN_LIMIT, $res1['category'] );
+		$this->assertSame( 'aips-badge-warning', $res1['badge_class'] );
+		$this->assertStringContainsString( 'max_tokens', $res1['root_cause'] );
+		$this->assertStringContainsString( 'aips-settings', $res1['action_link'] );
+
+		$res2 = AIPS_AI_Error_Classifier::classify( 'Response stopped because max_output_tokens was reached.' );
+		$this->assertSame( AIPS_AI_Error_Classifier::CATEGORY_OUTPUT_TOKEN_LIMIT, $res2['category'] );
+	}
+
+	/**
 	 * Test Context Length classification for prompt overflow messages.
 	 */
 	public function test_classify_context_length() {
@@ -191,5 +210,35 @@ class Test_AIPS_AI_Error_Classifier extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Provider / Model**: OpenAI / gpt-4o', $report );
 		$this->assertStringContainsString( 'sk-***[REDACTED_API_KEY]***', $report );
 		$this->assertStringNotContainsString( 'sk-123456789012345678901234567890', $report );
+	}
+
+	/**
+	 * Test systemic generation error detection for site-wide config and kill-switch codes.
+	 */
+	public function test_is_systemic_generation_error_includes_site_wide_config_and_kill_switch_codes() {
+		$systemic_codes = array(
+			'rate_limit_exceeded',
+			'circuit_breaker_open',
+			'ai_unavailable',
+			'no_connector',
+			'insufficient_quota',
+			'aips_generation_rate_limit_exceeded',
+			'invalid_api_key',
+			'billing_not_active',
+			'wpai_connector_not_approved',
+			'ai_calls_disabled',
+		);
+
+		foreach ( $systemic_codes as $code ) {
+			$direct  = new WP_Error( $code, 'Systemic failure: ' . $code );
+			$wrapped = new WP_Error( 'aips_generation_missing_required_content', 'Wrapped', array( 'cause_code' => $code ) );
+
+			$this->assertTrue( AIPS_AI_Error_Classifier::is_systemic_generation_error( $direct ), "Direct code {$code} must be systemic." );
+			$this->assertTrue( AIPS_AI_Error_Classifier::is_systemic_generation_error( $wrapped ), "Wrapped cause_code {$code} must be systemic." );
+			$this->assertSame( $code, AIPS_AI_Error_Classifier::get_generation_error_cause( $wrapped ) );
+		}
+
+		$this->assertFalse( AIPS_AI_Error_Classifier::is_systemic_generation_error( new WP_Error( 'content_policy', 'Policy rejected topic' ) ) );
+		$this->assertFalse( AIPS_AI_Error_Classifier::is_systemic_generation_error( 'not_a_wp_error' ) );
 	}
 }
