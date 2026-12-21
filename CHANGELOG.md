@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed - Admin dialogs
+- WordPress toolbar controls no longer cover modal titles and close buttons. On phones, sticky form actions align with the dialog edges and the template wizard wraps its controls to fit the screen.
+
 ### Fixed - Phone overflow sweep
 - Pending Review cards no longer widen the page (grid tracks can shrink at all widths).
 - System Health maintenance checkboxes fit the screen; the Schedules view switcher wraps instead of scrolling invisibly; the Topic Clusters explainer button no longer overflows.
