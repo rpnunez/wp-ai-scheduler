@@ -447,14 +447,36 @@ class AIPS_Component_Regeneration_Service {
 			$options['image_id'] = $context['image_id'];
 		}
 
-		return $this->get_coordinator()->regenerate_raw(
-			'posts',
-			$component_key,
-			$post_id,
-			$generation_context,
-			$directive,
-			$options
-		);
+		$saved = AIPS_Subject_Repository::load($history_id, $post_id);
+		$run = new AIPS_Subject_Run();
+		$run->subject = $saved['subject'] ?? (string) $generation_context->get_topic();
+		$run->title = (string) ($context['current_title'] ?? get_post_field('post_title', $post_id));
+		$run->subject = $run->subject ?: $run->title;
+		$run->variables = !empty($context['refresh_variables']) ? array() : ($saved['variables'] ?? array());
+		$run->enter();
+		try {
+			 $value = $this->get_coordinator()->regenerate_raw(
+				'posts',
+				$component_key,
+				$post_id,
+				$generation_context,
+				$directive,
+				$options
+			);
+			if (!is_wp_error($value) && $history_id && $post_id) {
+				$run->history_id = $history_id;
+				$run->template_id = $saved['template_id'] ?? 0;
+				$run->origin = $saved['origin'] ?? 'regeneration';
+				$run->draft = $saved['draft'] ?? false;
+				if ('post_title' === $component_key && is_string($value)) {
+					$run->title = $value;
+				}
+				AIPS_Subject_Repository::save($run, $post_id);
+			}
+			return $value;
+		} finally {
+			$run->leave();
+		}
 	}
 
 	/**
@@ -536,7 +558,9 @@ class AIPS_Component_Regeneration_Service {
 			$context['history_container'] = $trigger_container;
 		}
 
+		$context['refresh_variables'] = true;
 		$title = $this->regenerate_title($context);
+		unset($context['refresh_variables']);
 		if (is_wp_error($title)) {
 			$result['errors']['title'] = $title->get_error_message();
 			$context['current_title']  = '';

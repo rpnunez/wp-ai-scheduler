@@ -618,6 +618,7 @@ class AIPS_Schedule_Generation_Service {
 			? array_values( array_map( 'absint', $prior_progress['post_ids'] ) )
 			: array();
 		$successful_post_ids = array();
+		$subject_skips = 0;
 		$errors              = array();
 
 		for ( $i = 0; $i < $batch_size; $i++ ) {
@@ -630,7 +631,7 @@ class AIPS_Schedule_Generation_Service {
 			// Prevent AI Generation turned on mid-slice: stop and persist a resumable cursor.
 			if ( $i > 0 && $config->is_scheduled_ai_generation_prevented() ) {
 				$setting_label = $config->get_scheduled_ai_generation_prevention_label();
-				$resume_index  = $start_index + count( $successful_post_ids );
+				$resume_index  = $start_index + $subject_skips + count( $successful_post_ids );
 				$this->result_handler->handle_execution_terminated_by_setting(
 					$schedule_obj,
 					$history,
@@ -686,7 +687,9 @@ class AIPS_Schedule_Generation_Service {
 
 			$post_id = $this->generator->generate_post( $context );
 
-			if ( is_wp_error( $post_id ) ) {
+			if ( is_wp_error( $post_id ) && 'aips_duplicate_subject' === $post_id->get_error_code() ) {
+				++$subject_skips;
+			} elseif ( is_wp_error( $post_id ) ) {
 				$errors[] = $post_id;
 				$this->logger->log(
 					sprintf(
@@ -713,7 +716,7 @@ class AIPS_Schedule_Generation_Service {
 				);
 			}
 
-			$completed_so_far  = $start_index + count( $successful_post_ids );
+			$completed_so_far  = $start_index + $subject_skips + count( $successful_post_ids );
 			$all_post_ids      = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
 			$this->repository->update_batch_progress( $schedule_id, $completed_so_far, $total_quantity, $completed_so_far - 1, $all_post_ids );
 			$is_slice_complete = ( $completed_so_far >= $total_quantity );
@@ -731,7 +734,7 @@ class AIPS_Schedule_Generation_Service {
 			$this->repository->update_run_state( $schedule_id, $progress_state );
 		}
 
-		$total_completed = $start_index + count( $successful_post_ids );
+		$total_completed = $start_index + $subject_skips + count( $successful_post_ids );
 
 		if ( ! empty( $errors ) ) {
 			$this->repository->update_run_state( $schedule_id, $this->with_preserved_systemic_attempts( array_merge( array(
@@ -1840,6 +1843,7 @@ class AIPS_Schedule_Generation_Service {
 		$overall_result         = null;
 		$batch_finished         = false;
 		$generated_ids          = array();
+		$subject_skips          = 0;
 		$errors                 = array();
 
 		$schedule_id     = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
@@ -1884,11 +1888,11 @@ class AIPS_Schedule_Generation_Service {
 						'batch_interrupted_timeout',
 						sprintf(
 							__( 'Execution interrupted to prevent script timeout. Completed %1$d of %2$d posts.', 'ai-post-scheduler' ),
-							$previous_posts + count( $generated_ids ),
+							$previous_posts + $subject_skips + count( $generated_ids ),
 							$post_quantity
 						),
 						array(
-							'completed' => $previous_posts + count( $generated_ids ),
+							'completed' => $previous_posts + $subject_skips + count( $generated_ids ),
 							'total'     => $post_quantity,
 						)
 					);
@@ -1912,11 +1916,18 @@ class AIPS_Schedule_Generation_Service {
 			}
 
 			$result = $this->generator->generate_post( $item_context );
+			if (is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code()) {
+				++$subject_skips;
+				if (!$is_manual) {
+					$this->repository->update_batch_progress($schedule_id, $previous_posts + $subject_skips + count($generated_ids), $post_quantity, $i, $all_post_ids);
+				}
+				continue;
+			}
 
 			if ( is_wp_error( $result ) ) {
 				$errors[] = $result;
 				if ( ! $is_manual ) {
-					$completed_so_far = $previous_posts + count( $generated_ids );
+					$completed_so_far = $previous_posts + $subject_skips + count( $generated_ids );
 					$failure_state    = array(
 						'status'        => $completed_so_far > 0 ? 'partial' : 'failed',
 						'error_code'    => $result->get_error_code(),
@@ -1939,7 +1950,7 @@ class AIPS_Schedule_Generation_Service {
 			if ( ! $is_manual ) {
 				$this->repository->update_batch_progress(
 					$schedule_id,
-					$previous_posts + count( $generated_ids ),
+					$previous_posts + $subject_skips + count( $generated_ids ),
 					$post_quantity,
 					$i,
 					$all_post_ids
@@ -1953,14 +1964,17 @@ class AIPS_Schedule_Generation_Service {
 				$this->repository->clear_batch_progress( $schedule_id );
 				$this->repository->update_run_state( $schedule_id, array(
 					'status'    => 'success',
-					'completed' => $previous_posts + count( $generated_ids ),
+					'completed' => $previous_posts + $subject_skips + count( $generated_ids ),
 					'total'     => $post_quantity,
 					'timestamp' => AIPS_DateTime::now()->toIso8601(),
 				) );
 			}
 			$overall_result = count( $all_post_ids ) > 1 ? $all_post_ids : ( $all_post_ids[0] ?? null );
+			if ($is_manual && $subject_skips && !$all_post_ids) {
+				$overall_result = new WP_Error('aips_duplicate_subject', __('All posts skipped due to repeated subjects.', 'ai-post-scheduler'));
+			}
 		} elseif ( ! empty( $errors ) ) {
-			$completed_count    = $previous_posts + count( $generated_ids );
+			$completed_count    = $previous_posts + $subject_skips + count( $generated_ids );
 			$remaining_quantity = max( 1, $post_quantity - $completed_count );
 			$first_error        = $errors[0];
 			$error_data         = array(

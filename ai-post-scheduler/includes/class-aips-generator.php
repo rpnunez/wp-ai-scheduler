@@ -388,6 +388,11 @@ class AIPS_Generator {
      * @param array                   $options      AI options.
      * @return string|WP_Error Generated title or WP_Error on failure.
      */
+	public function prepare_subject_prompt($context, $prompt) {
+		$prompt = $this->template_processor->process($prompt);
+		return $this->prepare_content_ai_variables($prompt, $context);
+	}
+
 	public function generate_subject_title($context, AIPS_Subject_Run $run) {
 		$instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $run->subject);
 		$prompt = "Write one specific blog headline about the following subject. Return only the headline.\nSubject: " . $run->subject . "\n" . $instructions;
@@ -458,6 +463,9 @@ class AIPS_Generator {
         if (empty($requested_variables)) {
             return array();
         }
+		if ($run = AIPS_Subject_Run::current()) {
+			$this->content_ai_variables = $run->variables;
+		}
         $cached_variables = array_intersect_key($this->content_ai_variables, array_flip($requested_variables));
         $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
         if (empty($ai_variables)) {
@@ -523,7 +531,9 @@ class AIPS_Generator {
 			$this->content_ai_variables += $this->resolve_ai_variables_for_template_string($names, 'Prompt: ' . $plain . "\nKnown values: " . wp_json_encode($this->content_ai_variables), 'ai_variables');
 			if ($run) {
 				$run->variables = $this->content_ai_variables;
-				AIPS_Subject_Repository::save($run);
+				if ('' !== $run->subject) {
+					AIPS_Subject_Repository::save($run);
+				}
 			}
 		}
         if (empty($this->content_ai_variables)) {
@@ -587,6 +597,9 @@ class AIPS_Generator {
             $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'resolved' => $resolved_values, 'component' => $log_type));
         }
 
+		if ($run = AIPS_Subject_Run::current()) {
+			$run->variables += $resolved_values;
+		}
         return $resolved_values;
     }
 

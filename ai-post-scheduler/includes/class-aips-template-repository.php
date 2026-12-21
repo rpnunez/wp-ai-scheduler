@@ -204,6 +204,15 @@ class AIPS_Template_Repository {
 
         $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d');
 
+		if (isset($data['subject_policy'])) {
+			$insert_data['subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['subject_policy']));
+			$format[] = '%s';
+		}
+		if (isset($data['subject_prompt'])) {
+			$insert_data['subject_prompt'] = sanitize_textarea_field($data['subject_prompt']);
+			$format[] = '%s';
+		}
+
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         // Read insert_id before cache invalidation: invalidation can write
         // to other tables (cache, cache index), which overwrites it.
@@ -348,6 +357,15 @@ class AIPS_Template_Repository {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
             $format[] = '%d';
         }
+
+		if (isset($data['subject_policy'])) {
+			$update_data['subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['subject_policy']));
+			$format[] = '%s';
+		}
+		if (isset($data['subject_prompt'])) {
+			$update_data['subject_prompt'] = sanitize_textarea_field($data['subject_prompt']);
+			$format[] = '%s';
+		}
 
         if (empty($update_data)) {
             return false;

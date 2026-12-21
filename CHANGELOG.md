@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+## 3.12.0
+
+- Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.
+- Add optional subject prompts, inherited duplicate controls, automatic title prompt migration and per-post variable snapshots.
+
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
 - templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.

@@ -11,17 +11,23 @@ final class AIPS_Subject_Repository {
 				return false;
 			}
 		}
+		$report = (array) get_option('aips_312_subject_migration', array());
 		foreach (array('aips_templates', 'aips_voices') as $key) {
 			$table = $tables[$key];
-			$rows = $wpdb->get_results("SELECT id, title_prompt FROM $table WHERE title_prompt LIKE '%{{%'");
+			$body = 'aips_templates' === $key ? 'prompt_template' : 'content_instructions';
+			$rows = $wpdb->get_results("SELECT id, title_prompt, $body AS body FROM $table WHERE title_prompt LIKE '%{{%' OR $body LIKE '%{{%'");
 			if ($wpdb->last_error) {
 				return false;
 			}
 			foreach ($rows as $row) {
-				$title = AIPS_Subject_Run::migrate_title($row->title_prompt);
-				if ($title === $row->title_prompt) {
+				if (preg_match('/\{\{\s*subject\s*\}\}/', $row->title_prompt . $row->body)) {
+					$report[$key][$row->id]['subject'] = true;
+				}
+				$title = AIPS_Subject_Run::migrate_title((string) $row->title_prompt);
+				if ($title === (string) $row->title_prompt) {
 					continue;
 				}
+				$report[$key][$row->id]['migrated'] = true;
 				$backup = 'aips_312_original_' . $key . '_' . $row->id;
 				if (!add_option($backup, $row->title_prompt, '', false) && get_option($backup) !== $row->title_prompt) {
 					return false;
@@ -31,6 +37,7 @@ final class AIPS_Subject_Repository {
 				}
 			}
 		}
+		update_option('aips_312_subject_migration', $report, false);
 		return true;
 	}
 

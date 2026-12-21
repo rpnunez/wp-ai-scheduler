@@ -439,6 +439,10 @@ class AIPS_Schedule_Catchup_Service {
 			) );
 
 			$result = $this->generator->generate_post( $context );
+			if (is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code()) {
+				$remaining_qty = max(0, $remaining_qty - 1);
+				continue;
+			}
 
 			if ( is_wp_error( $result ) ) {
 				$is_systemic = $this->is_systemic_error( $result );

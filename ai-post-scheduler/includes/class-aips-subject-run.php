@@ -28,6 +28,10 @@ final class AIPS_Subject_Run {
 		return preg_replace('/\{\{\s*(?:title|topic)\s*\}\}/', '{{subject}}', $prompt);
 	}
 
+	public static function circular(string $prompt, string $title): bool {
+		return self::migrate_title($title) !== $title || preg_match('/\{\{\s*(subject|topic|title)\s*\}\}/', $prompt);
+	}
+
 	public static function clean($input): array {
 		$data = is_string($input) ? json_decode($input, true) : $input;
 		$out = array();
@@ -109,6 +113,14 @@ final class AIPS_Subject_Run {
 		$policy = self::policy($template->subject_policy ?? array(), $schedule->schedule_subject_policy ?? array());
 		$this->subject = trim((string) $context->get_topic());
 		$this->origin = 'supplied';
+		if (!empty($trigger['retry_history_id'])) {
+			$snapshot = AIPS_Subject_Repository::load((int) $trigger['retry_history_id']);
+			$this->subject = $snapshot['subject'] ?? $this->subject;
+			$this->title = $snapshot['title'] ?? '';
+			$this->variables = $snapshot['variables'] ?? array();
+			$this->draft = $snapshot['draft'] ?? false;
+			$this->origin = 'retry';
+		}
 		$prompt = trim((string) ($template->subject_prompt ?? ''));
 		$title = (string) $context->get_title_prompt();
 		if (self::migrate_title($title) !== $title || (!$this->subject && preg_match('/\{\{\s*(subject|topic|title)\s*\}\}/', $prompt))) {
@@ -116,6 +128,9 @@ final class AIPS_Subject_Run {
 		}
 		if ('' === $this->subject) {
 			$this->origin = $prompt ? 'prompt' : 'inferred';
+			if ('' !== $prompt) {
+				$prompt = $generator->prepare_subject_prompt($context, $prompt);
+			}
 			$instructions = AIPS_Subject_Prompt_Builder::build($context, $prompt);
 			$result = $this->select($generator, $instructions, $policy, $history);
 			if (is_wp_error($result)) {

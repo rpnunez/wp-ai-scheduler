@@ -208,7 +208,7 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 					<select id="schedule_template" name="template_id" required>
 						<option value=""><?php esc_html_e('Select Template', 'ai-post-scheduler'); ?></option>
 						<?php foreach ($templates as $template): ?>
-						<option value="<?php echo esc_attr($template->id); ?>"><?php echo esc_html($template->name); ?></option>
+						<option data-subject-policy="<?php echo esc_attr($template->subject_policy ?? ''); ?>" value="<?php echo esc_attr($template->id); ?>"><?php echo esc_html($template->name); ?></option>
 						<?php endforeach; ?>
 					</select>
 				</div>
@@ -332,11 +332,12 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 					</div>
 				</div>
 				<div class="aips-form-row">
-					<label for="schedule_topic"><?php esc_html_e('Topic (Optional)', 'ai-post-scheduler'); ?></label>
+					<label for="schedule_topic"><?php esc_html_e('Subject (Optional)', 'ai-post-scheduler'); ?></label>
 					<input type="text" id="schedule_topic" name="topic" class="regular-text">
-					<p class="description"><?php esc_html_e('Optional topic to pass to {{topic}} / {{title}} template variables (required when the selected template references {{topic}}).', 'ai-post-scheduler'); ?></p>
+					<p class="description"><?php esc_html_e('Leave blank to choose a subject for each post. {{topic}} and {{title}} use the generated headline.', 'ai-post-scheduler'); ?></p>
 				</div>
 				<div class="aips-form-row">
+					<?php $policy_id = 'schedule_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
 					<label for="article_structure_id"><?php esc_html_e('Article Structure (Optional)', 'ai-post-scheduler'); ?></label>
 					<select id="article_structure_id" name="article_structure_id">
 						<option value=""><?php esc_html_e('Use Default', 'ai-post-scheduler'); ?></option>

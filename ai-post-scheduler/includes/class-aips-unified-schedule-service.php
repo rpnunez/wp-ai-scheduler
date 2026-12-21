@@ -1006,6 +1006,7 @@ class AIPS_Unified_Schedule_Service {
 				'campaign_id'          => !empty($schedule->campaign_id) ? (int) $schedule->campaign_id : 0,
 				'cron_hook'            => 'aips_generate_scheduled_posts',
 				'frequency'            => $schedule->frequency,
+				'schedule_subject_policy' => $schedule->schedule_subject_policy ?? '',
 				'topic'                => isset($schedule->topic) ? $schedule->topic : '',
 				'article_structure_id' => isset($schedule->article_structure_id) ? $schedule->article_structure_id : '',
 				'rotation_pattern'     => isset($schedule->rotation_pattern) ? $schedule->rotation_pattern : '',

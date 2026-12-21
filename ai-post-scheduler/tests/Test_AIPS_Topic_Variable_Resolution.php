@@ -6,6 +6,11 @@
  */
 class Test_AIPS_Topic_Variable_Resolution extends WP_UnitTestCase {
 
+	public function setUp(): void {
+		parent::setUp();
+		$this->assertNotWPError(AIPS_DB_Manager::install_tables());
+	}
+
 	private function make_context(array $overrides = array(), $topic = null, $voice = null) {
 		$defaults = array(
 			'id'                      => 101,

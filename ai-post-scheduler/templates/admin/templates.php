@@ -102,6 +102,9 @@ if (!defined('ABSPATH')) {
                             <th scope="row" class="check-column"><input type="checkbox" class="aips-template-cb" value="<?php echo esc_attr($template->id); ?>"></th>
                             <td class="column-name">
                                 <div class="cell-primary"><?php echo esc_html($template->name); ?></div>
+								<?php if (AIPS_Subject_Run::circular($template->subject_prompt ?? '', $template->title_prompt ?? '')) : ?>
+									<strong class="notice-error"><?php esc_html_e('Review circular subject or title references before running.', 'ai-post-scheduler'); ?></strong>
+								<?php endif; ?>
                                 <?php if (!empty($template->include_sources) && empty(array_filter((array) json_decode($template->source_group_ids ?? '[]', true)))): ?>
                                     <p class="description"><?php esc_html_e('Sources enabled without a group. Edit this template and select at least one source group.', 'ai-post-scheduler'); ?></p>
                                 <?php endif; ?>
@@ -357,16 +360,22 @@ if (!defined('ABSPATH')) {
 
                         <h3>
                             <?php esc_html_e('Title & Excerpt Settings', 'ai-post-scheduler'); ?>
-                            <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Configure how AI generates titles and excerpts for your posts. Leave blank to auto-generate from content.', 'ai-post-scheduler'); ?>"></span>
+                            <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Configure how AI generates titles and excerpts for your posts. The headline is generated before the article.', 'ai-post-scheduler'); ?>"></span>
                         </h3>
                         <p class="description"><?php esc_html_e('Configure how the AI generates titles and excerpts for your posts.', 'ai-post-scheduler'); ?></p>
                         
+						<div class="aips-form-row">
+							<label for="subject_prompt"><?php esc_html_e('Subject Prompt (Optional)', 'ai-post-scheduler'); ?></label>
+							<textarea id="subject_prompt" name="subject_prompt" rows="3" class="large-text"></textarea>
+							<p class="description"><?php esc_html_e('Used only when no subject is supplied. Leave blank to infer a subject from the template. Use {{subject}} in the title prompt.', 'ai-post-scheduler'); ?></p>
+						</div>
+						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
                         <div class="aips-form-row">
                             <label for="title_prompt">
                                 <?php esc_html_e('Title Prompt', 'ai-post-scheduler'); ?>
-                                <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Optional. Instruct the AI how to generate titles. Leave empty to auto-generate based on content. Supports AI variables like {{Framework1}}.', 'ai-post-scheduler'); ?>"></span>
+                                <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Optional. Instruct the AI how to generate titles. Leave empty to generate from the subject. Supports AI variables like {{Framework1}}.', 'ai-post-scheduler'); ?>"></span>
                             </label>
-                            <input type="text" id="title_prompt" name="title_prompt" class="regular-text aips-ai-var-input" placeholder="<?php esc_attr_e('Leave empty to auto-generate from content prompt', 'ai-post-scheduler'); ?>">
+                            <input type="text" id="title_prompt" name="title_prompt" class="regular-text aips-ai-var-input" placeholder="<?php esc_attr_e('Leave empty to auto-generate from the subject', 'ai-post-scheduler'); ?>">
                             <p class="description">
                                 <?php esc_html_e('Supports AI Variables: Use custom variables like {{PHPFramework1Name}} that AI will dynamically resolve based on your content. Example: "PHP Framework Comparison: {{Framework1}} vs. {{Framework2}}"', 'ai-post-scheduler'); ?>
                             </p>
@@ -458,7 +467,7 @@ if (!defined('ABSPATH')) {
                             </label>
                             <textarea id="prompt_template" name="prompt_template" rows="8" required class="large-text" placeholder="<?php esc_attr_e('Write a detailed blog post about...', 'ai-post-scheduler'); ?>"></textarea>
                             <p class="description">
-                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{topic}} (requires a Schedule topic or Topic run)', 'ai-post-scheduler'); ?>
+                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{subject}} (article subject), {{topic}} and {{title}} (final headline)', 'ai-post-scheduler'); ?>
                             </p>
                         </div>
                         

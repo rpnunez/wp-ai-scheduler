@@ -374,6 +374,9 @@ class AIPS_Schedule_Controller {
             'rotation_pattern' => isset($_POST['rotation_pattern']) && $_POST['rotation_pattern'] !== '' ? sanitize_text_field(wp_unslash($_POST['rotation_pattern'])) : null,
         );
 
+		if (isset($_POST['schedule_subject_policy'])) {
+			$data['schedule_subject_policy'] = AIPS_Subject_Run::clean(wp_unslash($_POST['schedule_subject_policy']));
+		}
         // Omitted means "leave the saved override alone" (see AIPS_Scheduler::save_schedule()).
         if (isset($_POST['ad_slot_profile_id'])) {
             $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);

@@ -1,5 +1,11 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Subject and title resolution (3.12.0)
+
+The existing schedule topic column stores the optional Subject. dbDelta adds subject_prompt and subject_policy to templates, schedule_subject_policy to schedules and aips_subject_runs for per-history snapshots and reservations. Blank policy fields inherit. Existing settings remain unchanged.
+
+The upgrade replaces topic and title placeholders only in template and voice title instructions. Body references now receive the final headline automatically. Existing subject references use the built-in meaning. See the non-autoloaded aips_312_subject_migration option for affected IDs. Original title instructions are stored under aips_312_original_aips_templates_ID or aips_312_original_aips_voices_ID. For rollback, back up the database, stop generation, restore the previous plugin and restore each original only if the current prompt still matches its migrated version. Preserve later edits. Keep the added columns and snapshots until recovery is verified.
+
 ## Campaign container (3.11.0)
 
 `migrate_to_3_11_0()` runs three idempotent steps and only acknowledges 3.11.0 when all of them succeed; a failed step restores the previous version gate so the next request retries.

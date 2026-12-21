@@ -220,6 +220,9 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             'author_id' => isset($data['author_id']) ? absint($data['author_id']) : null,
         );
 
+		if (isset($data['schedule_subject_policy'])) {
+			$schedule_data['schedule_subject_policy'] = $data['schedule_subject_policy'];
+		}
         // Campaign and timing fields are only written when the caller supplies them,
         // so saving a schedule from a form that does not show them (the schedules
         // page) keeps its campaign, blackout dates, time window and season intact.
