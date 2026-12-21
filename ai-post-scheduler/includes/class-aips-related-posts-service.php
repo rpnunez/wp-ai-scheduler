@@ -64,9 +64,39 @@ class AIPS_Related_Posts_Service {
 
 		$this->relationships_repo   = $relationships_repo   ?: ($container->has(AIPS_Relationships_Repository::class) ? $container->make(AIPS_Relationships_Repository::class) : new AIPS_Relationships_Repository());
 		$this->embeddings_repo      = $embeddings_repo      ?: ($container->has(AIPS_Embeddings_Repository::class) ? $container->make(AIPS_Embeddings_Repository::class) : new AIPS_Embeddings_Repository());
-		$this->embeddings_service   = $embeddings_service   ?: ($container->has(AIPS_Embeddings_Service::class) ? $container->make(AIPS_Embeddings_Service::class) : new AIPS_Embeddings_Service());
+		$this->embeddings_service   = $embeddings_service;
 		$this->config               = $config               ?: AIPS_Config::get_instance();
-		$this->similarity_evaluator = $similarity_evaluator ?: ($container->has(AIPS_Similarity_Evaluator::class) ? $container->make(AIPS_Similarity_Evaluator::class) : new AIPS_Similarity_Evaluator($this->config, $this->embeddings_repo, $this->embeddings_service));
+		$this->similarity_evaluator = $similarity_evaluator;
+	}
+
+	/**
+	 * Lazily resolve AIPS_Embeddings_Service only when needed (e.g. topic queries).
+	 *
+	 * @return AIPS_Embeddings_Service
+	 */
+	private function get_embeddings_service() {
+		if (null === $this->embeddings_service) {
+			$container                = AIPS_Container::get_instance();
+			$this->embeddings_service = $container->has(AIPS_Embeddings_Service::class)
+				? $container->make(AIPS_Embeddings_Service::class)
+				: new AIPS_Embeddings_Service();
+		}
+		return $this->embeddings_service;
+	}
+
+	/**
+	 * Lazily resolve AIPS_Similarity_Evaluator only when needed (e.g. topic queries).
+	 *
+	 * @return AIPS_Similarity_Evaluator
+	 */
+	private function get_similarity_evaluator() {
+		if (null === $this->similarity_evaluator) {
+			$container                  = AIPS_Container::get_instance();
+			$this->similarity_evaluator = $container->has(AIPS_Similarity_Evaluator::class)
+				? $container->make(AIPS_Similarity_Evaluator::class)
+				: new AIPS_Similarity_Evaluator($this->config, $this->embeddings_repo, $this->get_embeddings_service());
+		}
+		return $this->similarity_evaluator;
 	}
 
 	/**
@@ -97,8 +127,10 @@ class AIPS_Related_Posts_Service {
 		$parsed_args = wp_parse_args($args, $defaults);
 		$cache_key   = 'related_' . $post_id . '_' . md5(wp_json_encode($parsed_args));
 
-		$cached = wp_cache_get($cache_key, self::CACHE_GROUP);
-		if (false !== $cached && is_array($cached)) {
+		// Read through the same cache the result is written to below (#2572:
+		// a raw wp_cache_get() used a different group and never hit).
+		$cached = AIPS_Cache_Factory::instance()->get($cache_key, self::CACHE_GROUP);
+		if (is_array($cached)) {
 			return $cached;
 		}
 
@@ -154,70 +186,47 @@ class AIPS_Related_Posts_Service {
 			}
 		}
 
-		// Tier 2: If precomputed count is insufficient, fall back to on-the-fly vector comparison
+		// Tier 2: Page views serve only stored relationships. When there are too few,
+		// queue an async rebuild at most once per post per day, and only if the post
+		// already has an embedding.
 		if (count($related_posts) < $parsed_args['count']) {
-			$source_emb = $this->embeddings_repo->get_by_post_id($post_id);
-			if ($source_emb && !empty($source_emb->embedding)) {
-				$source_vec = $this->embeddings_repo->decode_embedding($source_emb->embedding);
-				if (!empty($source_vec)) {
-					$all_candidates = $this->embeddings_repo->get_all_for_similarity('post', $parsed_args['post_types'], 'publish');
-					$candidate_vecs = array();
-
-					foreach ($all_candidates as $cand) {
-						$cid = (int) $cand->object_id;
-						if ($cid === $post_id || in_array($cid, $found_ids, true)) {
-							continue;
-						}
-						$cvec = $this->embeddings_repo->decode_embedding($cand->embedding);
-						if (!empty($cvec) && count($cvec) === count($source_vec)) {
-							$candidate_vecs[] = array(
-								'id'        => $cid,
-								'embedding' => $cvec,
-							);
-						}
-					}
-
-					$neighbors = $this->similarity_evaluator->find_top_matches(
-						$source_vec,
-						$candidate_vecs,
-						$parsed_args['min_similarity'],
-						$parsed_args['count'] - count($related_posts),
-						'post'
-					);
-
-					$prefetch_nids = array();
-					foreach ($neighbors as $n) {
-						$prefetch_nids[] = (int) $n['id'];
-					}
-					if (!empty($prefetch_nids) && function_exists('_prime_post_caches')) {
-						_prime_post_caches(array_filter(array_unique($prefetch_nids)), false, true);
-					}
-
-					foreach ($neighbors as $n) {
-						$nid  = (int) $n['id'];
-						$post = get_post($nid);
-						if ($post && 'publish' === $post->post_status) {
-							$related_posts[] = array(
-								'id'         => $nid,
-								'post'       => $post,
-								'title'      => $post->post_title,
-								'url'        => get_permalink($post->ID),
-								'similarity' => (float) $n['similarity'],
-								'date'       => $post->post_date,
-								'post_type'  => $post->post_type,
-							);
-						}
-					}
-				}
-			}
+			$this->maybe_queue_rebuild($post_id);
 		}
 
-		// Cache final computed related posts
-		if (!empty($related_posts)) {
-			AIPS_Cache_Factory::instance()->set($cache_key, $related_posts, 12 * HOUR_IN_SECONDS, self::CACHE_GROUP);
-		}
+		// Cache final computed related posts.
+		// Empty or partial (< count) results use a shorter TTL so a post
+		// awaiting rebuild or with no matches does not stay stale for 12h.
+		$ttl = count($related_posts) < $parsed_args['count'] ? HOUR_IN_SECONDS : 12 * HOUR_IN_SECONDS;
+		AIPS_Cache_Factory::instance()->set($cache_key, $related_posts, $ttl, self::CACHE_GROUP);
 
 		return $related_posts;
+	}
+
+	/**
+	 * Queue a background rebuild of a post's relationships if it has an embedding
+	 * and hasn't been queued in the last 24 hours.
+	 *
+	 * @param int $post_id WordPress post ID.
+	 * @return void
+	 */
+	private function maybe_queue_rebuild($post_id) {
+		$throttle_key = 'aips_rp_rebuild_queued_' . $post_id;
+		if (false !== get_transient($throttle_key)) {
+			return;
+		}
+
+		$source_emb = $this->embeddings_repo->get_by_post_id($post_id);
+		if (!$source_emb || empty($source_emb->embedding)) {
+			return;
+		}
+
+		set_transient($throttle_key, 1, DAY_IN_SECONDS);
+
+		if (function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event')) {
+			if (!wp_next_scheduled('aips_rebuild_related_posts', array($post_id))) {
+				wp_schedule_single_event(time() + 60, 'aips_rebuild_related_posts', array($post_id));
+			}
+		}
 	}
 
 	/**
@@ -236,7 +245,7 @@ class AIPS_Related_Posts_Service {
 			return array();
 		}
 
-		$embedding = $this->embeddings_service->generate_embedding($topic_text);
+		$embedding = $this->get_embeddings_service()->generate_embedding($topic_text);
 		if (is_wp_error($embedding) || !is_array($embedding)) {
 			return array();
 		}
@@ -259,7 +268,7 @@ class AIPS_Related_Posts_Service {
 			return array();
 		}
 
-		$neighbors = $this->similarity_evaluator->find_top_matches($embedding, $candidate_vecs, $min_similarity, $limit, 'post');
+		$neighbors = $this->get_similarity_evaluator()->find_top_matches($embedding, $candidate_vecs, $min_similarity, $limit, 'post');
 		$results   = array();
 
 		$prefetch_topic_ids = array();
