@@ -332,4 +332,48 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * Test that admin_title filter is registered and formats AIPS admin titles.
+	 */
+	public function test_filter_admin_title() {
+		$this->assertNotFalse(
+			has_filter('admin_title', array($this->admin_menu, 'filter_admin_title')),
+			'admin_title filter should be registered'
+		);
+
+		$_GET['page'] = 'aips-diagnostics';
+		$_GET['tab']  = 'stress-test';
+		$result = $this->admin_menu->filter_admin_title(
+			'Diagnostics &lsaquo; DevStackTips &#8212; WordPress',
+			'Diagnostics'
+		);
+		$this->assertSame(
+			'Stress Test &lsaquo; Diagnostics &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$result
+		);
+
+		$_GET['page'] = 'aips-settings';
+		unset($_GET['tab']);
+		$settings_result = $this->admin_menu->filter_admin_title(
+			'Settings &lsaquo; DevStackTips &#8212; WordPress',
+			'Settings'
+		);
+		$this->assertSame(
+			'Settings &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$settings_result
+		);
+
+		$_GET['page'] = 'some-other-plugin';
+		$other_result = $this->admin_menu->filter_admin_title(
+			'Other Plugin &lsaquo; DevStackTips &#8212; WordPress',
+			'Other Plugin'
+		);
+		$this->assertSame(
+			'Other Plugin &lsaquo; DevStackTips &#8212; WordPress',
+			$other_result
+		);
+
+		unset($_GET['page'], $_GET['tab']);
+	}
+
 }
