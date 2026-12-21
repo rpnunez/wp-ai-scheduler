@@ -458,7 +458,7 @@ if (!defined('ABSPATH')) {
                             </label>
                             <textarea id="prompt_template" name="prompt_template" rows="8" required class="large-text" placeholder="<?php esc_attr_e('Write a detailed blog post about...', 'ai-post-scheduler'); ?>"></textarea>
                             <p class="description">
-                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{topic}} (requires a Schedule topic or Topic run)', 'ai-post-scheduler'); ?>
+                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}', 'ai-post-scheduler'); ?>
                             </p>
                         </div>
                         
