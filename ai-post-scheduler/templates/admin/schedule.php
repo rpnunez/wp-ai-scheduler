@@ -334,7 +334,7 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 				<div class="aips-form-row">
 					<label for="schedule_topic"><?php esc_html_e('Topic (Optional)', 'ai-post-scheduler'); ?></label>
 					<input type="text" id="schedule_topic" name="topic" class="regular-text">
-					<p class="description"><?php esc_html_e('Optional topic to pass to template variables', 'ai-post-scheduler'); ?></p>
+					<p class="description"><?php esc_html_e('Optional topic to pass to {{topic}} / {{title}} template variables (required when the selected template references {{topic}}).', 'ai-post-scheduler'); ?></p>
 				</div>
 				<div class="aips-form-row">
 					<label for="article_structure_id"><?php esc_html_e('Article Structure (Optional)', 'ai-post-scheduler'); ?></label>

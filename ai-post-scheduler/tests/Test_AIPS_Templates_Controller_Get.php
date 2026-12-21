@@ -47,6 +47,8 @@ class Test_AIPS_Templates_Controller_Get extends WP_Ajax_UnitTestCase {
 		);
 		$_REQUEST = $_POST;
 
+		// WP_Ajax_UnitTestCase's die handler closes this buffer and moves its
+		// output into $this->_last_response, so the test reads it from there.
 		ob_start();
 		try {
 			$controller->ajax_get_template();
@@ -55,7 +57,7 @@ class Test_AIPS_Templates_Controller_Get extends WP_Ajax_UnitTestCase {
 		} catch (WPAjaxDieContinueException $exception) {
 			// Some test environments use a continue exception.
 		}
-		$response = json_decode((string) ob_get_clean(), true);
+		$response = json_decode((string) $this->_last_response, true);
 
 		$this->assertTrue($response['success']);
 		$this->assertSame('Archived Editorial Voice', $response['data']['template']['voice_name']);

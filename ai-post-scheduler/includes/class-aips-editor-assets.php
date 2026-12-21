@@ -71,7 +71,9 @@ class AIPS_Editor_Assets {
 			return;
 		}
 
-		// Register per-component AI Edit widgets
+		// Register per-component AI Edit widgets. The block editor has its own sidebar
+		// panels with the same titles (admin-editor-gutenberg.js), so these classic
+		// meta boxes are flagged classic-editor-only; otherwise every box shows twice.
 		add_meta_box(
 			self::METABOX_ID_TITLE,
 			__('AI Edit: Post Title', 'ai-post-scheduler'),
@@ -79,7 +81,11 @@ class AIPS_Editor_Assets {
 			$post_type,
 			'side',
 			'high',
-			array('component' => 'title', 'label' => __('Title', 'ai-post-scheduler'))
+			array(
+				'component'               => 'title',
+				'label'                   => __('Title', 'ai-post-scheduler'),
+				'__back_compat_meta_box'  => true,
+			)
 		);
 
 		add_meta_box(
@@ -89,7 +95,11 @@ class AIPS_Editor_Assets {
 			$post_type,
 			'side',
 			'high',
-			array('component' => 'slug', 'label' => __('Slug', 'ai-post-scheduler'))
+			array(
+				'component'               => 'slug',
+				'label'                   => __('Slug', 'ai-post-scheduler'),
+				'__back_compat_meta_box'  => true,
+			)
 		);
 
 		add_meta_box(
@@ -99,7 +109,11 @@ class AIPS_Editor_Assets {
 			$post_type,
 			'side',
 			'default',
-			array('component' => 'excerpt', 'label' => __('Excerpt', 'ai-post-scheduler'))
+			array(
+				'component'               => 'excerpt',
+				'label'                   => __('Excerpt', 'ai-post-scheduler'),
+				'__back_compat_meta_box'  => true,
+			)
 		);
 
 		add_meta_box(
@@ -109,7 +123,11 @@ class AIPS_Editor_Assets {
 			$post_type,
 			'normal',
 			'default',
-			array('component' => 'content', 'label' => __('Content', 'ai-post-scheduler'))
+			array(
+				'component'               => 'content',
+				'label'                   => __('Content', 'ai-post-scheduler'),
+				'__back_compat_meta_box'  => true,
+			)
 		);
 
 		add_meta_box(
@@ -119,7 +137,11 @@ class AIPS_Editor_Assets {
 			$post_type,
 			'side',
 			'default',
-			array('component' => 'featured_image', 'label' => __('Featured Image', 'ai-post-scheduler'))
+			array(
+				'component'               => 'featured_image',
+				'label'                   => __('Featured Image', 'ai-post-scheduler'),
+				'__back_compat_meta_box'  => true,
+			)
 		);
 
 		add_meta_box(
@@ -128,7 +150,8 @@ class AIPS_Editor_Assets {
 			array($this, 'render_classic_post_images_metabox'),
 			$post_type,
 			'normal',
-			'default'
+			'default',
+			array('__back_compat_meta_box' => true)
 		);
 
 		// Keep existing quick directive meta box
