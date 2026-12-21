@@ -7,6 +7,12 @@
 - A template that fails to compile or render now logs its ID to the browser console instead of failing silently.
 - JS unit tests run with Node's built-in runner (`make test-js`), with no npm packages.
 
+### Fixed - Duplicated JS templates
+- The Authors tab now shows the same topic actions as the Author Topics tab (the overflow "More actions" menu, edit tooltips and the secondary date column); its older copies of 14 topic templates had drifted. Both tabs now include one partial, `templates/partials/js-templates/author-topics.php`.
+- The Stress Test tab and its History view share one partial for the run modal templates, `templates/partials/js-templates/stress-test-runs.php`; the History view's copies used classes with no CSS.
+- Content Indexer audit rows use the styled `.aips-entity-badge` badge on every screen. The Content page included two different templates with the same ID, and which one won depended on the page.
+- New test: every JS template ID is defined in only one file.
+
 ### Fixed - JS escaping and dead template fallbacks
 - Stress-test compare and single-run modals escape case labels, summaries (often raw provider error text), statuses, dates, providers and models instead of inserting them as HTML.
 - The onboarding wizard notice escapes the server message (new `aips-tmpl-onboarding-notice` template; onboarding.js now depends on `aips-templates-script`).
