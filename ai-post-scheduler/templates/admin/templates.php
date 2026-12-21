@@ -458,7 +458,7 @@ if (!defined('ABSPATH')) {
                             </label>
                             <textarea id="prompt_template" name="prompt_template" rows="8" required class="large-text" placeholder="<?php esc_attr_e('Write a detailed blog post about...', 'ai-post-scheduler'); ?>"></textarea>
                             <p class="description">
-                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}', 'ai-post-scheduler'); ?>
+                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{topic}} (requires a Schedule topic or Topic run)', 'ai-post-scheduler'); ?>
                             </p>
                         </div>
                         
@@ -519,6 +519,9 @@ if (!defined('ABSPATH')) {
                                         <a href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('aips-sources')); ?>" target="_blank"><?php esc_html_e('Trusted Sources page', 'ai-post-scheduler'); ?></a>.
                                     </p>
                                 <?php endif; ?>
+                                <div id="aips-template-sources-validation-error" class="aips-inline-validation-error" style="display: none;" role="alert">
+                                    <?php esc_html_e('Select at least one Source Group or uncheck "Include Sources?" before continuing.', 'ai-post-scheduler'); ?>
+                                </div>
                             </div>
                         </div>
 

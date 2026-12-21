@@ -228,4 +228,62 @@ class Test_AIPS_Sources_Selection extends WP_UnitTestCase {
 		delete_option('aips_source_prompt_total_max_chars');
 		delete_option('aips_source_snippet_max_chars');
 	}
+
+	public function test_generator_logs_clear_warning_and_continues_for_no_groups_and_no_active_sources() {
+		$repo = new AIPS_Sources_Repository();
+		$inactive_id = $repo->create(array('url' => 'https://disabled.runtime.example.com', 'is_active' => 0));
+		$repo->set_source_terms($inactive_id, array(798));
+
+		$scenarios = array(
+			'no_groups' => '[]',
+			'no_active_sources' => '[798]',
+		);
+
+		foreach ($scenarios as $expected_reason => $group_ids_json) {
+			$builder = new AIPS_Prompt_Builder(null, null, $repo);
+			$content_builder = $builder->get_post_content_builder();
+			$template = (object) array(
+				'id' => 1,
+				'prompt_template' => 'Write about {{topic}}',
+				'include_sources' => 1,
+				'source_group_ids' => $group_ids_json,
+			);
+			$prompt = $content_builder->build($template, 'Solar Power');
+			$this->assertStringNotContainsString('REFERENCE DATA:', $prompt);
+
+			$selection = $content_builder->get_sources_selection();
+			$this->assertSame($expected_reason, $selection['diagnostics'][0]['reason']);
+
+			$history = new class {
+				public $records = array();
+				public function record(...$args) { $this->records[] = $args; }
+			};
+
+			$ai = $this->createMock(AIPS_AI_Service_Interface::class);
+			$ai->method('generate_text')->willReturnCallback(function ($submitted_prompt, $options) {
+				$this->assertStringNotContainsString('REFERENCE DATA:', $submitted_prompt);
+				if (isset($options['_aips_on_submission'])) {
+					$options['_aips_on_submission']();
+				}
+				return 'Generated article without sources';
+			});
+
+			$reflection = new ReflectionClass(AIPS_Generator::class);
+			$generator = $reflection->newInstanceWithoutConstructor();
+			$reflection->getProperty('prompt_builder')->setValue($generator, $builder);
+			$reflection->getProperty('ai_service')->setValue($generator, $ai);
+			$reflection->getProperty('logger')->setValue($generator, new class { public function log($message, $level, $context = array()) {} });
+			$reflection->getProperty('current_history')->setValue($generator, $history);
+			$reflection->getProperty('pending_sources_selection')->setValue($generator, $selection);
+
+			$result = $generator->generate_content($prompt, array(), 'content');
+			$this->assertSame('Generated article without sources', $result);
+			$this->assertCount(1, $history->records);
+			$this->assertSame('warning', $history->records[0][0]);
+			$this->assertStringContainsString('No sources or sources selected are disabled', $history->records[0][1]);
+			$this->assertSame($expected_reason, $history->records[0][4]['source_selection_diagnostic']['reason']);
+		}
+
+		$repo->delete($inactive_id);
+	}
 }
