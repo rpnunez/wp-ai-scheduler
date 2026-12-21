@@ -636,4 +636,100 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
             $config->set_option('aips_max_tokens_limit', $orig_limit);
         }
     }
+
+    public function test_last_request_params_merges_provider_outcome_metadata_on_output_limit_error() {
+        $provider = new class extends AIPS_Stub_AI_Provider {
+            public function get_id(): string {
+                return 'wp_ai_client';
+            }
+            public function generate_text(string $prompt, array $params): string {
+                throw new Exception('output_token_limit_reached: The model reached its output-token limit.');
+            }
+            public function extract_error_code(string $message): string {
+                return AIPS_Resilience_Service::extract_error_code_from_message($message);
+            }
+            public function get_last_request_metadata(): array {
+                return array(
+                    'route'           => 'wp_ai_client:google',
+                    'model'           => 'gemini-2.5-pro',
+                    'max_tokens'      => 5000,
+                    'temperature'     => null,
+                    'omitted_options' => array('temperature' => 'unsupported_by_model'),
+                    'finish_reason'   => 'length',
+                    'usage'           => array(
+                        'input_tokens'     => 1120,
+                        'output_tokens'    => 180,
+                        'reasoning_tokens' => 4820,
+                        'total_tokens'     => null,
+                    ),
+                    'submitted'       => true,
+                );
+            }
+        };
+
+        $config = AIPS_Config::get_instance();
+        $orig_escalate = $config->get_option('aips_max_tokens_auto_escalate');
+        $config->set_option('aips_max_tokens_auto_escalate', false);
+
+        try {
+            $service = $this->make_service($provider);
+            $result  = $service->generate_text('Write an architectural guide', array(
+                'request_type' => 'content',
+                'max_tokens'   => 5000,
+            ));
+
+            $this->assertWPError($result);
+            $this->assertSame('output_token_limit_reached', $result->get_error_code());
+
+            $meta = $service->get_last_request_params();
+            $this->assertSame('wp_ai_client', $meta['provider']);
+            $this->assertSame('wp_ai_client:google', $meta['route']);
+            $this->assertSame('gemini-2.5-pro', $meta['model']);
+            $this->assertSame(5000, $meta['max_tokens']);
+            $this->assertSame('length', $meta['finish_reason']);
+            $this->assertSame('content', $meta['request_type']);
+            $this->assertSame(array('temperature' => 'unsupported_by_model'), $meta['omitted_options']);
+            $this->assertSame(
+                array(
+                    'input_tokens'     => 1120,
+                    'output_tokens'    => 180,
+                    'reasoning_tokens' => 4820,
+                ),
+                $meta['usage']
+            );
+            $this->assertArrayHasKey('duration_ms', $meta);
+            $this->assertIsInt($meta['duration_ms']);
+        } finally {
+            $config->set_option('aips_max_tokens_auto_escalate', $orig_escalate);
+        }
+    }
+
+    public function test_last_request_params_omits_usage_when_all_usage_fields_are_null() {
+        $provider = new class extends AIPS_Stub_AI_Provider {
+            public function generate_text(string $prompt, array $params): string {
+                return '<p>Hello world</p>';
+            }
+            public function get_last_request_metadata(): array {
+                return array(
+                    'route' => 'wp_ai_client:openai',
+                    'model' => 'gpt-5',
+                    'usage' => array(
+                        'input_tokens'     => null,
+                        'output_tokens'    => null,
+                        'reasoning_tokens' => null,
+                        'total_tokens'     => null,
+                    ),
+                );
+            }
+        };
+
+        $service = $this->make_service($provider);
+        $result  = $service->generate_text('Say hello', array('request_type' => 'content'));
+
+        $this->assertSame('<p>Hello world</p>', $result);
+        $meta = $service->get_last_request_params();
+        $this->assertSame('gpt-5', $meta['model']);
+        $this->assertSame('wp_ai_client:openai', $meta['route']);
+        $this->assertArrayNotHasKey('usage', $meta);
+    }
 }
