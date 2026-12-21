@@ -62,7 +62,7 @@ add_action('shutdown', static function () {
 
 			$norm = preg_replace('/\s+/', ' ', trim($sql));
 			$sql_counts[$norm] = ($sql_counts[$norm] ?? 0) + 1;
-			$slow[] = array('ms' => round($time * 1000, 2), 'caller' => $key, 'sql' => substr($norm, 0, 300));
+			$slow[] = array('ms' => round($time * 1000, 2), 'caller' => $key, 'sql' => substr($norm, 0, 4000));
 		}
 
 		if (preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\s+(?:INTO\s+|IGNORE\s+)?`?([\w]+)`?/i', $sql, $m) && $mine) {
@@ -109,7 +109,7 @@ add_action('shutdown', static function () {
 		'aips_writes' => $writes,
 		'top_callers' => $callers,
 		'duplicates'  => array_slice($dupes, 0, 10),
-		'slowest'     => array_slice($slow, 0, 5),
+		'slowest'     => array_slice($slow, 0, 10),
 	);
 
 	$dir = WP_CONTENT_DIR . '/aips-perf';

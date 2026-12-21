@@ -43,6 +43,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floo
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await ctx.newPage();
+page.setDefaultTimeout(180000); page.setDefaultNavigationTimeout(180000);
 const consoleErrors = [];
 page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 300)); });
 page.on('pageerror', e => consoleErrors.push('pageerror: ' + String(e).slice(0, 300)));
@@ -56,13 +57,13 @@ async function visit(name, url, state) {
   consoleErrors.length = 0;
   const start = dockerSize();
   const t0 = Date.now();
-  const resp = await page.goto(`${BASE}/wp-admin/${url}`, { waitUntil: 'networkidle' }).catch(e => ({ status: () => 0, err: String(e) }));
+  const resp = await page.goto(`${BASE}/wp-admin/${url}`, { waitUntil: 'load' }).catch(e => ({ status: () => 0, err: String(e) }));
   const total_ms = Date.now() - t0;
   await page.waitForTimeout(1500); // let heartbeat/ajax settle
   const recs = recordsSince(start);
   const main = recs.find(r => r.method === 'GET' && r.uri.includes(url.split('?')[0]) && r.label.startsWith(name + ':')) || recs[0] || {};
   const ajax = recs.filter(r => r.ajax_action);
-  if (state === 'warm1') await page.screenshot({ path: path.join(OUT, 'screenshots', `${name}.png`), fullPage: false });
+  if (state === 'warm1') await page.screenshot({ path: path.join(OUT, 'screenshots', `${name}.png`), fullPage: false }).catch(() => {});
   return {
     name, state, status: resp.status?.(), browser_ms: total_ms, main,
     ajax: ajax.map(a => ({ action: a.ajax_action, q_aips: a.q_aips, q_aips_ms: a.q_aips_ms, wall_ms: a.wall_ms })),
@@ -70,17 +71,20 @@ async function visit(name, url, state) {
   };
 }
 
+const SKIP = arg('skip', '').split(',').filter(Boolean);
+const WARM = parseInt(arg('warm', '3'), 10);
+const EXPIRED = arg('expired', '1') === '1';
 const results = [];
 if (mode === 'pages') {
   const flush = () => execSync(`docker exec ${CONTAINER} bash -c "cd /var/www/html && wp --allow-root transient delete --all >/dev/null 2>&1; wp --allow-root cache flush >/dev/null 2>&1; true"`);
-  for (const [name, url] of PAGES) {
+  for (const [name, url] of PAGES.filter(p => !SKIP.includes(p[0]))) {
     flush();
     results.push(await visit(name, url, 'cold'));
-    for (let i = 1; i <= 3; i++) results.push(await visit(name, url, `warm${i}`));
+    for (let i = 1; i <= WARM; i++) results.push(await visit(name, url, `warm${i}`));
     console.log(name, 'warm median AIPS q:', median(results.filter(r => r.name === name && r.state.startsWith('warm')).map(r => r.main.q_aips ?? 0)));
   }
   // expired-cache state: toolbar summary TTL is 15s
-  for (const [name, url] of PAGES.filter(p => ['history', 'dashboard', 'ctl-posts'].includes(p[0]))) {
+  for (const [name, url] of EXPIRED ? PAGES.filter(p => ['dashboard', 'ctl-posts'].includes(p[0])) : []) {
     await visit(name, url, 'prime'); await page.waitForTimeout(16000);
     results.push(await visit(name, url, 'expired'));
   }
