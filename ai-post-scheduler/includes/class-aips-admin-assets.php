@@ -2005,7 +2005,7 @@ class AIPS_Admin_Assets {
             wp_enqueue_script(
                 'aips-admin-onboarding',
                 AIPS_PLUGIN_URL . 'assets/js/onboarding.js',
-                array('aips-admin-script'),
+                array('aips-admin-script', 'aips-templates-script'),
                 AIPS_VERSION,
                 true
             );
