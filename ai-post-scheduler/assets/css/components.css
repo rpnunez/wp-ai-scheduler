@@ -1380,3 +1380,28 @@
 		overflow-x: auto;
 	}
 }
+
+/* View Session modal (mobile review): let the title and actions wrap instead of clipping Download. */
+@media (max-width: 782px) {
+	.wp-admin .aips-modal-header:has(> .aips-modal-header-actions) {
+		flex-wrap: wrap;
+		gap: var(--aips-space-2, 8px);
+	}
+
+	.wp-admin .aips-modal-header:has(> .aips-modal-header-actions) > h2 {
+		flex: 1 0 100%;
+	}
+
+	.wp-admin .aips-modal-header-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--aips-space-2, 8px);
+		min-width: 0;
+		width: 100%;
+	}
+
+	.wp-admin .aips-modal-header-actions .aips-modal-close {
+		margin-left: auto;
+	}
+}

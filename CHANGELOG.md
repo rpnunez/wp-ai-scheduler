@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed - Modal review (groups A, C, D, E)
+- Link Template and Template Overrides footers are no longer gray and split: the AI Edit footer rule is scoped to its own modal.
+- Add Author keeps Save and Cancel visible; AI Suggest sits on the label row; Suggest Authors header wraps its description.
+- Confirm and `showModal` dialogs wrap long text, scroll inside the viewport and align select heights with inputs.
+- AI Suggestion History and Content Gap Ideas use the standard modal structure.
+- View Session wraps its title and actions on phones. Campaign detail template actions wrap instead of widening the page.
+
 ### Fixed - Studio and Sources
 - Templates renders 50 rows at a time so the wizard stays responsive with large libraries. Search and filters cover the full list. Generation counts are queried only for visible templates.
 - Source actions wrap when the desktop table has too little room for one row.
