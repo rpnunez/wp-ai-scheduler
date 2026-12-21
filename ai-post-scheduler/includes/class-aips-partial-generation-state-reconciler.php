@@ -23,6 +23,11 @@ class AIPS_Partial_Generation_State_Reconciler {
 	private $post_manager;
 
 	/**
+	 * @var array<int, string> Last reconciled field signature per post in this request.
+	 */
+	private $reconciled_signatures = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
@@ -198,6 +203,22 @@ class AIPS_Partial_Generation_State_Reconciler {
 		if (!$has_generation_meta_keys) {
 			return;
 		}
+
+		// wp_update_post() fires save_post and then wp_after_insert_post for the same
+		// post state. Reconciling is ~80 queries, so skip the second pass when the
+		// fields it derives from (and the thumbnail) are unchanged since the first.
+		$signature = md5(implode('|', array(
+			(string) $post->post_title,
+			(string) $post->post_content,
+			(string) $post->post_excerpt,
+			(string) $post->post_name,
+			(string) $post->post_status,
+			(string) get_post_thumbnail_id($post_id),
+		)));
+		if (isset($this->reconciled_signatures[$post_id]) && $this->reconciled_signatures[$post_id] === $signature) {
+			return;
+		}
+		$this->reconciled_signatures[$post_id] = $signature;
 
 		$statuses = $this->post_manager->reconcile_generation_status_meta_from_post($post_id);
 		if (is_array($statuses)) {

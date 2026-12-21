@@ -1572,7 +1572,14 @@ class AIPS_Similarity_Evaluator {
 		// Prefer the link index (real <a href> links, one batched query); fall back
 		// to the content LIKE scan only while the index has not been built.
 		$link_index     = new AIPS_Link_Index_Repository();
-		$use_link_index = (new AIPS_Link_Index_Service($link_index))->is_built();
+		$link_service   = new AIPS_Link_Index_Service($link_index);
+		$use_link_index = $link_service->is_built();
+		if (!$use_link_index && $link_service->is_enabled() && false === get_transient('aips_link_index_autostart')) {
+			// The content-scan fallback is slow and inexact. Build the index in the
+			// background (at most once an hour) so later runs use it.
+			set_transient('aips_link_index_autostart', 1, HOUR_IN_SECONDS);
+			$link_service->start_backfill(AIPS_Link_Index_Service::MODE_MISSING);
+		}
 		$link_counts    = $use_link_index ? $link_index->get_counts_for_posts(array_keys($posts)) : array();
 
 		// Map each clustered post to its cluster name so an orphan can show the
