@@ -256,9 +256,61 @@ class AIPS_Templates {
         return $date_time ? $date_time->timestamp() : 0;
     }
     
+
+	/** Filter the full Studio list before limiting the number of rendered rows. */
+	public static function list_page($templates, $categories, $campaigns, $mappings, $filters, $page) {
+		$per_page = 50;
+		$matches = array_filter($templates, static function ($template) use ($categories, $campaigns, $mappings, $filters) {
+			$ids = $mappings[$template->id] ?? array();
+			if ($filters['campaign'] && !in_array($filters['campaign'], $ids)) {
+				return false;
+			}
+			if ($filters['status'] !== '' && (bool) $template->is_active !== ('active' === $filters['status'])) {
+				return false;
+			}
+			if (!$filters['category'] && '' === $filters['search']) {
+				return true;
+			}
+			$terms = AIPS_Template_Data::parse_post_categories($template->post_category ?? null);
+			if ($filters['category'] && !in_array($filters['category'], $terms)) {
+				return false;
+			}
+			$labels = array($template->name);
+			foreach ($terms as $term) {
+				$labels[] = $categories[$term] ?? '';
+			}
+			foreach ($ids as $id) {
+				$labels[] = $campaigns[$id]->name ?? '';
+			}
+			return false !== stripos(implode(' ', $labels), $filters['search']);
+		});
+		$total = count($matches);
+		$pages = max(1, (int) ceil($total / $per_page));
+		$page = max(1, min($page, $pages));
+		return array(array_slice($matches, ($page - 1) * $per_page, $per_page), $total, $page, $pages);
+	}
+
     public function render_page() {
         $templates = $this->get_all();
         $categories = get_categories(array('hide_empty' => false));
+		$has_templates = !empty($templates);
+		$campaigns_repo = AIPS_Campaigns_Repository::instance();
+		$campaign_options = $campaigns_repo->get_campaign_filter_options();
+		$campaign_map = array_column($campaign_options, null, 'id');
+		$template_campaign_map = $campaigns_repo->get_template_campaign_mappings();
+		$category_name_map = wp_list_pluck($categories, 'name', 'term_id');
+		$status = sanitize_key(wp_unslash($_GET['tpl_status'] ?? ''));
+		$filters = array(
+			'campaign' => absint($_GET['tpl_campaign'] ?? 0),
+			'category' => absint($_GET['tpl_category'] ?? 0),
+			'status'   => in_array($status, array('active', 'inactive'), true) ? $status : '',
+			'search'   => sanitize_text_field(wp_unslash($_GET['tpl_search'] ?? '')),
+		);
+		list($templates, $template_count, $current_page, $total_pages) = self::list_page(
+			$templates, $category_name_map, $campaign_map, $template_campaign_map, $filters, absint($_GET['tpl_page'] ?? 1)
+		);
+		$all_generated_counts = $templates ? AIPS_History_Analytics_Repository::instance()->get_all_template_stats(wp_list_pluck($templates, 'id')) : array();
+		$all_pending_stats = $templates ? $this->get_all_pending_stats() : array();
         $users = get_users(array('role__in' => array('administrator', 'editor', 'author')));
         $selectable_post_types = AIPS_Utilities::get_selectable_post_types();
 

@@ -470,6 +470,8 @@ class Test_AIPS_Generation_Run_Stats extends WP_UnitTestCase {
 			$this->assertSame(2, $this->history_analytics->get_template_stats($template_id));
 			$all_stats = $this->history_analytics->get_all_template_stats();
 			$this->assertSame(2, $all_stats[$template_id]);
+			$this->assertSame(array($template_id => 2), $this->history_analytics->get_all_template_stats(array($template_id)));
+			$this->assertSame(array(), $this->history_analytics->get_all_template_stats(array()));
 			$this->assertSame(1, $this->history->count_completed_for_schedule($schedule_id));
 		} finally {
 			$wpdb->delete($wpdb->prefix . 'aips_schedule', array('id' => $schedule_id), array('%d'));

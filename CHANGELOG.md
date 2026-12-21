@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed - Studio and Sources
+- Templates renders 50 rows at a time so the wizard stays responsive with large libraries. Search and filters cover the full list. Generation counts are queried only for visible templates.
+- Source actions wrap when the desktop table has too little room for one row.
+- The admin toolbar has a compact phone button and stacked menu sections. Toasts fit within the phone viewport.
+
 ### Fixed - Admin dialogs
 - WordPress toolbar controls no longer cover modal titles and close buttons. On phones, sticky form actions align with the dialog edges and the template wizard wraps its controls to fit the screen.
 

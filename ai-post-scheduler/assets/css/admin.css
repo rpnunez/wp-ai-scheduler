@@ -4521,7 +4521,8 @@ input[type="submit"].is-busy,
 
 @media screen and (max-width: 782px) {
     .aips-toast {
-        min-width: 260px;
+        box-sizing: border-box;
+        min-width: 0;
         max-width: 100%;
         width: 100%;
     }
@@ -4566,6 +4567,8 @@ input[type="submit"].is-busy,
 
 .aips-toast-message {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
     line-height: 1.5;
 }
 
@@ -6687,14 +6690,11 @@ li.toplevel_page_ai-post-scheduler li:has(> a[href*="aips-author-topics"]) {
 	color: var(--aips-error-700);
 }
 
-/* Sources list: all row actions on one line. */
-.aips-sources-table td.column-actions {
-	white-space: nowrap;
-}
-
+/* Keep the last action within the cell when the desktop sidebar is expanded. */
 .aips-sources-table .aips-source-actions {
 	display: inline-flex;
-	flex-wrap: nowrap;
+	max-width: 100%;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
 }

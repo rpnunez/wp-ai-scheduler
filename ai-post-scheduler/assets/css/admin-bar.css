@@ -175,6 +175,7 @@
 #wpadminbar #wp-admin-bar-aips-toolbar-links > li > .ab-item,
 #wpadminbar #wp-admin-bar-aips-toolbar-bg-all > .ab-item {
 	display: flex;
+	min-width: 0;
 	align-items: center;
 	gap: 6px;
 	height: 32px;
@@ -215,6 +216,7 @@
 #wpadminbar #wp-admin-bar-aips-toolbar .ab-item > .ab-icon.dashicons:before {
 	position: static;
 	font-family: dashicons;
+	font-size: inherit;
 	line-height: 1;
 }
 
@@ -488,6 +490,34 @@
    Mobile: one column, stacked links -> notifications -> background
 ------------------------------------------------------- */
 @media screen and (max-width: 782px) {
+	/* WordPress hides custom root nodes on phones. Keep a compact touch target. */
+	#wpadminbar #wp-toolbar #wp-admin-bar-aips-toolbar {
+		display: block;
+	}
+
+	#wpadminbar #wp-admin-bar-aips-toolbar > .ab-item {
+		width: 44px;
+		height: 46px;
+		padding: 0;
+		justify-content: center;
+	}
+
+	#wpadminbar #wp-admin-bar-aips-toolbar > .ab-item .ab-label {
+		position: absolute;
+		clip-path: inset(50%);
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+	}
+
+	#wpadminbar #wp-admin-bar-aips-toolbar .aips-toolbar-badge {
+		position: absolute;
+		top: 2px;
+		right: 0;
+		font-size: 10px;
+		height: 15px;
+	}
+
 	#wpadminbar #wp-admin-bar-aips-toolbar > .ab-sub-wrapper {
 		position: fixed;
 		top: 46px;
@@ -512,6 +542,8 @@
 
 	#wpadminbar #wp-admin-bar-aips-toolbar .ab-sub-wrapper > ul#wp-admin-bar-aips-toolbar-links {
 		order: 1;
+		grid-column: 1;
+		grid-row: auto;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		grid-template-rows: none;
 		grid-auto-flow: row;
