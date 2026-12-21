@@ -343,8 +343,15 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return array
      */
     private function build_logged_options(array $options, array $params = array()) {
-        $logged = $this->summarize_conversation_option($options);
-        unset($logged['api_key'], $logged['_aips_on_submission'], $logged['messages']);
+        $logged = $options;
+        if (isset($logged['conversation']) && $logged['conversation'] instanceof AIPS_AI_Conversation) {
+            $logged['conversation'] = sprintf(
+                '[conversation: %d exchanges, ~%d tokens]',
+                $logged['conversation']->count_exchanges(),
+                $logged['conversation']->estimated_tokens()
+            );
+        }
+        unset($logged['api_key'], $logged['apiKey'], $logged['_aips_on_submission'], $logged['messages']);
 
         return array_merge($logged, $this->extract_request_metadata($params, $options));
     }

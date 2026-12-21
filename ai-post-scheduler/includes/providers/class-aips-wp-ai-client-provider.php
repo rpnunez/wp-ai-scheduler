@@ -47,7 +47,6 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	private const NON_FAILOVER_CODES = array(
 		'content_policy_violation',
 		'context_length_exceeded',
-		'output_token_limit_reached',
 		'invalid_request_error',
 		'json_query_unavailable',
 		'output_token_limit_reached',
