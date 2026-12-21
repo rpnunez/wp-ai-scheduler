@@ -694,7 +694,10 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			}
 		}
 
-		if ($this->template_processor->references_variable($content_prompt, 'topic') || $this->template_processor->references_variable($voice_content, 'topic')) {
+		$campaign_content = ($context instanceof AIPS_Campaign_Context) ? (string) $context->build_content_directives_block() : '';
+		if ($this->template_processor->references_variable($content_prompt, 'topic')
+			|| $this->template_processor->references_variable($voice_content, 'topic')
+			|| $this->template_processor->references_variable($campaign_content, 'topic')) {
 			$referenced_in[] = 'content';
 		}
 
@@ -718,7 +721,13 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		if (!$has_image_topic_ref && $context->has_content_images()) {
 			foreach ($context->get_content_images() as $img) {
-				if (is_object($img) && !empty($img->image_prompt) && $this->template_processor->references_variable((string) $img->image_prompt, 'topic')) {
+				$img_prompt = '';
+				if (is_object($img) && !empty($img->image_prompt)) {
+					$img_prompt = (string) $img->image_prompt;
+				} elseif (is_array($img) && !empty($img['image_prompt'])) {
+					$img_prompt = (string) $img['image_prompt'];
+				}
+				if ('' !== $img_prompt && $this->template_processor->references_variable($img_prompt, 'topic')) {
 					$has_image_topic_ref = true;
 					break;
 				}

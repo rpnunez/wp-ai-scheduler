@@ -182,7 +182,110 @@ class Test_AIPS_Topic_Variable_Resolution extends WP_UnitTestCase {
 				null,
 				'image',
 			),
+			'array-shaped content image prompt with null topic' => array(
+				array(
+					'prompt_template' => 'Write a general article.',
+					'post_images'     => array(
+						array(
+							'placeholder_index' => 1,
+							'source'            => 'ai_prompt',
+							'image_prompt'      => 'Diagram of {{topic}}',
+						),
+					),
+				),
+				null,
+				'image',
+			),
 		);
+	}
+
+	public function test_execute_run_fails_fast_when_voice_content_instructions_reference_topic() {
+		$voice = (object) array(
+			'id'                   => 55,
+			'content_instructions' => 'Adopt an expert tone for {{topic}}.',
+		);
+		$context = $this->make_context(
+			array(
+				'prompt_template' => 'Write a general article.',
+				'voice_id'        => 55,
+			),
+			null,
+			$voice
+		);
+		$history = $this->make_history_spy();
+
+		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
+		$history_service->method('create')->willReturn($history);
+
+		$generator = $this->getMockBuilder(AIPS_Generator::class)
+			->disableOriginalConstructor()
+			->onlyMethods(array(
+				'set_history_container',
+				'open_conversation_session',
+				'run_content_stage',
+				'close_conversation_session',
+			))
+			->getMock();
+
+		$generator->expects($this->never())->method('open_conversation_session');
+		$generator->expects($this->never())->method('run_content_stage');
+
+		$strategy = new AIPS_Post_Generation_Strategy(
+			new AIPS_Generation_Component_Registry(),
+			$generator,
+			$this->createMock(AIPS_Post_Manager::class),
+			$history_service,
+			$this->createMock(AIPS_Logger_Interface::class)
+		);
+
+		$result = $strategy->execute_run($context);
+
+		$this->assertTrue($result->is_failure());
+		$this->assertSame('aips_unresolved_topic_variable', $strategy->get_last_error()->get_error_code());
+		$this->assertContains('content', $history->errors[0]['details']['referenced_in']);
+	}
+
+	public function test_execute_run_fails_fast_when_campaign_directives_reference_topic() {
+		$inner = $this->make_context(array('prompt_template' => 'Write a general article.'), null);
+		$campaign = (object) array(
+			'id'                 => 12,
+			'name'               => 'Campaign With Topic Directive',
+			'content_goal'       => 'Focus on {{topic}}',
+			'content_directives' => '',
+			'silo_enabled'       => 0,
+		);
+		$context = new AIPS_Campaign_Context($inner, $campaign);
+		$history = $this->make_history_spy();
+
+		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
+		$history_service->method('create')->willReturn($history);
+
+		$generator = $this->getMockBuilder(AIPS_Generator::class)
+			->disableOriginalConstructor()
+			->onlyMethods(array(
+				'set_history_container',
+				'open_conversation_session',
+				'run_content_stage',
+				'close_conversation_session',
+			))
+			->getMock();
+
+		$generator->expects($this->never())->method('open_conversation_session');
+		$generator->expects($this->never())->method('run_content_stage');
+
+		$strategy = new AIPS_Post_Generation_Strategy(
+			new AIPS_Generation_Component_Registry(),
+			$generator,
+			$this->createMock(AIPS_Post_Manager::class),
+			$history_service,
+			$this->createMock(AIPS_Logger_Interface::class)
+		);
+
+		$result = $strategy->execute_run($context);
+
+		$this->assertTrue($result->is_failure());
+		$this->assertSame('aips_unresolved_topic_variable', $strategy->get_last_error()->get_error_code());
+		$this->assertContains('content', $history->errors[0]['details']['referenced_in']);
 	}
 
 	public function test_execute_run_proceeds_when_topic_is_provided() {
