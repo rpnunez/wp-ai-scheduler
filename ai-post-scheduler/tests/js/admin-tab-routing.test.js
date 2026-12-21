@@ -145,3 +145,29 @@ test('explicit offer filter refreshes the saved value', function() {
 	const state = runFilterInit('https://example.test/wp-admin/admin.php?page=aips-generated-posts&tab=aips-monetized-posts&offer_id=17', { offer_id: '42' });
 	assert.equal(JSON.parse(state.storage.get('aips_table_filters_monetized')).offer_id, '17');
 });
+
+test('syncDocumentTitleFromRail updates document.title while preserving WordPress site suffix', function() {
+	const fnMarker = 'syncDocumentTitleFromRail: ';
+	const fnStart = adminSource.indexOf(fnMarker);
+	const fnEnd = adminSource.indexOf('\n        },', fnStart);
+	assert.ok(fnStart >= 0 && fnEnd > fnStart, 'syncDocumentTitleFromRail exists');
+	const fnSource = adminSource.slice(fnStart + fnMarker.length, fnEnd + '\n        }'.length);
+
+	const document = { title: 'Settings \u2039 AI Post Scheduler \u2039 DevStackTips \u2014 WordPress' };
+	const aipsAdminL10n = {
+		pluginTitle: 'AI Post Scheduler',
+		hubTitle: 'Settings',
+		defaultTab: 'settings-general'
+	};
+	const syncTitle = vm.runInNewContext('(' + fnSource + ')', { document, aipsAdminL10n });
+
+	const makeLink = (label) => ({
+		find() { return { first() { return { text() { return label; } }; } }; }
+	});
+
+	syncTitle(makeLink('Engine'), 'settings-ai');
+	assert.equal(document.title, 'Engine \u2039 Settings \u2039 AI Post Scheduler \u2039 DevStackTips \u2014 WordPress');
+
+	syncTitle(makeLink('General'), 'settings-general');
+	assert.equal(document.title, 'Settings \u2039 AI Post Scheduler \u2039 DevStackTips \u2014 WordPress');
+});

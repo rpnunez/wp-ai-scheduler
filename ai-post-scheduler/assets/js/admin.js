@@ -814,6 +814,7 @@
                 }
 
                 AIPS.syncPageHeaderFromRail($tabLink);
+                AIPS.syncDocumentTitleFromRail($tabLink, routeTab || tabId);
 
                 // Scroll page back to top when switching tabs in vertical rail layout or settings
                 try {
@@ -945,6 +946,37 @@
                     }));
                 }
             }
+        },
+
+        /**
+         * Keep `document.title` synchronized when switching top-level rail tabs client-side.
+         *
+         * Preserves the `‹ AI Post Scheduler ‹ Site Name — WordPress` suffix rendered
+         * by PHP while updating the leading `{Section} ‹ {Hub}` segment.
+         *
+         * @param {jQuery} $tabLink Active rail link.
+         * @param {string} tabId    Active tab key.
+         * @return {void}
+         */
+        syncDocumentTitleFromRail: function($tabLink, tabId) {
+            if (typeof aipsAdminL10n === 'undefined' || !aipsAdminL10n.hubTitle || !aipsAdminL10n.pluginTitle) {
+                return;
+            }
+
+            var label = String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            var hubTitle = String(aipsAdminL10n.hubTitle).trim();
+            var pluginTitle = String(aipsAdminL10n.pluginTitle).trim();
+            var defaultTab = String(aipsAdminL10n.defaultTab || '').trim();
+            var sep = ' \u2039 ';
+            var marker = sep + pluginTitle;
+            var currentTitle = String(document.title || '');
+            var markerIndex = currentTitle.indexOf(marker);
+            var suffix = markerIndex !== -1 ? currentTitle.slice(markerIndex) : marker;
+            var prefix = (label && label !== hubTitle && (!defaultTab || tabId !== defaultTab))
+                ? (label + sep + hubTitle)
+                : hubTitle;
+
+            document.title = prefix + suffix;
         },
 
         /**

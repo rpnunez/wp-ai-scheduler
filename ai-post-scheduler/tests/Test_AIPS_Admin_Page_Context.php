@@ -263,5 +263,161 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$this->assertSame('templates', AIPS_Studio_Controller::get_active_section_key());
 		unset($_GET['tab']);
 	}
+
+	/**
+	 * Test is_aips_page identifies canonical hubs, child pages, and standalone pages.
+	 */
+	public function test_is_aips_page() {
+		$this->assertTrue(AIPS_Admin_Page_Context::is_aips_page('ai-post-scheduler'));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_aips_page('aips-diagnostics'));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_aips_page('aips-settings'));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_aips_page('aips-campaign-wizard'));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_aips_page('aips-stress-test'));
+		$this->assertTrue(AIPS_Admin_Page_Context::is_aips_page('aips-onboarding'));
+
+		$this->assertFalse(AIPS_Admin_Page_Context::is_aips_page(''));
+		$this->assertFalse(AIPS_Admin_Page_Context::is_aips_page('edit.php'));
+		$this->assertFalse(AIPS_Admin_Page_Context::is_aips_page('other-plugin-page'));
+	}
+
+	/**
+	 * Test resolve_admin_title builds specific-to-general hierarchies for AIPS routes.
+	 */
+	public function test_resolve_admin_title_formats_hierarchy() {
+		// Hub root pages and hubs on their default tab
+		$this->assertSame(
+			'Dashboard &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('ai-post-scheduler')
+		);
+		$this->assertSame(
+			'History &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-history')
+		);
+		$this->assertSame(
+			'Settings &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings')
+		);
+		$this->assertSame(
+			'Settings &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings', 'settings-general')
+		);
+		$this->assertSame(
+			'Diagnostics &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-diagnostics')
+		);
+
+		// Non-default hub tabs
+		$this->assertSame(
+			'Stress Test &lsaquo; Diagnostics &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-diagnostics', 'stress-test')
+		);
+		$this->assertSame(
+			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings', 'settings-ai')
+		);
+		$this->assertSame(
+			'Logs &lsaquo; Diagnostics &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-diagnostics', 'logs')
+		);
+		$this->assertSame(
+			'Voices &lsaquo; Studio &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-studio', 'voices')
+		);
+		$this->assertSame(
+			'Pending Review &lsaquo; Content &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-generated-posts', 'aips-pending-review')
+		);
+
+		// Alias normalization
+		$this->assertSame(
+			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings', 'engine')
+		);
+		$this->assertSame(
+			'Monetization &lsaquo; Automations &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-automations', 'affiliate-links')
+		);
+		$this->assertSame(
+			'Insights &lsaquo; Diagnostics &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-diagnostics', 'operations-insights')
+		);
+		$this->assertSame(
+			'Broken Links &lsaquo; Content &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-generated-posts', 'broken-links')
+		);
+
+		// Leaf views and standalone pages
+		$this->assertSame(
+			'Campaign Wizard &lsaquo; Campaigns &lsaquo; Automations &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-campaign-wizard')
+		);
+		$this->assertSame(
+			'Source Data &lsaquo; Automations &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-source-data')
+		);
+		$this->assertSame(
+			'Onboarding Wizard &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-onboarding')
+		);
+
+		// Non-AIPS pages return empty string
+		$this->assertSame('', AIPS_Admin_Page_Context::resolve_admin_title('other-plugin'));
+	}
+
+	/**
+	 * Test format_admin_title preserves WordPress's site name suffix and leaves non-AIPS pages untouched.
+	 */
+	public function test_format_admin_title_preserves_wp_suffix() {
+		$formatted = AIPS_Admin_Page_Context::format_admin_title(
+			'Diagnostics &lsaquo; DevStackTips &#8212; WordPress',
+			'Diagnostics',
+			'aips-diagnostics',
+			'stress-test'
+		);
+		$this->assertSame(
+			'Stress Test &lsaquo; Diagnostics &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$formatted
+		);
+
+		$settings_default = AIPS_Admin_Page_Context::format_admin_title(
+			'Settings &lsaquo; DevStackTips &#8212; WordPress',
+			'Settings',
+			'aips-settings'
+		);
+		$this->assertSame(
+			'Settings &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$settings_default
+		);
+
+		$settings_engine = AIPS_Admin_Page_Context::format_admin_title(
+			'Settings &lsaquo; DevStackTips &#8212; WordPress',
+			'Settings',
+			'aips-settings',
+			'settings-ai'
+		);
+		$this->assertSame(
+			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$settings_engine
+		);
+
+		// Hidden null-parent page where WP passes empty $title
+		$hidden_page = AIPS_Admin_Page_Context::format_admin_title(
+			' &lsaquo; DevStackTips &#8212; WordPress',
+			'',
+			'aips-campaign-wizard'
+		);
+		$this->assertSame(
+			'Campaign Wizard &lsaquo; Campaigns &lsaquo; Automations &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			$hidden_page
+		);
+
+		// Non-AIPS page is returned unchanged
+		$untouched = AIPS_Admin_Page_Context::format_admin_title(
+			'Posts &lsaquo; DevStackTips &#8212; WordPress',
+			'Posts',
+			'other-plugin'
+		);
+		$this->assertSame('Posts &lsaquo; DevStackTips &#8212; WordPress', $untouched);
+	}
 }
 
