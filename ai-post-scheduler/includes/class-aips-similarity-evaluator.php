@@ -1571,10 +1571,11 @@ class AIPS_Similarity_Evaluator {
 
 		// Prefer the link index (real <a href> links, one batched query); fall back
 		// to the content LIKE scan only while the index has not been built.
-		$link_index     = new AIPS_Link_Index_Repository();
-		$link_service   = new AIPS_Link_Index_Service($link_index);
-		$use_link_index = $link_service->is_built();
-		if (!$use_link_index && $link_service->is_enabled() && false === get_transient('aips_link_index_autostart')) {
+		$link_index      = new AIPS_Link_Index_Repository();
+		$link_service    = new AIPS_Link_Index_Service($link_index);
+		$use_link_index  = $link_service->is_built();
+		$allow_autostart = (bool) apply_filters('aips_link_index_autostart_enabled', !defined('WP_TESTS_DOMAIN'));
+		if ($allow_autostart && !$use_link_index && $link_service->is_enabled() && false === get_transient('aips_link_index_autostart')) {
 			// The content-scan fallback is slow and inexact. Build the index in the
 			// background (at most once an hour) so later runs use it.
 			set_transient('aips_link_index_autostart', 1, HOUR_IN_SECONDS);

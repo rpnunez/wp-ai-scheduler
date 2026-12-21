@@ -13,11 +13,17 @@ class Test_AIPS_Dashboard_Recent_Activity extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
-		AIPS_DB_Manager::install_tables();
 		global $wpdb;
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_history" );
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_schedule" );
 		$this->repo = new AIPS_Dashboard_Repository();
+	}
+
+	public function tearDown(): void {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_history" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_schedule" );
+		parent::tearDown();
 	}
 
 	private function insert_history( $method, $created_at, $template_id = 0 ) {

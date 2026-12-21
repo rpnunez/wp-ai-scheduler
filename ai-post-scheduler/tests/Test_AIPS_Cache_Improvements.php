@@ -94,10 +94,16 @@ class Test_AIPS_Cache_Improvements extends WP_UnitTestCase {
 		$driver = new AIPS_Cache_Wp_Object_Cache_Driver('aips_groups');
 		$driver->set('a', 1, 0, 'alpha');
 		$driver->set('b', 2, 0, 'beta');
+		$driver->set('d', 3, 0, 'default');
 
 		$this->assertTrue($driver->delete_group('alpha'));
 
 		$this->assertNull($driver->get('a', 'alpha'));
+		$this->assertSame(2, $driver->get('b', 'beta'));
+		$this->assertSame(3, $driver->get('d', 'default'));
+
+		$this->assertTrue($driver->delete_group(''));
+		$this->assertNull($driver->get('d', 'default'));
 		$this->assertSame(2, $driver->get('b', 'beta'));
 	}
 

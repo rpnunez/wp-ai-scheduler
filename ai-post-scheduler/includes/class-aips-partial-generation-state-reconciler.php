@@ -171,6 +171,8 @@ class AIPS_Partial_Generation_State_Reconciler {
 			}
 		}
 
+		unset($this->reconciled_signatures[$post_id]);
+
 		$statuses = $this->post_manager->reconcile_generation_status_meta_from_post($post_id, $overrides);
 		if (is_array($statuses)) {
 			do_action('aips_partial_generation_state_reconciled', $post_id, $statuses, 'aips_post_components_updated');

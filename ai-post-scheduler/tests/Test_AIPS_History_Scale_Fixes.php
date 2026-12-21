@@ -149,4 +149,22 @@ class Test_AIPS_History_Scale_Fixes extends WP_UnitTestCase {
 		}
 		$this->assertContains('history_ts', $l_keys);
 	}
+
+	public function test_pagination_partial_indicates_estimated_totals() {
+		$history = array(
+			'total'           => 200,
+			'total_entries'   => 100,
+			'pages'           => 2,
+			'current_page'    => 1,
+			'total_estimated' => true,
+		);
+
+		ob_start();
+		include AIPS_PLUGIN_DIR . 'templates/partials/history-pagination.php';
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString('100+ entries', $html);
+		$this->assertStringContainsString('<span class="total-pages">2+</span>', $html);
+		$this->assertStringNotContainsString('aips-history-page-last', $html);
+	}
 }

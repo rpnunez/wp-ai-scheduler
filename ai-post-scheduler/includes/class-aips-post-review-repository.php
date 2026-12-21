@@ -37,9 +37,6 @@ class AIPS_Post_Review_Repository {
 	const DRAFT_COUNT_TRANSIENT = 'aips_draft_count';
 	const DRAFT_COUNT_TTL       = 60;
 
-	/** @var bool Whether cache-invalidation hooks are registered. */
-	private static $cache_hooks_registered = false;
-
 	public function __construct() {
 		global $wpdb;
 		$this->wpdb = $wpdb;
@@ -281,18 +278,21 @@ class AIPS_Post_Review_Repository {
 	}
 
 	/**
-	 * Register invalidation hooks once per request.
+	 * Ensure invalidation hooks are registered (idempotent and safe across hook resets).
 	 *
 	 * @return void
 	 */
 	private static function register_cache_hooks() {
-		if (self::$cache_hooks_registered) {
-			return;
-		}
-		self::$cache_hooks_registered = true;
+		$callback = array(__CLASS__, 'flush_draft_count_cache');
 
-		add_action('transition_post_status', array(__CLASS__, 'flush_draft_count_cache'), 10, 0);
-		add_action('deleted_post', array(__CLASS__, 'flush_draft_count_cache'), 10, 0);
-		add_action('aips_post_generated', array(__CLASS__, 'flush_draft_count_cache'), 10, 0);
+		if (!has_action('transition_post_status', $callback)) {
+			add_action('transition_post_status', $callback, 10, 0);
+		}
+		if (!has_action('deleted_post', $callback)) {
+			add_action('deleted_post', $callback, 10, 0);
+		}
+		if (!has_action('aips_post_generated', $callback)) {
+			add_action('aips_post_generated', $callback, 10, 0);
+		}
 	}
 }

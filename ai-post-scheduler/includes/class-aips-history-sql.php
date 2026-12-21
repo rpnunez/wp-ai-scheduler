@@ -93,9 +93,10 @@ class AIPS_History_Sql {
 	 * @return string
 	 */
 	public static function has_context_condition($alias = '') {
+		global $wpdb;
 		$prefix = ($alias !== '') ? $alias . '.' : '';
 
-		if ('1' === (string) get_option('aips_history_has_context', '0')) {
+		if ($wpdb instanceof wpdb && '1' === (string) get_option('aips_history_has_context', '0')) {
 			return "{$prefix}has_context = 1";
 		}
 

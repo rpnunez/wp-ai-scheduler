@@ -213,10 +213,16 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 	 * @return bool
 	 */
 	public function delete_group( $group ) {
-		$group   = (string) $group;
+		$group = (string) $group;
+		if ( '' === $group || 'default' === $group ) {
+			$group = 'default';
+		}
+
 		$key     = $this->base_group . ':' . $group;
+		$stored  = wp_cache_get( $key, $this->meta_group );
+		$stored  = ( false !== $stored && is_int( $stored ) ) ? $stored : 0;
 		$current = $this->get_group_generation( $group );
-		$next    = $current + 1;
+		$next    = max( $current, $stored ) + 1;
 
 		self::$group_generations[ $key ] = $next;
 

@@ -19,6 +19,7 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		wp_clear_scheduled_hook( AIPS_Sources_Cron::HOOK );
 		wp_clear_scheduled_hook( AIPS_Sources_Cron::CONTINUATION_HOOK );
 		delete_option( AIPS_Sources_Fetch_Lease::OPTION );
+		delete_option( AIPS_Sources_Cron::STATE_OPTION );
 		parent::tearDown();
 	}
 	private function source( $interval = 'hourly', $due = null ) {
