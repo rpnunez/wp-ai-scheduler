@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for {{topic}} template variable resolution and runtime fail-fast checks.
+ * Tests for {{topic}} template variable resolution and title-first generation.
  *
  * @package AI_Post_Scheduler
  */
@@ -75,294 +75,51 @@ class Test_AIPS_Topic_Variable_Resolution extends WP_UnitTestCase {
 		);
 	}
 
-	/**
-	 * @dataProvider provider_unresolved_topic_cases
-	 */
-	public function test_execute_run_fails_fast_when_topic_referenced_but_empty(array $template_overrides, $topic, string $expected_prompt_key) {
-		$context = $this->make_context($template_overrides, $topic);
-		$history = $this->make_history_spy();
-
-		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
-		$history_service->method('create')->willReturn($history);
-
-		$generator = $this->getMockBuilder(AIPS_Generator::class)
-			->disableOriginalConstructor()
-			->onlyMethods(array(
-				'set_history_container',
-				'open_conversation_session',
-				'run_content_stage',
-				'close_conversation_session',
-			))
-			->getMock();
-
-		$generator->expects($this->never())->method('open_conversation_session');
-		$generator->expects($this->never())->method('run_content_stage');
-
-		$strategy = new AIPS_Post_Generation_Strategy(
-			new AIPS_Generation_Component_Registry(),
-			$generator,
-			$this->createMock(AIPS_Post_Manager::class),
-			$history_service,
-			$this->createMock(AIPS_Logger_Interface::class)
-		);
-
-		$result = $strategy->execute_run($context);
-
-		$this->assertTrue($result->is_failure());
-		$this->assertSame(77, $result->history_id);
-		$this->assertInstanceOf(WP_Error::class, $strategy->get_last_error());
-		$this->assertSame('aips_unresolved_topic_variable', $strategy->get_last_error()->get_error_code());
-		$this->assertStringContainsString('{{topic}}', $strategy->get_last_error()->get_error_message());
-
-		$this->assertCount(1, $history->errors);
-		$this->assertCount(1, $history->failures);
-		$this->assertContains($expected_prompt_key, $history->errors[0]['details']['referenced_in']);
-	}
-
-	public function provider_unresolved_topic_cases() {
+	public function provide_sources() {
 		return array(
-			'content prompt with null topic' => array(
-				array('prompt_template' => 'Write about {{topic}}.'),
-				null,
-				'content',
-			),
-			'content prompt with whitespace topic' => array(
-				array('prompt_template' => 'Write about {{ topic }}.'),
-				"   \t\n ",
-				'content',
-			),
-			'title prompt with empty topic' => array(
-				array(
-					'prompt_template' => 'Write a general article.',
-					'title_prompt'    => 'Title for {{topic}}',
-				),
-				'',
-				'title',
-			),
-			'enabled slug prompt with null topic' => array(
-				array(
-					'prompt_template' => 'Write a general article.',
-					'generate_slug'   => 1,
-					'slug_prompt'     => 'slug-for-{{topic}}',
-				),
-				null,
-				'slug',
-			),
-			'enabled featured image ai_prompt with null topic' => array(
-				array(
-					'prompt_template'         => 'Write a general article.',
-					'generate_featured_image' => 1,
-					'featured_image_source'   => 'ai_prompt',
-					'image_prompt'            => 'Illustration of {{topic}}',
-				),
-				null,
-				'image',
-			),
-			'enabled featured image unsplash keywords with null topic' => array(
-				array(
-					'prompt_template'                  => 'Write a general article.',
-					'generate_featured_image'          => 1,
-					'featured_image_source'            => 'unsplash',
-					'featured_image_unsplash_keywords' => 'minimal,{{topic}}',
-				),
-				null,
-				'image',
-			),
-			'content image prompt with null topic' => array(
-				array(
-					'prompt_template' => 'Write a general article.',
-					'post_images'     => array(
-						(object) array(
-							'placeholder_index' => 1,
-							'source'            => 'ai_prompt',
-							'image_prompt'      => 'Diagram of {{topic}}',
-						),
-					),
-				),
-				null,
-				'image',
-			),
-			'array-shaped content image prompt with null topic' => array(
-				array(
-					'prompt_template' => 'Write a general article.',
-					'post_images'     => array(
-						array(
-							'placeholder_index' => 1,
-							'source'            => 'ai_prompt',
-							'image_prompt'      => 'Diagram of {{topic}}',
-						),
-					),
-				),
-				null,
-				'image',
-			),
+			'manual template' => array(null, false),
+			'Run Now on blank schedule' => array('  ', true),
+			'configured schedule' => array('Git worktrees', true),
 		);
 	}
 
-	public function test_execute_run_fails_fast_when_voice_content_instructions_reference_topic() {
-		$voice = (object) array(
-			'id'                   => 55,
-			'content_instructions' => 'Adopt an expert tone for {{topic}}.',
-		);
-		$context = $this->make_context(
-			array(
-				'prompt_template' => 'Write a general article.',
-				'voice_id'        => 55,
-			),
-			null,
-			$voice
-		);
+	/** @dataProvider provide_sources */
+	public function test_strategy_binds_the_headline_before_content($topic, $scheduled) {
+		$context = $this->make_context(array('title_prompt' => 'Headline about {{subject}}'), $topic);
+		if ($scheduled) {
+			$context->set_trigger_context(array('schedule_id' => 999999));
+		}
 		$history = $this->make_history_spy();
-
-		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
-		$history_service->method('create')->willReturn($history);
-
+		$service = $this->createMock(AIPS_History_Service_Interface::class);
+		$service->method('create')->willReturn($history);
 		$generator = $this->getMockBuilder(AIPS_Generator::class)
-			->disableOriginalConstructor()
-			->onlyMethods(array(
-				'set_history_container',
-				'open_conversation_session',
-				'run_content_stage',
-				'close_conversation_session',
-			))
+			->onlyMethods(array('generate_content', 'run_content_stage', 'open_conversation_session', 'close_conversation_session'))
 			->getMock();
-
-		$generator->expects($this->never())->method('open_conversation_session');
-		$generator->expects($this->never())->method('run_content_stage');
-
-		$strategy = new AIPS_Post_Generation_Strategy(
-			new AIPS_Generation_Component_Registry(),
-			$generator,
-			$this->createMock(AIPS_Post_Manager::class),
-			$history_service,
-			$this->createMock(AIPS_Logger_Interface::class)
-		);
-
-		$result = $strategy->execute_run($context);
-
-		$this->assertTrue($result->is_failure());
-		$this->assertSame('aips_unresolved_topic_variable', $strategy->get_last_error()->get_error_code());
-		$this->assertContains('content', $history->errors[0]['details']['referenced_in']);
-	}
-
-	public function test_execute_run_fails_fast_when_campaign_directives_reference_topic() {
-		$inner = $this->make_context(array('prompt_template' => 'Write a general article.'), null);
-		$campaign = (object) array(
-			'id'                 => 12,
-			'name'               => 'Campaign With Topic Directive',
-			'content_goal'       => 'Focus on {{topic}}',
-			'content_directives' => '',
-			'silo_enabled'       => 0,
-		);
-		$context = new AIPS_Campaign_Context($inner, $campaign);
-		$history = $this->make_history_spy();
-
-		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
-		$history_service->method('create')->willReturn($history);
-
-		$generator = $this->getMockBuilder(AIPS_Generator::class)
-			->disableOriginalConstructor()
-			->onlyMethods(array(
-				'set_history_container',
-				'open_conversation_session',
-				'run_content_stage',
-				'close_conversation_session',
-			))
-			->getMock();
-
-		$generator->expects($this->never())->method('open_conversation_session');
-		$generator->expects($this->never())->method('run_content_stage');
-
-		$strategy = new AIPS_Post_Generation_Strategy(
-			new AIPS_Generation_Component_Registry(),
-			$generator,
-			$this->createMock(AIPS_Post_Manager::class),
-			$history_service,
-			$this->createMock(AIPS_Logger_Interface::class)
-		);
-
-		$result = $strategy->execute_run($context);
-
-		$this->assertTrue($result->is_failure());
-		$this->assertSame('aips_unresolved_topic_variable', $strategy->get_last_error()->get_error_code());
-		$this->assertContains('content', $history->errors[0]['details']['referenced_in']);
-	}
-
-	public function test_execute_run_proceeds_when_topic_is_provided() {
-		$context = $this->make_context(array('prompt_template' => 'Write about {{topic}}.'), 'PHP 8.3');
-		$history = $this->make_history_spy();
-
-		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
-		$history_service->method('create')->willReturn($history);
-
-		$generator = $this->getMockBuilder(AIPS_Generator::class)
-			->disableOriginalConstructor()
-			->onlyMethods(array(
-				'set_history_container',
-				'open_conversation_session',
-				'run_content_stage',
-				'close_conversation_session',
-			))
-			->getMock();
-
-		$generator->expects($this->once())->method('open_conversation_session');
-		$generator->expects($this->once())->method('run_content_stage')->willReturn(new WP_Error('stop_after_validation', 'Reached AI stage'));
-		$generator->expects($this->once())->method('close_conversation_session');
-
-		$strategy = new AIPS_Post_Generation_Strategy(
-			new AIPS_Generation_Component_Registry(),
-			$generator,
-			$this->createMock(AIPS_Post_Manager::class),
-			$history_service,
-			$this->createMock(AIPS_Logger_Interface::class)
-		);
-
+		$calls = array();
+		$generator->method('generate_content')->willReturnCallback(function ($prompt, $options, $stage) use (&$calls) {
+			$calls[] = $stage;
+			if ('subject' === $stage) {
+				return 'Git worktrees';
+			}
+			$this->assertStringContainsString('Headline about Git worktrees', $prompt);
+			return 'Parallel work with Git';
+		});
+		$generator->expects($this->once())->method('run_content_stage')->willReturnCallback(function ($context) {
+			$prompt = (new AIPS_Template_Processor())->process($context->get_content_prompt(), $context->get_topic());
+			$this->assertStringContainsString('Parallel work with Git', $prompt);
+			return new WP_Error('stop_after_title', 'Reached content');
+		});
+		$strategy = new AIPS_Post_Generation_Strategy(new AIPS_Generation_Component_Registry(), $generator,
+			$this->createMock(AIPS_Post_Manager::class), $service, $this->createMock(AIPS_Logger_Interface::class));
 		$strategy->execute_run($context);
-
-		$this->assertSame('stop_after_validation', $strategy->get_last_error()->get_error_code());
-		$this->assertCount(0, $history->errors);
+		$this->assertSame(trim((string) $topic) ? array('title') : array('subject', 'title'), $calls);
+		$this->assertSame('stop_after_title', $strategy->get_last_error()->get_error_code());
+		$this->assertNull(AIPS_Subject_Run::current());
 	}
 
-	public function test_execute_run_proceeds_without_topic_when_disabled_prompts_reference_topic() {
-		$context = $this->make_context(
-			array(
-				'prompt_template'         => 'Write a timeless evergreen article.',
-				'generate_slug'           => 0,
-				'slug_prompt'             => 'slug-{{topic}}',
-				'generate_featured_image' => 0,
-				'image_prompt'            => 'image-{{topic}}',
-			),
-			null
-		);
-		$history = $this->make_history_spy();
-
-		$history_service = $this->createMock(AIPS_History_Service_Interface::class);
-		$history_service->method('create')->willReturn($history);
-
-		$generator = $this->getMockBuilder(AIPS_Generator::class)
-			->disableOriginalConstructor()
-			->onlyMethods(array(
-				'set_history_container',
-				'open_conversation_session',
-				'run_content_stage',
-				'close_conversation_session',
-			))
-			->getMock();
-
-		$generator->expects($this->once())->method('open_conversation_session');
-		$generator->expects($this->once())->method('run_content_stage')->willReturn(new WP_Error('stop_after_validation', 'Reached AI stage'));
-		$generator->expects($this->once())->method('close_conversation_session');
-
-		$strategy = new AIPS_Post_Generation_Strategy(
-			new AIPS_Generation_Component_Registry(),
-			$generator,
-			$this->createMock(AIPS_Post_Manager::class),
-			$history_service,
-			$this->createMock(AIPS_Logger_Interface::class)
-		);
-
-		$strategy->execute_run($context);
-
-		$this->assertSame('stop_after_validation', $strategy->get_last_error()->get_error_code());
+	public function test_circular_title_is_rejected_before_ai() {
+		$context = $this->make_context(array('title_prompt' => 'Use {{ title }}'));
+		$run = new AIPS_Subject_Run();
+		$this->assertSame('aips_subject_cycle', $run->prepare($context, null)->get_error_code());
 	}
 }

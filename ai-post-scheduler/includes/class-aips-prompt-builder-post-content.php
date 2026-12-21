@@ -147,6 +147,10 @@ class AIPS_Prompt_Builder_Post_Content {
 			$processed_prompt .= "\n\n" . $post_images_block;
 		}
 
+		if ($run = AIPS_Subject_Run::current()) {
+			$processed_prompt = $this->template_processor->process($processed_prompt, $run->subject);
+			$processed_prompt = "Article subject: {$run->subject}\nFinal headline: {$run->title}\n" . $processed_prompt;
+		}
 		$processed_prompt = $this->inject_related_context($processed_prompt, $topic);
 		$processed_prompt = $this->inject_affiliate_instructions($processed_prompt, $context, $topic);
 

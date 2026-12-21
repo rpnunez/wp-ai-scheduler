@@ -1,0 +1,191 @@
+<?php
+if (!defined('ABSPATH')) { exit; }
+
+/** One post's resolved values. Nested generation restores the outer scope. */
+final class AIPS_Subject_Run {
+	private static array $stack = array();
+	public string $subject = '';
+	public string $title = '';
+	public array $variables = array();
+	public int $history_id = 0;
+	public int $template_id = 0;
+	public bool $draft = false;
+	public string $origin = '';
+
+	public function enter(): void {
+		self::$stack[] = $this;
+	}
+
+	public function leave(): void {
+		array_pop(self::$stack);
+	}
+
+	public static function current(): ?self {
+		return end(self::$stack) ?: null;
+	}
+
+	public static function migrate_title(string $prompt): string {
+		return preg_replace('/\{\{\s*(?:title|topic)\s*\}\}/', '{{subject}}', $prompt);
+	}
+
+	public static function clean($input): array {
+		$data = is_string($input) ? json_decode($input, true) : $input;
+		$out = array();
+		foreach (array('enabled' => 1, 'window' => 500, 'threshold' => 100, 'attempts' => 10) as $key => $max) {
+			if (isset($data[$key]) && is_numeric($data[$key])) {
+				$out[$key] = min($max, max('enabled' === $key ? 0 : 1, (int) $data[$key]));
+			}
+		}
+		if (in_array($data['fallback'] ?? '', array('skip', 'draft', 'accept'), true)) {
+			$out['fallback'] = $data['fallback'];
+		}
+		return $out;
+	}
+
+	public static function policy($template = array(), $schedule = array()): array {
+		$config = AIPS_Config::get_instance();
+		$defaults = array();
+		foreach (array('enabled', 'window', 'attempts', 'threshold', 'fallback') as $key) {
+			$defaults[$key] = $config->get_option('aips_subject_' . $key);
+		}
+		if (!$defaults['threshold']) {
+			$defaults['threshold'] = round(100 * $config->get_option('aips_deduplication_threshold', 0.85));
+		}
+		$defaults['enabled'] = (int) $defaults['enabled'];
+		return array_replace(self::clean($defaults), self::clean($template), self::clean($schedule));
+	}
+
+	public static function similarity(string $a, string $b): float {
+		$tokens = static function ($value) {
+			return preg_split('/[^\pL\pN]+/u', function_exists('mb_strtolower') ? mb_strtolower($value) : strtolower($value), -1, PREG_SPLIT_NO_EMPTY);
+		};
+		$x = array_unique($tokens($a));
+		$y = array_unique($tokens($b));
+		return 2 * count(array_intersect($x, $y)) / max(1, count($x) + count($y));
+	}
+
+	private function score(string $candidate, array $recent, array &$vectors, &$semantic, int $threshold): float {
+		$best = 0.0;
+		foreach ($recent as $previous) {
+			$best = max($best, self::similarity($candidate, $previous));
+		}
+		if (!$recent || $best >= $threshold / 100) {
+			return $best;
+		}
+		try {
+			$service = AIPS_Container::get_instance()->make(AIPS_Embeddings_Service::class);
+			if (!$service->is_embeddings_supported()) {
+				$semantic = 'unavailable';
+				return $best;
+			}
+			$evaluator = AIPS_Container::get_instance()->make(AIPS_Similarity_Evaluator::class);
+			foreach (array_merge($recent, array($candidate)) as $text) {
+				$vectors[$text] ??= $service->generate_embedding($text);
+				if (!is_array($vectors[$text]) || !$vectors[$text]) {
+					$semantic = 'unavailable';
+					return $best;
+				}
+			}
+			foreach ($recent as $text) {
+				$best = max($best, $evaluator->cosine_similarity($vectors[$text], $vectors[$candidate]));
+			}
+			$semantic = 'checked';
+		} catch (Throwable $error) {
+			$semantic = 'unavailable';
+		}
+		return $best;
+	}
+
+	public function prepare($context, $generator, $history = null) {
+		$source = AIPS_Campaign_Context::unwrap($context);
+		$trigger = method_exists($source, 'get_trigger_context') ? $source->get_trigger_context() : array();
+		$this->history_id = $history ? (int) $history->get_id() : 0;
+		$this->template_id = $source instanceof AIPS_Template_Context ? (int) $source->get_id() : 0;
+		$template = $this->template_id ? $source->get_template() : null;
+		if ($template instanceof AIPS_Template_Entry) {
+			$template = AIPS_Template_Repository::instance()->get_by_id($this->template_id);
+		}
+		$schedule = !empty($trigger['schedule_id']) ? AIPS_Schedule_Repository::instance()->get_by_id($trigger['schedule_id']) : null;
+		$policy = self::policy($template->subject_policy ?? array(), $schedule->schedule_subject_policy ?? array());
+		$this->subject = trim((string) $context->get_topic());
+		$this->origin = 'supplied';
+		$prompt = trim((string) ($template->subject_prompt ?? ''));
+		$title = (string) $context->get_title_prompt();
+		if (self::migrate_title($title) !== $title || (!$this->subject && preg_match('/\{\{\s*(subject|topic|title)\s*\}\}/', $prompt))) {
+			return new WP_Error('aips_subject_cycle', __('A prompt references its own result. Use {{subject}} in title prompts and remove subject or title references from subject prompts.', 'ai-post-scheduler'));
+		}
+		if ('' === $this->subject) {
+			$this->origin = $prompt ? 'prompt' : 'inferred';
+			$instructions = AIPS_Subject_Prompt_Builder::build($context, $prompt);
+			$result = $this->select($generator, $instructions, $policy, $history);
+			if (is_wp_error($result)) {
+				return $result;
+			}
+		}
+		if (!$this->title) {
+			$result = $generator->generate_subject_title($context, $this);
+			if (is_wp_error($result)) {
+				return $result;
+			}
+			$this->title = trim(sanitize_text_field($result), " \t\n\r\"'");
+		}
+		if ('' === $this->title || preg_match('/\{\{[^}]+\}\}/', $this->title)) {
+			return new WP_Error('aips_invalid_title', __('The AI returned an invalid post title.', 'ai-post-scheduler'));
+		}
+		if ($history) {
+			$history->record('info', 'Subject and title resolved', array('origin' => $this->origin, 'policy' => $policy, 'draft' => $this->draft));
+		}
+		return AIPS_Subject_Repository::save($this) ?: new WP_Error('aips_snapshot', __('Could not save generation values.', 'ai-post-scheduler'));
+	}
+
+	private function select($generator, $instructions, $policy, $history) {
+		$check = !empty($policy['enabled']) && $history;
+		$best = 2;
+		$vectors = $rejected = array();
+		for ($attempt = 1; $attempt <= $policy['attempts']; ++$attempt) {
+			$recent = $check ? AIPS_Subject_Repository::recent($this->template_id, $policy['window']) : array();
+			$avoid = array_merge($recent, $rejected);
+			$result = $generator->generate_content($instructions . ($avoid ? "\nAvoid these prior subjects: " . wp_json_encode($avoid) : ''), array('conversation_turn' => false), 'subject');
+			if (is_wp_error($result)) {
+				return $result;
+			}
+			$candidate = sanitize_text_field($result);
+			if ('' === $candidate || str_contains($candidate, '{{')) {
+				return new WP_Error('aips_invalid_subject', __('The AI returned an invalid subject.', 'ai-post-scheduler'));
+			}
+			$semantic = 'not needed';
+			$score = $this->score($candidate, $recent, $vectors, $semantic, $policy['threshold']);
+			if ($check && !AIPS_Subject_Repository::lock($this->template_id)) {
+				return new WP_Error('aips_subject_busy', __('Another post is reserving a subject. Please retry.', 'ai-post-scheduler'));
+			}
+			try {
+				if ($check) {
+					$new = array_diff(AIPS_Subject_Repository::recent($this->template_id, $policy['window']), $recent);
+					foreach ($new as $text) {
+						$score = max($score, self::similarity($candidate, $text));
+					}
+					$history->record('info', 'Subject similarity', compact('attempt', 'score', 'semantic', 'policy'));
+				}
+				if ($score < $best) {
+					$best = $score;
+					$this->subject = $candidate;
+				}
+				if ($score >= $policy['threshold'] / 100) {
+					$rejected[] = $candidate;
+					if ($attempt < $policy['attempts']) {
+						continue;
+					}
+					if ('skip' === $policy['fallback']) {
+						return new WP_Error('aips_duplicate_subject', __('Post skipped because all suggested subjects were too similar.', 'ai-post-scheduler'));
+					}
+					$this->draft = 'draft' === $policy['fallback'];
+				}
+				return AIPS_Subject_Repository::save($this) ?: new WP_Error('aips_snapshot', __('Could not reserve the subject.', 'ai-post-scheduler'));
+			} finally {
+				if ($check) {
+					AIPS_Subject_Repository::lock($this->template_id, true);
+				}
+			}
+		}
+	}
+}

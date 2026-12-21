@@ -388,6 +388,17 @@ class AIPS_Generator {
      * @param array                   $options      AI options.
      * @return string|WP_Error Generated title or WP_Error on failure.
      */
+	public function generate_subject_title($context, AIPS_Subject_Run $run) {
+		$instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $run->subject);
+		$prompt = "Write one specific blog headline about the following subject. Return only the headline.\nSubject: " . $run->subject . "\n" . $instructions;
+		$prompt = apply_filters('aips_title_prompt', $prompt, $context, $run->subject, null, '');
+		$prompt = $this->prepare_content_ai_variables($prompt, $context);
+		if (preg_match('/\{\{[^}]+\}\}/', $prompt)) {
+			return new WP_Error('aips_title_variable', __('Unresolved variable in title instructions.', 'ai-post-scheduler'));
+		}
+		return $this->generate_content($prompt, array('conversation_turn' => false), 'title');
+	}
+
     public function generate_title_for_context($context, $content = '', $ai_variables = array(), $options = array()) {
         return $this->generate_title_from_context($context, $content, $ai_variables, $options);
     }
@@ -495,17 +506,26 @@ class AIPS_Generator {
      * @return string Prompt with resolved content AI variables.
      */
     private function prepare_content_ai_variables($prompt, $context) {
-        $this->content_ai_variables = array();
+		$run = AIPS_Subject_Run::current();
+		$this->content_ai_variables = $run ? $run->variables : array();
         $protected_pattern = '/(<source_data\b[^>]*>[\s\S]*?<\/source_data\s*>|<pre\b[^>]*>[\s\S]*?<\/pre\s*>|<code\b[^>]*>[\s\S]*?<\/code\s*>|````[\s\S]*?````|~~~~[\s\S]*?~~~~|```[\s\S]*?```|~~~[\s\S]*?~~~|``[^`\r\n]*``|`[^`\r\n]+`)/i';
         $parts = preg_split($protected_pattern, $prompt, -1, PREG_SPLIT_DELIM_CAPTURE);
         if ($parts === false) {
             return $prompt;
         }
         $plain = implode("\n", array_filter($parts, static function ($index) { return $index % 2 === 0; }, ARRAY_FILTER_USE_KEY));
-        if (empty($this->template_processor->extract_ai_variables($plain))) {
+		$needed = array_diff($this->template_processor->extract_ai_variables($plain), array_keys($this->content_ai_variables));
+		if (!$needed && !$this->content_ai_variables) {
             return $prompt;
         }
-        $this->content_ai_variables = $this->resolve_ai_variables_for_template_string($plain, 'Content Prompt: ' . $plain, 'ai_variables');
+		if ($needed) {
+			$names = '{{' . implode('}} {{', $needed) . '}}';
+			$this->content_ai_variables += $this->resolve_ai_variables_for_template_string($names, 'Prompt: ' . $plain . "\nKnown values: " . wp_json_encode($this->content_ai_variables), 'ai_variables');
+			if ($run) {
+				$run->variables = $this->content_ai_variables;
+				AIPS_Subject_Repository::save($run);
+			}
+		}
         if (empty($this->content_ai_variables)) {
             return $prompt;
         }
@@ -983,7 +1003,7 @@ class AIPS_Generator {
         // resolves them once, in the same turn that consumes them.
         $include_slug = $context->should_generate_slug();
 
-        $title_instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $context->get_topic());
+        $title_instructions = AIPS_Subject_Run::current()?->title ? '' : $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $context->get_topic());
         $slug_instructions  = $include_slug ? $this->post_slug_prompt_builder->resolve_slug_instructions($context, $context->get_topic()) : '';
 
         $extracted_variables = array_merge(
@@ -1047,7 +1067,7 @@ class AIPS_Generator {
             return null;
         }
 
-        $title   = isset($result['title']) ? trim((string) $result['title']) : '';
+        $title   = AIPS_Subject_Run::current()?->title ?: (isset($result['title']) ? trim((string) $result['title']) : '');
         $excerpt = isset($result['excerpt']) ? trim((string) $result['excerpt']) : '';
 
         // Without a title there is nothing to salvage; the fallback path produces a
@@ -1084,6 +1104,9 @@ class AIPS_Generator {
             }
         }
 
+		if ($run = AIPS_Subject_Run::current()) {
+			$run->variables += $ai_variable_values;
+		}
         $image_prompt = isset($result['image_prompt']) ? trim((string) $result['image_prompt']) : '';
         $slug         = isset($result['slug']) ? trim((string) $result['slug']) : '';
         $content_image_prompts = array();
@@ -1237,7 +1260,7 @@ class AIPS_Generator {
     public function run_preview_standalone_metadata(AIPS_Generation_Context $context, string $content): array {
         $ai_variables = $this->resolve_ai_variables_from_context($context, $content);
 
-        $title = $this->generate_title_from_context($context, $content, $ai_variables);
+        $title = AIPS_Subject_Run::current()?->title ?: $this->generate_title_from_context($context, $content, $ai_variables);
         if (is_wp_error($title)) {
             $title = __('Error generating title', 'ai-post-scheduler');
         }
@@ -2431,6 +2454,9 @@ class AIPS_Generator {
 	 * @return array
 	 */
 	private function resolve_generated_title($context, $content, $metadata) {
+		if (AIPS_Subject_Run::current()?->title) {
+			return array('title' => AIPS_Subject_Run::current()->title, 'success' => true);
+		}
 		if ($metadata !== null) {
 			$title = $metadata['title'];
 		} else {

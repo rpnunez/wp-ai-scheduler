@@ -44,7 +44,7 @@ class AIPS_Template_Processor {
             $names[] = str_replace(array('{{', '}}'), '', $key);
         }
         $template  = $this->normalize_variable_spacing((string) $template, $names);
-        return str_replace(array_keys($variables), array_values($variables), $template);
+        return strtr($template, $variables);
     }
 
     /**
@@ -271,8 +271,9 @@ class AIPS_Template_Processor {
             '{{site_name}}' => get_bloginfo('name'),
             '{{site_description}}' => get_bloginfo('description'),
             '{{random_number}}' => rand(1, 1000),
-            '{{topic}}' => $topic ? $topic : '',
-            '{{title}}' => $topic ? $topic : '', // Alias for topic
+            '{{subject}}' => AIPS_Subject_Run::current()?->subject ?? (string) $topic,
+            '{{topic}}' => AIPS_Subject_Run::current()?->title ?? (string) $topic,
+            '{{title}}' => AIPS_Subject_Run::current()?->title ?? (string) $topic, // Alias for topic
         );
         
         /**

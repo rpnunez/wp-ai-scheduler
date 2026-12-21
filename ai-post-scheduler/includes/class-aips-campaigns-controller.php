@@ -1246,7 +1246,7 @@ class AIPS_Campaigns_Controller {
 			'template_mode' => 'custom',
 			'template_id' => 0,
 			'prompt_template' => $this->normalise_topic_placeholder(isset($response['prompt_template']) ? wp_kses_post($response['prompt_template']) : $fallback_prompt_template),
-			'title_prompt' => $this->normalise_topic_placeholder(isset($response['title_prompt']) ? sanitize_text_field($response['title_prompt']) : __('Create a concise, SEO-friendly title for an article about {{topic}}.', 'ai-post-scheduler')),
+			'title_prompt' => $this->normalise_topic_placeholder(isset($response['title_prompt']) ? sanitize_text_field($response['title_prompt']) : __('Create a concise, SEO-friendly title for an article about {{subject}}.', 'ai-post-scheduler')),
 			'campaign_mode' => isset($response['campaign_mode']) ? sanitize_key($response['campaign_mode']) : 'template',
 			'review_policy' => isset($response['review_policy']) ? sanitize_key($response['review_policy']) : 'draft',
 			'frequency' => isset($response['frequency']) ? sanitize_key($response['frequency']) : $intake['frequency'],

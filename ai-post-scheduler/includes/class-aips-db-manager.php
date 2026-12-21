@@ -7,6 +7,7 @@ class AIPS_DB_Manager {
 
     private static $tables = array(
         'aips_history',
+        'aips_subject_runs',
         'aips_history_log',
         'aips_campaigns',
         'aips_campaign_templates',
@@ -221,12 +222,27 @@ class AIPS_DB_Manager {
             KEY template_id (template_id)
         ) $charset_collate;";
 
+		$table_runs = $tables['aips_subject_runs'];
+		$sql[] = "CREATE TABLE $table_runs (
+			history_id bigint(20) unsigned NOT NULL,
+			template_id bigint(20) unsigned NOT NULL,
+			post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			subject text NOT NULL,
+			snapshot longtext NOT NULL,
+			created_at bigint(20) unsigned NOT NULL,
+			PRIMARY KEY  (history_id),
+			KEY template_history (template_id,history_id),
+			KEY post_id (post_id)
+		) $charset_collate;";
+
         $sql[] = "CREATE TABLE $table_templates (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             name varchar(255) NOT NULL,
             description text,
             prompt_template text NOT NULL,
             title_prompt text,
+            subject_prompt text,
+            subject_policy text,
             slug_prompt text,
             voice_id bigint(20) DEFAULT NULL,
             post_quantity int DEFAULT 1,
@@ -260,6 +276,7 @@ class AIPS_DB_Manager {
             rotation_pattern varchar(50) DEFAULT NULL,
             frequency varchar(50) NOT NULL DEFAULT 'daily',
             topic TEXT DEFAULT NULL,
+            schedule_subject_policy text,
             next_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_success_run bigint(20) unsigned NOT NULL DEFAULT 0,

@@ -57,7 +57,11 @@ class AIPS_Prompt_Builder_Post_Metadata {
 
 		$sections[] = 'Based on the article you just wrote, produce its metadata. Respond with a single JSON object and nothing else.';
 
-		$title_instructions = $this->resolve_title_instructions($context, $topic_str);
+		$fixed_title = AIPS_Subject_Run::current()?->title;
+		$title_instructions = $fixed_title ? '' : $this->resolve_title_instructions($context, $topic_str);
+		if ($fixed_title) {
+			$sections[] = 'Existing headline (do not rewrite or return): ' . $fixed_title;
+		}
 
 		if (!empty($title_instructions)) {
 			$sections[] = "TITLE INSTRUCTIONS:\n" . $title_instructions;
@@ -195,6 +199,10 @@ class AIPS_Prompt_Builder_Post_Metadata {
 		}
 
 		$required = array('title', 'excerpt');
+		if (AIPS_Subject_Run::current()?->title) {
+			unset($properties['title']);
+			$required = array('excerpt');
+		}
 		if ($include_slug) {
 			$required[] = 'slug';
 		}
@@ -276,6 +284,9 @@ class AIPS_Prompt_Builder_Post_Metadata {
 			'"excerpt": "the 40-60 word excerpt"',
 		);
 
+		if (AIPS_Subject_Run::current()?->title) {
+			array_shift($shape);
+		}
 		if ($include_slug) {
 			$shape[] = '"slug": "the finished lowercase hyphenated URL slug"';
 		}
