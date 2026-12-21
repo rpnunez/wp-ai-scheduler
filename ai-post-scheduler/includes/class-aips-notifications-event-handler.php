@@ -715,6 +715,8 @@ class AIPS_Notifications_Event_Handler {
 			return __('Unknown', 'ai-post-scheduler');
 		}
 
+		$context = AIPS_Campaign_Context::unwrap($context);
+
 		if ($context instanceof AIPS_Template_Context) {
 			$template = $context->get_template();
 			if ($template && !empty($template->name)) {

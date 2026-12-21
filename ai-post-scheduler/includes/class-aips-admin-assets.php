@@ -92,6 +92,37 @@ class AIPS_Admin_Assets {
 	}
 
 	/**
+	 * Register the shared AIPS.Templates script (assets/js/templates.js).
+	 *
+	 * templates.js is a thin shim over WordPress core's `wp.template`, so it
+	 * must load with the `wp-util` dependency (which brings Underscore). Every
+	 * screen that uses AIPS.Templates (admin pages, the editor, the internal
+	 * links panel) registers it through this one method, so the handle,
+	 * dependencies and version cannot drift apart. Safe to call repeatedly.
+	 *
+	 * @return void
+	 */
+	public static function register_templates_script() {
+		$handle = 'aips-templates-script';
+
+		if (wp_script_is($handle, 'registered')) {
+			$script = wp_scripts()->query($handle, 'registered');
+			if ($script && !in_array('wp-util', (array) $script->deps, true)) {
+				$script->deps[] = 'wp-util';
+			}
+			return;
+		}
+
+		wp_register_script(
+			$handle,
+			AIPS_PLUGIN_URL . 'assets/js/templates.js',
+			array('jquery', 'wp-util'),
+			self::get_asset_version('assets/js/templates.js'),
+			true
+		);
+	}
+
+	/**
 	 * Filter script and style loader URLs to auto-cache-bust in development (WP_DEBUG/SCRIPT_DEBUG).
 	 *
 	 * @param string $src    The source URL of the enqueued style or script.
@@ -196,8 +227,14 @@ class AIPS_Admin_Assets {
 			$this->enqueue_silos_assets();
 		}
 
-        if (self::PAGE_HISTORY === $page || $this->hook_contains($hook, self::PAGE_HISTORY)) {
+        if (
+            self::PAGE_HISTORY === $page
+            || $this->hook_contains($hook, self::PAGE_HISTORY)
+            || AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG === $page
+            || $this->hook_contains($hook, AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG)
+        ) {
 			$this->enqueue_history_assets();
+			$this->enqueue_silos_assets();
 		}
 
         if (self::PAGE_ONBOARDING === $page || $this->hook_contains($hook, self::PAGE_ONBOARDING)) {
@@ -425,13 +462,8 @@ class AIPS_Admin_Assets {
 			self::get_asset_version('assets/css/admin-flyout-navigation.css')
 		);
 
-		wp_enqueue_script(
-			'aips-templates-script',
-			AIPS_PLUGIN_URL . 'assets/js/templates.js',
-			array('jquery'),
-			self::get_asset_version('assets/js/templates.js'),
-			true
-		);
+		self::register_templates_script();
+		wp_enqueue_script('aips-templates-script');
 
 		wp_enqueue_script(
 			'aips-admin-flyout-navigation',
@@ -746,13 +778,8 @@ class AIPS_Admin_Assets {
 			true
 		);
 
-		wp_enqueue_script(
-			'aips-templates-script',
-			AIPS_PLUGIN_URL . 'assets/js/templates.js',
-			array('jquery'),
-			AIPS_VERSION,
-			true
-		);
+		self::register_templates_script();
+		wp_enqueue_script('aips-templates-script');
 
 		wp_enqueue_script(
 			'aips-utilities-script',
@@ -765,10 +792,16 @@ class AIPS_Admin_Assets {
         wp_localize_script('aips-utilities-script', 'aipsUtilitiesL10n', array(
             'closeLabel'               => __('Close notification', 'ai-post-scheduler'),
             'fieldRequired'            => __('%s is required.', 'ai-post-scheduler'),
+            // Processing state strings
+            'processing'               => __('Processing…', 'ai-post-scheduler'),
+            'publishing'               => __('Publishing…', 'ai-post-scheduler'),
+            'deleting'                 => __('Deleting…', 'ai-post-scheduler'),
+            'regenerating'             => __('Regenerating…', 'ai-post-scheduler'),
+            'done'                     => __('Done!', 'ai-post-scheduler'),
             // Progress-bar modal strings (used by AIPS.Utilities.showProgressBar on every admin page)
             'estimatedTimeRemaining'   => __('Estimated time remaining: %s', 'ai-post-scheduler'),
             'generationComplete'       => __('Generation complete!', 'ai-post-scheduler'),
-            'takingLonger'             => __('Taking a little bit longer than expected\u2026', 'ai-post-scheduler'),
+            'takingLonger'             => __('Taking a little bit longer than expected…', 'ai-post-scheduler'),
             'seconds'                  => __('seconds', 'ai-post-scheduler'),
             'minute'                   => __('1 minute', 'ai-post-scheduler'),
             'minutes'                  => __('%d minutes', 'ai-post-scheduler'),
@@ -790,6 +823,35 @@ class AIPS_Admin_Assets {
         ));
 
         $this->enqueue_history_modal_opener_script();
+
+        $page_title_context = array(
+            'pluginTitle' => __('AI Post Scheduler', 'ai-post-scheduler'),
+            'hubTitle'    => '',
+            'defaultTab'  => '',
+            'sectionLabels' => array(),
+        );
+        if (class_exists('AIPS_Admin_Page_Context')) {
+            $current_page_slug = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+            $standalone_pages  = AIPS_Admin_Page_Context::get_standalone_pages();
+            if (isset($standalone_pages[$current_page_slug])) {
+                // Standalone pages (e.g. onboarding) belong to no hub; label them by their own title.
+                $page_title_context['hubTitle'] = (string) $standalone_pages[$current_page_slug];
+            } elseif (AIPS_Admin_Page_Context::is_aips_page($current_page_slug)) {
+                $resolved_ctx = AIPS_Admin_Page_Context::resolve($current_page_slug);
+                $hubs         = AIPS_Admin_Page_Context::get_canonical_hubs();
+                $page_title_context['hubTitle']   = $resolved_ctx->hub_label;
+                if (!empty($hubs[$resolved_ctx->hub_key]['sections']) && is_array($hubs[$resolved_ctx->hub_key]['sections'])) {
+                    foreach ($hubs[$resolved_ctx->hub_key]['sections'] as $section_key => $section_def) {
+                        if (!empty($section_def['label'])) {
+                            $page_title_context['sectionLabels'][(string) $section_key] = (string) $section_def['label'];
+                        }
+                    }
+                }
+                $page_title_context['defaultTab'] = isset($hubs[$resolved_ctx->hub_key]['default_tab'])
+                    ? (string) $hubs[$resolved_ctx->hub_key]['default_tab']
+                    : '';
+            }
+        }
 
         // Shared strings needed on every plugin admin page.
         wp_localize_script('aips-admin-script', 'aipsAdminL10n', array(
@@ -813,9 +875,18 @@ class AIPS_Admin_Assets {
             // aipsScheduleL10n.noneOption to keep schedule-page strings self-contained)
             'noneOption'          => __('None', 'ai-post-scheduler'),
             // Table filter persistence
-            'persistTableFilters' => (bool) AIPS_Config::get_instance()->get_option('aips_persist_table_filters'),
-            'restoreTableFilters' => __('Restore saved filters', 'ai-post-scheduler'),
-            'hasUnsplashAccessKey' => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
+            'persistTableFilters'   => (bool) AIPS_Config::get_instance()->get_option('aips_persist_table_filters'),
+            'restoreTableFilters'   => __('Restore saved filters', 'ai-post-scheduler'),
+            'hasUnsplashAccessKey'  => !empty(trim((string) AIPS_Config::get_instance()->get_option('aips_unsplash_access_key'))),
+            // Campaign batch execution strings
+            'processing'            => __('Processing...', 'ai-post-scheduler'),
+            'networkError'          => __('Network error. Please try again.', 'ai-post-scheduler'),
+            // Document title metadata for client-side rail tab switches
+            'pluginTitle'           => $page_title_context['pluginTitle'],
+            'hubTitle'              => $page_title_context['hubTitle'],
+            'defaultTab'            => $page_title_context['defaultTab'],
+            // Section key => label for the current hub, so client-side tab switches can retitle the page.
+            'sectionLabels'         => (object) $page_title_context['sectionLabels'],
         ));
     }
 
@@ -848,13 +919,8 @@ class AIPS_Admin_Assets {
             true
         );
 
-        wp_enqueue_script(
-            'aips-templates-script',
-            AIPS_PLUGIN_URL . 'assets/js/templates.js',
-            array('jquery'),
-            AIPS_VERSION,
-            true
-        );
+        self::register_templates_script();
+        wp_enqueue_script('aips-templates-script');
 
         wp_enqueue_script(
             'aips-utilities-script',
@@ -867,9 +933,15 @@ class AIPS_Admin_Assets {
         wp_localize_script('aips-utilities-script', 'aipsUtilitiesL10n', array(
             'closeLabel'               => __('Close notification', 'ai-post-scheduler'),
             'fieldRequired'            => __('%s is required.', 'ai-post-scheduler'),
+            // Processing state strings
+            'processing'               => __('Processing…', 'ai-post-scheduler'),
+            'publishing'               => __('Publishing…', 'ai-post-scheduler'),
+            'deleting'                 => __('Deleting…', 'ai-post-scheduler'),
+            'regenerating'             => __('Regenerating…', 'ai-post-scheduler'),
+            'done'                     => __('Done!', 'ai-post-scheduler'),
             'estimatedTimeRemaining'   => __('Estimated time remaining: %s', 'ai-post-scheduler'),
             'generationComplete'       => __('Generation complete!', 'ai-post-scheduler'),
-            'takingLonger'             => __('Taking a little bit longer than expected\u2026', 'ai-post-scheduler'),
+            'takingLonger'             => __('Taking a little bit longer than expected…', 'ai-post-scheduler'),
             'seconds'                  => __('seconds', 'ai-post-scheduler'),
             'minute'                   => __('1 minute', 'ai-post-scheduler'),
             'minutes'                  => __('%d minutes', 'ai-post-scheduler'),
@@ -889,7 +961,7 @@ class AIPS_Admin_Assets {
             'aips-admin-history',
             AIPS_PLUGIN_URL . 'assets/js/admin-history.js',
             array('jquery', 'aips-utilities-script', 'heartbeat'),
-            AIPS_VERSION,
+            self::get_asset_version('assets/js/admin-history.js') . '-groups-1',
             true
         );
 
@@ -1211,6 +1283,10 @@ class AIPS_Admin_Assets {
             'logDetails' => __('Details', 'ai-post-scheduler'),
             // Action strings
             'processing' => __('Processing...', 'ai-post-scheduler'),
+            'publishing' => __('Publishing...', 'ai-post-scheduler'),
+            'deleting' => __('Deleting...', 'ai-post-scheduler'),
+            'generating' => __('Generating...', 'ai-post-scheduler'),
+            'done' => __('Done!', 'ai-post-scheduler'),
             'approveWithFeedback' => __('Approve with Feedback', 'ai-post-scheduler'),
             'rejectWithFeedback' => __('Reject with Feedback', 'ai-post-scheduler'),
             'approveTopicsWithFeedbackTitle' => __('Approve %d Topics with Feedback', 'ai-post-scheduler'),
@@ -1499,6 +1575,7 @@ class AIPS_Admin_Assets {
                 'addNewSchedule'                 => __('Add New Schedule', 'ai-post-scheduler'),
                 'editSchedule'                   => __('Edit Schedule', 'ai-post-scheduler'),
                 'cloneSchedule'                  => __('Clone Schedule', 'ai-post-scheduler'),
+                'scheduleNotFound'               => __('That schedule is not in this list. Clear the filters and try again.', 'ai-post-scheduler'),
                 'saveSchedule'                   => __('Save Schedule', 'ai-post-scheduler'),
                 'scheduleSavedSuccess'           => __('Schedule saved successfully.', 'ai-post-scheduler'),
                 // Schedule wizard summary display
@@ -1849,6 +1926,9 @@ class AIPS_Admin_Assets {
                 'regenerateError' => __('Failed to regenerate post.', 'ai-post-scheduler'),
                 'loadingError' => __('Failed to load draft posts.', 'ai-post-scheduler'),
                 'loading' => __('Loading...', 'ai-post-scheduler'),
+                'processing' => __('Processing...', 'ai-post-scheduler'),
+                'publishing' => __('Publishing...', 'ai-post-scheduler'),
+                'done' => __('Done!', 'ai-post-scheduler'),
                 'publish' => __('Publish', 'ai-post-scheduler'),
                 'deleting' => __('Deleting...', 'ai-post-scheduler'),
                 'delete' => __('Delete', 'ai-post-scheduler'),
@@ -1887,7 +1967,7 @@ class AIPS_Admin_Assets {
                 'aips-admin-history',
                 AIPS_PLUGIN_URL . 'assets/js/admin-history.js',
                 array('jquery', 'aips-admin-script', 'aips-templates-script'),
-                AIPS_VERSION,
+                self::get_asset_version('assets/js/admin-history.js') . '-groups-1',
                 true
             );
 
@@ -1961,7 +2041,10 @@ class AIPS_Admin_Assets {
                 'deletedSuccess'       => __('Items deleted successfully.', 'ai-post-scheduler'),
                 'errorDeleting'        => __('Error deleting items.', 'ai-post-scheduler'),
                 'deleting'             => __('Deleting…', 'ai-post-scheduler'),
+                'clearing'             => __('Clearing…', 'ai-post-scheduler'),
                 'retrying'             => __('Retrying…', 'ai-post-scheduler'),
+                'processing'           => __('Processing…', 'ai-post-scheduler'),
+                'done'                 => __('Done!', 'ai-post-scheduler'),
                 'errorRetrying'        => __('An error occurred. Please try again.', 'ai-post-scheduler'),
                 'heartbeatUnavailable' => __('Heartbeat API unavailable.', 'ai-post-scheduler'),
                 'processingGroup'      => __('Processing', 'ai-post-scheduler'),
@@ -1979,7 +2062,7 @@ class AIPS_Admin_Assets {
             wp_enqueue_script(
                 'aips-admin-onboarding',
                 AIPS_PLUGIN_URL . 'assets/js/onboarding.js',
-                array('aips-admin-script'),
+                array('aips-admin-script', 'aips-templates-script'),
                 AIPS_VERSION,
                 true
             );
@@ -1993,6 +2076,13 @@ class AIPS_Admin_Assets {
      * Enqueue assets for the campaign wizard page.
      */
     private function enqueue_campaign_wizard_assets() {
+            wp_enqueue_style(
+                'aips-campaigns-style',
+                AIPS_PLUGIN_URL . 'assets/css/campaigns.css',
+                array('aips-admin-style'),
+                AIPS_VERSION
+            );
+
             wp_enqueue_script(
                 'aips-admin-campaign-wizard',
                 AIPS_PLUGIN_URL . 'assets/js/campaign-wizard.js',
@@ -2004,6 +2094,16 @@ class AIPS_Admin_Assets {
             wp_localize_script('aips-admin-campaign-wizard', 'aipsCampaignWizardL10n', array(
                 'confirmFinalize'        => __('Create this campaign and schedule it now?', 'ai-post-scheduler'),
                 'created'                => __('Campaign created.', 'ai-post-scheduler'),
+                'confirmTitle'           => __('Confirm', 'ai-post-scheduler'),
+                'createCampaignButton'   => __('Create Campaign', 'ai-post-scheduler'),
+                'summaryCampaign'        => __('Campaign', 'ai-post-scheduler'),
+                'summaryGoal'            => __('Goal', 'ai-post-scheduler'),
+                'summaryPostType'        => __('Post type', 'ai-post-scheduler'),
+                'summaryTemplate'        => __('Template', 'ai-post-scheduler'),
+                'summaryCadence'         => __('Cadence', 'ai-post-scheduler'),
+                'summaryFirstRun'        => __('First run', 'ai-post-scheduler'),
+                'summaryReviewPolicy'    => __('Review policy', 'ai-post-scheduler'),
+                'summaryPostStatus'      => __('Post status', 'ai-post-scheduler'),
                 'campaignWizardAIGenerateNonce' => wp_create_nonce('aips_campaign_wizard_ai_generate'),
                 'nonceAiGenerate'              => wp_create_nonce('aips_campaign_wizard_ai_generate'),
                 'aiModeTitle'            => __('Choose Campaign Setup Mode', 'ai-post-scheduler'),
@@ -2035,6 +2135,11 @@ class AIPS_Admin_Assets {
                 'strategyPreviewMessage' => __('Review the proposed plan before applying it to your wizard fields.', 'ai-post-scheduler'),
                 'previewCampaignName'    => __('Campaign Name', 'ai-post-scheduler'),
                 'previewAudience'        => __('Who this campaign is for', 'ai-post-scheduler'),
+                'postTypeLabel'          => __('Post Type', 'ai-post-scheduler'),
+                'promptOverrideLabel'    => __('Prompt Override (Optional)', 'ai-post-scheduler'),
+                'promptOverridePlaceholder' => __('Leave empty to use main template', 'ai-post-scheduler'),
+                'quantityLabel'          => __('Quantity', 'ai-post-scheduler'),
+                'removeRuleTitle'        => __('Remove', 'ai-post-scheduler'),
                 'previewContentAngle'    => __('Content angle', 'ai-post-scheduler'),
                 'previewCadence'         => __('Posting cadence', 'ai-post-scheduler'),
                 'previewTone'            => __('Recommended tone', 'ai-post-scheduler'),
@@ -2083,15 +2188,59 @@ class AIPS_Admin_Assets {
             );
 
             wp_localize_script('aips-admin-campaigns', 'aipsCampaignsL10n', array(
-                'confirmDuplicate' => __('Duplicate this campaign? The copy will be created in a paused state.', 'ai-post-scheduler'),
-                'confirmArchive'   => __('Archive this campaign? It will be hidden from the active campaigns list.', 'ai-post-scheduler'),
-                'confirmDelete'    => __('Delete this campaign? This removes the campaign and its owned template/schedule rows.', 'ai-post-scheduler'),
-                'errorToggle'      => __('Failed to update campaign.', 'ai-post-scheduler'),
-                'errorDuplicate'   => __('Failed to duplicate campaign.', 'ai-post-scheduler'),
-                'errorArchive'     => __('Failed to archive campaign.', 'ai-post-scheduler'),
-                'errorRestore'     => __('Failed to restore campaign.', 'ai-post-scheduler'),
-                'errorDelete'      => __('Failed to delete campaign.', 'ai-post-scheduler'),
-                'errorNetwork'     => __('Network error. Please try again.', 'ai-post-scheduler'),
+                'confirmDuplicate'       => __('Duplicate this campaign? The copy will be created in a paused state.', 'ai-post-scheduler'),
+                'confirmArchive'         => __('Archive this campaign? It will be hidden from the active campaigns list.', 'ai-post-scheduler'),
+                'confirmDelete'          => __('Delete this campaign? Its schedules are deleted and its templates are unlinked. Campaigns that have generated posts can only be archived.', 'ai-post-scheduler'),
+                'errorToggle'            => __('Failed to update campaign.', 'ai-post-scheduler'),
+                'errorDuplicate'         => __('Failed to duplicate campaign.', 'ai-post-scheduler'),
+                'errorArchive'           => __('Failed to archive campaign.', 'ai-post-scheduler'),
+                'errorRestore'           => __('Failed to restore campaign.', 'ai-post-scheduler'),
+                'errorDelete'            => __('Failed to delete campaign.', 'ai-post-scheduler'),
+                'errorNetwork'           => __('Network error. Please try again.', 'ai-post-scheduler'),
+                'selectTemplateRequired' => __('Please select a template to link.', 'ai-post-scheduler'),
+                'confirmUnlinkTemplate'  => __('Unlink this template from the campaign? The template itself will not be deleted.', 'ai-post-scheduler'),
+                'unlinkTemplateTitle'    => __('Unlink Template', 'ai-post-scheduler'),
+                'unlinkAction'           => __('Unlink', 'ai-post-scheduler'),
+                'cancelAction'           => __('Cancel', 'ai-post-scheduler'),
+                'errorLinkTemplate'      => __('Failed to link template to campaign.', 'ai-post-scheduler'),
+                'errorUnlinkTemplate'    => __('Failed to unlink template from campaign.', 'ai-post-scheduler'),
+                'errorUpdateOverrides'   => __('Failed to update template overrides.', 'ai-post-scheduler'),
+                'confirmRunAll'          => __('Run all active templates linked to this campaign now?', 'ai-post-scheduler'),
+                'runAllTitle'            => __('Run All Templates', 'ai-post-scheduler'),
+                'runAllSuccess'          => __('Campaign execution complete.', 'ai-post-scheduler'),
+                'runAllError'            => __('Failed to execute campaign templates.', 'ai-post-scheduler'),
+                'running'                => __('Running...', 'ai-post-scheduler'),
+                'archiving'              => __('Archiving...', 'ai-post-scheduler'),
+                'restoring'              => __('Restoring...', 'ai-post-scheduler'),
+                'deleting'               => __('Deleting...', 'ai-post-scheduler'),
+                'processing'             => __('Processing...', 'ai-post-scheduler'),
+                'campaignsUrl'           => admin_url('admin.php?page=aips-campaigns'),
+                'errorRefresh'           => __('The page could not be refreshed. Please reload it to see the latest changes.', 'ai-post-scheduler'),
+                'errorCreate'            => __('Failed to create campaign.', 'ai-post-scheduler'),
+                'errorRunNow'            => __('Failed to run campaign schedule.', 'ai-post-scheduler'),
+                'nameRequired'           => __('Please enter a campaign name.', 'ai-post-scheduler'),
+                'confirmRunNow'          => __('Run this campaign schedule now? This will immediately generate content.', 'ai-post-scheduler'),
+                'runNowTitle'            => __('Run Now', 'ai-post-scheduler'),
+                'runNowAction'           => __('Run Now', 'ai-post-scheduler'),
+                'runNowSuccess'          => __('Campaign schedule completed.', 'ai-post-scheduler'),
+                /* translators: {current} and {total} are replaced in JavaScript with numbers. */
+                'runAllProgress'         => __('Generating {current} of {total}...', 'ai-post-scheduler'),
+                /* translators: {generated} and {total} are replaced in JavaScript with numbers. */
+                'runAllSummary'          => __('Generated {generated} of {total} posts.', 'ai-post-scheduler'),
+                'duplicateTitle'         => __('Duplicate Campaign', 'ai-post-scheduler'),
+                'duplicateAction'        => __('Duplicate', 'ai-post-scheduler'),
+                'duplicateSuccess'       => __('Campaign duplicated.', 'ai-post-scheduler'),
+                'archiveTitle'           => __('Archive Campaign', 'ai-post-scheduler'),
+                'archiveAction'          => __('Archive', 'ai-post-scheduler'),
+                'archiveSuccess'         => __('Campaign archived.', 'ai-post-scheduler'),
+                'restoreSuccess'         => __('Campaign restored.', 'ai-post-scheduler'),
+                'deleteTitle'            => __('Delete Campaign', 'ai-post-scheduler'),
+                'deleteAction'           => __('Delete', 'ai-post-scheduler'),
+                'deleteSuccess'          => __('Campaign deleted.', 'ai-post-scheduler'),
+                'toggleSuccess'          => __('Campaign updated.', 'ai-post-scheduler'),
+                'linkTemplateSuccess'    => __('Template linked to campaign.', 'ai-post-scheduler'),
+                'unlinkTemplateSuccess'  => __('Template unlinked from campaign.', 'ai-post-scheduler'),
+                'overridesSaved'         => __('Template overrides updated.', 'ai-post-scheduler'),
             ));
     }
 
@@ -2560,7 +2709,7 @@ class AIPS_Admin_Assets {
         wp_enqueue_script(
             'aips-link-report-script',
             AIPS_PLUGIN_URL . 'assets/js/admin-link-report.js',
-            array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+            array('jquery', 'heartbeat', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
             AIPS_VERSION,
             true
         );

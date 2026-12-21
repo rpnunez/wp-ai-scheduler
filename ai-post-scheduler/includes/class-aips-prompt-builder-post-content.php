@@ -115,6 +115,13 @@ class AIPS_Prompt_Builder_Post_Content {
 			}
 		}
 
+		if ($context instanceof AIPS_Campaign_Context) {
+			$campaign_block = $context->build_content_directives_block();
+			if ($campaign_block !== '') {
+				$processed_prompt = $campaign_block . "\n\n" . $processed_prompt;
+			}
+		}
+
 		$diversity_block = $this->diversity_injector->build_avoid_titles_block($context);
 		if (!empty($diversity_block)) {
 			$processed_prompt .= "\n\n" . $diversity_block;

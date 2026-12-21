@@ -195,6 +195,25 @@ class AIPS_DateTime extends DateTimeImmutable {
 		return $date_time->toRelativeOrAbsolute( $format );
 	}
 
+	/**
+	 * Format a mixed date input as an absolute date and time in the site timezone.
+	 *
+	 * @param string|int|null $date_input Timestamp (int), MySQL datetime (string), or null.
+	 * @param string          $fallback   Text returned when the input is empty or invalid.
+	 * @return string
+	 */
+	public static function formatDisplayOrFallback( $date_input, string $fallback = '' ): string {
+		if ( ! $date_input ) {
+			return $fallback;
+		}
+
+		$date_time = is_numeric( $date_input )
+			? static::fromTimestampOrNull( (int) $date_input )
+			: static::fromMysqlOrNull( (string) $date_input );
+
+		return $date_time instanceof static ? $date_time->toDisplay() : $fallback;
+	}
+
 	/* ─── Scalar output ─────────────────────────────────────────────── */
 
 	/**

@@ -47,7 +47,7 @@
 		$(document).on('click', '.aips-modal-close, .aips-modal-overlay', closeModal);
 		
 		// Tab navigation
-		$(document).on('click', '.aips-tab-nav a', handleTabSwitch);
+		$(document).on('click', '#aips-session-modal .aips-tab-nav a', handleTabSwitch);
 		
 		// Toggle AI component details
 		$(document).on('click', '.aips-ai-component:not(.expanded)', handleAIComponentClick);

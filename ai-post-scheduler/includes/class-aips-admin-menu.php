@@ -22,6 +22,7 @@ class AIPS_Admin_Menu {
         add_action('admin_menu', array($this, 'add_menu_pages'));
         add_filter('parent_file', array($this, 'fix_author_topics_parent_file'));
         add_filter('submenu_file', array($this, 'fix_author_topics_submenu_file'));
+        add_filter('admin_title', array($this, 'filter_admin_title'), 10, 2);
     }
 
     /**
@@ -54,7 +55,17 @@ class AIPS_Admin_Menu {
             array($this, 'render_dashboard_page')
         );
 
-        // 2. Automations
+        // 2. Campaigns (Center Stage Container)
+        add_submenu_page(
+            'ai-post-scheduler',
+            __('Campaigns', 'ai-post-scheduler'),
+            __('Campaigns', 'ai-post-scheduler'),
+            'manage_options',
+            'aips-campaigns',
+            array($this, 'render_campaigns_page')
+        );
+
+        // 3. Automations
         $automations_hook = add_submenu_page(
             'ai-post-scheduler',
             __('Automations', 'ai-post-scheduler'),
@@ -294,6 +305,26 @@ class AIPS_Admin_Menu {
     }
 
     /**
+     * Format the HTML `<title>` for AI Post Scheduler admin pages.
+     *
+     * Replaces WordPress's generic top-level menu title with the full AIPS
+     * page hierarchy (e.g. `Stress Test ‹ Diagnostics ‹ AI Post Scheduler`)
+     * while preserving WordPress's `‹ Site Name — WordPress` suffix.
+     * Non-AIPS admin pages are returned untouched.
+     *
+     * @param string $admin_title The full admin title produced by WordPress.
+     * @param string $title       The screen title before WordPress appended the site name.
+     * @return string
+     */
+    public function filter_admin_title($admin_title, $title) {
+        if (!class_exists('AIPS_Admin_Page_Context')) {
+            return $admin_title;
+        }
+
+        return AIPS_Admin_Page_Context::format_admin_title($admin_title, $title);
+    }
+
+    /**
      * Expand the "AI Post Scheduler" top-level menu when on the hidden Author Topics page.
      *
      * WordPress collapses the parent menu when a page is registered with null parent_slug.
@@ -322,6 +353,9 @@ class AIPS_Admin_Menu {
      */
     public function fix_author_topics_submenu_file($submenu_file) {
         $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        if ($page === AIPS_Campaigns_Controller::PAGE_SLUG || $page === AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG || $page === 'aips-campaigns') {
+            return 'aips-campaigns';
+        }
         if ($this->is_diagnostics_child_page($page)) {
             return 'aips-diagnostics';
         }
@@ -360,7 +394,7 @@ class AIPS_Admin_Menu {
         if (class_exists('AIPS_Admin_Page_Context') && AIPS_Admin_Page_Context::is_child_page($page, AIPS_Admin_Page_Context::HUB_AUTOMATIONS)) {
             return true;
         }
-        return in_array($page, array(AIPS_Campaigns_Controller::PAGE_SLUG, AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG), true);
+        return false;
     }
 
     /**
@@ -780,14 +814,13 @@ class AIPS_Admin_Menu {
     /**
      * Render the History page.
      *
-     * Delegates rendering to the AIPS_History class.
+     * Delegates rendering to AIPS_History_Page.
      *
      * @return void
      */
     public function render_history_page() {
         AIPS_Admin_Menu_Helper::safe_render(function() {
-            $history_handler = new AIPS_History();
-            $history_handler->render_page();
+            (new AIPS_History_Page())->render();
         }, __('History', 'ai-post-scheduler'));
     }
 

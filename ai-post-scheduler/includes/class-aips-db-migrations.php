@@ -381,6 +381,22 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		// migrate_to_3_11_0() moves template-campaign links into the
+		// aips_campaign_templates pivot, adds campaign directives/defaults and the
+		// topic-silo columns to aips_campaigns, and drops aips_templates.campaign_id
+		// (PR #2308). Every step is idempotent so a failed run retries cleanly.
+		if ( version_compare( $from_version, '3.11.0', '<' ) && ! $this->migrate_to_3_11_0() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Campaign container migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.11.1', '<' ) && ! $this->migrate_to_3_11_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Duplicate index cleanup migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -627,6 +643,17 @@ class AIPS_DB_Migrations {
 			"SHOW COLUMNS FROM `{$table_history}` WHERE Field = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			'campaign_id'
 		) );
+
+		// Since 3.11.0 the schema no longer defines aips_templates.campaign_id,
+		// so a site upgrading from before 2.8.2 reaches this point without it.
+		// Add it back temporarily: migrate_to_3_11_0() copies it into the
+		// aips_campaign_templates pivot and then drops it.
+		if ( ! $template_campaign_column ) {
+			if ( false === $wpdb->query( "ALTER TABLE `{$table_templates}` ADD COLUMN `campaign_id` bigint(20) DEFAULT NULL" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return;
+			}
+			$template_campaign_column = true;
+		}
 
 		if ( ! $template_campaign_column || ! $schedule_campaign_column || ! $history_campaign_column ) {
 			return;
@@ -3010,5 +3037,224 @@ class AIPS_DB_Migrations {
 		}
 	}
 
-}
+	/**
+	 * Migrate to 3.11.0: campaign container (PR #2308).
+	 *
+	 * Runs the pivot migration and then the topic-silo column migration. Both
+	 * steps are idempotent, so a partial failure retries on the next request.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_11_0(): bool {
+		return $this->migrate_campaign_templates_pivot()
+			&& $this->migrate_campaign_silo_columns()
+			&& $this->migrate_schedule_campaign_cursor();
+	}
 
+	/**
+	 * Campaign container schema (part of 3.11.0):
+	 * 1. Ensure aips_campaign_templates exists.
+	 * 2. Add directives and default columns to aips_campaigns.
+	 * 3. Backfill template-campaign relationships into aips_campaign_templates.
+	 * 4. Drop campaign_id from aips_templates.
+	 *
+	 * @return bool
+	 */
+	private function migrate_campaign_templates_pivot(): bool {
+		global $wpdb;
+
+		$campaigns_table          = $wpdb->prefix . 'aips_campaigns';
+		$campaign_templates_table = $wpdb->prefix . 'aips_campaign_templates';
+		$templates_table          = $wpdb->prefix . 'aips_templates';
+
+		// Ensure install_tables has created aips_campaign_templates.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {
+			AIPS_DB_Manager::install_tables();
+		}
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {
+			return false;
+		}
+
+		// Ensure campaign columns exist.
+		$campaign_cols = array(
+			'prompt_directives'            => 'text DEFAULT NULL',
+			'default_article_structure_id' => 'bigint(20) DEFAULT NULL',
+			'default_post_status'          => 'varchar(50) DEFAULT NULL',
+			'default_voice_id'             => 'bigint(20) DEFAULT NULL',
+			'default_author_id'            => 'bigint(20) DEFAULT NULL',
+			'default_categories'           => 'text DEFAULT NULL',
+			'default_tags'                 => 'text DEFAULT NULL',
+		);
+
+		foreach ( $campaign_cols as $col => $definition ) {
+			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$campaigns_table}` LIKE %s", $col ) );
+			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$campaigns_table}` ADD COLUMN `{$col}` {$definition}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		// Backfill existing template links and drop campaign_id from templates table.
+		$has_template_campaign_col = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$templates_table}` LIKE %s", 'campaign_id' ) );
+		if ( $has_template_campaign_col ) {
+			// Only backfill templates that point to existing, valid campaigns.
+			$backfilled = $wpdb->query( "
+				INSERT IGNORE INTO `{$campaign_templates_table}` (campaign_id, template_id, created_at)
+				SELECT t.campaign_id, t.id, t.created_at
+				FROM `{$templates_table}` t
+				INNER JOIN `{$campaigns_table}` c ON c.id = t.campaign_id
+				WHERE t.campaign_id IS NOT NULL AND t.campaign_id > 0
+			" );
+			if ( false === $backfilled ) {
+				return false;
+			}
+
+			// Verify that every template referencing an existing campaign was successfully migrated.
+			$unmigrated_count = (int) $wpdb->get_var( "
+				SELECT COUNT(*)
+				FROM `{$templates_table}` t
+				INNER JOIN `{$campaigns_table}` c ON c.id = t.campaign_id
+				LEFT JOIN `{$campaign_templates_table}` ct ON ct.campaign_id = t.campaign_id AND ct.template_id = t.id
+				WHERE t.campaign_id IS NOT NULL AND t.campaign_id > 0 AND ct.template_id IS NULL
+			" );
+
+			if ( $unmigrated_count > 0 ) {
+				$this->logger->log( sprintf( 'migrate_to_3_11_0: backfill verification failed. %d templates not migrated to pivot table', $unmigrated_count ), 'error' );
+				return false;
+			}
+
+			// Drop index if exists.
+			$index_exists = $wpdb->get_row( "SHOW INDEX FROM `{$templates_table}` WHERE Key_name = 'campaign_id'" );
+			if ( $index_exists ) {
+				if ( false === $wpdb->query( "ALTER TABLE `{$templates_table}` DROP INDEX `campaign_id`" ) ) {
+					return false;
+				}
+			}
+
+			// Drop column.
+			if ( false === $wpdb->query( "ALTER TABLE `{$templates_table}` DROP COLUMN `campaign_id`" ) ) {
+				return false;
+			}
+		}
+
+		$this->logger->log( 'migrate_to_3_11_0: campaign container schema migration complete', 'info' );
+		return true;
+	}
+
+	/**
+	 * Campaign topic-silo columns (part of 3.11.0):
+	 * Adds silo_enabled, pillar_post_id, pillar_template_id, and pillar_anchor_keywords to aips_campaigns.
+	 *
+	 * @return bool
+	 */
+	private function migrate_campaign_silo_columns(): bool {
+		global $wpdb;
+		$campaigns_table = $wpdb->prefix . 'aips_campaigns';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaigns_table ) ) !== $campaigns_table ) {
+			return true;
+		}
+
+		$cols = array(
+			'silo_enabled'           => 'tinyint(1) NOT NULL DEFAULT 0',
+			'pillar_post_id'         => 'bigint(20) DEFAULT NULL',
+			'pillar_template_id'     => 'bigint(20) DEFAULT NULL',
+			'pillar_anchor_keywords' => 'text DEFAULT NULL',
+		);
+
+		foreach ( $cols as $col => $definition ) {
+			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$campaigns_table}` LIKE %s", $col ) );
+			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$campaigns_table}` ADD COLUMN `{$col}` {$definition}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		foreach ( array( 'silo_enabled', 'pillar_post_id' ) as $index ) {
+			$has_index = $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$campaigns_table}` WHERE Key_name = %s", $index ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( ! $has_index && false === $wpdb->query( "ALTER TABLE `{$campaigns_table}` ADD KEY `{$index}` (`{$index}`)" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return false;
+			}
+		}
+
+		$this->logger->log( 'migrate_to_3_11_0: campaign topic silo columns migration complete', 'info' );
+		return true;
+	}
+
+	/**
+	 * Campaign template rotation (part of 3.11.0): add aips_schedule.campaign_template_cursor,
+	 * the index of the campaign template a campaign_rotate schedule uses on its next run.
+	 *
+	 * @return bool
+	 */
+	private function migrate_schedule_campaign_cursor(): bool {
+		global $wpdb;
+		$schedule_table = $wpdb->prefix . 'aips_schedule';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $schedule_table ) ) !== $schedule_table ) {
+			return true;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$schedule_table}` LIKE %s", 'campaign_template_cursor' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$schedule_table}` ADD COLUMN `campaign_template_cursor` int(10) unsigned NOT NULL DEFAULT 0 AFTER `campaign_id`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			return false;
+		}
+
+		$this->logger->log( 'migrate_to_3_11_0: schedule campaign template cursor column ready', 'info' );
+		return true;
+	}
+
+	/**
+	 * Drop redundant leftmost-prefix indexes and ensure redirect index option is autoloaded.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_11_1() {
+		global $wpdb;
+
+		$redundant_indexes = array(
+			'aips_history_log'           => array(
+				'history_type_id' => 'history_type_ts',
+			),
+			'aips_campaigns'             => array(
+				'is_active' => 'active_archived',
+			),
+			'aips_campaign_templates'    => array(
+				'campaign_id' => 'campaign_template',
+			),
+			'aips_post_images_generated' => array(
+				'post_id' => 'post_status',
+			),
+		);
+
+		foreach ( $redundant_indexes as $table_slug => $indexes ) {
+			$table = $wpdb->prefix . $table_slug;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+				continue;
+			}
+			foreach ( $indexes as $index_name => $covering_index ) {
+				$has_index    = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $index_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$has_covering = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $covering_index ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( $has_index && $has_covering ) {
+					$dropped = $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					if ( false === $dropped ) {
+						$this->logger->log( sprintf( 'migrate_to_3_11_1: failed to drop index %s on %s', $index_name, $table ), 'error' );
+						return false;
+					}
+				}
+			}
+		}
+
+		// Clean up any orphan option created by the earlier typo and ensure
+		// AIPS_Redirects_Service::NATIVE_INDEX_OPTION is autoloaded.
+		delete_option( 'aips_redirects_index' );
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET autoload = 'yes' WHERE option_name = %s",
+				'aips_redirects_native_index'
+			)
+		);
+
+		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
+		return true;
+	}
+}

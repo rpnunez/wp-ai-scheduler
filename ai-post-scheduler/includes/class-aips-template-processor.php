@@ -48,6 +48,27 @@ class AIPS_Template_Processor {
     }
 
     /**
+     * Check whether a template string references a given variable name.
+     *
+     * Matches exact `{{name}}` as well as spaced `{{ name }}` forms handled by
+     * normalize_variable_spacing().
+     *
+     * @param string $template Template string to inspect.
+     * @param string $name     Variable name without braces (e.g. 'topic').
+     * @return bool True if the variable is referenced.
+     */
+    public function references_variable($template, $name) {
+        $template = (string) $template;
+        $name     = trim((string) $name);
+
+        if ($template === '' || $name === '') {
+            return false;
+        }
+
+        return (bool) preg_match('/\{\{\s*' . preg_quote($name, '/') . '\s*\}\}/', $template);
+    }
+
+    /**
      * Rewrite `{{ name }}` as `{{name}}` for the given variable names.
      *
      * extract_ai_variables() trims names, so `{{ topic }}` is treated as a known

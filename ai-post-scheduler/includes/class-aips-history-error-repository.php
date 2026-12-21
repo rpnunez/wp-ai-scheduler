@@ -322,6 +322,7 @@ class AIPS_History_Error_Repository {
 		$ordered_slugs = array(
 			AIPS_AI_Error_Classifier::CATEGORY_RATE_LIMIT,
 			AIPS_AI_Error_Classifier::CATEGORY_AUTH,
+			AIPS_AI_Error_Classifier::CATEGORY_OUTPUT_TOKEN_LIMIT,
 			AIPS_AI_Error_Classifier::CATEGORY_CONTEXT_LENGTH,
 			AIPS_AI_Error_Classifier::CATEGORY_TIMEOUT,
 			AIPS_AI_Error_Classifier::CATEGORY_PROVIDER_DOWN,

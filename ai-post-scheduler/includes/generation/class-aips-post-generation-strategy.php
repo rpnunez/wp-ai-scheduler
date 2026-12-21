@@ -197,18 +197,21 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		// Initialize history container for this run.
 		$history_metadata = array();
-		if ($context instanceof AIPS_Template_Context) {
-			$history_metadata['template_id'] = $context->get_id();
-			$template = $context->get_template();
-			if ($template && !empty($template->campaign_id)) {
-				$history_metadata['campaign_id'] = absint($template->campaign_id);
-			}
-		} elseif ($context instanceof AIPS_Topic_Context) {
-			$history_metadata['topic_id'] = $context->get_id();
-			$author = $context->get_author();
+		$source_context   = AIPS_Campaign_Context::unwrap($context);
+		if ($source_context instanceof AIPS_Template_Context) {
+			$history_metadata['template_id'] = $source_context->get_id();
+		} elseif ($source_context instanceof AIPS_Topic_Context) {
+			$history_metadata['topic_id'] = $source_context->get_id();
+			$author = $source_context->get_author();
 			if ($author && isset($author->id)) {
 				$history_metadata['author_id'] = $author->id;
 			}
+		}
+
+		// Campaign attribution comes only from the campaign context decorator:
+		// templates can belong to several campaigns, so they carry no campaign_id.
+		if ($context instanceof AIPS_Campaign_Context && $context->get_campaign_id()) {
+			$history_metadata['campaign_id'] = $context->get_campaign_id();
 		}
 
 		$creation_method = $context->get_creation_method() ?: 'manual';
@@ -223,6 +226,30 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		}
 
 		$this->record_generation_trigger($history, $context);
+
+		$topic_validation = $this->validate_topic_requirements($context);
+		if (is_wp_error($topic_validation)) {
+			$this->last_error = $topic_validation;
+			$error_data       = is_array($topic_validation->get_error_data()) ? $topic_validation->get_error_data() : array();
+
+			$history->record_error(
+				$topic_validation->get_error_message(),
+				$error_data,
+				$topic_validation
+			);
+			$history->complete_failure(
+				$topic_validation->get_error_message(),
+				$error_data
+			);
+
+			$this->logger->log($topic_validation->get_error_message(), 'error', $error_data);
+
+			return AIPS_Generation_Result::from_wp_error(
+				$topic_validation,
+				microtime(true) - $generation_start,
+				(int) $history->get_id()
+			);
+		}
 
 		// Full post generation delegates each multi-turn stage (content, metadata, post-processing)
 		// through AIPS_Generator's stage bridge methods (run_content_stage, run_metadata_stage,
@@ -537,12 +564,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			$history->complete_success($completion_data);
 		}
 
-		if ($context instanceof AIPS_Template_Context) {
-			$template = $context->get_template();
-			if ($template && !empty($template->campaign_id) && class_exists('AIPS_Campaigns_Repository')) {
-				$campaigns_repo = AIPS_Campaigns_Repository::instance();
-				$campaigns_repo->flush_campaign_cache((int) $template->campaign_id);
-			}
+		if ($context instanceof AIPS_Campaign_Context && $context->get_campaign_id()) {
+			$this->finalize_campaign_post($context, $post_id, $history);
 		}
 
 		$elapsed             = microtime(true) - $generation_start;
@@ -603,8 +626,8 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			));
 		}
 
-		if ($context instanceof AIPS_Template_Context) {
-			$template_obj = $context->get_template();
+		if ($source_context instanceof AIPS_Template_Context) {
+			$template_obj = $source_context->get_template();
 			do_action('aips_post_generated', $post_id, $template_obj, $history->get_id(), $context);
 		} else {
 			do_action('aips_post_generated', $post_id, $context, $history->get_id(), $context);
@@ -645,6 +668,95 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			$component_statuses,
 			$elapsed,
 			(int) $history->get_id()
+		);
+	}
+
+	/**
+	 * Validate that any {{topic}} placeholder referenced by active prompts has a non-empty topic.
+	 *
+	 * @param AIPS_Generation_Context $context Generation context.
+	 * @return true|WP_Error True when valid, WP_Error when {{topic}} is referenced without a topic.
+	 */
+	private function validate_topic_requirements(AIPS_Generation_Context $context) {
+		$topic = $context->get_topic();
+		if (is_string($topic) && '' !== trim($topic)) {
+			return true;
+		}
+
+		$referenced_in = array();
+
+		$content_prompt = (string) $context->get_content_prompt();
+		$voice_content  = '';
+		if ($context->get_type() === 'template' && $context->get_voice_id()) {
+			$voice = $context->get_voice();
+			if ($voice && !empty($voice->content_instructions)) {
+				$voice_content = (string) $voice->content_instructions;
+			}
+		}
+
+		$campaign_content = ($context instanceof AIPS_Campaign_Context) ? (string) $context->build_content_directives_block() : '';
+		if ($this->template_processor->references_variable($content_prompt, 'topic')
+			|| $this->template_processor->references_variable($voice_content, 'topic')
+			|| $this->template_processor->references_variable($campaign_content, 'topic')) {
+			$referenced_in[] = 'content';
+		}
+
+		if ($this->template_processor->references_variable((string) $context->get_title_prompt(), 'topic')) {
+			$referenced_in[] = 'title';
+		}
+
+		if ($context->should_generate_slug() && $this->template_processor->references_variable((string) $context->get_slug_prompt(), 'topic')) {
+			$referenced_in[] = 'slug';
+		}
+
+		$has_image_topic_ref = false;
+		if ($context->should_generate_featured_image()) {
+			$image_source = $context->get_featured_image_source();
+			if ($image_source === 'ai_prompt' && $this->template_processor->references_variable((string) $context->get_image_prompt(), 'topic')) {
+				$has_image_topic_ref = true;
+			} elseif ($image_source === 'unsplash' && $this->template_processor->references_variable((string) $context->get_unsplash_keywords(), 'topic')) {
+				$has_image_topic_ref = true;
+			}
+		}
+
+		if (!$has_image_topic_ref && $context->has_content_images()) {
+			foreach ($context->get_content_images() as $img) {
+				$img_prompt = '';
+				if (is_object($img) && !empty($img->image_prompt)) {
+					$img_prompt = (string) $img->image_prompt;
+				} elseif (is_array($img) && !empty($img['image_prompt'])) {
+					$img_prompt = (string) $img['image_prompt'];
+				}
+				if ('' !== $img_prompt && $this->template_processor->references_variable($img_prompt, 'topic')) {
+					$has_image_topic_ref = true;
+					break;
+				}
+			}
+		}
+
+		if ($has_image_topic_ref) {
+			$referenced_in[] = 'image';
+		}
+
+		if (empty($referenced_in)) {
+			return true;
+		}
+
+		$message = sprintf(
+			/* translators: 1: template/context name, 2: comma-separated list of prompt types */
+			__('Template "%1$s" references {{topic}} in its %2$s prompt(s), but no topic was provided by the Schedule or caller.', 'ai-post-scheduler'),
+			$context->get_name(),
+			implode(', ', $referenced_in)
+		);
+
+		return new WP_Error(
+			'aips_unresolved_topic_variable',
+			$message,
+			array(
+				'referenced_in' => $referenced_in,
+				'context_type'  => $context->get_type(),
+				'context_id'    => $context->get_id(),
+			)
 		);
 	}
 
@@ -747,6 +859,43 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$this->generator->close_conversation_session();
 
 		return $result;
+	}
+
+	/**
+	 * Attribute a generated post to its campaign and, for silo campaigns,
+	 * claim it as the pillar when it came from the pillar template.
+	 *
+	 * The pillar is claimed whatever the post status: campaigns usually
+	 * generate drafts, and silo linking checks the pillar is published before
+	 * it links to it. The repository writes pillar_post_id only while it is
+	 * unset (or points to a post that no longer exists), so the first committed
+	 * claim wins even when two runs see an empty pillar.
+	 *
+	 * @param AIPS_Campaign_Context        $context Campaign generation context.
+	 * @param int                          $post_id Created post ID.
+	 * @param AIPS_History_Container|mixed $history History container for this run.
+	 * @return void
+	 */
+	private function finalize_campaign_post(AIPS_Campaign_Context $context, $post_id, $history): void {
+		$campaign_id = $context->get_campaign_id();
+		update_post_meta($post_id, '_aips_campaign_id', $campaign_id);
+
+		$campaigns_repo = AIPS_Campaigns_Repository::instance();
+
+		$pillar_template_id = (int) $context->get_pillar_template_id();
+		if ($context->is_silo_enabled() && $pillar_template_id > 0 && $pillar_template_id === (int) $context->get_id()) {
+			if ($campaigns_repo->claim_pillar_post_if_unset($campaign_id, (int) $post_id) && $history) {
+				$history->record(
+					'activity',
+					sprintf('Post #%d set as the pillar post of campaign #%d', (int) $post_id, $campaign_id),
+					null,
+					null,
+					array('post_id' => (int) $post_id, 'campaign_id' => $campaign_id)
+				);
+			}
+		}
+
+		$campaigns_repo->flush_campaign_cache($campaign_id);
 	}
 
 	/**

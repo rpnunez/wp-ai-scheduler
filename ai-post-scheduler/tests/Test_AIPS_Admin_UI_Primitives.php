@@ -357,6 +357,41 @@ class Test_AIPS_Admin_UI_Primitives extends WP_UnitTestCase {
 		$this->assertStringContainsString('7', $output);
 	}
 
+	/**
+	 * Test status badge rendering for processing state.
+	 */
+	public function test_render_status_badge_processing() {
+		$html = AIPS_Admin_UI_Primitives::render_status_badge(array(
+			'label' => 'Processing...',
+			'type'  => 'processing',
+			'icon'  => 'dashicons-update aips-spin',
+		));
+		$this->assertStringContainsString('aips-badge-processing', $html);
+		$this->assertStringContainsString('dashicons-update aips-spin', $html);
+		$this->assertStringContainsString('Processing...', $html);
+	}
+
+	/**
+	 * Test that admin assets class registers expected processing localization strings.
+	 */
+	public function test_admin_assets_localization_includes_processing_strings() {
+		$assets = new AIPS_Admin_Assets();
+		$this->assertInstanceOf('AIPS_Admin_Assets', $assets);
+
+		$assets->enqueue_admin_assets('toplevel_page_ai-post-scheduler');
+		$scripts = wp_scripts();
+		$this->assertArrayHasKey('aips-utilities-script', $scripts->registered);
+		$localized = $scripts->get_data('aips-utilities-script', 'data');
+		$this->assertIsString($localized);
+		$this->assertStringContainsString('aipsUtilitiesL10n', $localized);
+		// wp_localize_script() JSON-encodes the data, so the ellipsis appears as \u2026; match the word only.
+		$this->assertStringContainsString('Processing', $localized);
+		$this->assertStringContainsString('Publishing', $localized);
+		$this->assertStringContainsString('Deleting', $localized);
+		$this->assertStringContainsString('Regenerating', $localized);
+		$this->assertStringContainsString('Done!', $localized);
+  }
+  
 	public function test_page_header_includes_compact_hub_nav_for_flyout_hubs() {
 		$admin_id = self::factory()->user->create(array('role' => 'administrator'));
 		wp_set_current_user($admin_id);

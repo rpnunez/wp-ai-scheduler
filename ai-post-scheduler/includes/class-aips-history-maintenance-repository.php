@@ -74,37 +74,50 @@ class AIPS_History_Maintenance_Repository {
 	}
 
 	/**
-	 * Backfill missing campaign attribution from linked templates.
+	 * Backfill missing campaign attribution on history rows.
 	 *
-	 * Repairs history rows created before generator-facing template entries
-	 * started carrying campaign_id forward.
+	 * Two sources are used, in order:
+	 * 1. The `_aips_campaign_id` meta stamped on posts a campaign generated.
+	 * 2. The campaign-template pivot, but only for templates that belong to exactly
+	 *    one campaign. A template shared by several campaigns cannot tell which
+	 *    campaign ran it, so its rows are left unattributed.
 	 *
 	 * @param int $campaign_id Optional campaign ID scope.
-	 * @return void
+	 * @return int Number of history rows repaired.
 	 */
 	public function repair_missing_campaign_ids($campaign_id = 0) {
-		$templates_table = $this->wpdb->prefix . 'aips_templates';
+		$pivot_table = $this->wpdb->prefix . 'aips_campaign_templates';
 		$campaign_id = absint($campaign_id);
+		$meta_scope  = $campaign_id > 0 ? $this->wpdb->prepare('AND pm.meta_value = %s', (string) $campaign_id) : "AND pm.meta_value > 0";
+		$pivot_scope = $campaign_id > 0 ? $this->wpdb->prepare('AND single_ct.single_campaign_id = %d', $campaign_id) : '';
 
-		if ($campaign_id > 0) {
-			$this->wpdb->query($this->wpdb->prepare(
-				"UPDATE {$this->table_name} h
-				INNER JOIN {$templates_table} t ON h.template_id = t.id
-				SET h.campaign_id = t.campaign_id
-				WHERE h.campaign_id IS NULL
-				AND t.campaign_id = %d",
-				$campaign_id
-			));
-			return;
+		$from_meta = $this->wpdb->query(
+			"UPDATE {$this->table_name} h
+			INNER JOIN {$this->wpdb->postmeta} pm ON h.post_id = pm.post_id AND pm.meta_key = '_aips_campaign_id'
+			SET h.campaign_id = CAST(pm.meta_value AS UNSIGNED)
+			WHERE h.campaign_id IS NULL
+			{$meta_scope}"
+		);
+
+		$from_pivot = $this->wpdb->query(
+			"UPDATE {$this->table_name} h
+			INNER JOIN (
+				SELECT template_id, MAX(campaign_id) AS single_campaign_id
+				FROM {$pivot_table}
+				GROUP BY template_id
+				HAVING COUNT(DISTINCT campaign_id) = 1
+			) single_ct ON h.template_id = single_ct.template_id
+			SET h.campaign_id = single_ct.single_campaign_id
+			WHERE h.campaign_id IS NULL
+			{$pivot_scope}"
+		);
+
+		$repaired = (int) $from_meta + (int) $from_pivot;
+		if ($repaired > 0) {
+			$this->invalidate_cache_domain('history', array(), 'history_mutated');
 		}
 
-		$this->wpdb->query(
-			"UPDATE {$this->table_name} h
-			INNER JOIN {$templates_table} t ON h.template_id = t.id
-			SET h.campaign_id = t.campaign_id
-			WHERE h.campaign_id IS NULL
-			AND t.campaign_id IS NOT NULL"
-		);
+		return $repaired;
 	}
 
 	/**

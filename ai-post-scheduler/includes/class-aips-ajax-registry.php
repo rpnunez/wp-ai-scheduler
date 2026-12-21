@@ -68,13 +68,18 @@ class AIPS_Ajax_Registry {
 		'aips_campaign_wizard_ai_generate'   => 'AIPS_Campaigns_Controller',
 
 		// Campaigns Controller
-		'aips_get_campaigns'                 => 'AIPS_Campaigns_Controller',
-		'aips_get_campaign_metrics'          => 'AIPS_Campaigns_Controller',
-		'aips_toggle_campaign'               => 'AIPS_Campaigns_Controller',
-		'aips_duplicate_campaign'            => 'AIPS_Campaigns_Controller',
-		'aips_archive_campaign'              => 'AIPS_Campaigns_Controller',
-		'aips_restore_campaign'              => 'AIPS_Campaigns_Controller',
-		'aips_delete_campaign'               => 'AIPS_Campaigns_Controller',
+		'aips_get_campaigns'                     => 'AIPS_Campaigns_Controller',
+		'aips_get_campaign_metrics'              => 'AIPS_Campaigns_Controller',
+		'aips_toggle_campaign'                   => 'AIPS_Campaigns_Controller',
+		'aips_duplicate_campaign'                => 'AIPS_Campaigns_Controller',
+		'aips_archive_campaign'                  => 'AIPS_Campaigns_Controller',
+		'aips_restore_campaign'                  => 'AIPS_Campaigns_Controller',
+		'aips_delete_campaign'                   => 'AIPS_Campaigns_Controller',
+		'aips_quick_create_campaign'             => 'AIPS_Campaigns_Controller',
+		'aips_link_campaign_template'            => 'AIPS_Campaigns_Controller',
+		'aips_unlink_campaign_template'          => 'AIPS_Campaigns_Controller',
+		'aips_update_campaign_template_overrides' => 'AIPS_Campaigns_Controller',
+		'aips_run_campaign_all_templates'        => 'AIPS_Campaigns_Controller',
 
 		// Author Topics Controller
 		'aips_approve_topic'              => 'AIPS_Author_Topics_Controller',
@@ -178,14 +183,15 @@ class AIPS_Ajax_Registry {
 		'aips_auditor_delete_audit'       => 'AIPS_Content_Auditor_Controller',
 
 		// History
-		'aips_bulk_delete_history'        => 'AIPS_History',
-		'aips_clear_history'              => 'AIPS_History',
-		'aips_export_history'             => 'AIPS_History',
-		'aips_get_history_details'        => 'AIPS_History',
-		'aips_get_history_logs'           => 'AIPS_History',
-		'aips_get_history_modal_html'     => 'AIPS_History',
-		'aips_reload_history'             => 'AIPS_History',
-		'aips_retry_generation'           => 'AIPS_History',
+		'aips_bulk_delete_history'        => 'AIPS_History_Controller',
+		'aips_clear_history'              => 'AIPS_History_Controller',
+		'aips_export_history'             => 'AIPS_History_Controller',
+		'aips_get_history_details'        => 'AIPS_History_Controller',
+		'aips_get_history_logs'           => 'AIPS_History_Controller',
+		'aips_get_history_modal_html'     => 'AIPS_History_Controller',
+		'aips_load_history_group' => 'AIPS_History_Controller',
+		'aips_reload_history'             => 'AIPS_History_Controller',
+		'aips_retry_generation'           => 'AIPS_History_Controller',
 
 		// Voices
 		'aips_save_voice'                 => 'AIPS_Voices',

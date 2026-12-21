@@ -151,6 +151,21 @@ class AIPS_Generation_Context_Factory {
 			return new WP_Error('invalid_context', __('Unable to determine generation context type.', 'ai-post-scheduler'));
 		}
 
+		if (!empty($history->campaign_id) && $context['generation_context'] instanceof AIPS_Generation_Context) {
+			if (class_exists('AIPS_Campaigns_Repository')) {
+				$campaigns_repository = AIPS_Campaigns_Repository::instance();
+				$campaign             = $campaigns_repository->get_campaign_by_id((int) $history->campaign_id);
+				if ($campaign) {
+					// Regenerate with the same per-template campaign overrides the
+					// post was first generated with (post status, author, etc.).
+					$overrides = !empty($history->template_id)
+						? $campaigns_repository->get_template_overrides((int) $history->campaign_id, (int) $history->template_id)
+						: array();
+					$context['generation_context'] = new AIPS_Campaign_Context($context['generation_context'], $campaign, $overrides);
+				}
+			}
+		}
+
 		return $context;
 	}
 }
