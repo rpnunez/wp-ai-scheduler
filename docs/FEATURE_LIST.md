@@ -105,7 +105,16 @@ Built-in system variables replaceable inside any prompt:
 | `{{site_description}}` | WordPress site tagline |
 | `{{random_number}}` | Random integer |
 | `{{topic}}` | Topic assigned to the schedule/author topic |
-| `{{title}}` | Previously generated title (for content/excerpt prompts) |
+| `{{title}}` | Alias for `{{topic}}` (in slug prompts, replaced with the generated post title) |
+
+**`{{topic}}` Contract & Fail-Fast Behavior:**
+- **Schedules (`AIPS_Schedule_Generation_Service`, `AIPS_Schedule_Catchup_Service`):** Bound from `$schedule->topic`. If a Schedule has no topic configured and the Template references `{{topic}}`, the run fails fast before any AI request is sent and logs an `aips_unresolved_topic_variable` error in History.
+- **Author/Topic Runs (`AIPS_Topic_Context`, `AIPS_Author_Post_Generator`):** Bound from the Author Topic's `topic_title`.
+- **Planner / Research / Bulk Generation (`AIPS_Bulk_Generator_Service`, `AIPS_Research_Controller`):** Bound from the selected topic string.
+- **Manual Template & Campaign Runs (`AIPS_Generator::generate_post`, `AIPS_Campaigns_Controller::run_template_now`):** No schedule topic is bound unless supplied by the caller; templates referencing `{{topic}}` fail fast when no topic is provided.
+- **Template Previews (`AIPS_Templates_Controller::ajax_preview_template_prompts`, `ajax_test_template`):** Prompt preview substitutes `'Example Topic'`; test preview runs `execute_preview_run()` without creating a post or History record.
+- **Component Regeneration (`AIPS_AI_Edit_Controller`, `AIPS_Editor_Directive_Service`):** Uses the stored generation context or falls back to the post's `post_title`.
+- **Other Variables:** `{{site_description}}` resolves to `''` if the WordPress tagline is blank; date/time/site name/random variables always resolve to non-empty values.
 
 **AI Variables:** Custom placeholders like `{{ProductAngle}}` are resolved by a secondary AI call before the main generation.
 
