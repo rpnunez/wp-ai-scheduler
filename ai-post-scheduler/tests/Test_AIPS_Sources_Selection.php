@@ -188,6 +188,11 @@ class Test_AIPS_Sources_Selection extends WP_UnitTestCase {
 		$this->assertCount(4, $history->records);
 		foreach ($diagnostics as $index => $diagnostic) {
 			$this->assertSame('warning', $history->records[$index][0]);
+			if ('no_groups' === $diagnostic['reason'] || 'no_active_sources' === $diagnostic['reason']) {
+				$this->assertStringContainsString('No sources or sources selected are disabled', $history->records[$index][1]);
+			} else {
+				$this->assertSame('Source selection needs attention.', $history->records[$index][1]);
+			}
 			$this->assertSame($diagnostic, $history->records[$index][4]['source_selection_diagnostic']);
 		}
 	}

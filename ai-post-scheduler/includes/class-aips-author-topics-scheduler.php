@@ -409,7 +409,11 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 		}
 		$selection = $this->topics_generator->get_last_sources_selection();
 		foreach ($selection['diagnostics'] ?? array() as $diagnostic) {
-			$history->record('warning', __('Source selection needs attention.', 'ai-post-scheduler'), $diagnostic, null, array(
+			$reason = $diagnostic['reason'] ?? '';
+			$message = ('no_groups' === $reason || 'no_active_sources' === $reason)
+				? __('No sources or sources selected are disabled. Continuing generation without source references.', 'ai-post-scheduler')
+				: __('Source selection needs attention.', 'ai-post-scheduler');
+			$history->record('warning', $message, $diagnostic, null, array(
 				'component' => 'topics',
 				'source_selection_diagnostic' => $diagnostic,
 			));
