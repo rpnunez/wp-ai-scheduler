@@ -37,6 +37,13 @@ class AIPS_History_Record_Kind {
 class AIPS_Generation_Trigger {
 	public static function record(...$args) {}
 }
+class AIPS_Logger {
+	public function __call($name, $args) {}
+}
+class AIPS_AI_Error_Classifier {
+	public static function is_systemic_generation_error($error) { return false; }
+	public static function get_generation_error_cause($error) { return ''; }
+}
 class AIPS_Benchmark_History implements AIPS_History_Service_Interface {
 	public function create(...$args) { return $this; }
 	public function record(...$args) {}
