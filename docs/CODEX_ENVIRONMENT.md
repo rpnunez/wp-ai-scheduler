@@ -74,7 +74,7 @@ successful live generation. PHPUnit does not require a real provider key.
 
 ## Prepare and publish
 
-1. Create a Codex Cloud environment with a fresh checkout containing these files.
+1. Create a Codex Cloud environment with a checkout containing these files.
    Select the implementation branch until it has merged. Configure the fields
    above. Have Codex determine the actual checkout root and save it as the working
    directory for both scripts.
@@ -104,8 +104,10 @@ Codex's install/start fields and network-secret semantics are documented in
 
 ## Generated configuration and lifecycle
 
-The helper refuses a pre-existing `.env` that it does not own. Its generated `.env`
-selects a checkout-specific Compose project and the ignored configuration under
+If the checkout already has a local `.env`, the helper moves it to the private,
+ignored `.artifacts/codex-environment/previous.env` before creating the cloud
+profile. It never overwrites that backup; restore it manually if you need the
+earlier Compose project. Its generated `.env` selects a checkout-specific Compose project and the ignored configuration under
 `.artifacts/codex-environment/`. Consequently ordinary `docker compose` and `make`
 commands from the root use the same isolated stack. Avoid overriding `COMPOSE_FILE`
 or `COMPOSE_PROJECT_NAME` in your shell.
@@ -142,7 +144,7 @@ ordinary startup does not rebuild or run `start-dev.sh`.
   and only setup-owned services stop on normal exit. After a forced termination,
   rerun installation to recover this checkout's stack; signal traps cannot run
   after a forced kill. Check failures for missing Docker/proxy/CA,
-  denied dependency hosts, an unrelated `.env`, uncached images, and occupied port
+  denied dependency hosts, a pre-existing `.env` and backup, uncached images, and occupied port
   3000. A missing secret should report Gemini pending while leaving coding/tests
   available.
 - Through the authenticated preview, log in, open an AIPS admin page, and verify
@@ -178,6 +180,8 @@ Do not label pending cloud-only checks as passed based on local syntax checks.
 
 - **Docker unavailable:** verify the selected environment's managed Docker status
   and socket. Request platform recovery rather than replacing the daemon.
+- **Existing `.env` backup:** if `previous.env` already exists and `.env` has been
+  replaced with another profile, inspect and preserve both files before retrying.
 - **Build/download denied:** check the actual failed host and redirect against the
   saved policy. Distinguish proxy, CA, registry, and service authorization errors.
   Do not disable TLS verification or enable unrestricted access as a shortcut.

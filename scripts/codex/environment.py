@@ -119,6 +119,26 @@ def configure(config, environ, state, repo):
     return config
 
 
+def ensure_dotenv(dotenv, state, project):
+    """Preserve an existing local profile before selecting the Codex profile."""
+    if dotenv.exists() and dotenv.read_text().startswith(MARKER):
+        return
+    if dotenv.exists():
+        backup = state / 'previous.env'
+        if backup.exists():
+            raise ValueError('Existing .env is not owned by this Codex profile and its backup already exists.')
+        # Keep the previous stack's ports, project name, and credentials intact.
+        dotenv.replace(backup)
+        backup.chmod(0o600)
+    dotenv.write_text(MARKER + '\n'
+                      'AIPS_CODEX_ENVIRONMENT=1\n'
+                      'COMPOSE_FILE=.artifacts/codex-environment/compose.json\n'
+                      f'COMPOSE_PROJECT_NAME={project}\n'
+                      'WP_PORT=3000\n'
+                      f'WP_ADMIN_PASSWORD={secrets.token_urlsafe(24)}\n')
+    dotenv.chmod(0o600)
+
+
 def prepare(build):
     if platform.system() != 'Linux':
         raise ValueError('Run installation/startup in the Codex Linux environment, not this local workstation.')
@@ -134,9 +154,6 @@ def prepare(build):
     preview_url(os.environ.get('AIPS_CODEX_PREVIEW_URL', ''))
     run('docker', 'info', '--format', '{{.ServerVersion}}', capture=True)
     run('docker', 'compose', 'version', capture=True)
-    dotenv = ROOT / '.env'
-    if dotenv.exists() and not dotenv.read_text().startswith(MARKER):
-        raise ValueError('Existing .env is not owned by this Codex profile; use a fresh cloud checkout.')
     STATE.mkdir(parents=True, exist_ok=True)
     STATE.chmod(0o700)
     system_ca = Path('/etc/ssl/certs/ca-certificates.crt')
@@ -145,14 +162,7 @@ def prepare(build):
     (STATE / 'ca-certificates.crt').write_bytes(system_ca.read_bytes() + b'\n' + Path(ca).read_bytes())
     (STATE / 'ca-certificates.crt').chmod(0o644)
     project = 'aips-codex-' + hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
-    if not dotenv.exists():
-        dotenv.write_text(MARKER + '\n'
-                          'AIPS_CODEX_ENVIRONMENT=1\n'
-                          'COMPOSE_FILE=.artifacts/codex-environment/compose.json\n'
-                          f'COMPOSE_PROJECT_NAME={project}\n'
-                          'WP_PORT=3000\n'
-                          f'WP_ADMIN_PASSWORD={secrets.token_urlsafe(24)}\n')
-        dotenv.chmod(0o600)
+    ensure_dotenv(ROOT / '.env', STATE, project)
     env = dict(os.environ)
     # Ignore a copied COMPOSE_FILE or project override for configuration generation.
     env.pop('COMPOSE_FILE', None)

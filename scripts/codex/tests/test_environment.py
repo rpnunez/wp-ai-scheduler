@@ -95,6 +95,34 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'loopback'):
                 environment.proxy_hosts(self.env)
 
+    def test_existing_dotenv_is_preserved_and_migration_is_repeatable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / 'state'
+            state.mkdir(mode=0o700)
+            dotenv = Path(directory) / '.env'
+            original = 'COMPOSE_PROJECT_NAME=existing-project\nWP_ADMIN_PASSWORD=existing-secret\n'
+            dotenv.write_text(original)
+            environment.ensure_dotenv(dotenv, state, 'aips-codex-test')
+            self.assertEqual((state / 'previous.env').read_text(), original)
+            generated = dotenv.read_text()
+            self.assertTrue(generated.startswith(environment.MARKER))
+            self.assertIn('COMPOSE_PROJECT_NAME=aips-codex-test', generated)
+            environment.ensure_dotenv(dotenv, state, 'aips-codex-test')
+            self.assertEqual(dotenv.read_text(), generated)
+            self.assertEqual((state / 'previous.env').read_text(), original)
+
+    def test_migration_refuses_to_overwrite_an_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / 'state'
+            state.mkdir(mode=0o700)
+            (state / 'previous.env').write_text('saved')
+            dotenv = Path(directory) / '.env'
+            dotenv.write_text('new local settings')
+            with self.assertRaisesRegex(ValueError, 'backup already exists'):
+                environment.ensure_dotenv(dotenv, state, 'aips-codex-test')
+            self.assertEqual(dotenv.read_text(), 'new local settings')
+            self.assertEqual((state / 'previous.env').read_text(), 'saved')
+
 
 @unittest.skipUnless(shutil.which('docker'), 'Docker Compose CLI is unavailable')
 class ComposeModelTests(unittest.TestCase):
