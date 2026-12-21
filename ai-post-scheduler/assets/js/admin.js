@@ -466,7 +466,7 @@
 
             // Toggle source groups panel when Include Sources? checkbox changes.
             $(document).on('change', '#include_sources', this.toggleSourceGroupsSelector);
-            $(document).on('change', 'input[name="source_group_ids[]"]', this.onTemplateSourceGroupChange);
+            $(document).on('change', '#aips-template-modal .aips-template-source-group-cb', this.onTemplateSourceGroupChange);
             $(document).on('submit', '#aips-template-form', function(e) {
                 if (AIPS.isTemplateSourcesInvalid()) {
                     e.preventDefault();
@@ -1010,7 +1010,29 @@
          * @return {boolean} True when the template sources selection is invalid.
          */
         isTemplateSourcesInvalid: function() {
-            return $('#include_sources').is(':checked') && $('input[name="source_group_ids[]"]:checked').length === 0;
+            return $('#include_sources').is(':checked') && $('#aips-template-modal .aips-template-source-group-cb').filter(':checked').length === 0;
+        },
+
+        /**
+         * Report an invalid Template Source Groups selection: show the inline
+         * error, toast the sources message and focus the first group checkbox.
+         *
+         * Used by Step 2 validation and by backward navigation, so leaving Step 2
+         * always explains the sources problem rather than an unrelated required field.
+         *
+         * @param {Object} L10n - Localized strings holding `sourcesRequired`.
+         * @return {void}
+         */
+        reportTemplateSourcesInvalid: function(L10n) {
+            L10n = L10n || aipsTemplatesL10n;
+            AIPS.syncTemplateSourcesValidation();
+            AIPS.Utilities.showToast(L10n.sourcesRequired, 'error');
+            var $target = $('#aips-template-modal .aips-template-source-group-cb').first();
+            if ($target.length) {
+                $target.focus();
+            } else {
+                $('#include_sources').focus();
+            }
         },
 
         /**
@@ -5483,7 +5505,7 @@
 
             if (currentStep > 1) {
                 if ($modal.attr('id') === 'aips-template-modal' && currentStep === 2 && AIPS.isTemplateSourcesInvalid()) {
-                    AIPS.validateWizardStep(2, $modal);
+                    AIPS.reportTemplateSourcesInvalid(aipsTemplatesL10n);
                     return;
                 }
                 AIPS.wizardGoToStep(currentStep - 1, $modal);
@@ -5512,7 +5534,7 @@
             // If going backwards, just go there directly (unless leaving Step 2 with invalid sources).
             if (targetStep < currentStep) {
                 if ($modal.attr('id') === 'aips-template-modal' && currentStep === 2 && AIPS.isTemplateSourcesInvalid()) {
-                    AIPS.validateWizardStep(2, $modal);
+                    AIPS.reportTemplateSourcesInvalid(aipsTemplatesL10n);
                     return;
                 }
                 AIPS.wizardGoToStep(targetStep, $modal);
@@ -5562,7 +5584,7 @@
             }
             if (modalId === 'aips-template-modal' && AIPS.isTemplateSourcesInvalid()) {
                 AIPS.syncTemplateSourcesValidation();
-                var focusSelector = $('input[name="source_group_ids[]"]').length ? 'input[name="source_group_ids[]"]:first' : '#include_sources';
+                var focusSelector = $('#aips-template-modal .aips-template-source-group-cb').length ? '#aips-template-modal .aips-template-source-group-cb:first' : '#include_sources';
                 return { step: 2, selector: focusSelector, message: L10n.sourcesRequired };
             }
             return null;
@@ -5596,14 +5618,7 @@
                 }
             }
             if (modalId === 'aips-template-modal' && step === 2 && AIPS.isTemplateSourcesInvalid()) {
-                AIPS.syncTemplateSourcesValidation();
-                AIPS.Utilities.showToast(L10n.sourcesRequired, 'error');
-                var $target = $('input[name="source_group_ids[]"]').first();
-                if ($target.length) {
-                    $target.focus();
-                } else {
-                    $('#include_sources').focus();
-                }
+                AIPS.reportTemplateSourcesInvalid(L10n);
                 return false;
             }
             return true;
