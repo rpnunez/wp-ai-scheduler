@@ -1405,3 +1405,37 @@
 		margin-left: auto;
 	}
 }
+
+/* Modals (group B desktop review): multi-selects fill their column; scan options read as rows. */
+.wp-admin .aips-modal .aips-form-select[multiple] {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	padding-block: var(--aips-space-1, 4px);
+}
+
+.wp-admin .aips-modal fieldset .aips-checkbox-label-block {
+	display: block;
+	position: relative;
+	margin: 0 0 var(--aips-space-3, 12px);
+	padding-left: 26px;
+}
+
+.wp-admin .aips-modal fieldset .aips-checkbox-label-block > input[type="radio"] {
+	position: absolute;
+	left: 0;
+	top: 2px;
+	margin: 0;
+}
+
+.wp-admin .aips-modal fieldset .aips-checkbox-label-block > .description {
+	display: block;
+	margin-top: 2px;
+}
+
+@media (max-width: 782px) {
+	/* Phone radios are 25px; leave room so the text does not touch them. */
+	.wp-admin .aips-modal fieldset .aips-checkbox-label-block {
+		padding-left: 34px;
+	}
+}
