@@ -801,13 +801,25 @@ class AIPS_Admin_Assets {
             'pluginTitle' => __('AI Post Scheduler', 'ai-post-scheduler'),
             'hubTitle'    => '',
             'defaultTab'  => '',
+            'sectionLabels' => array(),
         );
         if (class_exists('AIPS_Admin_Page_Context')) {
             $current_page_slug = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
-            if (AIPS_Admin_Page_Context::is_aips_page($current_page_slug)) {
+            $standalone_pages  = AIPS_Admin_Page_Context::get_standalone_pages();
+            if (isset($standalone_pages[$current_page_slug])) {
+                // Standalone pages (e.g. onboarding) belong to no hub; label them by their own title.
+                $page_title_context['hubTitle'] = (string) $standalone_pages[$current_page_slug];
+            } elseif (AIPS_Admin_Page_Context::is_aips_page($current_page_slug)) {
                 $resolved_ctx = AIPS_Admin_Page_Context::resolve($current_page_slug);
                 $hubs         = AIPS_Admin_Page_Context::get_canonical_hubs();
                 $page_title_context['hubTitle']   = $resolved_ctx->hub_label;
+                if (!empty($hubs[$resolved_ctx->hub_key]['sections']) && is_array($hubs[$resolved_ctx->hub_key]['sections'])) {
+                    foreach ($hubs[$resolved_ctx->hub_key]['sections'] as $section_key => $section_def) {
+                        if (!empty($section_def['label'])) {
+                            $page_title_context['sectionLabels'][(string) $section_key] = (string) $section_def['label'];
+                        }
+                    }
+                }
                 $page_title_context['defaultTab'] = isset($hubs[$resolved_ctx->hub_key]['default_tab'])
                     ? (string) $hubs[$resolved_ctx->hub_key]['default_tab']
                     : '';
@@ -846,6 +858,8 @@ class AIPS_Admin_Assets {
             'pluginTitle'           => $page_title_context['pluginTitle'],
             'hubTitle'              => $page_title_context['hubTitle'],
             'defaultTab'            => $page_title_context['defaultTab'],
+            // Section key => label for the current hub, so client-side tab switches can retitle the page.
+            'sectionLabels'         => (object) $page_title_context['sectionLabels'],
         ));
     }
 

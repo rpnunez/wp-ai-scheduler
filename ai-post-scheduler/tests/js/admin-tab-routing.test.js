@@ -171,3 +171,35 @@ test('syncDocumentTitleFromRail updates document.title while preserving WordPres
 	syncTitle(makeLink('General'), 'settings-general');
 	assert.equal(document.title, 'Settings \u2039 AI Post Scheduler \u2039 DevStackTips \u2014 WordPress');
 });
+
+test('syncDocumentTitleFromRail prefers localized section labels and route tabs retitle the page', function() {
+	const fnMarker = 'syncDocumentTitleFromRail: ';
+	const fnStart = adminSource.indexOf(fnMarker);
+	const fnEnd = adminSource.indexOf('\n        },', fnStart);
+	const fnSource = adminSource.slice(fnStart + fnMarker.length, fnEnd + '\n        }'.length);
+
+	const document = { title: 'Article Structures \u2039 Studio \u2039 AI Post Scheduler \u2039 DevStackTips \u2014 WordPress' };
+	const aipsAdminL10n = {
+		pluginTitle: 'AI Post Scheduler',
+		hubTitle: 'Studio',
+		defaultTab: 'templates',
+		sectionLabels: { structures: 'Article Structures', 'structure-sections': 'Structure Sections' }
+	};
+	const syncTitle = vm.runInNewContext('(' + fnSource + ')', { document, aipsAdminL10n });
+	const plainLink = {
+		find() { return { first() { return { text() { return ''; } }; } }; },
+		text() { return 'Link text'; }
+	};
+
+	syncTitle(plainLink, 'structure-sections');
+	assert.equal(document.title, 'Structure Sections \u2039 Studio \u2039 AI Post Scheduler \u2039 DevStackTips \u2014 WordPress');
+
+	const switchStart = adminSource.indexOf('switchAipsTab: function');
+	const switchEnd = adminSource.indexOf('\n        },', switchStart);
+	const switchSource = adminSource.slice(switchStart, switchEnd);
+	assert.match(
+		switchSource,
+		/if \(routeTab && !\$tabLink\.closest\('\.aips-modal'\)\.length\) \{\s*AIPS\.syncDocumentTitleFromRail\(\$tabLink, routeTab\);/,
+		'non-rail route tabs keep document.title in sync'
+	);
+});

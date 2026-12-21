@@ -649,6 +649,7 @@ class AIPS_Admin_Page_Context {
 			),
 			self::HUB_CONTENT => array(
 				'content-indexer'       => 'aips-content-indexer',
+				'content-intelligence'  => 'aips-content-indexer',
 				'indexer'               => 'aips-content-indexer',
 				'embeddings'            => 'aips-content-indexer',
 				'link-report'           => 'aips-link-report',
@@ -681,6 +682,7 @@ class AIPS_Admin_Page_Context {
 				'linking'          => 'settings-linking',
 				'internal-linking' => 'settings-linking',
 				'monetization'     => 'settings-monetization',
+				'affiliate'        => 'settings-monetization',
 				'feedback'         => 'settings-feedback',
 				'topics'           => 'settings-feedback',
 				'notifications'    => 'settings-notifications',
@@ -1008,17 +1010,18 @@ class AIPS_Admin_Page_Context {
 		$admin_title = (string) $admin_title;
 		$title       = (string) $title;
 
-		// Preserve WordPress's localized suffix (e.g. ` &lsaquo; Site Name &#8212; WordPress`).
+		// Preserve WordPress's localized suffix (e.g. ` &lsaquo; Site Name &#8212; WordPress`;
+		// RTL locales translate the separator to `&rsaquo;`).
 		if ('' !== $title && 0 === strpos($admin_title, $title)) {
 			$suffix = substr($admin_title, strlen($title));
-			if ('' !== $suffix && false !== strpos($suffix, '&lsaquo;')) {
+			if ('' !== $suffix && (false !== strpos($suffix, '&lsaquo;') || false !== strpos($suffix, '&rsaquo;'))) {
 				return $aips_title . $suffix;
 			}
 		}
 
 		// Handle hidden null-parent pages where WordPress may pass an empty `$title`.
 		$trimmed = ltrim($admin_title);
-		if (0 === strpos($trimmed, '&lsaquo;')) {
+		if (0 === strpos($trimmed, '&lsaquo;') || 0 === strpos($trimmed, '&rsaquo;')) {
 			return $aips_title . ' ' . $trimmed;
 		}
 

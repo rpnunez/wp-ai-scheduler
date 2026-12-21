@@ -419,5 +419,86 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		);
 		$this->assertSame('Posts &lsaquo; DevStackTips &#8212; WordPress', $untouched);
 	}
-}
 
+	/**
+	 * Test legacy tab aliases rendered by the hub templates also resolve the title.
+	 */
+	public function test_resolve_admin_title_handles_template_legacy_aliases() {
+		$this->assertSame(
+			'Content Indexer &lsaquo; Content &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-generated-posts', 'content-intelligence')
+		);
+		$this->assertSame(
+			'Monetization &lsaquo; Settings &lsaquo; AI Post Scheduler',
+			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings', 'affiliate')
+		);
+	}
+
+	/**
+	 * Test format_admin_title keeps the localized suffix for RTL locales that use `&rsaquo;`.
+	 */
+	public function test_format_admin_title_preserves_rtl_suffix() {
+		$this->assertSame(
+			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler &rsaquo; DevStackTips &#8212; WordPress',
+			AIPS_Admin_Page_Context::format_admin_title(
+				'Settings &rsaquo; DevStackTips &#8212; WordPress',
+				'Settings',
+				'aips-settings',
+				'settings-ai'
+			)
+		);
+		$this->assertSame(
+			'Campaign Wizard &lsaquo; Campaigns &lsaquo; Automations &lsaquo; AI Post Scheduler &rsaquo; DevStackTips &#8212; WordPress',
+			AIPS_Admin_Page_Context::format_admin_title(
+				' &rsaquo; DevStackTips &#8212; WordPress',
+				'',
+				'aips-campaign-wizard'
+			)
+		);
+	}
+
+	/**
+	 * Localize admin assets for a page and return the decoded aipsAdminL10n object.
+	 *
+	 * @param string $page Admin page slug.
+	 * @return array
+	 */
+	private function localized_admin_l10n_for_page($page) {
+		$previous_scripts = isset($GLOBALS['wp_scripts']) ? $GLOBALS['wp_scripts'] : null;
+		$GLOBALS['wp_scripts'] = new WP_Scripts();
+		$_GET['page'] = $page;
+		try {
+			$assets = new AIPS_Admin_Assets();
+			$assets->enqueue_admin_assets('admin_page_' . $page);
+			$data = (string) wp_scripts()->get_data('aips-admin-script', 'data');
+		} finally {
+			unset($_GET['page']);
+			$GLOBALS['wp_scripts'] = $previous_scripts;
+		}
+
+		$this->assertMatchesRegularExpression('/var aipsAdminL10n = (\{.*?\});/s', $data);
+		preg_match('/var aipsAdminL10n = (\{.*?\});\n/s', $data . "\n", $matches);
+		$decoded = json_decode($matches[1], true);
+		$this->assertIsArray($decoded);
+		return $decoded;
+	}
+
+	/**
+	 * Test standalone pages localize their own title instead of falling back to the Dashboard hub.
+	 */
+	public function test_standalone_onboarding_localizes_own_hub_title() {
+		$l10n = $this->localized_admin_l10n_for_page('aips-onboarding');
+		$this->assertSame('Onboarding Wizard', $l10n['hubTitle']);
+		$this->assertSame(array(), (array) $l10n['sectionLabels']);
+	}
+
+	/**
+	 * Test hub pages localize section labels so client-side route tabs can retitle the page.
+	 */
+	public function test_hub_pages_localize_section_labels() {
+		$l10n = $this->localized_admin_l10n_for_page('aips-studio');
+		$this->assertSame('Studio', $l10n['hubTitle']);
+		$this->assertSame('Article Structures', $l10n['sectionLabels']['structures']);
+		$this->assertSame('Structure Sections', $l10n['sectionLabels']['structure-sections']);
+	}
+}

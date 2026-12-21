@@ -856,6 +856,12 @@
                         $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                     }
                 }
+
+                // Route-mapped page tabs (e.g. Studio structures / structure-sections)
+                // change the server tab, so keep document.title in step with it.
+                if (routeTab && !$tabLink.closest('.aips-modal').length) {
+                    AIPS.syncDocumentTitleFromRail($tabLink, routeTab);
+                }
             }
 
             // In-page tabs without a route keep the server tab, and modal tabs
@@ -952,7 +958,7 @@
         },
 
         /**
-         * Keep `document.title` synchronized when switching top-level rail tabs client-side.
+         * Keep `document.title` synchronized when switching rail or route-mapped tabs client-side.
          *
          * Preserves the `‹ AI Post Scheduler ‹ Site Name — WordPress` suffix rendered
          * by PHP while updating the leading `{Section} ‹ {Hub}` segment.
@@ -966,7 +972,13 @@
                 return;
             }
 
-            var label = String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            var sectionLabels = aipsAdminL10n.sectionLabels || {};
+            var label = (tabId && Object.prototype.hasOwnProperty.call(sectionLabels, tabId))
+                ? String(sectionLabels[tabId] || '').trim()
+                : String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            if (!label && typeof $tabLink.text === 'function') {
+                label = String($tabLink.text() || '').trim();
+            }
             var hubTitle = String(aipsAdminL10n.hubTitle).trim();
             var pluginTitle = String(aipsAdminL10n.pluginTitle).trim();
             var defaultTab = String(aipsAdminL10n.defaultTab || '').trim();
