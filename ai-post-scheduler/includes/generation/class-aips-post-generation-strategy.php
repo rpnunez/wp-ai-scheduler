@@ -227,6 +227,30 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		$this->record_generation_trigger($history, $context);
 
+		$topic_validation = $this->validate_topic_requirements($context);
+		if (is_wp_error($topic_validation)) {
+			$this->last_error = $topic_validation;
+			$error_data       = is_array($topic_validation->get_error_data()) ? $topic_validation->get_error_data() : array();
+
+			$history->record_error(
+				$topic_validation->get_error_message(),
+				$error_data,
+				$topic_validation
+			);
+			$history->complete_failure(
+				$topic_validation->get_error_message(),
+				$error_data
+			);
+
+			$this->logger->log($topic_validation->get_error_message(), 'error', $error_data);
+
+			return AIPS_Generation_Result::from_wp_error(
+				$topic_validation,
+				microtime(true) - $generation_start,
+				(int) $history->get_id()
+			);
+		}
+
 		// Full post generation delegates each multi-turn stage (content, metadata, post-processing)
 		// through AIPS_Generator's stage bridge methods (run_content_stage, run_metadata_stage,
 		// run_post_processing_stage) to preserve conversational session continuity, telemetry,
@@ -644,6 +668,86 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			$component_statuses,
 			$elapsed,
 			(int) $history->get_id()
+		);
+	}
+
+	/**
+	 * Validate that any {{topic}} placeholder referenced by active prompts has a non-empty topic.
+	 *
+	 * @param AIPS_Generation_Context $context Generation context.
+	 * @return true|WP_Error True when valid, WP_Error when {{topic}} is referenced without a topic.
+	 */
+	private function validate_topic_requirements(AIPS_Generation_Context $context) {
+		$topic = $context->get_topic();
+		if (is_string($topic) && '' !== trim($topic)) {
+			return true;
+		}
+
+		$referenced_in = array();
+
+		$content_prompt = (string) $context->get_content_prompt();
+		$voice_content  = '';
+		if ($context->get_type() === 'template' && $context->get_voice_id()) {
+			$voice = $context->get_voice();
+			if ($voice && !empty($voice->content_instructions)) {
+				$voice_content = (string) $voice->content_instructions;
+			}
+		}
+
+		if ($this->template_processor->references_variable($content_prompt, 'topic') || $this->template_processor->references_variable($voice_content, 'topic')) {
+			$referenced_in[] = 'content';
+		}
+
+		if ($this->template_processor->references_variable((string) $context->get_title_prompt(), 'topic')) {
+			$referenced_in[] = 'title';
+		}
+
+		if ($context->should_generate_slug() && $this->template_processor->references_variable((string) $context->get_slug_prompt(), 'topic')) {
+			$referenced_in[] = 'slug';
+		}
+
+		$has_image_topic_ref = false;
+		if ($context->should_generate_featured_image()) {
+			$image_source = $context->get_featured_image_source();
+			if ($image_source === 'ai_prompt' && $this->template_processor->references_variable((string) $context->get_image_prompt(), 'topic')) {
+				$has_image_topic_ref = true;
+			} elseif ($image_source === 'unsplash' && $this->template_processor->references_variable((string) $context->get_unsplash_keywords(), 'topic')) {
+				$has_image_topic_ref = true;
+			}
+		}
+
+		if (!$has_image_topic_ref && $context->has_content_images()) {
+			foreach ($context->get_content_images() as $img) {
+				if (is_object($img) && !empty($img->image_prompt) && $this->template_processor->references_variable((string) $img->image_prompt, 'topic')) {
+					$has_image_topic_ref = true;
+					break;
+				}
+			}
+		}
+
+		if ($has_image_topic_ref) {
+			$referenced_in[] = 'image';
+		}
+
+		if (empty($referenced_in)) {
+			return true;
+		}
+
+		$message = sprintf(
+			/* translators: 1: template/context name, 2: comma-separated list of prompt types */
+			__('Template "%1$s" references {{topic}} in its %2$s prompt(s), but no topic was provided by the Schedule or caller.', 'ai-post-scheduler'),
+			$context->get_name(),
+			implode(', ', $referenced_in)
+		);
+
+		return new WP_Error(
+			'aips_unresolved_topic_variable',
+			$message,
+			array(
+				'referenced_in' => $referenced_in,
+				'context_type'  => $context->get_type(),
+				'context_id'    => $context->get_id(),
+			)
 		);
 	}
 
