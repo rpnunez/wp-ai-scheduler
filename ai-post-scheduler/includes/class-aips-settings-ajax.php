@@ -181,7 +181,7 @@ class AIPS_Settings_AJAX {
 				)
 			);
 
-			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+			AIPS_Ajax_Response::error(array('message' => wp_strip_all_tags($result->get_error_message())));
 		}
 
 		$history->record(
@@ -192,9 +192,10 @@ class AIPS_Settings_AJAX {
 		);
 		$history->complete_success();
 
-		// SECURITY: Escape the AI response before sending it to the browser to prevent XSS.
-		// Even though the prompt is hardcoded ("Say Hello World"), the AI response should be treated as untrusted.
-		AIPS_Ajax_Response::success(array('message' => __('Connection successful! AI response: ', 'ai-post-scheduler') . esc_html($result)));
+		// SECURITY: Both messages are plain text. The AI response and provider error
+		// text are untrusted, so every client must insert them as text or escape
+		// them first (admin.js escapes; admin-ai-errors.js uses .text()).
+		AIPS_Ajax_Response::success(array('message' => __('Connection successful! AI response: ', 'ai-post-scheduler') . wp_strip_all_tags((string) $result)));
 	}
 
 	/**

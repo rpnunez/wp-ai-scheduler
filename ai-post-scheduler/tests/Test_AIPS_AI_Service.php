@@ -429,7 +429,7 @@ class Test_AIPS_AI_Service extends WP_UnitTestCase {
             $this->assertGreaterThan(0, $capture->params['maxTokens'], 'The Meow-native token parameter must be positive.');
             // max_tokens is an output-only cap, so the prompt length is not a factor:
             // result = output_tokens + ceil(output_tokens * 0.25).
-            $output_tokens = (int) get_option('aips_max_tokens_content', 4000);
+            $output_tokens = (int) get_option('aips_max_tokens_content', 8000);
             $buffer        = (int) ceil($output_tokens * 0.25);
             $expected      = $output_tokens + $buffer;
             $this->assertSame($expected, $capture->params['maxTokens'], 'Dynamic max_tokens should size the output budget only.');

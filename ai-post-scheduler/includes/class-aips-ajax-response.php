@@ -104,6 +104,31 @@ class AIPS_Ajax_Response {
 	}
 
 	/**
+	 * Send a forbidden error response.
+	 *
+	 * Same response as permission_denied(); kept as its own name because
+	 * controllers call it.
+	 *
+	 * @return void Exits execution after sending JSON response.
+	 */
+	public static function forbidden() {
+		self::permission_denied();
+	}
+
+	/**
+	 * Send an invalid nonce error response.
+	 *
+	 * @return void Exits execution after sending JSON response.
+	 */
+	public static function invalid_nonce() {
+		self::error(
+			__('Invalid nonce.', 'ai-post-scheduler'),
+			'invalid_nonce',
+			403
+		);
+	}
+
+	/**
 	 * Send an invalid request error response.
 	 *
 	 * Convenience wrapper for validation failures.

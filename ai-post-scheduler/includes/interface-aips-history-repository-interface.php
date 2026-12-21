@@ -23,6 +23,15 @@ interface AIPS_History_Repository_Interface {
 	public function get_history($args = array());
 
 	/**
+	 * Hydrate specific list rows in the order of the supplied IDs.
+	 *
+	 * @param int[] $ids            History row IDs.
+	 * @param bool  $resolve_status Whether to resolve effective processing/stalled status.
+	 * @return array
+	 */
+	public function get_list_rows(array $ids, bool $resolve_status = true): array;
+
+	/**
 	 * Get paginated posts whose latest completed generation is incomplete.
 	 *
 	 * @param array $args Query arguments.

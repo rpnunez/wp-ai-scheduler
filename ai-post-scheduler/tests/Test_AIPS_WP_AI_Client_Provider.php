@@ -686,6 +686,35 @@ class Test_AIPS_WP_AI_Client_Provider extends WP_UnitTestCase {
 		$this->assertSame(array('google'), $builder->attempted_providers);
 	}
 
+	public function test_output_token_limit_failure_does_not_try_another_connector() {
+		global $aips_wp_ai_client_test_builder, $aips_wp_ai_client_test_connectors;
+
+		$aips_wp_ai_client_test_connectors = $this->get_routing_test_connectors();
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_wp_ai_connector_mode', 'selected');
+		$config->set_option('aips_wp_ai_connector_ids', array('google', 'openai'));
+		$config->set_option('aips_wp_ai_connector_failover', true);
+
+		$builder = new AIPS_Test_WP_AI_Client_Builder();
+		$builder->provider_text_responses = array(
+			'google' => new WP_Error('output_token_limit_reached', 'The model reached its output-token limit.'),
+			'openai' => 'Should not be used',
+		);
+		$aips_wp_ai_client_test_builder = $builder;
+
+		$provider = new AIPS_WP_AI_Client_Provider();
+
+		try {
+			$provider->generate_text('Prompt', array());
+			$this->fail('Expected the output token limit error to be surfaced.');
+		} catch (Exception $e) {
+			$this->assertStringStartsWith('output_token_limit_reached:', $e->getMessage());
+		}
+
+		$this->assertSame(array('google'), $builder->attempted_providers);
+		$this->assertSame(array(), $provider->get_connector_health('google'), 'Output token limit should not record a connector failure.');
+	}
+
 	public function test_disabled_failover_does_not_try_the_next_connector() {
 		global $aips_wp_ai_client_test_builder, $aips_wp_ai_client_test_connectors;
 

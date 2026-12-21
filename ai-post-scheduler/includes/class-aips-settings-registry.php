@@ -1452,8 +1452,8 @@ class AIPS_Settings_Registry {
 				'default'      => 16000,
 				'tab'          => 'settings-ai',
 				'section'      => 'aips_ai_tokens_section',
-				'label'        => __( 'Hard Maximum Token Cap', 'ai-post-scheduler' ),
-				'description'  => __( 'Absolute ceiling on total tokens AIPS will ever request in a single AI call. Prevents unexpectedly large or costly completions.', 'ai-post-scheduler' ),
+				'label'        => __( 'Maximum Token Budget', 'ai-post-scheduler' ),
+				'description'  => __( 'Hard upper cap on max_tokens sent to the AI provider for any single request. Prevents unexpectedly large or costly completions.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
@@ -1491,16 +1491,27 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_max_tokens_content',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 4000,
+				'default'      => 8000,
 				'tab'          => 'settings-ai',
 				'section'      => 'aips_ai_tokens_section',
 				'label'        => __( 'Article Content Token Budget', 'ai-post-scheduler' ),
-				'description'  => __( 'Target output token budget for generating the full article body (default: 4000, roughly 2,800–3,200 words).', 'ai-post-scheduler' ),
+				'description'  => __( 'Base output token allowance for full article content (a 25% buffer is added automatically up to Maximum Token Budget). Reasoning models share this allowance between hidden thinking tokens and visible HTML output.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'control_options' => array( 'min' => 1, 'step' => 1, 'unit' => __( 'tokens', 'ai-post-scheduler' ) ),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, absint( $v ) );
 				},
+			),
+			array(
+				'key'               => 'aips_max_tokens_auto_escalate',
+				'type'              => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'           => false,
+				'tab'               => 'settings-ai',
+				'section'           => 'aips_ai_tokens_section',
+				'label'             => __( 'Auto-Escalate on Output Token Limit', 'ai-post-scheduler' ),
+				'description'       => __( 'When enabled, if an AI text request fails with output_token_limit_reached while below the Maximum Token Budget, automatically retry once with a higher max_tokens allowance (up to the Maximum Token Budget).', 'ai-post-scheduler' ),
+				'control_type'      => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
 			),
 			array(
 				'key'          => 'aips_temperature',
@@ -4095,14 +4106,15 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_cache_driver',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
-				'default'      => 'array',
+				'default'      => 'auto',
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_cache_section',
 				'label'        => __( 'Cache Storage Driver', 'ai-post-scheduler' ),
-				'description'  => __( 'Array caches in PHP memory for a single request; WP Object Cache uses your site\'s Redis/Memcached drop-in; Database stores cached values in a dedicated table.', 'ai-post-scheduler' ),
+				'description'  => __( 'Auto picks WP Object Cache when a persistent object cache is active, otherwise Array. Array caches in PHP memory for a single request; WP Object Cache uses your site\'s Redis/Memcached drop-in; Database stores cached values in a dedicated table.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array(
 					'options' => array(
+						'auto'            => __( 'Auto (WP Object Cache when active, else Array) (default)', 'ai-post-scheduler' ),
 						'array'           => __( 'In-Memory Array (Per-Request, Safest)', 'ai-post-scheduler' ),
 						'wp_object_cache' => __( 'WordPress Object Cache (Redis / Memcached)', 'ai-post-scheduler' ),
 						'db'              => __( 'Database Table (Persistent across requests)', 'ai-post-scheduler' ),
@@ -4110,13 +4122,13 @@ class AIPS_Settings_Registry {
 				),
 				'dependencies' => array( 'field' => 'aips_enable_cache_system', 'value' => '1' ),
 				'sanitize_callback' => static function( $v ) {
-					$allowed = array( 'array', 'db', 'wp_object_cache' );
+					$allowed = array( 'auto', 'array', 'db', 'wp_object_cache' );
 					$legacy  = array( 'session', 'redis' );
 					$v       = sanitize_text_field( (string) $v );
 					if ( in_array( $v, $legacy, true ) ) {
 						return 'wp_object_cache';
 					}
-					return in_array( $v, $allowed, true ) ? $v : 'array';
+					return in_array( $v, $allowed, true ) ? $v : 'auto';
 				},
 			),
 			array(

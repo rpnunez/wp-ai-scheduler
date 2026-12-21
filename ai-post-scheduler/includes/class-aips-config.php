@@ -461,10 +461,11 @@ class AIPS_Config {
      */
     public function get_token_config() {
         return array(
-            'max_tokens_limit'   => (int) $this->get_option('aips_max_tokens_limit'),
-            'max_tokens_title'   => (int) $this->get_option('aips_max_tokens_title'),
-            'max_tokens_excerpt' => (int) $this->get_option('aips_max_tokens_excerpt'),
-            'max_tokens_content' => (int) $this->get_option('aips_max_tokens_content'),
+            'max_tokens_limit'         => (int) $this->get_option('aips_max_tokens_limit'),
+            'max_tokens_title'         => (int) $this->get_option('aips_max_tokens_title'),
+            'max_tokens_excerpt'       => (int) $this->get_option('aips_max_tokens_excerpt'),
+            'max_tokens_content'       => (int) $this->get_option('aips_max_tokens_content'),
+            'max_tokens_auto_escalate' => (bool) $this->get_option('aips_max_tokens_auto_escalate'),
         );
     }
 
