@@ -167,4 +167,34 @@ class Test_AIPS_History_Scale_Fixes extends WP_UnitTestCase {
 		$this->assertStringContainsString('<span class="total-pages">2+</span>', $html);
 		$this->assertStringNotContainsString('aips-history-page-last', $html);
 	}
+
+	public function test_count_partial_generations_matches_postmeta_driven_partial_query() {
+		$partial_post = self::factory()->post->create(array('post_status' => 'draft'));
+		$normal_post  = self::factory()->post->create(array('post_status' => 'draft'));
+		update_post_meta($partial_post, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+
+		$this->insert_row(array('post_id' => $partial_post, 'status' => 'partial'));
+		$this->insert_row(array('post_id' => $normal_post, 'status' => 'completed'));
+
+		$repo = new AIPS_History_Repository();
+		$list = $repo->get_partial_generations(array('per_page' => 20));
+
+		$this->assertSame($list['total'], $repo->count_partial_generations());
+		$this->assertGreaterThanOrEqual(1, $list['total']);
+		$post_ids = array_map('intval', wp_list_pluck($list['items'], 'post_id'));
+		$this->assertContains($partial_post, $post_ids);
+		$this->assertNotContains($normal_post, $post_ids);
+	}
+
+	public function test_get_stats_counts_stalled_generations_and_jobs_together() {
+		$old = time() - DAY_IN_SECONDS * 3;
+		$this->insert_row(array('record_kind' => 'generation', 'status' => 'processing', 'created_at' => $old, 'completed_at' => 0));
+		$this->insert_row(array('record_kind' => 'job', 'creation_method' => 'content_indexing', 'status' => 'processing', 'created_at' => $old, 'completed_at' => 0));
+
+		$analytics = new AIPS_History_Analytics_Repository();
+		$stats     = $analytics->get_stats();
+
+		$this->assertGreaterThanOrEqual(1, $stats['stalled']);
+		$this->assertGreaterThanOrEqual(1, $stats['jobs']['stalled']);
+	}
 }

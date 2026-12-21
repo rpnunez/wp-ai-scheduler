@@ -329,7 +329,9 @@ class AIPS_Dashboard_Repository {
 					 FROM {$this->history_table} h
 					 INNER JOIN {$this->author_topics_table} t ON h.topic_id = t.id
 					 LEFT JOIN {$this->authors_table} a ON h.author_id = a.id
-					 WHERE h.status IN ('completed', 'partial') AND h.created_at >= %d AND h.created_at <= %d
+					 WHERE h.status IN ('completed', 'partial')
+					   AND h.topic_id IS NOT NULL
+					   AND h.created_at >= %d AND h.created_at <= %d
 					   AND {$run_condition}
 					 ORDER BY h.completed_at DESC
 					 LIMIT %d",
@@ -358,16 +360,37 @@ class AIPS_Dashboard_Repository {
 				'limit'   => (int) $limit,
 			),
 			function() use ( $from_ts, $to_ts, $limit ) {
-				// Take the newest rows first, then join: the OR join to schedules used to be evaluated for
-				// every history row in the range before LIMIT applied (seconds at 30x data).
+				// Probe each schedule creation method in reverse index order via method_created
+				// (creation_method, created_at) and merge the top N before joining schedules.
+				// Avoids an IN(...) range filesort across the entire date window at scale.
+				$from    = (int) $from_ts;
+				$to      = (int) $to_ts;
+				$lim     = max(1, (int) $limit);
+				$methods = array('scheduled', 'author_topic_gen', 'author_post_gen', 'batch_job');
+				$unions  = array();
+				$args    = array();
+				foreach ($methods as $method) {
+					$unions[] = "(SELECT id, uuid, status, completed_at, created_at, creation_method, template_id, author_id
+						FROM {$this->history_table}
+						WHERE creation_method = %s
+						  AND created_at >= %d AND created_at <= %d
+						ORDER BY created_at DESC
+						LIMIT %d)";
+					$args[] = $method;
+					$args[] = $from;
+					$args[] = $to;
+					$args[] = $lim;
+				}
+				$args[] = $lim;
+				$args[] = $lim;
+				$union_sql = implode(' UNION ALL ', $unions);
+
 				return $this->wpdb->get_results($this->wpdb->prepare(
 					"SELECT h.id, h.uuid, h.status, h.completed_at, h.created_at, h.creation_method,
 							s.title as schedule_title, t.name as template_name, a.name as author_name
 					 FROM (
 						SELECT id, uuid, status, completed_at, created_at, creation_method, template_id, author_id
-						FROM {$this->history_table}
-						WHERE created_at >= %d AND created_at <= %d
-						  AND creation_method IN ('scheduled', 'author_topic_gen', 'author_post_gen', 'batch_job')
+						FROM ({$union_sql}) u
 						ORDER BY created_at DESC
 						LIMIT %d
 					 ) h
@@ -376,10 +399,7 @@ class AIPS_Dashboard_Repository {
 					 LEFT JOIN {$this->authors_table} a ON h.author_id = a.id
 					 ORDER BY h.created_at DESC
 					 LIMIT %d",
-					(int) $from_ts,
-					(int) $to_ts,
-					(int) $limit,
-					(int) $limit
+					$args
 				));
 			}
 		);

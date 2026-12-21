@@ -15,7 +15,15 @@ if (!defined('SAVEQUERIES')) {
 	define('SAVEQUERIES', true);
 }
 
-add_action('shutdown', static function () {
+$GLOBALS['aips_perf_phases'] = array();
+$aips_perf_start = (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
+foreach (array('plugins_loaded', 'init', 'wp_loaded', 'admin_init', 'current_screen') as $aips_perf_hook) {
+	add_action($aips_perf_hook, static function () use ($aips_perf_hook, $aips_perf_start) {
+		$GLOBALS['aips_perf_phases'][$aips_perf_hook] = round((microtime(true) - $aips_perf_start) * 1000, 1);
+	}, PHP_INT_MAX);
+}
+
+add_action('shutdown', static function () use ($aips_perf_start) {
 	global $wpdb;
 
 	if (defined('WP_CLI') && WP_CLI && empty($_SERVER['AIPS_PERF_CLI'])) {
@@ -93,23 +101,36 @@ add_action('shutdown', static function () {
 		$callers[] = array('caller' => $k, 'n' => $v['n'], 'ms' => round($v['ms'], 2));
 	}
 
+	$included_files = get_included_files();
+	$aips_included  = 0;
+	foreach ($included_files as $inc_file) {
+		if (false !== stripos($inc_file, 'ai-post-scheduler')) {
+			$aips_included++;
+		}
+	}
+	$phases             = is_array($GLOBALS['aips_perf_phases'] ?? null) ? $GLOBALS['aips_perf_phases'] : array();
+	$phases['shutdown'] = round((microtime(true) - $aips_perf_start) * 1000, 1);
+
 	$record = array(
-		'ts'          => gmdate('c'),
-		'label'       => isset($_SERVER['HTTP_X_AIPS_PERF_LABEL']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_X_AIPS_PERF_LABEL'])) : '',
-		'method'      => $_SERVER['REQUEST_METHOD'] ?? 'CLI',
-		'uri'         => $_SERVER['REQUEST_URI'] ?? '',
-		'ajax_action' => isset($_REQUEST['action']) && wp_doing_ajax() ? sanitize_key($_REQUEST['action']) : '',
-		'case'        => isset($_REQUEST['case']) ? sanitize_key($_REQUEST['case']) : '',
-		'wall_ms'     => round((microtime(true) - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true))) * 1000, 1),
-		'peak_mb'     => round(memory_get_peak_usage(true) / 1048576, 1),
-		'q_total'     => $total,
-		'q_total_ms'  => round($total_time * 1000, 1),
-		'q_aips'      => $aips,
-		'q_aips_ms'   => round($aips_time * 1000, 1),
-		'aips_writes' => $writes,
-		'top_callers' => $callers,
-		'duplicates'  => array_slice($dupes, 0, 10),
-		'slowest'     => array_slice($slow, 0, 10),
+		'ts'                  => gmdate('c'),
+		'label'               => isset($_SERVER['HTTP_X_AIPS_PERF_LABEL']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_X_AIPS_PERF_LABEL'])) : '',
+		'method'              => $_SERVER['REQUEST_METHOD'] ?? 'CLI',
+		'uri'                 => $_SERVER['REQUEST_URI'] ?? '',
+		'ajax_action'         => isset($_REQUEST['action']) && wp_doing_ajax() ? sanitize_key($_REQUEST['action']) : '',
+		'case'                => isset($_REQUEST['case']) ? sanitize_key($_REQUEST['case']) : '',
+		'wall_ms'             => round((microtime(true) - $aips_perf_start) * 1000, 1),
+		'peak_mb'             => round(memory_get_peak_usage(true) / 1048576, 1),
+		'included_files'      => count($included_files),
+		'aips_included_files' => $aips_included,
+		'phases_ms'           => $phases,
+		'q_total'             => $total,
+		'q_total_ms'          => round($total_time * 1000, 1),
+		'q_aips'              => $aips,
+		'q_aips_ms'           => round($aips_time * 1000, 1),
+		'aips_writes'         => $writes,
+		'top_callers'         => $callers,
+		'duplicates'          => array_slice($dupes, 0, 10),
+		'slowest'             => array_slice($slow, 0, 10),
 	);
 
 	$dir = WP_CONTENT_DIR . '/aips-perf';

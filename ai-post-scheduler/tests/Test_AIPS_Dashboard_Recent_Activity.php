@@ -84,4 +84,17 @@ class Test_AIPS_Dashboard_Recent_Activity extends WP_UnitTestCase {
 		$this->assertSame( $id, (int) $rows[0]->id );
 		$this->assertSame( 'Morning run', $rows[0]->schedule_title );
 	}
+
+	public function test_merges_all_schedule_methods_in_reverse_chronological_order() {
+		$base = time() - 2000;
+		$a    = $this->insert_history( 'scheduled', $base + 1 );
+		$b    = $this->insert_history( 'author_topic_gen', $base + 5 );
+		$c    = $this->insert_history( 'author_post_gen', $base + 3 );
+		$d    = $this->insert_history( 'batch_job', $base + 10 );
+
+		$rows = $this->repo->get_executed_schedules( $base - 10, $base + 100, 3 );
+
+		$this->assertSame( array( $d, $b, $c ), array_map( static function ( $r ) { return (int) $r->id; }, $rows ) );
+		$this->assertNotContains( $a, array_map( static function ( $r ) { return (int) $r->id; }, $rows ) );
+	}
 }

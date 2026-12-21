@@ -31,7 +31,48 @@ class AIPS_Settings {
 		$this->ui = new AIPS_Settings_UI();
 		$this->ajax = new AIPS_Settings_AJAX();
 
-		add_action('admin_init', array($this, 'register_settings'));
+		add_action('admin_init', array($this, 'maybe_register_settings'));
+	}
+
+	/**
+	 * Register settings on admin_init only for requests that can display or
+	 * save plugin settings, while always registering lightweight runtime option hooks.
+	 *
+	 * Avoids instantiating the full settings registry (100+ definitions) on
+	 * unrelated core admin screens such as plugins.php or edit.php.
+	 *
+	 * @return void
+	 */
+	public function maybe_register_settings() {
+		AIPS_Settings_Manager::register_runtime_hooks();
+
+		if (!$this->should_register_settings_on_current_request()) {
+			return;
+		}
+
+		$this->register_settings();
+	}
+
+	/**
+	 * Determine whether the current admin request needs WordPress Settings API registration.
+	 *
+	 * @return bool
+	 */
+	private function should_register_settings_on_current_request(): bool {
+		global $pagenow;
+
+		$current_page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+		if ($current_page !== '' && strpos($current_page, 'aips-') === 0) {
+			return true;
+		}
+
+		// options.php handles settings form POST saves; empty $pagenow covers direct/CLI/test calls.
+		$page_file = is_string($pagenow) ? $pagenow : '';
+		if ($page_file === '' || $page_file === 'options.php') {
+			return true;
+		}
+
+		return false;
 	}
 
 	/**

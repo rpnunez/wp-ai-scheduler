@@ -1310,26 +1310,39 @@ class AIPS_Embeddings_Repository {
 			return 0;
 		}
 
-		$topics_table = $this->wpdb->prefix . 'aips_author_topics';
-		$author_sql   = '';
-		$params       = array();
+		$author_id = absint($author_id);
+		$query     = function () use ($author_id): int {
+			$topics_table = $this->wpdb->prefix . 'aips_author_topics';
+			$author_sql   = '';
+			$params       = array();
 
-		if ($author_id > 0) {
-			$author_sql = 'AND t.author_id = %d';
-			$params[]   = absint($author_id);
+			if ($author_id > 0) {
+				$author_sql = 'AND t.author_id = %d';
+				$params[]   = $author_id;
+			}
+
+			$sql = "SELECT COUNT(*) 
+				 FROM {$topics_table} t
+				 LEFT JOIN {$this->table} e ON t.id = e.object_id AND e.object_type = 'topic'
+				 WHERE e.id IS NULL 
+				   AND t.status IN ('pending', 'approved', 'used')
+				   {$author_sql}";
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $this->wpdb->get_var(empty($params) ? $sql : $this->wpdb->prepare($sql, ...$params));
+
+			return absint($count);
+		};
+
+		if ($author_id === 0) {
+			return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+				'aips_emb_unindexed_topics',
+				2 * MINUTE_IN_SECONDS,
+				$query
+			);
 		}
 
-		$sql = "SELECT COUNT(*) 
-			 FROM {$topics_table} t
-			 LEFT JOIN {$this->table} e ON t.id = e.object_id AND e.object_type = 'topic'
-			 WHERE e.id IS NULL 
-			   AND t.status IN ('pending', 'approved', 'used')
-			   {$author_sql}";
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$count = $this->wpdb->get_var(empty($params) ? $sql : $this->wpdb->prepare($sql, ...$params));
-
-		return absint($count);
+		return $query();
 	}
 
 	/**

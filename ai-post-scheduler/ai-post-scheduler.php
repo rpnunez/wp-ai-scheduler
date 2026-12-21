@@ -978,10 +978,10 @@ final class AI_Post_Scheduler {
             return $response;
         }, 10, 2);
 
-        // Related Posts Frontend integration (content filter, shortcode, block)
-        new AIPS_Related_Posts_Frontend(
-            AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class)
-        );
+        // Related Posts Frontend integration (content filter, shortcode, block).
+        // The underlying service (which pulls in Embeddings + AI Service) is
+        // resolved lazily only when a related-posts surface actually renders.
+        new AIPS_Related_Posts_Frontend();
 
         // Custom cron intervals (fifteen_minutes, every_2_hours, etc.) must be available
         // in every request context so wp_schedule_event recognizes them.
@@ -1110,11 +1110,10 @@ final class AI_Post_Scheduler {
         // reconcile hooks registered in boot_common().
         AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->reconcile_admin_schedules();
 
-        // Internal Links controller must be available globally so the admin-menu
-        // render callback can call $controller->render_page() without reconstructing
-        // the object (which would double-register all AJAX hooks).
-        global $aips_internal_links_controller;
-        $aips_internal_links_controller = new AIPS_Internal_Links_Controller();
+        // AIPS_Internal_Links_Controller is constructed lazily in
+        // AIPS_Automations_Controller when its admin tab renders (and on demand
+        // via boot_ajax() for AJAX requests), avoiding 7 service/repo
+        // instantiations on unrelated core admin pages.
 
         // Ensure Seeder admin hooks are registered when developer mode is enabled
         // so the Seeder JS will be enqueued on the Dev Tools diagnostics tab.

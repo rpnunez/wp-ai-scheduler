@@ -440,41 +440,62 @@ class AIPS_History_Analytics_Repository {
 
 		// Whether an in-progress run is Stalled depends on the current time and no write
 		// marks the moment it goes idle, so the split is computed live, outside the cache.
+		// Query both kinds in one GROUP BY pass so stalled_condition() runs at most once.
+		$kinds_to_check = array();
 		if ($stats['processing'] > 0) {
-			$stalled = $this->count_stalled_rows(AIPS_History_Sql::generation_run_condition('h') . $campaign_sql_h);
-
-			$stats['stalled']     = min($stalled, $stats['processing']);
-			$stats['processing'] -= $stats['stalled'];
+			$kinds_to_check[] = AIPS_History_Record_Kind::GENERATION;
+		}
+		if ($stats['jobs']['processing'] > 0) {
+			$kinds_to_check[] = AIPS_History_Record_Kind::JOB;
 		}
 
-		if ($stats['jobs']['processing'] > 0) {
-			$job_stalled = $this->count_stalled_rows(AIPS_History_Sql::background_job_condition('h') . $campaign_sql_h);
+		if (!empty($kinds_to_check)) {
+			$stalled_by_kind = $this->count_stalled_rows_by_kind($kinds_to_check, $campaign_sql_h);
 
-			$stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
-			$stats['jobs']['processing'] -= $stats['jobs']['stalled'];
+			if ($stats['processing'] > 0) {
+				$stalled              = $stalled_by_kind[AIPS_History_Record_Kind::GENERATION] ?? 0;
+				$stats['stalled']     = min($stalled, $stats['processing']);
+				$stats['processing'] -= $stats['stalled'];
+			}
+
+			if ($stats['jobs']['processing'] > 0) {
+				$job_stalled                  = $stalled_by_kind[AIPS_History_Record_Kind::JOB] ?? 0;
+				$stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
+				$stats['jobs']['processing'] -= $stats['jobs']['stalled'];
+			}
 		}
 
 		return $stats;
 	}
 
 	/**
-	 * Count in-progress rows matching a condition that have gone idle past their threshold.
+	 * Count in-progress rows that have gone idle past their threshold, grouped by record_kind.
 	 *
-	 * @param string $row_condition SQL condition on the `h` alias.
-	 * @return int
+	 * @param string[] $kinds        Record kinds to include.
+	 * @param string   $campaign_sql Optional leading " AND h.campaign_id = N" clause.
+	 * @return array<string,int>
 	 */
-	private function count_stalled_rows($row_condition) {
+	private function count_stalled_rows_by_kind(array $kinds, string $campaign_sql = ''): array {
 		list($stalled_sql, $stalled_args) = AIPS_History_Sql::stalled_condition('h');
+		$kind_condition                   = AIPS_History_Sql::kind_condition($kinds, 'h');
 
-		return (int) $this->wpdb->get_var(
+		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT COUNT(*)
+				"SELECT h.record_kind, COUNT(*) AS stalled_count
 				 FROM {$this->table_name} h
 				 WHERE {$stalled_sql}
-				   AND {$row_condition}",
+				   AND {$kind_condition}{$campaign_sql}
+				 GROUP BY h.record_kind",
 				$stalled_args
 			)
 		);
+
+		$counts = array();
+		foreach ((array) $rows as $row) {
+			$counts[(string) $row->record_kind] = (int) $row->stalled_count;
+		}
+
+		return $counts;
 	}
 
 	/**

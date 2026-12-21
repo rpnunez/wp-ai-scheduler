@@ -34,7 +34,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     /**
      * How many (id, method, sort value) rows to scan per query when planning a collapsed page.
      */
-    const COLLAPSE_SCAN_BATCH = 5000;
+    const COLLAPSE_SCAN_BATCH = 2000;
 
     /** Extra batches scanned past the requested page to size the pager before giving up on an exact total. */
     const COLLAPSE_LOOKAHEAD_BATCHES = 2;
@@ -934,8 +934,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $templates_table = $this->wpdb->prefix . 'aips_templates';
         $posts_table = $this->wpdb->posts;
         $postmeta_table = $this->wpdb->postmeta;
-        // Newest generation run per post: event rows are always newer than the run they describe.
-        $latest_run = AIPS_History_Sql::latest_generation_run_subquery();
+        // Newest generation run per partial-flagged post: drives from wp_postmeta
+        // instead of grouping the entire history table.
+        $latest_run = AIPS_History_Sql::latest_generation_run_subquery(array('partial_meta_only' => true));
 
         $query = "SELECT
                 h.*,
@@ -998,6 +999,32 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'total' => (int) $total,
             'pages' => $use_limit ? (int) ceil($total / $args['per_page']) : ($total > 0 ? 1 : 0),
             'current_page' => $args['page'],
+        );
+    }
+
+    /**
+     * Count posts that have active or historical partial-generation state without
+     * hydrating history rows.
+     *
+     * @return int
+     */
+    public function count_partial_generations() {
+        return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+            'aips_hist_partial_count',
+            2 * MINUTE_IN_SECONDS,
+            function () {
+                $posts_table = $this->wpdb->posts;
+                $latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('partial_meta_only' => true));
+
+                return (int) $this->wpdb->get_var(
+                    "SELECT COUNT(*)
+                    FROM {$this->table_name} h
+                    INNER JOIN {$latest_run} latest ON latest.latest_history_id = h.id
+                    INNER JOIN {$posts_table} p ON h.post_id = p.ID
+                    WHERE h.status IN ('completed', 'partial')
+                      AND h.post_id IS NOT NULL"
+                );
+            }
         );
     }
 

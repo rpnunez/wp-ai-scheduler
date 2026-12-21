@@ -127,16 +127,38 @@ class AIPS_History_Sql {
 	public static function latest_generation_run_subquery(array $filters = array()) {
 		global $wpdb;
 
-		$table       = $wpdb->prefix . 'aips_history';
-		$join        = '';
-		$post_status = isset($filters['post_status']) ? (string) $filters['post_status'] : '';
-		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
-		$post_id     = isset($filters['post_id']) ? absint($filters['post_id']) : 0;
+		$table             = $wpdb->prefix . 'aips_history';
+		$join              = '';
+		$post_status       = isset($filters['post_status']) ? (string) $filters['post_status'] : '';
+		$campaign_id       = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
+		$post_id           = isset($filters['post_id']) ? absint($filters['post_id']) : 0;
+		$partial_meta_only = !empty($filters['partial_meta_only']);
 		if ($post_status !== '') {
 			$join = "INNER JOIN {$wpdb->posts} p ON p.ID = r.post_id AND p.post_status = '" . esc_sql($post_status) . "'";
 		}
 		$campaign_sql = $campaign_id ? "AND r.campaign_id = {$campaign_id}" : '';
 		$post_sql     = $post_id ? "AND r.post_id = {$post_id}" : '';
+
+		if ($partial_meta_only) {
+			// Drive from the tiny set of posts carrying partial-generation meta instead
+			// of aggregating every generation run across the entire history table.
+			$incomplete_key  = esc_sql(AIPS_Post_Manager::META_GENERATION_INCOMPLETE);
+			$had_partial_key = esc_sql(AIPS_Post_Manager::META_GENERATION_HAD_PARTIAL);
+			$pm_post_where   = $post_id ? "AND pm.post_id = {$post_id}" : '';
+
+			return "(SELECT pm.post_id,
+					(SELECT MAX(r.id)
+					 FROM {$table} r
+					 WHERE r.post_id = pm.post_id
+					   AND r.status IN ('completed', 'partial')
+					   {$campaign_sql}
+					   AND " . self::generation_run_condition('r') . ") AS latest_history_id
+				FROM (SELECT DISTINCT post_id
+					  FROM {$wpdb->postmeta}
+					  WHERE meta_key IN ('{$incomplete_key}', '{$had_partial_key}')
+					    AND meta_value = 'true'
+					    {$pm_post_where}) pm)";
+		}
 
 		if ($post_status !== '') {
 			// Drive from the (few) posts in this status and probe the newest run for

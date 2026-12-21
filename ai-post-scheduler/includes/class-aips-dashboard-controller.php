@@ -101,9 +101,13 @@ class AIPS_Dashboard_Controller {
 		$topics_created_in_period = isset( $topics_created_stats['total'] ) ? (int) $topics_created_stats['total'] : 0;
 		$topics_pending_in_period = isset( $topics_created_stats['pending'] ) ? (int) $topics_created_stats['pending'] : 0;
 
-		$ai_stats_row = $dashboard_repo->get_ai_stats( $from_ts, $to_ts );
-		$ai_calls_in_period = isset( $ai_stats_row['ai_calls'] ) ? (int) $ai_stats_row['ai_calls'] : 0;
-		$ai_errors_in_period = isset( $ai_stats_row['ai_errors'] ) ? (int) $ai_stats_row['ai_errors'] : 0;
+		$daily_ai_map = $dashboard_repo->get_daily_ai_stats( $from_ts, $to_ts );
+		$ai_calls_in_period  = 0;
+		$ai_errors_in_period = 0;
+		foreach ( $daily_ai_map as $day_ai ) {
+			$ai_calls_in_period  += (int) ( $day_ai['ai_calls'] ?? 0 );
+			$ai_errors_in_period += (int) ( $day_ai['ai_errors'] ?? 0 );
+		}
 		$ai_error_rate_in_period = $ai_calls_in_period > 0 ? round( ( $ai_errors_in_period / $ai_calls_in_period ) * 100, 1 ) : 0.0;
 
 		$date_format = $this->get_cached_date_format();
@@ -197,7 +201,6 @@ class AIPS_Dashboard_Controller {
 
 		$daily_gens_map = $dashboard_repo->get_daily_generation_stats( $from_ts, $to_ts );
 		$daily_topics_map = $dashboard_repo->get_daily_topic_totals( $from_ts, $to_ts );
-		$daily_ai_map = $dashboard_repo->get_daily_ai_stats( $from_ts, $to_ts );
 
 		$chart_labels     = array();
 		$chart_days       = array();
@@ -347,10 +350,15 @@ class AIPS_Dashboard_Controller {
 		$topics_created_in_period = isset($topics_created_stats['total']) ? (int) $topics_created_stats['total'] : 0;
 		$topics_pending_in_period = isset($topics_created_stats['pending']) ? (int) $topics_created_stats['pending'] : 0;
 
-		// AI Calls and Errors in period
-		$ai_stats_row = $dashboard_repo->get_ai_stats($from_ts, $to_ts);
-		$ai_calls_in_period = isset($ai_stats_row['ai_calls']) ? (int) $ai_stats_row['ai_calls'] : 0;
-		$ai_errors_in_period = isset($ai_stats_row['ai_errors']) ? (int) $ai_stats_row['ai_errors'] : 0;
+		// AI Calls and Errors in period (derived from the daily chart breakdown to avoid
+		// running the same history_log join twice per Dashboard load).
+		$daily_ai_map = $dashboard_repo->get_daily_ai_stats($from_ts, $to_ts);
+		$ai_calls_in_period  = 0;
+		$ai_errors_in_period = 0;
+		foreach ($daily_ai_map as $day_ai) {
+			$ai_calls_in_period  += (int) ($day_ai['ai_calls'] ?? 0);
+			$ai_errors_in_period += (int) ($day_ai['ai_errors'] ?? 0);
+		}
 		$ai_error_rate_in_period = $ai_calls_in_period > 0 ? round(($ai_errors_in_period / $ai_calls_in_period) * 100, 1) : 0.0;
 
 		// 3. Outlook: What's going to happen in the next month
@@ -448,10 +456,9 @@ class AIPS_Dashboard_Controller {
 			);
 		}
 
-		// 5. Daily analytics data for charts (within the selected range)
+		// 5. Daily analytics data for charts (within the selected range; $daily_ai_map fetched above)
 		$daily_gens_map = $dashboard_repo->get_daily_generation_stats($from_ts, $to_ts);
 		$daily_topics_map = $dashboard_repo->get_daily_topic_totals($from_ts, $to_ts);
-		$daily_ai_map = $dashboard_repo->get_daily_ai_stats($from_ts, $to_ts);
 
 		// Build sorted, complete daily entries with no gaps
 		$chart_labels     = array();
@@ -512,7 +519,7 @@ class AIPS_Dashboard_Controller {
 		$topic_counts           = $author_topics_repo->get_global_status_counts();
 		$pending_reviews        = $post_review_repo->get_draft_count();
 		$topics_in_queue        = isset($topic_counts['approved']) ? $topic_counts['approved'] : 0;
-		$partial_generations    = $history_repo->get_partial_generations(array('per_page' => -1))['total'] ?? 0;
+		$partial_generations    = $history_repo->count_partial_generations();
 
 		$ai_provider_available  = AIPS_AI_Provider_Factory::has_available_provider();
 

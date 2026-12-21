@@ -3252,12 +3252,13 @@ class AIPS_DB_Migrations {
 	 * History "has context" flag (3.11.3).
 	 *
 	 * The default History list hides rows with no linkage by testing five nullable
-	 * columns, which no index can serve. A VIRTUAL generated column computes the
+	 * columns, which no index can serve. A STORED generated column computes the
 	 * same test, and an index over (record_kind, has_context, created_at) lets the
-	 * list filter and sort from the index. Virtual columns are added without
-	 * rebuilding the table. Not part of get_schema(): dbDelta cannot parse
-	 * generated columns, and older databases that lack support keep the plain
-	 * expression (see AIPS_History_Sql::has_context_condition()).
+	 * list filter and sort from the index. STORED (rather than VIRTUAL) is used
+	 * because MariaDB 10.6 InnoDB has a bug where range + filesort + LEFT JOIN over
+	 * an indexed VIRTUAL column can silently return zero rows. Not part of
+	 * get_schema(): dbDelta cannot parse generated columns, and older databases
+	 * that lack support keep the plain expression (see AIPS_History_Sql::has_context_condition()).
 	 *
 	 * @return bool True when the column and index are ready.
 	 */
@@ -3269,10 +3270,20 @@ class AIPS_DB_Migrations {
 			return true;
 		}
 
-		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		if ( ! $exists ) {
+		$col_info = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( $col_info && false !== stripos( (string) ( $col_info->Extra ?? '' ), 'VIRTUAL' ) ) {
 			$suppress = $wpdb->suppress_errors( true );
-			$added    = $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `has_context` TINYINT(1) GENERATED ALWAYS AS (creation_method IS NOT NULL OR template_id IS NOT NULL OR topic_id IS NOT NULL OR post_id IS NOT NULL OR author_id IS NOT NULL) VIRTUAL" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			}
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `has_context`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->suppress_errors( $suppress );
+			$col_info = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		if ( ! $col_info ) {
+			$suppress = $wpdb->suppress_errors( true );
+			$added    = $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `has_context` TINYINT(1) GENERATED ALWAYS AS (creation_method IS NOT NULL OR template_id IS NOT NULL OR topic_id IS NOT NULL OR post_id IS NOT NULL OR author_id IS NOT NULL) STORED" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$wpdb->suppress_errors( $suppress );
 
 			// A concurrent request may have added it first; only a column that still
