@@ -13,7 +13,8 @@ const test = require('node:test');
 const { loadTemplates, SKIP_NO_UNDERSCORE } = require('./helpers/templates-harness');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '../..');
-const BLOCK = /<script\s+type="text\/html"\s+id="([^"]+)"[^>]*>([\s\S]*?)<\/script>/g;
+// Matches type and id in any order, with single or double quotes.
+const BLOCK = /<script\b(?=[^>]*\btype=["']text\/html["'])[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/script>/gi;
 
 function phpFiles(dir) {
 	return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
