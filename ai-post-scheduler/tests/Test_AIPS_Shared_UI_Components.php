@@ -160,7 +160,10 @@ class Test_AIPS_Shared_UI_Components extends WP_UnitTestCase {
 		$this->assertStringContainsString('.aips-table-scroll--auto', $css);
 		$this->assertStringContainsString('.aips-table-scroll--compact', $css, 'Tables with three columns or fewer must not force a minimum width.');
 		$this->assertStringContainsString('record.addedNodes', $js, 'The observer must only look at added nodes, not rescan the whole document.');
-		$this->assertStringContainsString('.aips-schedules-views', $css, 'The Schedules view switcher must wrap inside its card on phones.');
+		$this->assertMatchesRegularExpression('/\.aips-schedules-views\s*\{[^}]*flex-wrap:\s*wrap/', $css, 'The Schedules view switcher must wrap inside its card on phones.');
+
+		$review_css = file_get_contents(AIPS_PLUGIN_DIR . 'assets/css/admin-post-review.css');
+		$this->assertMatchesRegularExpression('/@media \(max-width: 1080px\)\s*\{[^@]*repeat\(2, minmax\(0, 1fr\)\)[^@]*\.aips-post-card\s*\{\s*min-width: 0;/', $review_css, 'Two-column Pending Review cards must be able to shrink below their content width.');
 		$this->assertStringContainsString('.aips-empty-state-actions', $css);
 
 		foreach (array('research.css', 'planner.css', 'campaigns.css') as $file) {

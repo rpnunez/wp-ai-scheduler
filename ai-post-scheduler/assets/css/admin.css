@@ -11161,10 +11161,6 @@ a.aips-sched-recent-title:focus {
 		flex-direction: column;
 	}
 
-	.aips-schedules-views {
-		overflow-x: auto;
-	}
-
 	.aips-schedules-table-wrap .search-box input[type="search"] {
 		flex: 1 1 auto;
 		width: auto;

@@ -36,7 +36,7 @@
 ### Changed - Mobile responsiveness for list pages
 - **Tables scroll sideways on phones everywhere:** `AIPS.TableScroll` (in `assets/js/filters.js`) wraps every `.aips-table` and core `.wp-list-table` in `.aips-table-scroll`, with a sticky first column at 782px and below. Tables whose first column is a checkbox column, and core tables that use WordPress's own primary-column layout, are left as they are.
 - **Narrow-screen rules for `research.css`, `planner.css` and `campaigns.css`:** stacked layouts, 44px touch targets, wrapping action rows, single-column grids and a scrollable wizard step bar.
-- **Fixes found by rendering the real pages at 360px:** the Schedules view switcher (All / Post Generation / Blueprints) scrolls inside its card instead of stretching the page sideways, and empty-state buttons wrap and fill the width instead of spilling out of their box.
+- **Fixes found by rendering the real pages at 360px:** the Schedules view switcher (All / Post Generation / Blueprints) stays inside its card instead of stretching the page sideways (it now wraps; see the phone overflow sweep above), and empty-state buttons wrap and fill the width instead of spilling out of their box.
 
 ### Changed - Shared Admin UI Components (Cards, Filters, Tables)
 - **Unified card component:** added `--aips-card-*` tokens and `assets/css/components.css`. One surface (background, border, radius, shadow, padding) now applies to every card family (stat, summary, status, item, panel). Removed the duplicate `.aips-card` block in `admin.css` that added a stray `margin-bottom` on top of the grid gap, so stacked cards are 12px apart on mobile and 16px on desktop. Added `.aips-card-grid` and `.aips-stack` layout primitives.
