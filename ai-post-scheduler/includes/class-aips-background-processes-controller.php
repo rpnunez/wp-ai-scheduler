@@ -1451,8 +1451,11 @@ class AIPS_Background_Processes_Controller {
 	 * @return array
 	 */
 	public function get_heartbeat_payload(): array {
-		$snapshots = $this->get_snapshots();
-		set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
+		$snapshots        = $this->get_snapshots();
+		$cached_snapshots = get_transient( self::SUMMARY_TRANSIENT );
+		if ( $snapshots !== $cached_snapshots ) {
+			set_transient( self::SUMMARY_TRANSIENT, $snapshots, self::SUMMARY_TTL );
+		}
 
 		$active_jobs  = $this->job_manager ? $this->job_manager->get_active_jobs() : array();
 		$active_ids   = array();

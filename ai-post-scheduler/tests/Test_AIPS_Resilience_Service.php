@@ -272,4 +272,25 @@ class Test_AIPS_Resilience_Service extends WP_UnitTestCase {
             delete_transient('aips_cb_half_open_probe_lock');
         }
     }
+
+    public function test_output_token_limit_reached_is_non_retryable_and_distinct_from_context_length() {
+        $this->assertSame(
+            'output_token_limit_reached',
+            AIPS_Resilience_Service::extract_error_code_from_message('The model reached its output-token limit.')
+        );
+        $this->assertSame(
+            'context_length_exceeded',
+            AIPS_Resilience_Service::extract_error_code_from_message('This model maximum context length is 16385 tokens.')
+        );
+
+        $calls = 0;
+        $result = $this->service->execute_with_retry(function() use (&$calls) {
+            $calls++;
+            return new WP_Error('output_token_limit_reached', 'The model reached its output-token limit.');
+        }, 'text', 'prompt', array());
+
+        $this->assertSame(1, $calls, 'output_token_limit_reached must not be blindly retried with the same max_tokens.');
+        $this->assertInstanceOf('WP_Error', $result);
+        $this->assertSame('output_token_limit_reached', $result->get_error_code());
+    }
 }

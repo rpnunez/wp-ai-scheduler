@@ -391,6 +391,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.11.1', '<' ) && ! $this->migrate_to_3_11_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Duplicate index cleanup migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -3194,6 +3200,61 @@ class AIPS_DB_Migrations {
 		}
 
 		$this->logger->log( 'migrate_to_3_11_0: schedule campaign template cursor column ready', 'info' );
+		return true;
+	}
+
+	/**
+	 * Drop redundant leftmost-prefix indexes and ensure redirect index option is autoloaded.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_11_1() {
+		global $wpdb;
+
+		$redundant_indexes = array(
+			'aips_history_log'           => array(
+				'history_type_id' => 'history_type_ts',
+			),
+			'aips_campaigns'             => array(
+				'is_active' => 'active_archived',
+			),
+			'aips_campaign_templates'    => array(
+				'campaign_id' => 'campaign_template',
+			),
+			'aips_post_images_generated' => array(
+				'post_id' => 'post_status',
+			),
+		);
+
+		foreach ( $redundant_indexes as $table_slug => $indexes ) {
+			$table = $wpdb->prefix . $table_slug;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+				continue;
+			}
+			foreach ( $indexes as $index_name => $covering_index ) {
+				$has_index    = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $index_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$has_covering = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $covering_index ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( $has_index && $has_covering ) {
+					$dropped = $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					if ( false === $dropped ) {
+						$this->logger->log( sprintf( 'migrate_to_3_11_1: failed to drop index %s on %s', $index_name, $table ), 'error' );
+						return false;
+					}
+				}
+			}
+		}
+
+		// Clean up any orphan option created by the earlier typo and ensure
+		// AIPS_Redirects_Service::NATIVE_INDEX_OPTION is autoloaded.
+		delete_option( 'aips_redirects_index' );
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET autoload = 'yes' WHERE option_name = %s",
+				'aips_redirects_native_index'
+			)
+		);
+
+		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
 		return true;
 	}
 }

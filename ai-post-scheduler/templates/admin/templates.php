@@ -10,7 +10,6 @@ if (!defined('ABSPATH')) {
 }
 ?>
         <?php if (!empty($templates)):
-            $history_service = new AIPS_History();
             $templates_class = new AIPS_Templates();
             $campaigns_repo = AIPS_Campaigns_Repository::instance();
             $campaign_options = $campaigns_repo->get_campaign_filter_options();
@@ -27,7 +26,7 @@ if (!defined('ABSPATH')) {
             }
 
             // Pre-fetch stats to avoid N+1 queries
-            $all_generated_counts = $history_service->get_all_template_stats();
+            $all_generated_counts = AIPS_History_Analytics_Repository::instance()->get_all_template_stats();
             $all_pending_stats = $templates_class->get_all_pending_stats();
         ?>
         <!-- Content Panel with Filter Bar -->
@@ -459,7 +458,7 @@ if (!defined('ABSPATH')) {
                             </label>
                             <textarea id="prompt_template" name="prompt_template" rows="8" required class="large-text" placeholder="<?php esc_attr_e('Write a detailed blog post about...', 'ai-post-scheduler'); ?>"></textarea>
                             <p class="description">
-                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}', 'ai-post-scheduler'); ?>
+                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{topic}} (requires a Schedule topic or Topic run)', 'ai-post-scheduler'); ?>
                             </p>
                         </div>
                         

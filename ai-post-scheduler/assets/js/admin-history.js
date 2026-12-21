@@ -1206,8 +1206,8 @@
 				}
 			}
 
-			var allChecked = $('.aips-history-cb').length > 0
-				&& $('.aips-history-cb:not(:checked)').length === 0;
+			var $boxes = $('.aips-history-cb, .aips-history-group-cb');
+			var allChecked = $boxes.length > 0 && !$boxes.not(':checked').length;
 			$('#aips-cb-select-all').prop('checked', allChecked);
 		},
 
@@ -1251,7 +1251,57 @@
 			var $children = $('.aips-history-group-child[data-group-id="' + groupId + '"]');
 			var isExpanded = $header.attr('aria-expanded') === 'true';
 
-			if (isExpanded) {
+			if (!$children.length && $header.attr('data-ids')) {
+				this.loadGroup($header, groupId);
+				return;
+			}
+			this.setGroupExpanded($header, $children, !isExpanded);
+		},
+
+		loadGroup: function ($header, groupId) {
+			if ($header.attr('aria-busy') === 'true') {
+				return;
+			}
+			var self = this;
+			var $subtitle = $header.find('.aips-group-subtitle');
+			var original = $subtitle.text();
+			$header.attr('aria-busy', 'true');
+			$subtitle.text(aipsHistoryL10n.loading);
+
+			function failed(message) {
+				if ($header[0].isConnected) {
+					$subtitle.text(original);
+					AIPS.Utilities.showToast(message || aipsHistoryL10n.errorReloading, 'error');
+				}
+			}
+
+			$.post(aipsAjax.ajaxUrl, {
+				action: 'aips_load_history_group',
+				nonce: aipsAjax.nonce,
+				group_id: groupId,
+				ids: $header.attr('data-ids')
+			}, null, 'json').done(function (response) {
+				// A reload may have replaced this table while the request was pending.
+				if (!$header[0].isConnected) {
+					return;
+				}
+				if (!response.success || !response.data || !response.data.items_html) {
+					failed(response.data && response.data.message);
+					return;
+				}
+				var $children = $(response.data.items_html.trim()).filter('.aips-history-group-child');
+				$children.find('.aips-history-cb').prop('checked', $header.find('.aips-history-group-cb').prop('checked'));
+				$header.after($children).data('loaded', true);
+				self.setGroupExpanded($header, $children, true);
+			}).fail(function () {
+				failed();
+			}).always(function () {
+				$header.removeAttr('aria-busy');
+			});
+		},
+
+		setGroupExpanded: function ($header, $children, expand) {
+			if (!expand) {
 				$children.hide();
 				$header.attr('aria-expanded', 'false');
 				$header.find('.aips-history-group-toggle').attr('aria-expanded', 'false');
@@ -1276,7 +1326,7 @@
 		 * Enable or disable the Delete Selected button based on current selections.
 		 */
 		updateDeleteButton: function () {
-			var count = $('.aips-history-cb:checked').length;
+			var count = $('.aips-history-cb:checked, .aips-history-group-cb:checked').length;
 			$('#aips-delete-selected-btn').prop('disabled', count === 0);
 		},
 
@@ -1291,6 +1341,13 @@
 			var ids = [];
 			$('.aips-history-cb:checked').each(function () {
 				ids.push($(this).val());
+			});
+			// Unopened groups have no row checkboxes yet.
+			$('.aips-history-group-cb:checked').each(function () {
+				var $header = $(this).closest('.aips-history-group-header');
+				if (!$header.data('loaded') && $header.attr('data-ids')) {
+					ids = ids.concat($header.attr('data-ids').split(','));
+				}
 			});
 
 			if (!ids.length) {
@@ -1310,7 +1367,7 @@
 						data: {
 							action: 'aips_bulk_delete_history',
 							nonce: aipsAjax.nonce,
-							ids: ids
+							ids_csv: ids.join(',')
 						},
 						success: function (response) {
 							if (response.success) {
@@ -1549,6 +1606,7 @@
 				dataType: 'json',
 				data: {
 					action: 'aips_reload_history',
+					lazy_groups: true,
 					nonce: aipsAjax.nonce,
 					status: self.statusFilter,
 					search: self.searchQuery,
