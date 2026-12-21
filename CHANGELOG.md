@@ -15,6 +15,9 @@
 - Orphan detection's content-scan fallback (used while the link index is unbuilt) caches results for an hour and is capped at 5 uncached lookups per request; unmeasured posts are not flagged as unlinked.
 - Repeated identical embedding failures (provider paused) are logged once per minute instead of once per post.
 - Stress Test page asks the provider for availability once instead of twice.
+- History at scale (re-scan after #2571): the collapsed list scans a bounded lookahead past the requested page instead of the whole filtered history (`total_estimated` flags a lower-bound total); the `creation_method` filter is index-friendly; stalled-run detection prefilters on `created_at`; the dashboard median duration fetches only the middle rows; the draft-posts "latest run" subquery drives from draft posts; the campaign metrics query probes per campaign.
+- Slow aggregates (>150 ms) are kept in a short transient when the repository cache driver is the per-request default, so Dashboard, Diagnostics, Studio and Automations totals are not recomputed on every page load. Fast results are never stored.
+- Schema 3.11.2: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
 - Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.11.1. Large sites should expect the upgrade request to build these indexes.
 
 ### Changed - AIPS_History split into focused classes and removed

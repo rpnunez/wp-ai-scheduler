@@ -1045,8 +1045,15 @@ class AIPS_Author_Topics_Repository {
 			'author_topics.get_counts_grouped_by_author',
 			array(),
 			function() {
-				$results = $this->wpdb->get_results(
-					"SELECT author_id, COUNT(*) AS cnt FROM {$this->table_name} GROUP BY author_id"
+				$results = AIPS_Repository_Cache_Config::remember_if_slow(
+					'aips_at_cnt',
+					5 * MINUTE_IN_SECONDS,
+					function () {
+						return $this->wpdb->get_results(
+							"SELECT author_id, COUNT(*) AS cnt FROM {$this->table_name} GROUP BY author_id"
+						);
+					},
+					100
 				);
 
 				$counts = array();
@@ -1069,8 +1076,15 @@ class AIPS_Author_Topics_Repository {
 			'author_topics.get_latest_generation_timestamps_grouped_by_author',
 			array(),
 			function() {
-				$results = $this->wpdb->get_results(
-					"SELECT author_id, MAX(generated_at) AS latest_ts FROM {$this->table_name} GROUP BY author_id"
+				$results = AIPS_Repository_Cache_Config::remember_if_slow(
+					'aips_at_latest',
+					5 * MINUTE_IN_SECONDS,
+					function () {
+						return $this->wpdb->get_results(
+							"SELECT author_id, MAX(generated_at) AS latest_ts FROM {$this->table_name} GROUP BY author_id"
+						);
+					},
+					100
 				);
 
 				$timestamps = array();

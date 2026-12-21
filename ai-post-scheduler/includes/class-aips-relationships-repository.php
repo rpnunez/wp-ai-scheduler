@@ -575,7 +575,16 @@ class AIPS_Relationships_Repository {
 	public function count_source_post_ids($post_types = array('post'), $post_status = 'publish', $only_missing = true) {
 		list($from_sql, $params) = $this->build_source_query($post_types, $post_status, 0, $only_missing);
 
-		return (int) $this->wpdb->get_var($this->wpdb->prepare("SELECT COUNT(*) {$from_sql}", ...$params));
+		$sql = $this->wpdb->prepare("SELECT COUNT(*) {$from_sql}", ...$params);
+
+		return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+			'aips_rel_src_' . md5($sql),
+			5 * MINUTE_IN_SECONDS,
+			function () use ($sql) {
+				return (int) $this->wpdb->get_var($sql);
+			},
+			100
+		);
 	}
 
 	/**

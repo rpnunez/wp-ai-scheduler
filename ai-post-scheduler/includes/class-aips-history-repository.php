@@ -36,6 +36,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      */
     const COLLAPSE_SCAN_BATCH = 5000;
 
+    /** Extra batches scanned past the requested page to size the pager before giving up on an exact total. */
+    const COLLAPSE_LOOKAHEAD_BATCHES = 2;
+
     /**
      * Get the shared singleton instance.
      *
@@ -267,7 +270,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         if (!empty($args['creation_method'])) {
             // Legacy rows may have an empty creation_method; they still match any type.
-            $where_clauses[] = "(h.creation_method = %s OR COALESCE(h.creation_method, '') = '')";
+            // Same rows as COALESCE(h.creation_method, '') = '', written so the
+            // (record_kind, creation_method, created_at) index can serve the filter.
+            $where_clauses[] = "(h.creation_method = %s OR h.creation_method = '' OR h.creation_method IS NULL)";
             $where_args[] = (string) $args['creation_method'];
         }
 
@@ -487,6 +492,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 'pages' => (int) ceil($collapse_plan['total_entries'] / $args['per_page']),
                 'current_page' => $args['page'],
                 'group_max_rows' => (int) $args['group_max_rows'],
+                'total_estimated' => !empty($collapse_plan['estimated']),
             );
         }
 
@@ -745,6 +751,8 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
 		// Exact entry totals require the entire filtered sequence. Seek past the
 		// last tuple instead of repeatedly skipping an increasing OFFSET.
+		$truncated        = false;
+		$lookahead_left   = self::COLLAPSE_LOOKAHEAD_BATCHES;
 		do {
 			$select = "SELECT h.id, COALESCE(NULLIF(h.creation_method, ''), 'post_generation') AS method_key, h.{$orderby}
 				FROM {$this->table_name} h
@@ -774,6 +782,16 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 }
             }
 
+			// Once the requested page is filled, scan only a bounded lookahead. On a
+			// large history an exact total would read every row on every page load.
+			if ($row_count === $batch && $total_entries >= $last_entry) {
+				if ($lookahead_left <= 0) {
+					$truncated = true;
+					break;
+				}
+				$lookahead_left--;
+			}
+
 			if ($row_count === $batch) {
 				$last = $rows[$row_count - 1];
 				$cursor = "AND (h.{$orderby} {$comparison} {$value_format}
@@ -784,10 +802,17 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         $this->collect_collapsed_chunks($page_ids, $run_ids, $run, $total_entries, $max_rows, $first_entry, $last_entry);
 
+        if ($truncated) {
+            // Lower bound: report one more page than we have seen so the pager
+            // keeps offering "next" until the sequence actually ends.
+            $total_entries = max($total_entries, $last_entry) + $per_page;
+        }
+
         return array(
             'ids'           => $page_ids,
             'total_rows'    => $total_rows,
             'total_entries' => $total_entries,
+            'estimated'     => $truncated,
         );
     }
 

@@ -36,6 +36,35 @@ class AIPS_Repository_Cache_Config {
 	}
 
 	/**
+	 * Cache a result in a transient, but only when computing it was slow.
+	 *
+	 * The default repository cache driver is per-request, so aggregate queries over
+	 * large tables re-run on every page load. A transient fixes that for the
+	 * expensive ones; results that were cheap to compute are never stored, so small
+	 * sites and tests always read live data.
+	 *
+	 * @param string   $key       Transient key (<= 150 chars).
+	 * @param int      $ttl       Seconds to keep a slow result.
+	 * @param callable $callback  Computes the value.
+	 * @param int      $threshold Milliseconds above which the value is stored.
+	 * @return mixed
+	 */
+	public static function remember_if_slow( string $key, int $ttl, callable $callback, int $threshold = 150 ) {
+		$cached = get_transient( $key );
+		if (is_array( $cached ) && array_key_exists( 'v', $cached )) {
+			return $cached['v'];
+		}
+
+		$start = microtime( true );
+		$value = $callback();
+		if (( microtime( true ) - $start ) * 1000 >= $threshold) {
+			set_transient( $key, array( 'v' => $value ), $ttl );
+		}
+
+		return $value;
+	}
+
+	/**
 	 * Return the resolved configuration for a repository cache tier.
 	 *
 	 * @param string $tier Tier name.

@@ -117,6 +117,24 @@ class AIPS_History_Sql {
 		$campaign_sql = $campaign_id ? "AND r.campaign_id = {$campaign_id}" : '';
 		$post_sql     = $post_id ? "AND r.post_id = {$post_id}" : '';
 
+		if ($post_status !== '') {
+			// Drive from the (few) posts in this status and probe the newest run for
+			// each through the (post_id, status) index, instead of aggregating every
+			// generation run in the history table and discarding most of it.
+			$post_where = $post_id ? "AND p.ID = {$post_id}" : '';
+
+			return "(SELECT p.ID AS post_id,
+					(SELECT MAX(r.id)
+					 FROM {$table} r
+					 WHERE r.post_id = p.ID
+					   AND r.status IN ('completed', 'partial')
+					   {$campaign_sql}
+					   AND " . self::generation_run_condition('r') . ") AS latest_history_id
+				FROM {$wpdb->posts} p
+				WHERE p.post_status = '" . esc_sql($post_status) . "'
+				  {$post_where})";
+		}
+
 		return "(SELECT r.post_id, MAX(r.id) AS latest_history_id
 				FROM {$table} r
 				{$join}
@@ -152,15 +170,18 @@ class AIPS_History_Sql {
 
 		$methods = $wpdb->get_col("SELECT DISTINCT COALESCE(creation_method, '') FROM {$history_table} WHERE status = 'processing'");
 
-		$cases = '';
-		$args  = array();
+		$cases   = '';
+		$args    = array();
+		$loosest = $now - AIPS_History_Stalled_Policy::threshold_seconds('');
 		foreach ((array) $methods as $method) {
 			if ($method === '') {
 				continue;
 			}
 			$cases .= ' WHEN %s THEN %d';
 			$args[] = (string) $method;
-			$args[] = $now - AIPS_History_Stalled_Policy::threshold_seconds($method);
+			$cutoff = $now - AIPS_History_Stalled_Policy::threshold_seconds($method);
+			$args[] = $cutoff;
+			$loosest = max($loosest, $cutoff);
 		}
 		$args[] = $now - AIPS_History_Stalled_Policy::threshold_seconds('');
 
@@ -170,7 +191,12 @@ class AIPS_History_Sql {
 			? '%d'
 			: "CASE COALESCE({$prefix}creation_method, ''){$cases} ELSE %d END";
 
-		return array("({$prefix}status = 'processing' AND {$last_activity} < {$threshold})", $args);
+		// Last activity is never earlier than created_at, so a row created after the
+		// loosest cutoff cannot be stalled. This lets the status_created index skip
+		// the per-row log lookup for recent rows.
+		array_unshift($args, $loosest);
+
+		return array("({$prefix}status = 'processing' AND {$prefix}created_at < %d AND {$last_activity} < {$threshold})", $args);
 	}
 
 	/**

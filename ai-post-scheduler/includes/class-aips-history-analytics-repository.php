@@ -310,6 +310,25 @@ class AIPS_History_Analytics_Repository {
 	 */
 	public function get_stats($filters = array()) {
 		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
+
+		return AIPS_Repository_Cache_Config::remember_if_slow(
+			'aips_hist_stats_' . $campaign_id,
+			2 * MINUTE_IN_SECONDS,
+			function () use ($filters) {
+				return $this->compute_stats($filters);
+			},
+			300
+		);
+	}
+
+	/**
+	 * Run the aggregate queries behind get_stats().
+	 *
+	 * @param array $filters Same filters as get_stats().
+	 * @return array
+	 */
+	private function compute_stats($filters) {
+		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
 		// absint() makes the ID safe to inline, the same way AIPS_History_Sql scopes campaigns.
 		$campaign_sql   = $campaign_id ? " AND campaign_id = {$campaign_id}" : '';
 		$campaign_sql_h = $campaign_id ? " AND h.campaign_id = {$campaign_id}" : '';
@@ -363,21 +382,29 @@ class AIPS_History_Analytics_Repository {
 				$stats['resolved']     = AIPS_Outcome_Rate::resolved($stats['completed'], $stats['failed'], $stats['partial']);
 				$stats['success_rate'] = AIPS_Outcome_Rate::success_rate($stats['completed'], $stats['failed'], $stats['partial']);
 
-				$durations = $this->wpdb->get_col(
-					"SELECT completed_at - created_at
-					 FROM {$this->table_name}
-					 WHERE completed_at > 0
+				// Median without shipping every duration to PHP: count the finished
+				// runs, then fetch only the one or two middle rows.
+				$duration_where = "completed_at > 0
 					   AND completed_at >= created_at
-					   AND {$run_condition}
-					 ORDER BY completed_at - created_at ASC"
-				);
-				$duration_count = count($durations);
+					   AND {$run_condition}";
+				$duration_count = (int) $this->wpdb->get_var("SELECT COUNT(*) FROM {$this->table_name} WHERE {$duration_where}");
 				$stats['median_duration'] = null;
 				if ($duration_count > 0) {
 					$middle = intdiv($duration_count, 2);
-					$stats['median_duration'] = $duration_count % 2
-						? (int) $durations[$middle]
-						: (int) round(((int) $durations[$middle - 1] + (int) $durations[$middle]) / 2);
+					$take   = ($duration_count % 2) ? 1 : 2;
+					$offset = ($duration_count % 2) ? $middle : $middle - 1;
+					$mids   = $this->wpdb->get_col(
+						"SELECT completed_at - created_at
+						 FROM {$this->table_name}
+						 WHERE {$duration_where}
+						 ORDER BY completed_at - created_at ASC
+						 LIMIT {$take} OFFSET {$offset}"
+					);
+					if (!empty($mids)) {
+						$stats['median_duration'] = count($mids) === 1
+							? (int) $mids[0]
+							: (int) round(((int) $mids[0] + (int) $mids[1]) / 2);
+					}
 				}
 
 				// Activity: runs started in the last 24h versus the 24h before that.
@@ -518,6 +545,21 @@ class AIPS_History_Analytics_Repository {
 	 * @return array Associative array of template ID => count.
 	 */
 	public function get_all_template_stats() {
+		return AIPS_Repository_Cache_Config::remember_if_slow(
+			'aips_hist_template_stats',
+			5 * MINUTE_IN_SECONDS,
+			function () {
+				return $this->query_all_template_stats();
+			}
+		);
+	}
+
+	/**
+	 * Query per-template generation counts.
+	 *
+	 * @return array<int|string,int>
+	 */
+	private function query_all_template_stats() {
 		$generation_cond = AIPS_History_Sql::generation_run_condition();
 		$results = $this->wpdb->get_results("
 			SELECT template_id, COUNT(*) as count

@@ -1507,7 +1507,9 @@ class AIPS_Campaigns_Repository {
 
 		$t_where = $single_campaign_id > 0 ? "WHERE campaign_id = {$single_campaign_id}" : '';
 		$s_where = $single_campaign_id > 0 ? "WHERE campaign_id = {$single_campaign_id}" : 'WHERE campaign_id IS NOT NULL';
-		$h_where = $single_campaign_id > 0 ? "WHERE campaign_id = {$single_campaign_id}" : 'WHERE campaign_id IS NOT NULL';
+		// Probe per existing campaign (campaign_cover index) instead of scanning every
+		// history row that has any campaign_id.
+		$h_where = $single_campaign_id > 0 ? "WHERE campaign_id = {$single_campaign_id}" : "WHERE campaign_id IN (SELECT id FROM {$this->campaigns_table})";
 
 		return "
 			SELECT

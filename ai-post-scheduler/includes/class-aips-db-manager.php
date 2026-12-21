@@ -164,6 +164,9 @@ class AIPS_DB_Manager {
             KEY kind_status_template (record_kind, status, template_id),
             KEY method_created (creation_method, created_at),
             KEY campaign_cover (campaign_id, record_kind, status, post_id),
+            KEY status_method (status, creation_method),
+            KEY kind_status_author (record_kind, status, author_id, post_id),
+            KEY kind_method_created (record_kind, creation_method, created_at),
             KEY correlation_id (correlation_id)
         ) $charset_collate;";
 
@@ -179,6 +182,7 @@ class AIPS_DB_Manager {
             KEY history_type_id (history_type_id),
             KEY history_type_ts (history_type_id, timestamp),
             KEY history_type_timestamp (history_id, history_type_id, timestamp),
+            KEY history_ts (history_id, timestamp),
             KEY event_status (event_status),
             KEY event_type_timestamp (event_type, timestamp),
             KEY timestamp (timestamp)
