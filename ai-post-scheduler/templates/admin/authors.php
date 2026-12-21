@@ -20,9 +20,9 @@ $site_ctx = AIPS_Site_Context::get();
         <!-- Unified Panel with Sub-Tabs -->
         <div class="aips-content-panel aips-panel-with-tabs">
             <!-- Add tabs for Authors List and Generation Queue -->
-            <div class="aips-tab-nav aips-panel-tab-nav">
-                <a href="#authors-list" class="aips-tab-link active" data-tab="authors-list"><?php esc_html_e('Authors List', 'ai-post-scheduler'); ?></a>
-                <a href="#generation-queue" class="aips-tab-link" data-tab="generation-queue"><?php esc_html_e('Generation Queue', 'ai-post-scheduler'); ?></a>
+            <div class="aips-tab-nav aips-panel-tab-nav" data-aips-tab-group="authors">
+                <a href="#authors-list" class="aips-tab-link active" data-tab="authors-list" data-route-tab="authors"><?php esc_html_e('Authors List', 'ai-post-scheduler'); ?></a>
+                <a href="#generation-queue" class="aips-tab-link" data-tab="generation-queue" data-route-tab="authors"><?php esc_html_e('Generation Queue', 'ai-post-scheduler'); ?></a>
             </div>
 
             <!-- Authors List Tab Content -->
@@ -488,7 +488,7 @@ $site_ctx = AIPS_Site_Context::get();
                 <?php esc_html_e('Describe your site and goals. The AI will suggest author profiles tailored to your content strategy.', 'ai-post-scheduler'); ?>
                 <?php if (!empty($site_ctx['niche'])) : ?>
                     <?php esc_html_e('Fields below are pre-filled from your Site Content Strategy settings.', 'ai-post-scheduler'); ?>
-                    <a href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('aips-settings') . '#content-strategy'); ?>"><?php esc_html_e('Edit settings', 'ai-post-scheduler'); ?></a>
+                    <a href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('aips-settings', array('tab' => 'settings-content-strategy'))); ?>"><?php esc_html_e('Edit settings', 'ai-post-scheduler'); ?></a>
                 <?php endif; ?>
             </p>
         </div>
@@ -545,159 +545,13 @@ $site_ctx = AIPS_Site_Context::get();
 
 
 <?php /* ------------------------------------------------------------------ */
-/* HTML templates used by AIPS.Templates.render() in authors.js             */
+/* HTML templates used by AIPS.Templates.render() and renderRaw() in       */
+/* authors.js. The shared topic templates below are rendered with renderRaw() */
+/* because they take prebuilt HTML ({{rows}}, {{actions}}, ...).             */
 /* ------------------------------------------------------------------ */ ?>
 
-<!-- Topics List Templates -->
-<script type="text/html" id="aips-tmpl-topics-table">
-<table class="aips-table aips-topics-table">
-    <thead>
-        <tr>
-            <th class="check-column"><input type="checkbox" class="aips-select-all-topics" aria-label="<?php esc_attr_e('Select all topics', 'ai-post-scheduler'); ?>"></th>
-            <th class="column-topic">{{topicDetails}}</th>
-            <th class="column-generated">{{generatedAtLabel}}</th>
-            <th class="column-actions">{{actionsLabel}}</th>
-        </tr>
-    </thead>
-    <tbody>
-        {{rows}}
-    </tbody>
-</table>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-row">
-<tr data-topic-id="{{id}}">
-    <th class="check-column"><input type="checkbox" class="aips-topic-checkbox" value="{{id}}" aria-label="<?php esc_attr_e('Select topic', 'ai-post-scheduler'); ?>"></th>
-    <td class="topic-title-cell column-topic">
-        <div class="aips-topic-row">
-            {{expandBtn}}
-            <span class="topic-title">{{topicTitle}}</span>
-            <span class="aips-topic-similarity-slot" data-topic-id="{{id}}"></span>
-            {{postCountBadge}}
-            {{duplicateBadge}}
-            {{feedbackBadge}}
-            <input type="text" class="topic-title-edit" style="display:none;" value="{{topicTitle}}">
-        </div>
-        {{detailContent}}
-    </td>
-    <td class="column-generated">{{generatedAt}}</td>
-    <td class="topic-actions column-actions">
-        {{actions}}
-    </td>
-</tr>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-detail-section">
-<div class="aips-topic-detail-content" id="aips-topic-details-{{id}}" style="display:none;">
-    {{content}}
-</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-detail-item">
-<div class="aips-detail-section"><strong>{{label}}:</strong> {{value}}</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-detail-feedback">
-<div class="aips-detail-section aips-detail-feedback">
-    <strong>{{label}}:</strong> <span class="aips-feedback-badge aips-feedback-badge-{{action}}">{{actionLabel}}</span>
-    {{categoryBadge}} {{reason}} {{date}}
-</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-detail-duplicate">
-<div class="aips-detail-section aips-detail-duplicate">
-    <strong>{{label}}:</strong> <em>{{match}}</em>
-</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-actions-pending">
-<div class="cell-actions">
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
-</div>
-<div class="cell-actions" style="margin-top: 6px;">
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-approve-topic" data-id="{{id}}">{{approveLabel}}</button>
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-reject-topic" data-id="{{id}}">{{rejectLabel}}</button>
-</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-actions-approved">
-<div class="cell-actions">
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-generate-post-now" data-id="{{id}}">{{generateLabel}}</button>
-    <button class="aips-btn aips-btn-sm aips-btn-ghost aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
-</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-actions-rejected">
-<div class="cell-actions">
-    <button class="aips-btn aips-btn-sm aips-btn-ghost aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
-</div>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-actions-needs-attention">
-<div class="cell-actions">
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-edit-topic" data-id="{{id}}">{{editLabel}}</button>
-</div>
-<div class="cell-actions" style="margin-top: 6px;">
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-approve-topic" data-id="{{id}}">{{approveLabel}}</button>
-    <button class="aips-btn aips-btn-sm aips-btn-secondary aips-reject-topic" data-id="{{id}}">{{rejectLabel}}</button>
-</div>
-</script>
-
-<!-- Feedback Tab Templates -->
-<script type="text/html" id="aips-tmpl-feedback-table">
-<table class="aips-table aips-feedback-table">
-    <thead>
-        <tr>
-            <th class="check-column"><input type="checkbox" class="aips-select-all-feedback" aria-label="<?php esc_attr_e('Select all feedback', 'ai-post-scheduler'); ?>"></th>
-            <th class="column-topic">{{topicLabel}}</th>
-            <th class="column-action">{{actionLabel}}</th>
-            <th class="column-reason">{{reasonLabel}}</th>
-            <th class="column-user">{{userLabel}}</th>
-            <th class="column-date">{{dateLabel}}</th>
-        </tr>
-    </thead>
-    <tbody>
-        {{rows}}
-    </tbody>
-</table>
-</script>
-
-<script type="text/html" id="aips-tmpl-feedback-row">
-<tr>
-    <th class="check-column"><input type="checkbox" class="aips-feedback-checkbox" value="{{id}}" aria-label="<?php esc_attr_e('Select feedback', 'ai-post-scheduler'); ?>"></th>
-    <td>{{topicTitle}}</td>
-    <td><span class="aips-status aips-status-{{action}}">{{action}}</span></td>
-    <td>{{reason}}</td>
-    <td>{{userName}}</td>
-    <td>{{date}}</td>
-</tr>
-</script>
-
-<!-- Topic Logs Modal Templates -->
-<script type="text/html" id="aips-tmpl-topic-logs-table">
-<table class="wp-list-table widefat fixed striped">
-    <thead>
-        <tr>
-            <th>{{actionLabel}}</th>
-            <th>{{userLabel}}</th>
-            <th>{{dateLabel}}</th>
-            <th>{{detailsLabel}}</th>
-        </tr>
-    </thead>
-    <tbody>
-        {{rows}}
-    </tbody>
-</table>
-</script>
-
-<script type="text/html" id="aips-tmpl-topic-log-row">
-<tr>
-    <td><span class="aips-status aips-status-{{action}}">{{action}}</span></td>
-    <td>{{userName}}</td>
-    <td>{{date}}</td>
-    <td>{{notes}}</td>
-</tr>
-</script>
+<!-- Topics list, topic actions, feedback and topic logs (shared with the other authors screen) -->
+<?php include_once AIPS_PLUGIN_DIR . 'templates/partials/js-templates/author-topics.php'; ?>
 
 <!-- Topic Posts Modal Templates -->
 <script type="text/html" id="aips-tmpl-topic-posts-table">

@@ -18,8 +18,9 @@ class AIPS_AI_Error_Classifier {
 	/**
 	 * Recognized error categories.
 	 */
-	const CATEGORY_RATE_LIMIT     = 'rate_limit';
-	const CATEGORY_CONTEXT_LENGTH = 'context_length';
+	const CATEGORY_RATE_LIMIT         = 'rate_limit';
+	const CATEGORY_OUTPUT_TOKEN_LIMIT = 'output_token_limit';
+	const CATEGORY_CONTEXT_LENGTH     = 'context_length';
 	const CATEGORY_AUTH           = 'auth';
 	const CATEGORY_TIMEOUT        = 'timeout';
 	const CATEGORY_PROVIDER_DOWN  = 'provider_down';
@@ -49,6 +50,15 @@ class AIPS_AI_Error_Classifier {
 		'billing_not_active',
 		'wpai_connector_not_approved',
 		'ai_calls_disabled',
+		'http_request_failed',
+		'too_many_requests',
+		'rate_limit_error',
+		'overloaded_error',
+		'server_error',
+		'service_unavailable',
+		'internal_server_error',
+		'authentication_error',
+		'permission_denied',
 	);
 
 	/**
@@ -92,7 +102,29 @@ class AIPS_AI_Error_Classifier {
 			array_values( array_unique( array_merge( self::SYSTEMIC_ERROR_CODES, $extra_codes ) ) )
 		);
 
-		return in_array( $cause, $codes, true );
+		if ( in_array( $cause, $codes, true ) ) {
+			return true;
+		}
+
+		// Providers that forward plain-text exceptions without a JSON error code
+		// (e.g. Meow AI Engine 429/5xx/cURL timeouts) collapse to 'generation_failed'.
+		// Restrict heuristic fallback to that generic code so filter removals of
+		// explicit codes (e.g. 'rate_limit_exceeded') continue to be honored.
+		if ( 'generation_failed' === $cause ) {
+			$classified = self::classify( $error->get_error_message() );
+			return in_array(
+				$classified['category'],
+				array(
+					self::CATEGORY_RATE_LIMIT,
+					self::CATEGORY_PROVIDER_DOWN,
+					self::CATEGORY_TIMEOUT,
+					self::CATEGORY_AUTH,
+				),
+				true
+			);
+		}
+
+		return false;
 	}
 
 	/**
@@ -109,6 +141,14 @@ class AIPS_AI_Error_Classifier {
 				'badge_class' => 'aips-badge-warning',
 				'icon'        => 'dashicons-warning',
 				'severity'    => 'warning',
+			),
+			self::CATEGORY_OUTPUT_TOKEN_LIMIT => array(
+				'slug'        => self::CATEGORY_OUTPUT_TOKEN_LIMIT,
+				'label'       => __('Output Token Limit Reached', 'ai-post-scheduler'),
+				'short_label' => __('Output Limit', 'ai-post-scheduler'),
+				'badge_class' => 'aips-badge-warning',
+				'icon'        => 'dashicons-editor-expand',
+				'severity'    => 'error',
 			),
 			self::CATEGORY_CONTEXT_LENGTH => array(
 				'slug'        => self::CATEGORY_CONTEXT_LENGTH,
@@ -266,6 +306,18 @@ class AIPS_AI_Error_Classifier {
 				),
 			),
 			array(
+				'category'   => self::CATEGORY_OUTPUT_TOKEN_LIMIT,
+				'http_codes' => array(),
+				'needles'    => array(
+					'output_token_limit_reached',
+					'output-token limit',
+					'output token limit',
+					'max_output_tokens',
+					'max output tokens',
+					'completion token limit',
+				),
+			),
+			array(
 				'category'   => self::CATEGORY_CONTEXT_LENGTH,
 				'http_codes' => array(),
 				'needles'    => array(
@@ -389,6 +441,14 @@ class AIPS_AI_Error_Classifier {
 					'action'      => __('Check that your API key is correctly configured and has active access to the specified model.', 'ai-post-scheduler'),
 					'action_link' => $settings_url,
 					'link_label'  => __('Check API Key in Settings ↗', 'ai-post-scheduler'),
+				);
+
+			case self::CATEGORY_OUTPUT_TOKEN_LIMIT:
+				return array(
+					'root_cause'  => __('The model reached the request\'s output token limit (max_tokens) before completing the response. Reasoning-capable models also count hidden thinking tokens toward this budget.', 'ai-post-scheduler'),
+					'action'      => __('Increase the Content Token Budget (or Maximum Token Budget) in Settings → AI, or enable Auto-Escalate on Output Token Limit to automatically retry once with a higher allowance.', 'ai-post-scheduler'),
+					'action_link' => $settings_url,
+					'link_label'  => __('Open Token Settings ↗', 'ai-post-scheduler'),
 				);
 
 			case self::CATEGORY_CONTEXT_LENGTH:

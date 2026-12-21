@@ -15,6 +15,28 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 
 	const BODY = '<p>The generated article body about widgets.</p>';
 
+	public function test_content_only_ai_variable_is_resolved_before_content_generation() {
+		$service = $this->make_service(array('{"PHPFramework1":"Laravel"}', self::BODY, 'A Title', 'An excerpt.'));
+		$context = $this->make_context();
+		$context->get_template()->prompt_template = 'Compare {{PHPFramework1}}. Show `{{ $title }}` as code.';
+		$this->run_generation_with_context($service, $context);
+		$this->assertSame('post_ai_variables', $service->calls[0]['options']['request_type']);
+		$this->assertStringContainsString('Compare Laravel', $service->calls[1]['prompt']);
+		$this->assertStringContainsString('`{{ $title }}`', $service->calls[1]['prompt']);
+		$this->assertStringNotContainsString('PHPFramework1', $service->calls[1]['prompt']);
+	}
+
+	public function test_shared_content_and_title_variable_is_resolved_once() {
+		$service = $this->make_service(array('{"PHPFramework1":"Laravel"}', self::BODY, 'A Title', 'An excerpt.'));
+		$context = $this->make_context();
+		$context->get_template()->prompt_template = 'Compare {{PHPFramework1}}.';
+		$context->get_template()->title_prompt = 'Title for {{PHPFramework1}}.';
+		$this->run_generation_with_context($service, $context);
+		$this->assertCount(4, $service->calls);
+		$this->assertStringContainsString('Laravel', $service->calls[1]['prompt']);
+		$this->assertStringContainsString('Laravel', $service->calls[2]['prompt']);
+	}
+
 	public function tearDown(): void {
 		remove_all_filters('aips_conversational_metadata_turn');
 		delete_option('aips_conversational_generation');

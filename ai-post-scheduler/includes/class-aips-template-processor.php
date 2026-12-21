@@ -39,7 +39,66 @@ class AIPS_Template_Processor {
      */
     public function process($template, $topic = null) {
         $variables = $this->get_variables($topic);
+        $names     = array();
+        foreach (array_keys($variables) as $key) {
+            $names[] = str_replace(array('{{', '}}'), '', $key);
+        }
+        $template  = $this->normalize_variable_spacing((string) $template, $names);
         return str_replace(array_keys($variables), array_values($variables), $template);
+    }
+
+    /**
+     * Check whether a template string references a given variable name.
+     *
+     * Matches exact `{{name}}` as well as spaced `{{ name }}` forms handled by
+     * normalize_variable_spacing().
+     *
+     * @param string $template Template string to inspect.
+     * @param string $name     Variable name without braces (e.g. 'topic').
+     * @return bool True if the variable is referenced.
+     */
+    public function references_variable($template, $name) {
+        $template = (string) $template;
+        $name     = trim((string) $name);
+
+        if ($template === '' || $name === '') {
+            return false;
+        }
+
+        return (bool) preg_match('/\{\{\s*' . preg_quote($name, '/') . '\s*\}\}/', $template);
+    }
+
+    /**
+     * Rewrite `{{ name }}` as `{{name}}` for the given variable names.
+     *
+     * extract_ai_variables() trims names, so `{{ topic }}` is treated as a known
+     * variable, but the replacements match `{{topic}}` exactly. Without this the
+     * spaced form reaches the model verbatim and fails quality validation.
+     *
+     * @param string   $template Template text.
+     * @param string[] $names    Variable names without braces.
+     * @return string
+     */
+    private function normalize_variable_spacing($template, array $names) {
+        foreach ($names as $name) {
+            $name = trim((string) $name);
+            if ($name === '') {
+                continue;
+            }
+            // Callback, not a replacement string, so a name like `$1` stays literal.
+            $normalized = preg_replace_callback(
+                '/\{\{\s*' . preg_quote($name, '/') . '\s*\}\}/',
+                static function () use ($name) {
+                    return '{{' . $name . '}}';
+                },
+                $template
+            );
+            if (is_string($normalized)) {
+                $template = $normalized;
+            }
+        }
+
+        return $template;
     }
     
     /**
@@ -56,7 +115,9 @@ class AIPS_Template_Processor {
     public function process_with_ai_variables($template, $topic = null, $ai_values = array()) {
         // First replace AI variables with their resolved values
         if (!empty($ai_values)) {
+            $template = $this->normalize_variable_spacing((string) $template, array_map('strval', array_keys($ai_values)));
             foreach ($ai_values as $var_name => $value) {
+                $var_name = trim((string) $var_name);
                 // Sanitize AI-provided values before inserting into the template
                 if (is_string($value)) {
                     $safe_value = sanitize_textarea_field($value);

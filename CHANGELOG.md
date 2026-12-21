@@ -1,5 +1,170 @@
 ## [Unreleased]
 
+### Changed - JS templates (PR #2283)
+- `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
+- templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.
+- Dashboard tables refreshed by the date filter, plus the planner topic list, AI Assist history and Internal Links pagination, build their markup in templates instead of JS; the dashboard row actions are now translatable.
+- A template that fails to compile or render now logs its ID to the browser console instead of failing silently.
+- JS unit tests run with Node's built-in runner (`make test-js`), with no npm packages.
+
+### Fixed - Duplicated JS templates
+- The Authors tab now shows the same topic actions as the Author Topics tab (the overflow "More actions" menu, edit tooltips and the secondary date column); its older copies of 14 topic templates had drifted. Both tabs now include one partial, `templates/partials/js-templates/author-topics.php`.
+- The Stress Test tab and its History view share one partial for the run modal templates, `templates/partials/js-templates/stress-test-runs.php`; the History view's copies used classes with no CSS.
+- Content Indexer audit rows use the styled `.aips-entity-badge` badge on every screen. The Content page included two different templates with the same ID, and which one won depended on the page.
+- New test: every JS template ID is defined in only one file.
+
+### Fixed - JS escaping and dead template fallbacks
+- Stress-test compare and single-run modals escape case labels, summaries (often raw provider error text), statuses, dates, providers and models instead of inserting them as HTML.
+- The onboarding wizard notice escapes the server message (new `aips-tmpl-onboarding-notice` template; onboarding.js now depends on `aips-templates-script`).
+- Removed the inline-HTML fallbacks in the Content Indexer audit table and Research page for when AIPS.Templates was missing; those scripts always load it. Research and Taxonomy no longer fall back to an escape function that did not escape.
+
+### Performance (PR #2573 / #2572)
+- **Related Posts:** Lazy-load `AIPS_Related_Posts_Service` and `AIPS_Embeddings_Service` so `AIPS_AI_Service` is not instantiated on every request; serve only stored relationships on page views and queue a daily-throttled rebuild when a post with an embedding has too few; enqueue `aips-related-posts` CSS only when auto-append is enabled or when rendered.
+- **Cache:** Hash DB cache keys exceeding 191 characters and log failed writes; add `auto` cache driver default that selects `wp_object_cache` when Redis/Memcached or an external object cache is present.
+- **Upgrade & Heartbeat:** Gate `check_upgrades()` to `is_admin()` (preserving `#2419` self-heal); skip redundant `aips_bg_summary` transient writes when unchanged; move Link Report 5s polling onto WordPress Heartbeat.
+- **Generation Limiter & DB:** Replace `WP_Query` in `AIPS_Post_Generation_Limiter::get_count_for_period()` with a direct `COUNT(*)` query cached for 15 minutes and invalidated on `transition_post_status` / `delete_post`; bump DB version to `3.11.1` to drop redundant leftmost-prefix indexes and autoload `aips_redirects_index`.
+
+### Fixed
+- AI Edit (`aips_get_post_components`, `aips_regenerate_component`) checks `edit_post` on the requested post before it looks up or creates a history record, so a user who cannot edit a post can no longer create history rows for it.
+- AI Edit rejects a `history_id` whose record has no `post_id` (or a different one) instead of skipping the ownership check.
+- `aips_get_post_ai_insights` requires `edit_post` on the post, like the other Post Insights actions.
+- The AI connection test returns plain text and `admin.js` escapes it before inserting it, so provider error text cannot inject HTML. The AI Edit preview error and the Authors topics error are escaped too.
+- `AIPS_Ajax_Response::forbidden()` and `AIPS_Ajax_Response::invalid_nonce()` exist. Post Insights called them, so a denied or bad-nonce request returned a PHP fatal error (HTTP 500) instead of a JSON error.
+- A corrupt `aips_sources_fetch_lease` value no longer blocks source fetching forever; it is taken over like an expired lease.
+- Post editor AI Edit boxes rendered twice: In the block editor each "AI Edit: ..." box (Post Title, Slug, Excerpt, Content, Featured Image, Post Images) appeared once in the sidebar panels and again as a classic meta box below the editor. The classic meta boxes are now flagged classic-editor-only (`__back_compat_meta_box`), as the AI Edit & Directives box already was, so the block editor shows one set. The Classic Editor is unchanged.
+
+### Changed - AIPS_History split into focused classes and removed
+- `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
+  - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.
+  - `AIPS_History_Page`: renders the History admin page.
+  - `AIPS_History_Filters`: reads the list filters once for the page, reload and export, and holds the per-page Screen Option (moved from `AIPS_History_Modal_Builder::get_per_page`).
+  - `AIPS_History_Labels`: creation-method labels, display titles and `humanize_post_type_label` (moved from the modal builder).
+  - `AIPS_History_Retry_Service`: repair-in-place or regenerate for the Retry button.
+  - `AIPS_History_Csv_Exporter`: the CSV export, including formula neutralizing.
+- `AIPS_Ajax_Registry` maps the History actions to `AIPS_History_Controller`.
+- `AIPS_History::is_generation_method()` is gone; callers compare `AIPS_History_Record_Kind::for_creation_method()` with `AIPS_History_Record_Kind::GENERATION`.
+- Templates receive `$history_renderer` (an `AIPS_History_Renderer`) instead of `$history_handler`. The Templates page reads template stats from `AIPS_History_Analytics_Repository`.
+- A History page request with `paged=0` now shows page 1.
+- The campaign scope added in #2308 moved with the code: `AIPS_History_Filters` reads `campaign_id`, the History page, reload and export pass it to the repository and the stats, and the campaign detail page's History tab calls `AIPS_History_Page::render()` with `campaign_id` and `is_embedded`.
+
+### Fixed
+- Campaign detail tabs navigate to their server-rendered content while View Session modal tabs continue switching within the modal.
+
+### Added - Campaigns as containers (PR #2308)
+- **Campaigns hold templates and schedules.** Templates link to campaigns through the new `aips_campaign_templates` pivot (one template can serve several campaigns), each link can override post status, type, author, categories, tags and article structure, and campaigns carry a content goal, prompt directives and defaults that generation applies after template overrides.
+- **Campaign workspace:** the campaign page has Overview, Templates, Schedules, Directives & Defaults, Generated Posts and History tabs, with pause, resume, duplicate, archive, restore and delete. Duplicating a campaign also copies its templates' integration mappings and images.
+- **Campaign schedules:** a schedule can belong to a campaign and either rotate through the campaign's active templates (`campaign_rotate`, one template per run, tracked in `aips_schedule.campaign_template_cursor`) or run all of them (`campaign_all`). Both work for inline runs and large background batches.
+- **Run All Templates Now** generates one post per active campaign template, one template per request, with a per-campaign lock (`aips_run_campaign_all_templates`; error `campaign_run_locked` while a run is in progress).
+- **Topic silos per campaign:** campaigns can name a pillar post; newly published campaign posts queue an inbound link suggestion from it, and the Silos page filters by campaign.
+- **Migration 3.11.0** moves `aips_templates.campaign_id` into the pivot, drops that column, and adds the campaign silo and schedule cursor columns. See `docs/MIGRATIONS.md`.
+
+### Changed - Campaigns
+- Deleting a campaign keeps its history records, so generated posts stay attributed; campaigns with generated posts can only be archived.
+- Linking a template that is already linked returns `already_linked` instead of replacing the link and its overrides.
+- Saving a schedule from the schedules page keeps its campaign, blackout dates, time window, day preferences and season end date unless the form sends them.
+- AI Assistance history reads apply the retention period themselves, so expired suggestions stay hidden while the hourly cleanup has not run.
+- A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
+- The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
+
+### Changed - History modal builder split into focused classes
+- `AIPS_History_Modal_Builder` (1,509 lines) now only assembles the modal payload; the payload it returns is unchanged. The work moved to `AIPS_History_Display_Logs_Builder` (log normalization, AI request/response pairing, filter counts), `AIPS_History_Trigger_Resolver`, `AIPS_History_Run_Summary_Analyzer`, `AIPS_History_Modal_Overview_Builder` (header, summary, detail cards, metrics, suggested action), `AIPS_History_Timeline_Builder`, `AIPS_History_Json_Tree_Renderer`, and the static helpers `AIPS_History_Ai_Phase` and `AIPS_History_Display_Format`.
+- Removed the modal builder's unused repository constructor argument, its public `build_history_timeline_data()`, `analyze_history_modal_summary()`, `extract_history_trigger_info()` and `format_duration_for_display()`. `AIPS_History_Controller` builds the modal builder with no arguments, and tests use the new classes directly.
+
+### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
+- **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.
+- **Start Scan toggles to Pause Scan** while a scan runs. The Pause button never appeared because jQuery `show()` cannot override the `aips-hidden` class.
+- **Pause keeps its place:** the scan's position is stored on the server (`AIPS_Indexer_Scan_State`), so Resume continues after a pause, a cooldown, a reload or from another tab.
+- **Every open tab follows the scan** over the Heartbeat API (counts, Pause/Resume button, cooldown banner), and only one tab drives it. New AJAX action `aips_indexer_pause_scan` pauses it from any tab.
+- **Vector Model card** shows the configured model and size instead of the first model stored in the table.
+- **Separate rate-limit windows:** embeddings and text generation each get their own window of Max Requests per Window, so a re-index cannot use up text generation's budget. The text window keeps the old transient.
+- Re-index All Content now starts only after the clear finishes, and Clear Index asks for confirmation again (the click event had been read as "skip confirmation").
+
+### Added - Monetization analytics, statistics modals and CSV export (issue #2507)
+- **Analytics view** in Monetization: 7/30/90-day or custom UTC date range, KPI cards (ad impressions, clicks split into ad and affiliate, ad CTR, conversions, estimated revenue, EPC, ad RPM), a daily trend chart, and sortable ad-set and offer tables built only from recorded events, with loading, error and empty states and a "How this is measured" note.
+- **Statistics modals:** `AIPS.MonetizationAnalytics.openAdSetStats(id, name)` and `openOfferStats(id, name)`, opened by any `.aips-ad-set-stats-btn` or `.aips-afl-offer-stats-btn`; offer rows now have a Stats button. They use the same range as the Analytics view.
+- **New AJAX actions:** `aips_attribution_offer_stats` (clicks, conversions, revenue, EPC, daily trend for one offer) and `aips_attribution_export_csv` (streamed CSV of the active range, one row per ad set and offer: `type, id, name, impressions, clicks, ctr, conversions, revenue, epc, range_start, range_end, generated_at_utc`; cells starting with `= + - @`, tab or CR are prefixed with `'`).
+- Every attribution endpoint accepts `days` or `start_date` + `end_date` (Y-m-d, UTC, at most 366 days) and returns the resolved `range`. Preset ranges now start at 00:00 UTC, so they line up with the daily buckets.
+
+### Changed - Attribution metrics report unavailable values as null (issue #2507)
+- `aips_attribution_metrics`, `aips_attribution_analytics` and `aips_attribution_ad_set_stats` return `null` instead of `0` for CTR, EPC and RPM when the denominator is zero, and for revenue when no conversion was recorded.
+- CTR is ad-set clicks over ad-set impressions; affiliate clicks are no longer counted against ad impressions. EPC is offer revenue over offer clicks. RPM is ad-set revenue over ad impressions (ad RPM, not page RPM). `total_impressions` counts only impressions tied to an ad set.
+- Totals add `ad_clicks`, `offer_clicks`, `ad_conversions`, `offer_conversions`, `ad_revenue`, `offer_revenue` and `ctr`; ad-set rows add `conversions`, `revenue` and `rpm`; daily rows add `ad_clicks`, `offer_clicks` and `conversions` and cover every day of the range.
+- A failed nonce check on attribution endpoints now answers HTTP 403 with code `invalid_nonce` (it was HTTP 200 with code `403`).
+
+### Added - Ad configuration administration (issue #2499)
+- **Ads view in Monetization:** a new "Ads" sub-view lists ad-slot profiles and lets you add, edit and delete them. The profile form covers every setting, including max uses of one ad set per post (`max_per_set`, 0 = no limit), repeat spacing (`repeat_spacing`, 0 = back-to-back allowed), paragraphs before the first ad, keeping ads away from the post end and from other monetization, and a day-of-month picker for `allowed_days_of_month`. Deleting a profile warns that its ad sets and their tracked links go with it, and also removes those ad sets' click and impression rows from `aips_affiliate_clicks`, as deleting a single ad set does.
+- **Ad sets per profile:** open a profile to manage its ad sets: HTML snippets (saved through `wp_kses_post`, previewed in a sandboxed frame) or Media Library banner images with a destination URL, weight and active switch. Image ads show their tracked `/go/ad-<id>` link with a copy button; a failed redirect sync is shown as a warning. Each row has a Stats button (`.aips-ad-set-stats-btn`) for the ad analytics view.
+- `aips_ad_sets_list` now returns `tracked_url` for each ad set (empty unless a live `/go/ad-<id>` redirect exists).
+- **Template and schedule selectors:** the template wizard and the schedule form have an "Ad-slot profile" select. A schedule's profile overrides its template's; "Use template's profile" keeps the template's. Schedule rows carry `data-ad-slot-profile-id` so editing or cloning keeps the override.
+- New `assets/js/admin-ad-config.js` (`AIPS.AdConfig`) and `assets/css/admin-ad-config.css`, loaded only on the Monetization tab, which now also loads the Media Library.
+- **ads.txt management:** an ads.txt card in the Ads view edits the site's ads.txt, checks it line by line against the IAB ads.txt 1.1 format and serves it at `/ads.txt` once "Serve this file" is switched on (off by default). Errors (fewer than three fields, an advertising-system field that is not a plain domain, a relationship other than DIRECT or RESELLER, an empty `contact` value, an empty or non-domain `subdomain`/`inventorypartnerdomain`/`ownerdomain`/`managerdomain` value, more than 64 KB) block saving; warnings (unknown variables, duplicate sellers, extra fields, no seller records) do not. Line endings are normalized to LF and a UTF-8 BOM is removed.
+- `/ads.txt` is answered on `parse_request` for an exact GET or HEAD request, as `text/plain; charset=utf-8` with `Cache-Control: public, max-age=300`. Nothing is served while the switch is off, when the saved file is empty, or when the site's home URL is not at the domain root (subdirectory installs and subdirectory multisite sub-sites); the card says so. An `ads.txt` file on disk, which the web server sends before WordPress runs, is detected and reported.
+- New `AIPS_Ads_Txt_Service` and `AIPS_Ads_Txt_Controller` with `aips_ads_txt_get`, `aips_ads_txt_validate` and `aips_ads_txt_save`. The content and the switch are stored in the non-autoloaded options `aips_ads_txt_body` and `aips_ads_txt_enabled`.
+- A failed nonce check on the ad configuration and attribution actions now answers with HTTP 403 and code `invalid_nonce`, like a missing capability does. It used to answer HTTP 200 with the number 403 as its code.
+
+### Added - Monetization blocks administration (issue #2499)
+- **Blocks view in Automations > Monetization:** lists monetization blocks with type, placement, category/keyword matching and status, with loading, empty and error states, enable/disable, and delete behind a confirmation.
+- **Create/edit modal:** name, type, placement, active flag, categories and keywords, plus type-specific settings: comparison rows (add, remove, reorder), lead capture heading/text/button, WooCommerce cross-sell product and fallback, and paywall teaser heading/button.
+- **WooCommerce product search:** new read-only `aips_monetization_wc_products` action (uses `wc_get_products()`); without WooCommerce it answers `available: false` and the modal shows a notice and the fallback fields only.
+- **Rendered preview:** new read-only `aips_monetization_block_preview` action renders the unsaved block through `AIPS_Monetization_Block_Service::render_block()` and never saves; the modal shows it in a sandboxed iframe.
+- **Validation:** `aips_monetization_block_save` now rejects unknown block types and placements instead of silently saving a different block.
+- A failed nonce check on the monetization block actions now answers with HTTP 403 and code `invalid_nonce`, like a missing capability does. It used to answer HTTP 200 with the number 403 as its code.
+- New `templates/admin/partials/monetization-blocks.php`, `assets/js/admin-monetization-blocks.js` and `assets/css/admin-monetization-blocks.css`, loaded only on the Monetization tab.
+
+### Added - Monetization lifecycle wiring (issue #2480)
+- **Product JSON-LD on the frontend:** `AIPS_Schema_Jsonld_Service` now prints its `<script type="application/ld+json">` in `wp_head` on singular views of published, non-password-protected posts that have product custom fields. The new `aips_output_product_jsonld` filter (default `true`) turns it off per post. It defaults to `false` on `product` posts when WooCommerce or Yoast WooCommerce SEO is active, and on posts with a Rank Math Product schema, because those plugins print their own. New `aips_product_jsonld_schema` filter adjusts the schema.
+- **JSON-LD fields:** `description` (excerpt, or the start of the content), `image` (featured image), `url`, `availability` (only when the `availability` field maps to a schema.org value) and `priceValidUntil` (from `offer_expires_at`). The JSON is encoded with `JSON_HEX_TAG | JSON_HEX_AMP`, so a value containing `</script>` cannot break out of the tag.
+- **Deal expiration cron:** new hourly `aips_process_offer_expirations` hook in `AIPS_Cron_Registry` (cleared on deactivation with the other plugin hooks). It starts an `offer_expiration` batch job when work is waiting; the job processes published posts whose `offer_expires_at` has passed, 50 rows per slice (`aips_offer_expiration_batch_size`), and keeps its progress in the job payload. Processed posts are marked with `_aips_offer_expired_at` / `_aips_offer_expiry_action`, so repeat runs change nothing. Outcomes are logged. New `aips_offer_expired` action.
+- **Expiry parsing:** digits are a Unix timestamp; `YYYY-MM-DD` is valid through the end of that day in the site timezone; `YYYY-MM-DD HH:MM[:SS]` is site time unless it carries `Z` or an offset. Other values are treated as invalid and never expire a post.
+- **Fallback validation:** `fallback_offer_id` must be an existing, enabled affiliate offer with a URL that is not one of the post's own injected offers. With a valid fallback, links to the retired offers in that post's content are rewritten to the fallback's public (`/go/`) URL and `_aips_affiliate_injected` is updated. An invalid fallback is logged and the no-fallback policy applies.
+- **Expired deals get no new offers:** post-save affiliate injection (`AIPS_Affiliate_Links_Service::inject_for_post()`) and the retroactive suggestion scan skip expired deal posts.
+- **Offer-to-offer replacement rewrites content:** `aips_affiliate_replace_offer` now goes through `AIPS_Affiliate_Links_Service::replace_offer()`. Besides `_aips_affiliate_injected`, it starts the existing affiliate URL replacement job for the source offer's `/go/` and raw URLs (`rewrite_content`, default true), supports `dry_run` for affected counts, and refuses a disabled target offer.
+- New setting `aips_offer_expiry_unpublish` (Settings > Monetization > Deal Expiration, default off).
+- **Offer-level expiry columns:** `aips_affiliate_links` gains `expires_at` (DATETIME, UTC, NULL = never expires), `fallback_offer_id` (NULL = none) and an `expires_at` index. `aips_affiliate_links_create` / `aips_affiliate_links_update` accept `expires_at` (`YYYY-MM-DD`, valid through that day, or `YYYY-MM-DD HH:MM`, both in the site timezone; empty clears) and `fallback_offer_id` (must exist, be enabled, not be the offer itself, and its fallback chain must not lead back to the offer or exceed 10 offers; empty or 0 clears). Each is only changed when sent. List, get, create and update responses return `expires_at` (UTC) plus `expires_at_site`, `expires_at_display`, `is_expired` and `fallback_offer_id`.
+- **Expired offers are not injected:** offers whose `expires_at` has passed are skipped by tag injection, generation-time offer selection, global fallbacks, the retroactive scan and applying staged suggestions. An expired pinned template/author override is replaced by the first usable offer on its fallback chain. Offer replacement refuses an expired target.
+- **Offer expiry in the job:** the same `offer_expiration` job also walks expired offers in bounded slices. Posts that still record an expired offer in `_aips_affiliate_injected` have its links rewritten to the first enabled, non-expired offer on its fallback chain; without one, content is left unchanged and the post is marked in `_aips_expired_offers` (drafted only when `aips_offer_expiry_unpublish` is on). Repeat runs change nothing. New `aips_affiliate_offer_expired_in_post` action. Offers and click attribution are never deleted or rewritten.
+- **Offer form expiry fields:** the offer modal has an **Expires** date and time (site timezone, empty = never) and a **Fallback Offer After Expiry** picker listing the other offers (disabled ones cannot be picked). Saved on `aips_affiliate_links_create` / `_update` as `expires_at` and `fallback_offer_id`; on update each is sent only when changed. Offer rows show an **Expired** or **Expires …** badge.
+
+### Changed - Monetization lifecycle behaviour (issue #2480)
+- **No unpublishing by default:** an expired deal post without a valid fallback is now marked expired and stays published with its content untouched. It is moved to draft only when `aips_offer_expiry_unpublish` is on. Before, `process_post_expiration()` always drafted it.
+- **`offer_expires_at` is kept** after a fallback swap (it was deleted before); the processed marker replaces it as the idempotency guard.
+- **No invented JSON-LD values:** `priceCurrency` no longer defaults to `USD`, so an Offer is emitted only when both a numeric `price` and a 3-letter `currency` are set. `availability` no longer defaults to `InStock`. `aggregateRating` needs both `rating` and `rating_count` (it no longer fakes a count of 1) and no longer asserts `bestRating` 5 / `worstRating` 1. A post with neither an Offer nor a rating gets no Product markup, and an expired deal's Offer is omitted.
+- **Offer Expiration on Background Processes:** the expiry sweep runs on the batch job system (`AIPS_Job_Registry::TYPE_OFFER_EXPIRATION`) instead of options and a lock. It is listed on the Background Processes page and in the admin bar with progress, Start, Pause/Resume and Stop, like the other jobs. Only one job is open at a time, and a paused job holds back the hourly run. An offer whose posts are all handled is recorded in the new `expiry_swept_sig` column, so later runs skip it until its expiry date or fallback changes. The offer pass now pages by rows read rather than matches found, so a post whose meta only looks like the offer no longer ends a pass early.
+- **Version 3.10.0 and migration:** `migrate_to_3_10_0()` confirms the new `aips_affiliate_links` columns (including `expiry_swept_sig`) and index after dbDelta, removes the old `aips_offer_expiration_cursor` and `aips_offer_expiry_state` options, and syncs recurring cron schedules, so sites upgrading in place get the hourly `aips_process_offer_expirations` event.
+- **Expired fallback offers on deal posts:** a deal post whose `fallback_offer_id` has itself expired now uses the first usable offer on that offer's fallback chain; `validate_fallback()` rejects an expired offer (`aips_fallback_expired`).
+- **URL replacement keeps backslashes:** `AIPS_Affiliate_Url_Replace_Process` now slashes content before `wp_update_post()`, so escapes such as `\u0026` in Gutenberg block attributes survive. Its matching logic is exposed as `replace_url_in_content()`.
+
+### Added - Affiliate offer administration (issue #2499, slices 1-3)
+- **Affiliate Links v2 fields in the offer modal:** promo code, preferred anchors, injection mode (`ai_only` / `fallback_only` / `hybrid`) and cloak slug, with a `/go/<slug>` preview and copy button.
+- **Associated Posts modal:** a paginated list of posts that carry an offer, with edit and view links, backed by `aips_affiliate_offer_posts` (rows now include `edit_link` and `view_link`).
+- **Orphaned offers:** scan for posts that still reference deleted offers and move them to a live offer, using `aips_affiliate_orphans_scan` and `aips_affiliate_replace_offer`.
+- Ported from the three slice PRs (#2515, #2517, #2518) that were merged into `feat/monetization-admin-2499` but never reached `main`.
+- **Monetization sub-views:** each view in the Monetization tab is now a `.aips-monetization-view` panel with a `data-view`, and switching views fires `aips:monetization:view` so later views (ad configuration, blocks, analytics) can load their own scripts.
+
+### Fixed - Retroactive Suggestions Queue never opened (issue #2499)
+- The Monetization tab's view switcher called `.show()` on panels hidden with `.aips-is-hidden`, which is `display: none !important`, so the Suggestions Queue and its Scan button stayed hidden. The switcher now toggles the class.
+- Offers saved without the optional label showed as "(unnamed #ID)" in the Monetization analytics overview. `AIPS_Attribution_Repository::get_stats_by_offer()` now falls back to the offer's tag when its label is empty.
+
+### Added - Embeddings model picker and re-index warnings (issue #2493)
+- **Available models in Settings:** the Embeddings Model field now suggests the embedding models your WordPress AI connectors advertise (via the AI Client model registry, cached for an hour), plus presets for `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-3-small` and `text-embedding-3-large`. Any model ID can still be typed.
+- **Where embeddings run:** under the model field, a notice says whether embeddings run on a WordPress AI connector, fall back to AI Engine while text uses WordPress AI, or cannot run at all.
+- **Vector size guidance:** Vector Dimensions shows the selected model's supported range and recommended sizes, and warns when the value is out of range.
+- **Model change detection:** Content Intelligence now raises its re-index banner when stored vectors were made with a different model than the active one, not only when dimensions differ. `aips_indexer_get_status` returns `stored_models`, `active_model` and `model_mismatch`.
+- New `AIPS_Embeddings_Model_Catalog` and `AIPS_Embeddings_Model_Field`; filters `aips_embeddings_model_presets` and `aips_embeddings_model_registry`.
+
+### Fixed - Embeddings use WordPress AI connectors natively (issue #2493)
+- **Native WordPress AI embeddings:** `AIPS_WP_AI_Client_Provider::generate_embedding()` now calls `wp_ai_client_embedding()` (WordPress 7.2+) on the first allowed, configured connector that supports the configured embeddings model, with the same failover and connector cooldown rules as text. Before, it probed the prompt builder (which has no embeddings method) with an empty prompt and always fell back to AI Engine, so embeddings kept going to OpenAI after text moved to Gemini.
+- AI Engine is now only a fallback when no connector supports the model natively (for example `text-embedding-3-small` with only the Google connector). A connector that supports the model and then fails throws its error instead of silently switching to AI Engine.
+- `AIPS_Embeddings_Service` passes `aips_embeddings_dimensions` to the provider and includes it in the raw-vector cache key, so a size change cannot return old-size vectors. AI Engine ignores the dimensions parameter.
+- New filter `aips_wp_ai_client_embedding_builder` for supplying a prebuilt embedding builder.
+
+### Fixed - Embedding failures no longer block text generation (issue #2493)
+- **Separate circuit breaker for embeddings:** `AIPS_Resilience_Service` now keeps one breaker per capability (`text` for text/JSON/images, `embedding` for embeddings). An OpenAI 429 or `insufficient_quota` on an embedding call opens only the embeddings breaker, so text generation on another provider (for example Gemini) keeps running. The text breaker keeps the old `aips_circuit_breaker_state` transient, so existing state carries over.
+- `is_blocking()`, `check_circuit_breaker()`, `record_success()`, `record_failure()`, `get_circuit_breaker_status()` take an optional capability (default `text`). `reset_circuit_breaker()` with no argument resets every breaker. New `get_all_circuit_breaker_statuses()`.
+- `aips_circuit_breaker_opened` / `aips_circuit_breaker_closed` payloads include `capability`; embedding events use their own dedupe keys. Closing the embeddings breaker no longer schedules a missed-run catch-up.
+- System Status shows a row per breaker with its own Reset button. Breaker notifications say which requests are blocked.
+- Embedding errors are now parsed by the provider that served the call instead of the text provider.
+
 ### Added - Affiliate Marketing Links & Generation-Time Monetization
 - **Generation-Time AI Link Injection:**
   - Extended `AIPS_Prompt_Builder_Post_Content` to assemble structured affiliate instructions, anchor keywords, and custom prompt guidance when an offer is resolved for the generation context.
@@ -19,6 +184,15 @@
   - Added dedicated "Monetization" tab in plugin Settings (`aips-settings`) exposing FTC disclosure controls, notice placement, maximum links per post, and sponsored rel attributes.
 
 ### Fixed
+- **Research gap generation notice:** Preserve the generated-topic success message when navigating to Trending Topics, with a translated fallback if session storage is unavailable.
+- **Admin flyout review follow-ups:** Retain compact section links on touch layouts, prevent Escape focus restoration from reopening the panel, and document the flyout and Link Report JavaScript modules.
+- **Author Topic Generation Skipped Days on Provider Outages:**
+  - `AIPS_Author_Topics_Scheduler::generate_topics_for_author()` no longer advances an author's topic slot when generation fails with a system-wide error (quota exhausted, rate limit, open circuit breaker, missing connector). The due slot is retried on the next hourly `aips_generate_author_topics` tick, and the catch-up in `calculate_next_run()` keeps the time of day once a run succeeds. Author-specific failures still advance the schedule.
+  - `AIPS_Author_Post_Generator::is_systemic_generation_error()` also stops an author post batch when a plain-text provider 429, 5xx or timeout arrives as `generation_failed`, using the same message check as `AIPS_AI_Error_Classifier`.
+- **Template Code Samples Failed the Placeholder Check:**
+  - `AIPS_Generation_Component_Validator::has_unresolved_placeholders()` now ignores `{{ }}` inside `<pre>`, `<code>` and Markdown code, so Blade, Twig and Vue samples in generated posts no longer fail quality validation as `unresolved_placeholders`. A leaked template variable in prose is still flagged.
+  - `AIPS_Template_Processor` now replaces template variables written with spaces inside the braces, such as `{{ topic }}`.
+  - Code stripping applies to post content only; titles, excerpts and slugs keep the strict check. A spaced `{{ title }}` in a custom slug prompt still resolves to the article title.
 - **Affiliate Links Mapping Modal Styling:**
   - Fixed transparent floating modal in Automations / Monetization by replacing missing CSS classes with native `.aips-modal-overlay` and `.aips-modal-large` structures.
 
@@ -75,6 +249,16 @@
 - **Slug Prompt Context Cap:** Stateless slug prompts (`AIPS_Prompt_Builder_Post_Slug`) now condense the article to 3,000 characters by default (`AIPS_Prompt_Builder_Post_Slug::CONTEXT_MAX_CHARS`) instead of inheriting the 12,000 character `AIPS_Content_Digest` default, matching the title prompt's cap. A slug is three to six keywords and the title is already in the prompt, so the extra article text only inflated the request. The `aips_slug_context_max_chars` filter still overrides the cap; sites that filtered it are unaffected, and sites that relied on the old default now send at most 3,000 characters of context. Conversational runs are unchanged (issue #2405).
 
 ### Added
+- **Interactive "Processing" UI State Infrastructure:**
+  - Introduced `.aips-processing-overlay` and `.aips-row-processing-indicator` CSS in `admin.css` and `admin-post-review.css` featuring frosted-glass backdrop, Dashicon spinner animations (`.aips-spin`), status labels, and green checkmark `.is-success-flash` completion transitions.
+  - Added reusable `AIPS.Utilities.setItemProcessing($elements, isProcessing, options)` and `AIPS.Utilities.finishItemProcessing($elements, isSuccess, options, onComplete)` helpers in `utilities.js` providing multi-tiered visual state handling for cards, panels, and table rows (`tr`).
+  - Integrated the processing state into `admin-post-review.js` for Pending Review bulk publish, bulk delete, bulk regenerate, and single item actions in both Card and List views.
+  - Integrated the processing state into `authors.js` for Author Topics bulk actions, queue generation, and single topic publish/generate.
+  - Integrated the processing state into `admin-history.js` for bulk delete, clear processing runs, and single retry generation.
+  - Registered localized processing strings across `aipsUtilitiesL10n`, `aipsPostReviewL10n`, `aipsAuthorsL10n`, and `aipsHistoryL10n` in `class-aips-admin-assets.php`.
+- **Deterministic Developer Data Seeder Tooling (`seed-dev-data`):**
+  - Added `scripts/seed-dev-data.sh` and `ai-post-scheduler/bin/dev-seeder-runner.php` allowing developers to seed deterministic dummy data (Templates, Pending Review posts, Published posts, Authors, Topics) for UI testing without making external AI API calls.
+  - Added realistic JSON fixtures in `ai-post-scheduler/bin/fixtures/` and integrated the `make seed-dev-data` target with `--clean`, `--preset`, `--count`, and `--include` options.
 - **Refactor Background Callers onto AIPS_Job_Manager (Issue #2390):**
   - **Slice 1:** Retired `AIPS_Bulk_Batch_Processor` and `AIPS_Bulk_Batch_Job_Store` onto `AIPS_Job_Manager` with registered job types `bulk_post_generation` and `bulk_post_publish`. Migrated bulk generation slice execution and all callers (`AIPS_Autolink_Run_Service`, `AIPS_Link_Index_Service`, `AIPS_System_Totals_Repository`, `AIPS_System_Diagnostics_Service`) to `AIPS_Job_Repository`. Added database migration `migrate_to_3_8_0()` copying in-flight records from `wp_aips_bulk_batch_jobs` into `wp_aips_jobs` while retaining the legacy table for historical data safety.
   - **Slice 2:** Retired `AIPS_Schedule_Processor` into `AIPS_Schedule_Generation_Service` integrating directly with `AIPS_Job_Manager` slice execution. Updated `AIPS_Scheduler` to dispatch staggered background post generation jobs (`schedule_post_generation` and `schedule_batch_slice`). Moved legacy hook `aips_process_single_due_schedule` to `AIPS_Cron_Registry::get_legacy_hooks()`.

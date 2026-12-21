@@ -41,6 +41,11 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @var AIPS_AI_Call_Log
      */
     private $calls;
+
+    /**
+     * @var array Safe resolved request metadata from the most recent AI call.
+     */
+    private $last_request_params = array();
     
     /**
      * @var AIPS_Config Configuration manager
@@ -123,6 +128,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return string|WP_Error The generated content or WP_Error on failure.
      */
     public function generate_text($prompt, $options = array()) {
+        $this->last_request_params = array();
         $on_submission = $this->take_submission_callback($options);
         if (!$this->provider->is_available()) {
             $error = new WP_Error('ai_unavailable', __('The selected AI provider is not available.', 'ai-post-scheduler'));
@@ -131,7 +137,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             return $error;
         }
 
-        $params = $this->prepare_options($options, $prompt);
+        $params         = $this->prepare_options($options, $prompt);
+        $logged_options = $this->build_logged_options($options, $params);
+        $this->last_request_params = $this->extract_request_metadata($params, $options);
 
         $log_context = array(
             'model' => isset($params['model']) ? $params['model'] : '',
@@ -162,7 +170,35 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // Execute safely with retry, circuit breaker, and rate limiting.
         // CB state (record_failure / record_success) is managed by execute_safely — do NOT
         // call those methods inside this closure.
-        $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params, $on_submission) {
+        $result = $this->execute_text_request($prompt, $logged_options, $params, $on_submission);
+
+        // Optional one-shot max_tokens escalation when the model hits its output cap.
+        $result = $this->maybe_escalate_text_on_output_limit($result, $prompt, $options, $params, $on_submission);
+
+        // Log resilience failures (circuit breaker, rate limit)
+        if (is_wp_error($result)) {
+            $code = $result->get_error_code();
+
+            if (in_array($code, array('circuit_breaker_open', 'rate_limit_exceeded'), true)) {
+                $this->log_call('text', $prompt, $logged_options, $result);
+                $this->emit_quota_alert_notification('text', $result, $options);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Execute a single text generation pass through the resilience wrapper.
+     *
+     * @param string  $prompt         Prompt text.
+     * @param array   $logged_options Sanitized options for call logging.
+     * @param array   $params         Prepared provider parameters.
+     * @param Closure $on_submission  One-shot submission callback.
+     * @return string|WP_Error
+     */
+    private function execute_text_request($prompt, array $logged_options, array $params, Closure $on_submission) {
+        return $this->resilience_service->execute_safely(function() use ($prompt, $logged_options, $params, $on_submission) {
             $outcome = array();
             try {
                 $result = $this->invoke_generation('generate_text', $prompt, $params, $on_submission, $outcome);
@@ -172,33 +208,152 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 ));
 
                 if ($result && !empty($result)) {
-                    $this->log_call('text', $prompt, $options, null, $result, null, $outcome);
+                    $this->log_call('text', $prompt, $logged_options, null, $result, null, $outcome);
                     return $result;
                 }
 
                 $error = new WP_Error('empty_response', __('AI Engine returned an empty response.', 'ai-post-scheduler'));
-                $this->log_call('text', $prompt, $options, $error, null, null, $outcome);
+                $this->log_call('text', $prompt, $logged_options, $error, null, null, $outcome);
                 return $error;
 
             } catch (Exception $e) {
                 $provider_code = $this->provider->extract_error_code($e->getMessage());
                 $error = new WP_Error($provider_code ?: 'generation_failed', $this->redact_provider_error($e, $params));
-                $this->log_call('text', $prompt, $options, $error, null, null, $outcome);
+                $this->log_call('text', $prompt, $logged_options, $error, null, null, $outcome);
                 return $error;
             }
-        }, 'text', $prompt, $options);
+        }, 'text', $prompt, $logged_options);
+    }
 
-        // Log resilience failures (circuit breaker, rate limit)
-        if (is_wp_error($result)) {
-            $code = $result->get_error_code();
-            
-            if (in_array($code, array('circuit_breaker_open', 'rate_limit_exceeded'), true)) {
-                $this->log_call('text', $prompt, $options, $result);
-                $this->emit_quota_alert_notification('text', $result, $options);
-            }
+    /**
+     * Retry a text request once with a higher max_tokens allowance when
+     * auto-escalation is enabled and the provider hit output_token_limit_reached.
+     *
+     * @param mixed   $result        Result from the initial attempt.
+     * @param string  $prompt        Prompt text.
+     * @param array   $options       Original caller options.
+     * @param array   $params        Resolved provider parameters from the initial attempt.
+     * @param Closure $on_submission One-shot submission callback.
+     * @return mixed
+     */
+    private function maybe_escalate_text_on_output_limit($result, $prompt, array $options, array $params, Closure $on_submission) {
+        if (!is_wp_error($result) || $result->get_error_code() !== 'output_token_limit_reached') {
+            return $result;
         }
 
-        return $result;
+        if (!(bool) $this->config->get_option('aips_max_tokens_auto_escalate')) {
+            return $result;
+        }
+
+        $current_max  = isset($params['max_tokens']) ? (int) $params['max_tokens'] : 0;
+        $config_limit = (int) $this->config->get_option('aips_max_tokens_limit');
+
+        if ($current_max <= 0 || $config_limit <= $current_max) {
+            return $result;
+        }
+
+        $escalated_max = min($config_limit, max($current_max * 2, 8000));
+        if ($escalated_max <= $current_max) {
+            return $result;
+        }
+
+        $this->logger->log(
+            sprintf(
+                'Output token limit reached at %d tokens; auto-escalating max_tokens to %d and retrying once.',
+                $current_max,
+                $escalated_max
+            ),
+            'info',
+            array(
+                'previous_max_tokens' => $current_max,
+                'escalated_max_tokens' => $escalated_max,
+                'max_tokens_limit' => $config_limit,
+            )
+        );
+
+        $escalated_params               = $params;
+        $escalated_params['max_tokens'] = $escalated_max;
+
+        $escalated_options                              = $options;
+        $escalated_options['max_tokens']                = $escalated_max;
+        $escalated_options['max_tokens_escalated_from'] = $current_max;
+
+        $logged_options            = $this->build_logged_options($escalated_options, $escalated_params);
+        $this->last_request_params = $this->extract_request_metadata($escalated_params, $escalated_options);
+
+        return $this->execute_text_request($prompt, $logged_options, $escalated_params, $on_submission);
+    }
+
+    /**
+     * Return safe resolved request metadata from the most recent AI call.
+     *
+     * Useful for enriching history and error logs with the effective max_tokens,
+     * model, temperature, and provider actually sent to the backend.
+     *
+     * @return array
+     */
+    public function get_last_request_params() {
+        return $this->last_request_params;
+    }
+
+    /**
+     * Extract non-sensitive resolved metadata from prepared provider parameters.
+     *
+     * @param array $params  Prepared provider parameters.
+     * @param array $options Caller options (for request_type / escalation metadata).
+     * @return array
+     */
+    private function extract_request_metadata(array $params, array $options = array()) {
+        $meta = array(
+            'provider' => $this->provider->get_id(),
+        );
+
+        if (isset($params['max_tokens'])) {
+            $meta['max_tokens'] = (int) $params['max_tokens'];
+        } elseif (isset($params['maxTokens'])) {
+            $meta['max_tokens'] = (int) $params['maxTokens'];
+        }
+
+        if (!empty($params['model'])) {
+            $meta['model'] = (string) $params['model'];
+        }
+
+        if (isset($params['temperature'])) {
+            $meta['temperature'] = $params['temperature'];
+        }
+
+        if (!empty($options['request_type'])) {
+            $meta['request_type'] = $options['request_type'];
+        }
+
+        if (!empty($options['max_tokens_escalated_from'])) {
+            $meta['max_tokens_escalated_from'] = (int) $options['max_tokens_escalated_from'];
+        }
+
+        return $meta;
+    }
+
+    /**
+     * Merge caller options with safe resolved provider metadata for logging.
+     *
+     * Never exposes API keys, submission callbacks, or raw conversation messages.
+     *
+     * @param array $options Caller options.
+     * @param array $params  Prepared provider parameters.
+     * @return array
+     */
+    private function build_logged_options(array $options, array $params = array()) {
+        $logged = $options;
+        if (isset($logged['conversation']) && $logged['conversation'] instanceof AIPS_AI_Conversation) {
+            $logged['conversation'] = sprintf(
+                '[conversation: %d exchanges, ~%d tokens]',
+                $logged['conversation']->count_exchanges(),
+                $logged['conversation']->estimated_tokens()
+            );
+        }
+        unset($logged['api_key'], $logged['apiKey'], $logged['_aips_on_submission'], $logged['messages']);
+
+        return array_merge($logged, $this->extract_request_metadata($params, $options));
     }
     
     /**
@@ -213,6 +368,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return array|WP_Error The parsed JSON data as an array, or WP_Error on failure.
      */
     public function generate_json($prompt, $options = array()) {
+        $this->last_request_params = array();
         $on_submission = $this->take_submission_callback($options);
         $available = $this->provider->is_available();
 
@@ -244,6 +400,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         }
 
         $params = $this->prepare_options($options, $prompt);
+        $this->last_request_params = $this->extract_request_metadata($params, $options);
         
         // Execute safely with retry, circuit breaker, and rate limiting.
         // CB state is managed by execute_safely — do NOT call record_failure / record_success
@@ -390,9 +547,60 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 'finish_reason' => $metadata['finish_reason'] ?? null,
                 'submitted' => $metadata['submitted'] ?? null,
             );
+            $this->merge_outcome_into_last_request_params($outcome);
             // Local rejections must leave a source selection available for recovery.
             if ($confirm_submission && $outcome['submitted'] !== false) {
                 $on_submission();
+            }
+        }
+    }
+
+    /**
+     * Enrich last_request_params with non-sensitive provider-resolved metadata
+     * (actual model, route, token usage including reasoning_tokens, finish_reason,
+     * omitted_options, and duration_ms) captured after the transport call completes.
+     *
+     * @param array $outcome Outcome array produced by invoke_generation().
+     * @return void
+     */
+    private function merge_outcome_into_last_request_params(array $outcome): void {
+        if (!empty($outcome['route']) && is_string($outcome['route'])) {
+            $this->last_request_params['route'] = $outcome['route'];
+        }
+
+        if (!empty($outcome['model']) && is_string($outcome['model'])) {
+            $this->last_request_params['model'] = $outcome['model'];
+        }
+
+        if (isset($outcome['max_tokens']) && is_numeric($outcome['max_tokens'])) {
+            $this->last_request_params['max_tokens'] = (int) $outcome['max_tokens'];
+        }
+
+        if (isset($outcome['temperature']) && is_numeric($outcome['temperature'])) {
+            $this->last_request_params['temperature'] = (float) $outcome['temperature'];
+        } elseif (!empty($outcome['omitted_options']) && is_array($outcome['omitted_options']) && array_key_exists('temperature', $outcome['omitted_options'])) {
+            // The provider dropped temperature; do not log the locally seeded default as if it were sent.
+            unset($this->last_request_params['temperature']);
+        }
+
+        if (!empty($outcome['finish_reason']) && is_string($outcome['finish_reason'])) {
+            $this->last_request_params['finish_reason'] = $outcome['finish_reason'];
+        }
+
+        if (isset($outcome['duration_ms']) && is_numeric($outcome['duration_ms'])) {
+            $this->last_request_params['duration_ms'] = (int) $outcome['duration_ms'];
+        }
+
+        if (!empty($outcome['omitted_options']) && is_array($outcome['omitted_options'])) {
+            $this->last_request_params['omitted_options'] = $outcome['omitted_options'];
+        }
+
+        if (!empty($outcome['usage']) && is_array($outcome['usage'])) {
+            $usage = array_filter($outcome['usage'], static function ($value) {
+                return $value !== null;
+            });
+            if (!empty($usage)) {
+                $this->last_request_params['usage'] = $usage;
             }
         }
     }
@@ -464,6 +672,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return array|WP_Error
      */
     public function generate_json_from_text($prompt, $options = array()) {
+        $this->last_request_params = array();
         $on_submission = $this->take_submission_callback($options);
         if (!$this->provider->is_available()) {
             $error = new WP_Error('ai_unavailable', __('The selected AI provider is not available.', 'ai-post-scheduler'));
@@ -473,6 +682,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         }
 
         $params = $this->prepare_options($options, $prompt);
+        $this->last_request_params = $this->extract_request_metadata($params, $options);
 
         $log_context = array(
             'model'         => isset($params['model']) ? $params['model'] : '',
@@ -613,7 +823,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // Log resilience failures (circuit breaker, rate limit)
         if (is_wp_error($result)) {
             $code = $result->get_error_code();
-            
+
             if (in_array($code, array('circuit_breaker_open', 'rate_limit_exceeded'), true)) {
                 $this->log_call('image', $prompt, $options, $result);
                 $this->emit_quota_alert_notification('image', $result, $options);
@@ -669,8 +879,12 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * 'embeddings_not_supported' error.
      *
      * Callers may pass 'embeddings_env_id' to target a specific Meow embeddings
-     * environment; there is no plugin setting for it, so by default embeddings
-     * run against the provider's default environment.
+     * environment. AIPS_Embeddings_Service fills it from the aips_embeddings_env_id
+     * setting; when empty, Meow uses its own default embeddings environment.
+     *
+     * Embedding calls run behind their own circuit breaker (the 'embedding'
+     * capability in AIPS_Resilience_Service), so embedding failures do not block
+     * text or JSON generation.
      *
      * @param string $text    The text to embed.
      * @param array  $options Optional. Canonical options (e.g. embeddings_env_id).
@@ -711,7 +925,8 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
                 $this->log_call('embedding', $text, $options, null, wp_json_encode($embedding), $provider);
                 return $embedding;
             } catch (Exception $e) {
-                $provider_code = $this->provider->extract_error_code($e->getMessage());
+                // Parse with the provider that served the call: it may differ from the text provider.
+                $provider_code = $provider->extract_error_code($e->getMessage());
                 $error = new WP_Error($provider_code ?: 'embedding_failed', $e->getMessage());
                 $this->log_call('embedding', $text, $options, $error, null, $provider);
                 return $error;
@@ -722,7 +937,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             $code = $result->get_error_code();
 
             if (in_array($code, array('circuit_breaker_open', 'rate_limit_exceeded'), true)) {
-                $this->log_call('embedding', $text, $options, $result);
+                $this->log_call('embedding', $text, $options, $result, null, $provider);
                 $this->emit_quota_alert_notification('embedding', $result, $options);
             }
         }
@@ -851,19 +1066,21 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     /**
      * Reset circuit breaker manually.
      *
+     * @param string|null $capability Optional. Capability to reset ('text' or 'embedding'). Null resets all.
      * @return bool True on success.
      */
-    public function reset_circuit_breaker() {
-        return $this->resilience_service->reset_circuit_breaker();
+    public function reset_circuit_breaker($capability = null) {
+        return $this->resilience_service->reset_circuit_breaker($capability);
     }
     
     /**
      * Get circuit breaker status.
      *
+     * @param string $capability Optional. Capability ('text' or 'embedding'). Default 'text'.
      * @return array Circuit breaker status.
      */
-    public function get_circuit_breaker_status() {
-        return $this->resilience_service->get_circuit_breaker_status();
+    public function get_circuit_breaker_status($capability = AIPS_Resilience_Service::CAPABILITY_TEXT) {
+        return $this->resilience_service->get_circuit_breaker_status($capability);
     }
     
     /**
@@ -871,16 +1088,17 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      *
      * @return array Rate limiter status.
      */
-    public function get_rate_limiter_status() {
-        return $this->resilience_service->get_rate_limiter_status();
+    public function get_rate_limiter_status($capability = AIPS_Resilience_Service::CAPABILITY_TEXT) {
+        return $this->resilience_service->get_rate_limiter_status($capability);
     }
     
     /**
      * Reset rate limiter manually.
      *
+     * @param string|null $capability Optional. Capability to reset; null resets every window.
      * @return bool True on success.
      */
-    public function reset_rate_limiter() {
-        return $this->resilience_service->reset_rate_limiter();
+    public function reset_rate_limiter($capability = null) {
+        return $this->resilience_service->reset_rate_limiter($capability);
     }
 }

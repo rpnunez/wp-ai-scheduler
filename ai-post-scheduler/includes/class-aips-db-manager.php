@@ -9,6 +9,7 @@ class AIPS_DB_Manager {
         'aips_history',
         'aips_history_log',
         'aips_campaigns',
+        'aips_campaign_templates',
         'aips_templates',
         'aips_schedule',
         'aips_schedule_missed_runs',
@@ -43,6 +44,10 @@ class AIPS_DB_Manager {
         'aips_post_images',
         'aips_post_images_generated',
         'aips_jobs',
+        'aips_ad_slot_profiles',
+        'aips_ad_sets',
+        'aips_monetization_blocks',
+        'aips_affiliate_clicks',
     );
 
     public function __construct() {
@@ -80,6 +85,7 @@ class AIPS_DB_Manager {
         $table_history = $tables['aips_history'];
         $table_history_log = $tables['aips_history_log'];
         $table_campaigns = $tables['aips_campaigns'];
+        $table_campaign_templates = $tables['aips_campaign_templates'];
         $table_templates = $tables['aips_templates'];
         $table_schedule = $tables['aips_schedule'];
         $table_schedule_missed_runs = $tables['aips_schedule_missed_runs'];
@@ -114,6 +120,10 @@ class AIPS_DB_Manager {
         $table_post_images          = $tables['aips_post_images'];
         $table_post_images_generated = $tables['aips_post_images_generated'];
         $table_jobs                 = $tables['aips_jobs'];
+        $table_ad_slot_profiles     = $tables['aips_ad_slot_profiles'];
+        $table_ad_sets              = $tables['aips_ad_sets'];
+        $table_monetization_blocks  = $tables['aips_monetization_blocks'];
+        $table_affiliate_clicks     = $tables['aips_affiliate_clicks'];
 
         $sql = array();
 
@@ -161,7 +171,6 @@ class AIPS_DB_Manager {
             timestamp bigint(20) unsigned NOT NULL DEFAULT 0,
             details longtext,
             PRIMARY KEY  (id),
-            KEY history_type_id (history_type_id),
             KEY history_type_ts (history_type_id, timestamp),
             KEY history_type_timestamp (history_id, history_type_id, timestamp),
             KEY event_status (event_status),
@@ -173,16 +182,43 @@ class AIPS_DB_Manager {
             id bigint(20) NOT NULL AUTO_INCREMENT,
             name varchar(255) NOT NULL,
             content_goal text,
+            prompt_directives text DEFAULT NULL,
+            default_article_structure_id bigint(20) DEFAULT NULL,
+            default_post_status varchar(50) DEFAULT NULL,
+            default_voice_id bigint(20) DEFAULT NULL,
+            default_author_id bigint(20) DEFAULT NULL,
+            default_categories text DEFAULT NULL,
+            default_tags text DEFAULT NULL,
+            silo_enabled tinyint(1) NOT NULL DEFAULT 0,
+            pillar_post_id bigint(20) DEFAULT NULL,
+            pillar_template_id bigint(20) DEFAULT NULL,
+            pillar_anchor_keywords text DEFAULT NULL,
             campaign_mode varchar(20) DEFAULT 'template',
             is_active tinyint(1) NOT NULL DEFAULT 1,
             is_archived tinyint(1) NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
-            KEY is_active (is_active),
             KEY is_archived (is_archived),
             KEY campaign_mode (campaign_mode),
+            KEY default_article_structure_id (default_article_structure_id),
+            KEY default_voice_id (default_voice_id),
+            KEY default_author_id (default_author_id),
+            KEY silo_enabled (silo_enabled),
+            KEY pillar_post_id (pillar_post_id),
             KEY active_archived (is_active, is_archived)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_campaign_templates (
+            id bigint(20) NOT NULL AUTO_INCREMENT,
+            campaign_id bigint(20) NOT NULL,
+            template_id bigint(20) NOT NULL,
+            overrides longtext DEFAULT NULL,
+            sort_order int(11) NOT NULL DEFAULT 0,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            UNIQUE KEY campaign_template (campaign_id, template_id),
+            KEY template_id (template_id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_templates (
@@ -207,14 +243,13 @@ class AIPS_DB_Manager {
             post_author bigint(20) DEFAULT NULL,
             include_sources tinyint(1) DEFAULT 0,
             source_group_ids text DEFAULT NULL,
-            campaign_id bigint(20) DEFAULT NULL,
             affiliate_links_enabled tinyint(1) DEFAULT 0,
             affiliate_link_override_id bigint(20) DEFAULT 0,
+            ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             is_active tinyint(1) DEFAULT 1,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            PRIMARY KEY  (id),
-            KEY campaign_id (campaign_id)
+            PRIMARY KEY  (id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_schedule (
@@ -237,6 +272,7 @@ class AIPS_DB_Manager {
             batch_progress longtext DEFAULT NULL,
             author_id bigint(20) DEFAULT NULL,
             campaign_id bigint(20) DEFAULT NULL,
+            campaign_template_cursor int(10) unsigned NOT NULL DEFAULT 0,
             campaign_mode varchar(20) DEFAULT 'template',
             post_type_rules longtext DEFAULT NULL,
             blackout_dates text DEFAULT NULL,
@@ -246,6 +282,7 @@ class AIPS_DB_Manager {
             season_end_date bigint(20) unsigned DEFAULT NULL,
             dynamic_quantity_rules text DEFAULT NULL,
             campaign_metadata longtext DEFAULT NULL,
+            ad_slot_profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             KEY template_id (template_id),
@@ -694,12 +731,20 @@ class AIPS_DB_Manager {
             category_ids text DEFAULT NULL,
             prompt_guidance text DEFAULT NULL,
             is_global_fallback tinyint(1) NOT NULL DEFAULT 0,
+            promo_code varchar(100) DEFAULT NULL,
+            preferred_anchors text DEFAULT NULL,
+            injection_mode varchar(32) NOT NULL DEFAULT 'hybrid',
+            cloak_slug varchar(191) DEFAULT NULL,
+            expires_at datetime NULL DEFAULT NULL,
+            fallback_offer_id bigint(20) unsigned NULL DEFAULT NULL,
+            expiry_swept_sig varchar(32) NULL DEFAULT NULL,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             KEY tag (tag),
             KEY enabled (enabled),
-            KEY is_global_fallback (is_global_fallback)
+            KEY is_global_fallback (is_global_fallback),
+            KEY expires_at (expires_at)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_affiliate_link_suggestions (
@@ -864,7 +909,6 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
-            KEY post_id (post_id),
             KEY config_image_id (config_image_id),
             KEY post_status (post_id, status)
         ) $charset_collate;";
@@ -894,6 +938,78 @@ class AIPS_DB_Manager {
             KEY group_status (group_name, status),
             KEY status_next_run (status, next_run_at),
             KEY updated_at (updated_at)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_ad_slot_profiles (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(191) NOT NULL,
+            slug varchar(191) NOT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            paragraph_interval int(11) NOT NULL DEFAULT 3,
+            max_ads_per_post int(11) NOT NULL DEFAULT 3,
+            min_post_chars int(11) NOT NULL DEFAULT 500,
+            allowed_days_of_month varchar(191) DEFAULT NULL,
+            placement_position varchar(32) NOT NULL DEFAULT 'after_paragraphs',
+            max_per_set int(11) NOT NULL DEFAULT 1,
+            repeat_spacing int(11) NOT NULL DEFAULT 1,
+            min_paragraphs_before_first int(11) NOT NULL DEFAULT 2,
+            avoid_post_end tinyint(1) NOT NULL DEFAULT 1,
+            avoid_adjacent_monetization tinyint(1) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY slug (slug),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_ad_sets (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            profile_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            name varchar(191) NOT NULL,
+            ad_type varchar(32) NOT NULL DEFAULT 'html',
+            html_content longtext DEFAULT NULL,
+            image_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            image_url varchar(500) DEFAULT NULL,
+            target_url varchar(500) DEFAULT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            weight int(11) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY profile_id (profile_id),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_monetization_blocks (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(191) NOT NULL,
+            block_type varchar(32) NOT NULL DEFAULT 'lead_gen',
+            keywords text DEFAULT NULL,
+            category_ids text DEFAULT NULL,
+            placement_position varchar(32) NOT NULL DEFAULT 'append',
+            config_json longtext DEFAULT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 1,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY block_type (block_type),
+            KEY is_active (is_active)
+        ) $charset_collate;";
+
+        $sql[] = "CREATE TABLE $table_affiliate_clicks (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            offer_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            ad_set_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            event_type varchar(32) NOT NULL DEFAULT 'click',
+            revenue_estimate decimal(10,4) NOT NULL DEFAULT 0.0000,
+            created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            KEY offer_id (offer_id),
+            KEY post_id (post_id),
+            KEY ad_set_id (ad_set_id),
+            KEY event_type (event_type),
+            KEY created_at (created_at)
         ) $charset_collate;";
 
         return $sql;
@@ -1073,6 +1189,21 @@ class AIPS_DB_Manager {
             'aips_post_images_generated' => array(
                 array( 'created_at', false ),
                 array( 'updated_at', false ),
+            ),
+            'aips_ad_slot_profiles' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_ad_sets' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_monetization_blocks' => array(
+                array( 'created_at', false ),
+                array( 'updated_at', false ),
+            ),
+            'aips_affiliate_clicks' => array(
+                array( 'created_at', false ),
             ),
         );
     }

@@ -68,13 +68,18 @@ class AIPS_Ajax_Registry {
 		'aips_campaign_wizard_ai_generate'   => 'AIPS_Campaigns_Controller',
 
 		// Campaigns Controller
-		'aips_get_campaigns'                 => 'AIPS_Campaigns_Controller',
-		'aips_get_campaign_metrics'          => 'AIPS_Campaigns_Controller',
-		'aips_toggle_campaign'               => 'AIPS_Campaigns_Controller',
-		'aips_duplicate_campaign'            => 'AIPS_Campaigns_Controller',
-		'aips_archive_campaign'              => 'AIPS_Campaigns_Controller',
-		'aips_restore_campaign'              => 'AIPS_Campaigns_Controller',
-		'aips_delete_campaign'               => 'AIPS_Campaigns_Controller',
+		'aips_get_campaigns'                     => 'AIPS_Campaigns_Controller',
+		'aips_get_campaign_metrics'              => 'AIPS_Campaigns_Controller',
+		'aips_toggle_campaign'                   => 'AIPS_Campaigns_Controller',
+		'aips_duplicate_campaign'                => 'AIPS_Campaigns_Controller',
+		'aips_archive_campaign'                  => 'AIPS_Campaigns_Controller',
+		'aips_restore_campaign'                  => 'AIPS_Campaigns_Controller',
+		'aips_delete_campaign'                   => 'AIPS_Campaigns_Controller',
+		'aips_quick_create_campaign'             => 'AIPS_Campaigns_Controller',
+		'aips_link_campaign_template'            => 'AIPS_Campaigns_Controller',
+		'aips_unlink_campaign_template'          => 'AIPS_Campaigns_Controller',
+		'aips_update_campaign_template_overrides' => 'AIPS_Campaigns_Controller',
+		'aips_run_campaign_all_templates'        => 'AIPS_Campaigns_Controller',
 
 		// Author Topics Controller
 		'aips_approve_topic'              => 'AIPS_Author_Topics_Controller',
@@ -178,14 +183,15 @@ class AIPS_Ajax_Registry {
 		'aips_auditor_delete_audit'       => 'AIPS_Content_Auditor_Controller',
 
 		// History
-		'aips_bulk_delete_history'        => 'AIPS_History',
-		'aips_clear_history'              => 'AIPS_History',
-		'aips_export_history'             => 'AIPS_History',
-		'aips_get_history_details'        => 'AIPS_History',
-		'aips_get_history_logs'           => 'AIPS_History',
-		'aips_get_history_modal_html'     => 'AIPS_History',
-		'aips_reload_history'             => 'AIPS_History',
-		'aips_retry_generation'           => 'AIPS_History',
+		'aips_bulk_delete_history'        => 'AIPS_History_Controller',
+		'aips_clear_history'              => 'AIPS_History_Controller',
+		'aips_export_history'             => 'AIPS_History_Controller',
+		'aips_get_history_details'        => 'AIPS_History_Controller',
+		'aips_get_history_logs'           => 'AIPS_History_Controller',
+		'aips_get_history_modal_html'     => 'AIPS_History_Controller',
+		'aips_load_history_group' => 'AIPS_History_Controller',
+		'aips_reload_history'             => 'AIPS_History_Controller',
+		'aips_retry_generation'           => 'AIPS_History_Controller',
 
 		// Voices
 		'aips_save_voice'                 => 'AIPS_Voices',
@@ -431,6 +437,33 @@ class AIPS_Ajax_Registry {
 		'aips_affiliate_suggestions_bulk'           => 'AIPS_Affiliate_Links_Controller',
 		'aips_affiliate_scan_start'                 => 'AIPS_Affiliate_Links_Controller',
 		'aips_affiliate_url_replace_start'          => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_offer_posts'                => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_orphans_scan'               => 'AIPS_Affiliate_Links_Controller',
+		'aips_affiliate_replace_offer'              => 'AIPS_Affiliate_Links_Controller',
+		// Ad Configuration System
+		'aips_ad_profiles_list'                     => 'AIPS_Ad_Config_Controller',
+		'aips_ad_profile_save'                      => 'AIPS_Ad_Config_Controller',
+		'aips_ad_profile_delete'                    => 'AIPS_Ad_Config_Controller',
+		'aips_ad_sets_list'                         => 'AIPS_Ad_Config_Controller',
+		'aips_ad_set_save'                          => 'AIPS_Ad_Config_Controller',
+		'aips_ad_set_delete'                        => 'AIPS_Ad_Config_Controller',
+		// ads.txt management
+		'aips_ads_txt_get'                          => 'AIPS_Ads_Txt_Controller',
+		'aips_ads_txt_save'                         => 'AIPS_Ads_Txt_Controller',
+		'aips_ads_txt_validate'                     => 'AIPS_Ads_Txt_Controller',
+		// Unified Monetization Blocks
+		'aips_monetization_blocks_list'             => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_save'              => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_delete'            => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_block_preview'           => 'AIPS_Monetization_Blocks_Controller',
+		'aips_monetization_wc_products'             => 'AIPS_Monetization_Blocks_Controller',
+		// Revenue & Conversion Attribution
+		'aips_attribution_metrics'                  => 'AIPS_Attribution_Controller',
+		'aips_attribution_record_event'             => 'AIPS_Attribution_Controller',
+		'aips_attribution_ad_set_stats'             => 'AIPS_Attribution_Controller',
+		'aips_attribution_analytics'                => 'AIPS_Attribution_Controller',
+		'aips_attribution_offer_stats'              => 'AIPS_Attribution_Controller',
+		'aips_attribution_export_csv'               => 'AIPS_Attribution_Controller',
 
 		// Content Indexer Controller
 		'aips_indexer_get_status'              => 'AIPS_Content_Indexer_Controller',
@@ -441,6 +474,7 @@ class AIPS_Ajax_Registry {
 		'aips_indexer_save_settings'           => 'AIPS_Content_Indexer_Controller',
 		'aips_indexer_search_posts'            => 'AIPS_Content_Indexer_Controller',
 		'aips_indexer_fetch_meow_environments' => 'AIPS_Content_Indexer_Controller',
+		'aips_indexer_pause_scan'              => 'AIPS_Content_Indexer_Controller',
 		'aips_indexer_get_post_clusters'       => 'AIPS_Content_Indexer_Controller',
 		'aips_indexer_save_pillar'             => 'AIPS_Content_Indexer_Controller',
 		'aips_indexer_rename_post_cluster'     => 'AIPS_Content_Indexer_Controller',

@@ -6,6 +6,7 @@ if (!defined('ABSPATH')) {
 $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 ?>
 <div class="wrap aips-wrap">
+	<hr class="wp-header-end" />
 	<?php if (empty($ai_provider_available)): ?>
 	<div class="notice notice-error">
 		<p><?php esc_html_e('No AI provider is available. Install the Meow Apps AI Engine plugin or configure a WordPress AI Client connector (WordPress 7.0+).', 'ai-post-scheduler'); ?></p>
@@ -523,50 +524,71 @@ $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 			</div>
 		</div>
 
-	</div>
-</div>
+<?php AIPS_Admin_UI_Primitives::render_wrap_close(); ?>
 
+<?php
+/*
+ * Row templates for the dashboard tables when the date range changes
+ * (AIPS.Dashboard.updateDashboardData). They use native wp.template syntax.
+ * Text fields arrive already HTML-escaped by
+ * AIPS_Dashboard_Controller::ajax_get_dashboard_data() (esc_html/esc_url/esc_attr),
+ * so they print with {{{ }}}; IDs print with {{ }}.
+ */
+?>
 <script type="text/html" id="aips-tmpl-dashboard-posts-row">
 	<tr>
 		<td>
-			{{title_html}}
+			<# if ( data.edit_url ) { #>
+			<a href="{{{ data.edit_url }}}" class="cell-primary">{{{ data.generated_title }}}</a>
+			<# } else { #>
+			<div class="cell-primary">{{{ data.generated_title }}}</div>
+			<# } #>
 		</td>
 		<td>
-			<span class="cell-primary">{{template_name}}</span>
-			<span class="cell-meta">{{creation_method}}</span>
+			<span class="cell-primary">{{{ data.template_name }}}</span>
+			<span class="cell-meta">{{{ data.creation_method }}}</span>
 		</td>
 		<td>
-			<span class="aips-badge aips-badge-{{status_badge}}">
-				{{status}}
+			<span class="aips-badge aips-badge-{{{ data.status_badge }}}">
+				{{{ data.status }}}
 			</span>
 		</td>
 		<td class="cell-meta">
-			{{created_at_formatted}}
-			{{actions_html}}
+			{{{ data.created_at_formatted }}}
+			<# if ( 'draft' === data.status || 'pending' === data.status ) { #>
+			<div class="aips-row-actions" style="visibility: visible; margin-top: 4px;">
+				<a href="#" class="aips-dashboard-publish-post" data-id="{{ data.post_id }}"><?php esc_html_e('Publish Now', 'ai-post-scheduler'); ?></a>
+			</div>
+			<# } #>
 		</td>
 	</tr>
 </script>
 
 <script type="text/html" id="aips-tmpl-dashboard-topics-row">
-	<tr data-id="{{id}}">
+	<tr data-id="{{ data.id }}">
 		<td>
-			<div class="cell-primary">{{topic_title}}</div>
+			<div class="cell-primary">{{{ data.topic_title }}}</div>
 		</td>
 		<td>
-			<div class="cell-primary">{{author_name}}</div>
+			<div class="cell-primary">{{{ data.author_name }}}</div>
 		</td>
 		<td>
-			<strong class="topic-score-badge">{{score}}</strong>
+			<strong class="topic-score-badge">{{{ data.score }}}</strong>
 		</td>
 		<td>
-			<span class="aips-badge aips-badge-{{status_badge}} status-badge">
-				{{status}}
+			<span class="aips-badge aips-badge-{{{ data.status_badge }}} status-badge">
+				{{{ data.status }}}
 			</span>
 		</td>
 		<td class="cell-meta">
-			{{generated_at_formatted}}
+			{{{ data.generated_at_formatted }}}
 			<span class="actions-container">
-				{{actions_html}}
+				<# if ( 'pending' === data.status ) { #>
+				<div class="aips-row-actions" style="visibility: visible; margin-top: 4px;">
+					<a href="#" class="aips-dashboard-approve-topic" data-id="{{ data.id }}"><?php esc_html_e('Approve', 'ai-post-scheduler'); ?></a> |
+					<a href="#" class="aips-dashboard-reject-topic" style="color:#d63638;" data-id="{{ data.id }}"><?php esc_html_e('Reject', 'ai-post-scheduler'); ?></a>
+				</div>
+				<# } #>
 			</span>
 		</td>
 	</tr>
@@ -575,35 +597,41 @@ $page_context = AIPS_Admin_Page_Context::resolve('ai-post-scheduler');
 <script type="text/html" id="aips-tmpl-dashboard-topic-posts-row">
 	<tr>
 		<td>
-			{{title_html}}
+			<# if ( data.edit_url ) { #>
+			<a href="{{{ data.edit_url }}}" class="cell-primary">{{{ data.generated_title }}}</a>
+			<# } else { #>
+			<div class="cell-primary">{{{ data.generated_title }}}</div>
+			<# } #>
 		</td>
 		<td>
-			<div class="cell-primary">{{topic_title}}</div>
+			<div class="cell-primary">{{{ data.topic_title }}}</div>
 		</td>
 		<td>
-			<div class="cell-primary">{{author_name}}</div>
+			<div class="cell-primary">{{{ data.author_name }}}</div>
 		</td>
-		<td class="cell-meta">{{completed_at_formatted}}</td>
+		<td class="cell-meta">{{{ data.completed_at_formatted }}}</td>
 	</tr>
 </script>
 
 <script type="text/html" id="aips-tmpl-dashboard-schedules-row">
-	<tr data-id="{{id}}">
+	<tr data-id="{{ data.id }}">
 		<td>
-			<div class="cell-primary">{{display_title}}</div>
+			<div class="cell-primary">{{{ data.display_title }}}</div>
 		</td>
 		<td>
-			<span class="aips-badge aips-badge-neutral">{{method_label}}</span>
+			<span class="aips-badge aips-badge-neutral">{{{ data.method_label }}}</span>
 		</td>
 		<td>
-			<span class="aips-badge aips-badge-{{status_badge}}">
-				{{status}}
+			<span class="aips-badge aips-badge-{{{ data.status_badge }}}">
+				{{{ data.status }}}
 			</span>
 		</td>
 		<td class="cell-meta">
-			{{created_at_formatted}}
+			{{{ data.created_at_formatted }}}
 			<span class="actions-container">
-				{{actions_html}}
+				<div class="aips-row-actions" style="margin-top: 4px;">
+					<a href="#" class="aips-dashboard-run-schedule" data-id="{{ data.id }}"><?php esc_html_e('Run Now', 'ai-post-scheduler'); ?></a>
+				</div>
 			</span>
 		</td>
 	</tr>

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.8.6
+ * Version: 3.11.1
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.8.6');
+    define('AIPS_VERSION', '3.11.1');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -179,7 +179,7 @@ final class AI_Post_Scheduler {
             // Fresh install: redirect admins to the onboarding wizard once.
             set_transient('aips_onboarding_redirect', 1, MINUTE_IN_SECONDS * 10);
         }
-        $this->check_upgrades();
+        $this->check_upgrades(true);
 
         // Ensure tables exist even if version matches (e.g. re-activation after manual deletion or partial install)
         $install_result = AIPS_DB_Manager::install_tables();
@@ -239,7 +239,10 @@ final class AI_Post_Scheduler {
      *
      * @return void
      */
-    public function check_upgrades() {
+    public function check_upgrades($force = false) {
+        if (!$force && !is_admin()) {
+            return;
+        }
         AIPS_DB_Migrations::check_and_run();
     }
 
@@ -325,6 +328,18 @@ final class AI_Post_Scheduler {
 
 		$container->singleton(AIPS_History_Repository_Interface::class, function( $container ) {
 			return $container->make(AIPS_History_Repository::class);
+		});
+
+		$container->singleton(AIPS_History_Analytics_Repository::class, function( $container ) {
+			return AIPS_History_Analytics_Repository::instance();
+		});
+
+		$container->singleton(AIPS_History_Error_Repository::class, function( $container ) {
+			return AIPS_History_Error_Repository::instance();
+		});
+
+		$container->singleton(AIPS_History_Maintenance_Repository::class, function( $container ) {
+			return AIPS_History_Maintenance_Repository::instance();
 		});
 
         // Register AIPS_History_Service
@@ -657,7 +672,7 @@ final class AI_Post_Scheduler {
             return new AIPS_Related_Posts_Service(
                 $container->make(AIPS_Relationships_Repository::class),
                 $container->make(AIPS_Embeddings_Repository::class),
-                $container->make(AIPS_Embeddings_Service::class),
+                null,
                 $container->make(AIPS_Config::class)
             );
         });
@@ -955,10 +970,31 @@ final class AI_Post_Scheduler {
             return AIPS_Container::get_instance()->make(AIPS_Background_Processes_Controller::class)->on_heartbeat_received($response, $data);
         }, 10, 2);
 
+        // Content Intelligence: every open tab follows the scan over Heartbeat,
+        // whichever tab is running it.
+        add_filter('heartbeat_received', function ($response, $data) {
+            if (empty($data['aips_indexer']) || !current_user_can('manage_options')) {
+                return $response;
+            }
+            $post_types = (array) AIPS_Config::get_instance()->get_option('aips_indexer_post_types', array('post'));
+            $response['aips_indexer'] = AIPS_Container::get_instance()->make(AIPS_Content_Indexer_Service::class)->get_live_state($post_types);
+            return $response;
+        }, 10, 2);
+
+        // Link Report: follow backfill progress over Heartbeat instead of 5s AJAX polling.
+        add_filter('heartbeat_received', function ($response, $data) {
+            if (empty($data['aips_link_report']) || !current_user_can('manage_options')) {
+                return $response;
+            }
+            $response['aips_link_report'] = array(
+                'backfill' => AIPS_Container::get_instance()->make(AIPS_Link_Index_Service::class)->get_backfill_status(),
+            );
+            return $response;
+        }, 10, 2);
+
         // Related Posts Frontend integration (content filter, shortcode, block)
-        new AIPS_Related_Posts_Frontend(
-            AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class)
-        );
+        // Registers hooks without eagerly instantiating AIPS_Related_Posts_Service / AIPS_AI_Service.
+        new AIPS_Related_Posts_Frontend();
 
         // Custom cron intervals (fifteen_minutes, every_2_hours, etc.) must be available
         // in every request context so wp_schedule_event recognizes them.
@@ -1086,6 +1122,7 @@ final class AI_Post_Scheduler {
         // enable/disable/connect transitions are handled by the event-driven
         // reconcile hooks registered in boot_common().
         AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->reconcile_admin_schedules();
+        AIPS_Sources_Cron::instance()->maybe_reconcile();
 
         // Internal Links controller must be available globally so the admin-menu
         // render callback can call $controller->render_page() without reconstructing
@@ -1135,6 +1172,19 @@ final class AI_Post_Scheduler {
         // Internal link click tracking (opt-in): tags content links and
         // registers the aips/v1/link-click beacon endpoint.
         AIPS_Container::get_instance()->make(AIPS_Link_Click_Tracking_Service::class)->register_frontend();
+
+        // Monetization tracking: ad impression beacon + click attribution for
+        // cloaked affiliate offers and image-ad links served via /go/.
+        (new AIPS_Monetization_Tracking_Service())->register_frontend();
+
+        // ads.txt (opt-in): answers an exact GET/HEAD /ads.txt on parse_request,
+        // before WordPress queries posts, sends 404 headers or runs canonical
+        // redirects. Does nothing until the admin turns serving on.
+        (new AIPS_Ads_Txt_Service())->register_frontend();
+
+        // Product/Offer JSON-LD for deal and review posts with product custom
+        // fields (issue #2480). Suppressible via `aips_output_product_jsonld`.
+        (new AIPS_Schema_Jsonld_Service())->register_frontend();
     }
 }
 

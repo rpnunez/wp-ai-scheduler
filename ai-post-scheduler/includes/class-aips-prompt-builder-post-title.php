@@ -82,6 +82,8 @@ class AIPS_Prompt_Builder_Post_Title {
 				}
 			}
 
+			$title_instructions = AIPS_Campaign_Context::prepend_title_directives($context, $title_instructions);
+
 			$prompt = $this->build_base_prompt($title_instructions, $content, $context);
 
 			return apply_filters('aips_title_prompt', $prompt, $context, $topic_str, null, $content);
@@ -132,6 +134,8 @@ class AIPS_Prompt_Builder_Post_Title {
 				$title_instructions = $this->template_processor->process($title_prompt, $topic_str);
 			}
 		}
+
+		$title_instructions = AIPS_Campaign_Context::prepend_title_directives($context, $title_instructions);
 
 		$prompt = 'Now generate a title for the article you just wrote.';
 

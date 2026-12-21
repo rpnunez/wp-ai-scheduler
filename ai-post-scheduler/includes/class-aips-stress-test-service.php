@@ -158,16 +158,16 @@ class AIPS_Stress_Test_Service {
      * @param AIPS_Logger_Interface|null $logger     Optional logger override.
      */
     /**
-     * @var AIPS_History_Repository_Interface
+     * @var AIPS_History_Analytics_Repository
      */
-    private $history_repository;
+    private $history_analytics;
 
     public function __construct($ai_service = null, $logger = null) {
         $container = AIPS_Container::get_instance();
 
         $this->logger = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
-        $this->history_repository = $container->makeIfExists(AIPS_History_Repository_Interface::class, function() {
-            return new AIPS_History_Repository();
+        $this->history_analytics = $container->makeIfExists(AIPS_History_Analytics_Repository::class, function() {
+            return AIPS_History_Analytics_Repository::instance();
         });
 
         if ($ai_service) {
@@ -2504,7 +2504,7 @@ class AIPS_Stress_Test_Service {
      * @return array<int, array<string, mixed>>
      */
     public function get_run_history($limit = 20) {
-        return $this->history_repository->get_stress_test_runs($limit);
+        return $this->history_analytics->get_stress_test_runs($limit);
     }
 
     /**
@@ -2514,7 +2514,7 @@ class AIPS_Stress_Test_Service {
      * @return array|null
      */
     public function get_run_by_id($history_id) {
-        return $this->history_repository->get_stress_test_run_by_id($history_id);
+        return $this->history_analytics->get_stress_test_run_by_id($history_id);
     }
 
     /**

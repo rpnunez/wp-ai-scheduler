@@ -338,7 +338,7 @@ class AIPS_Author_Topics_Bulk_Actions_Test extends WP_Ajax_UnitTestCase {
 	public function test_ajax_get_bulk_generate_estimate_returns_default_when_no_samples() {
 		wp_set_current_user($this->admin_user_id);
 
-		$mock_history_repo = $this->getMockBuilder('AIPS_History_Repository')
+		$mock_history_repo = $this->getMockBuilder('AIPS_History_Analytics_Repository')
 			->disableOriginalConstructor()
 			->onlyMethods(array('get_estimated_generation_time'))
 			->getMock();
@@ -367,7 +367,7 @@ class AIPS_Author_Topics_Bulk_Actions_Test extends WP_Ajax_UnitTestCase {
 	public function test_ajax_get_bulk_generate_estimate_averages_samples() {
 		wp_set_current_user($this->admin_user_id);
 
-		$mock_history_repo = $this->getMockBuilder('AIPS_History_Repository')
+		$mock_history_repo = $this->getMockBuilder('AIPS_History_Analytics_Repository')
 			->disableOriginalConstructor()
 			->onlyMethods(array('get_estimated_generation_time'))
 			->getMock();
@@ -445,7 +445,7 @@ class AIPS_Author_Topics_Bulk_Actions_Test extends WP_Ajax_UnitTestCase {
 	public function test_ajax_get_bulk_generate_estimate_ceil_rounds_up() {
 		wp_set_current_user($this->admin_user_id);
 
-		$mock_history_repo = $this->getMockBuilder('AIPS_History_Repository')
+		$mock_history_repo = $this->getMockBuilder('AIPS_History_Analytics_Repository')
 			->disableOriginalConstructor()
 			->onlyMethods(array('get_estimated_generation_time'))
 			->getMock();

@@ -171,6 +171,10 @@ class AIPS_Templates_Controller {
             AIPS_Ajax_Response::error(__('Select at least one source group when sources are enabled.', 'ai-post-scheduler'));
         }
 
+        if (isset($_POST['ad_slot_profile_id'])) {
+            $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
+        }
+
         // post_type is write-once: only honor it when creating a new template
         // (no template_id yet). Existing templates ignore any post_type sent
         // with the request — see AIPS_Template_Repository::update().
@@ -237,12 +241,14 @@ class AIPS_Templates_Controller {
 
         $template = $this->templates->get($id);
 
-        if ($template && !empty($template->campaign_id)) {
-            AIPS_Ajax_Response::error(__('This template cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler'));
-        }
-
         if ($this->templates->delete($id)) {
             (new AIPS_Post_Images_Repository())->delete_for_entity('template', $id);
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                foreach ($campaigns_repo->get_campaign_ids_by_template($id) as $cid) {
+                    $campaigns_repo->unlink_template((int) $cid, $id);
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_DELETED, $id, ($template && !empty($template->name)) ? (string) $template->name : '', true);
 
@@ -336,6 +342,7 @@ class AIPS_Templates_Controller {
             'include_sources' => isset($template->include_sources) ? $template->include_sources : 0,
             'affiliate_links_enabled' => isset($template->affiliate_links_enabled) ? $template->affiliate_links_enabled : 0,
             'affiliate_link_override_id' => isset($template->affiliate_link_override_id) ? $template->affiliate_link_override_id : 0,
+            'ad_slot_profile_id' => isset($template->ad_slot_profile_id) ? absint($template->ad_slot_profile_id) : 0,
             'source_group_ids' => isset($template->source_group_ids) ? $template->source_group_ids : wp_json_encode(array()),
             'is_active' => $template->is_active,
         );
@@ -348,6 +355,22 @@ class AIPS_Templates_Controller {
 
             $post_images_repo = new AIPS_Post_Images_Repository();
             $post_images_repo->clone_for_entity('template', $id, 'template', $new_id);
+
+            if (class_exists('AIPS_Campaigns_Repository')) {
+                $campaigns_repo = AIPS_Campaigns_Repository::instance();
+                $campaign_links = $campaigns_repo->get_campaign_links_by_template($id);
+                if (!empty($campaign_links)) {
+                    foreach ($campaign_links as $link) {
+                        $overrides = !empty($link->overrides) ? json_decode($link->overrides, true) : array();
+                        $campaigns_repo->link_template(
+                            (int) $link->campaign_id,
+                            (int) $new_id,
+                            is_array($overrides) ? $overrides : array(),
+                            isset($link->sort_order) ? (int) $link->sort_order : 0
+                        );
+                    }
+                }
+            }
 
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_CLONED, absint($new_id), $new_data['name'], true, array('cloned_from' => $id));
 
@@ -402,6 +425,7 @@ class AIPS_Templates_Controller {
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
         );
 
         if (empty(trim($data['prompt_template']))) {
@@ -483,6 +507,7 @@ class AIPS_Templates_Controller {
             'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
+            'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
             'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
                 ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
                 : wp_json_encode(array()),

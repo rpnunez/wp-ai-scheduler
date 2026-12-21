@@ -147,6 +147,10 @@ class AIPS_Cron_Registry {
 				'label'      => __( 'Bulk Batch Job Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => 'daily',
 			),
+			AIPS_Deal_Expiration_Service::CRON_HOOK => array(
+				'label'      => __( 'Affiliate Deal Expiration', 'ai-post-scheduler' ),
+				'recurrence' => 'hourly',
+			),
 			'aips_database_prune_cleanup' => array(
 				'label'      => __( 'Database Prune & Retention Cleanup', 'ai-post-scheduler' ),
 				'recurrence' => array( $this, 'resolve_prune_recurrence' ),
@@ -305,6 +309,7 @@ class AIPS_Cron_Registry {
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK              => __( 'Background Job Tick', 'ai-post-scheduler' ),
 			'aips_index_posts_batch'                          => __( 'Internal Links Index Batch', 'ai-post-scheduler' ),
 			'aips_process_pending_indexer_queue'              => __( 'Pending Indexer Queue', 'ai-post-scheduler' ),
+			'aips_rebuild_related_posts'                      => __( 'Rebuild Related Posts', 'ai-post-scheduler' ),
 		);
 	}
 
@@ -414,7 +419,11 @@ class AIPS_Cron_Registry {
 				'accepted_args' => 1,
 			),
 			'aips_circuit_breaker_closed' => array(
-				'callback'      => static function () {
+				'callback'      => static function ( $payload = array() ) {
+					// Only the text breaker gates post generation; an embeddings breaker closing has no missed slots to catch up.
+					if ( is_array( $payload ) && isset( $payload['capability'] ) && AIPS_Resilience_Service::CAPABILITY_TEXT !== $payload['capability'] ) {
+						return;
+					}
 					if ( 'auto' !== AIPS_Config::get_instance()->get_option( 'aips_catchup_mode', 'off' ) ) {
 						return;
 					}
@@ -430,6 +439,16 @@ class AIPS_Cron_Registry {
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK => array(
 				'callback'      => static function ( $job_id ) {
 					AIPS_Container::get_instance()->make( AIPS_Job_Manager::class )->handle_tick( (string) $job_id );
+				},
+				'accepted_args' => 1,
+			),
+			'aips_rebuild_related_posts' => array(
+				'callback'      => static function ( $post_id ) {
+					$post_id = absint( $post_id );
+					if ( $post_id > 0 ) {
+						( new AIPS_Relationship_Builder() )->compute_for_posts( array( $post_id ) );
+						AIPS_Cache_Factory::instance()->delete_group( AIPS_Related_Posts_Service::CACHE_GROUP );
+					}
 				},
 				'accepted_args' => 1,
 			),
@@ -600,6 +619,12 @@ class AIPS_Cron_Registry {
 			),
 			'aips_cleanup_export_files' => array(
 				'callback'      => array( 'AIPS_Session_To_JSON', 'handle_export_cleanup' ),
+				'accepted_args' => 1,
+			),
+			AIPS_Deal_Expiration_Service::CRON_HOOK => array(
+				'callback'      => static function () {
+					( new AIPS_Deal_Expiration_Service() )->run_scheduled();
+				},
 				'accepted_args' => 1,
 			),
 		);

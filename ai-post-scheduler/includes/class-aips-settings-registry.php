@@ -442,6 +442,7 @@ class AIPS_Settings_Registry {
 			// Monetization Tab
 			array( 'aips_monetization_rules_section', __( 'Affiliate Linking Rules & Caps', 'ai-post-scheduler' ), 'settings-monetization', 10 ),
 			array( 'aips_monetization_disclosure_section', __( 'FTC Affiliate Disclosure Notice', 'ai-post-scheduler' ), 'settings-monetization', 20 ),
+			array( 'aips_monetization_lifecycle_section', __( 'Deal Expiration', 'ai-post-scheduler' ), 'settings-monetization', 30 ),
 
 			// Feedback & Topics Tab
 			array( 'aips_authors_section', __( 'Author Persona Management & Topic Approval', 'ai-post-scheduler' ), 'settings-feedback', 10 ),
@@ -877,6 +878,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-ai',
 				'section'      => 'aips_ai_tokens_section',
 				'label'        => __( 'Maximum Token Budget', 'ai-post-scheduler' ),
+				'description'  => __( 'Hard upper cap on max_tokens sent to the AI provider for any single request.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'sanitize_callback' => 'absint',
 			),
@@ -903,11 +905,23 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_max_tokens_content',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
-				'default'      => 4000,
+				'default'      => 8000,
 				'tab'          => 'settings-ai',
 				'section'      => 'aips_ai_tokens_section',
 				'label'        => __( 'Content Token Budget', 'ai-post-scheduler' ),
+				'description'  => __( 'Base output token allowance for full article content (a 25% buffer is added automatically up to Maximum Token Budget). Reasoning models share this allowance between hidden thinking tokens and visible HTML output.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'               => 'aips_max_tokens_auto_escalate',
+				'type'              => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'           => false,
+				'tab'               => 'settings-ai',
+				'section'           => 'aips_ai_tokens_section',
+				'label'             => __( 'Auto-Escalate on Output Token Limit', 'ai-post-scheduler' ),
+				'description'       => __( 'When enabled, if an AI text request fails with output_token_limit_reached while below the Maximum Token Budget, automatically retry once with a higher max_tokens allowance (up to the Maximum Token Budget).', 'ai-post-scheduler' ),
+				'control_type'      => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'sanitize_callback' => 'absint',
 			),
 			array(
@@ -993,7 +1007,11 @@ class AIPS_Settings_Registry {
 				'section'      => 'aips_ai_embeddings_section',
 				'label'        => __( 'Embeddings Model', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXT,
-				'sanitize_callback' => 'sanitize_text_field',
+				'sanitize_callback' => array( 'AIPS_Embeddings_Model_Catalog', 'sanitize_model' ),
+				'render_callback' => function( AIPS_Setting_Definition $def, $value ) {
+					$model = AIPS_Embeddings_Model_Catalog::sanitize_model( null !== $value ? $value : AIPS_Config::get_instance()->get_option( 'aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL ) );
+					return AIPS_Embeddings_Model_Field::render_model_field( $model, new AIPS_Embeddings_Model_Catalog() );
+				},
 			),
 			array(
 				'key'          => 'aips_embeddings_env_id',
@@ -1034,6 +1052,12 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Vector Dimensions', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'sanitize_callback' => 'absint',
+				'render_callback' => function( AIPS_Setting_Definition $def, $value ) {
+					$config     = AIPS_Config::get_instance();
+					$dimensions = (int) ( null !== $value ? $value : $config->get_option( 'aips_embeddings_dimensions', 1536 ) );
+					$model      = AIPS_Embeddings_Model_Catalog::sanitize_model( $config->get_option( 'aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL ) );
+					return AIPS_Embeddings_Model_Field::render_dimensions_field( $dimensions, $model );
+				},
 			),
 			array(
 				'key'          => 'aips_embeddings_scope',
@@ -2039,6 +2063,17 @@ class AIPS_Settings_Registry {
 				'label'        => __( 'Disclosure Notice Text', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TEXTAREA,
 				'sanitize_callback' => 'wp_kses_post',
+			),
+			array(
+				'key'          => 'aips_offer_expiry_unpublish',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-monetization',
+				'section'      => 'aips_monetization_lifecycle_section',
+				'label'        => __( 'Move expired deals without a fallback offer to Draft', 'ai-post-scheduler' ),
+				'description'  => __( 'Off by default: when a post\'s offer_expires_at passes and it has no valid fallback_offer_id, or an affiliate offer injected into a published post expires with no usable fallback offer, the post is only marked expired and stays published with its content unchanged. Turn this on to unpublish such posts instead.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
 			),
 
 			// -----------------------------------------------------------------
@@ -3435,14 +3470,15 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_cache_driver',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
-				'default'      => 'array',
+				'default'      => 'auto',
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_cache_section',
 				'label'        => __( 'Cache Storage Driver', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array(
 					'options' => array(
-						'array'           => __( 'Array (in-memory, request-scoped) (default)', 'ai-post-scheduler' ),
+						'auto'            => __( 'Auto (WP Object Cache when active, else Array) (default)', 'ai-post-scheduler' ),
+						'array'           => __( 'Array (in-memory, request-scoped)', 'ai-post-scheduler' ),
 						'wp_object_cache' => __( 'WP Object Cache (uses wp_cache_* functions)', 'ai-post-scheduler' ),
 						'db'              => __( 'Database (persistent, uses plugin DB table)', 'ai-post-scheduler' ),
 					),
