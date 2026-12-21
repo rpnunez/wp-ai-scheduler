@@ -898,7 +898,7 @@ class AIPS_Admin_Assets {
             'aips-admin-history',
             AIPS_PLUGIN_URL . 'assets/js/admin-history.js',
             array('jquery', 'aips-utilities-script', 'heartbeat'),
-            AIPS_VERSION,
+            self::get_asset_version('assets/js/admin-history.js') . '-groups-1',
             true
         );
 
@@ -1897,7 +1897,7 @@ class AIPS_Admin_Assets {
                 'aips-admin-history',
                 AIPS_PLUGIN_URL . 'assets/js/admin-history.js',
                 array('jquery', 'aips-admin-script', 'aips-templates-script'),
-                AIPS_VERSION,
+                self::get_asset_version('assets/js/admin-history.js') . '-groups-1',
                 true
             );
 
