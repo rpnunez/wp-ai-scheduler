@@ -578,6 +578,9 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
         if (isset($outcome['temperature']) && is_numeric($outcome['temperature'])) {
             $this->last_request_params['temperature'] = (float) $outcome['temperature'];
+        } elseif (!empty($outcome['omitted_options']) && is_array($outcome['omitted_options']) && array_key_exists('temperature', $outcome['omitted_options'])) {
+            // The provider dropped temperature; do not log the locally seeded default as if it were sent.
+            unset($this->last_request_params['temperature']);
         }
 
         if (!empty($outcome['finish_reason']) && is_string($outcome['finish_reason'])) {

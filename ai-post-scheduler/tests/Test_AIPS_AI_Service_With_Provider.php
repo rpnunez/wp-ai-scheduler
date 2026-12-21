@@ -689,6 +689,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
             $this->assertSame('length', $meta['finish_reason']);
             $this->assertSame('content', $meta['request_type']);
             $this->assertSame(array('temperature' => 'unsupported_by_model'), $meta['omitted_options']);
+            $this->assertArrayNotHasKey('temperature', $meta, 'An omitted temperature must not be logged with the seeded default.');
             $this->assertSame(
                 array(
                     'input_tokens'     => 1120,
