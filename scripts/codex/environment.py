@@ -99,6 +99,7 @@ def configure(config, environ, state, repo):
     bypass = environ.get('NO_PROXY', environ.get('no_proxy', ''))
     env['NO_PROXY'] = env['no_proxy'] = ','.join(filter(None, [bypass, 'localhost,127.0.0.1,db,web']))
     env.update({
+        'AIPS_CODEX_ENVIRONMENT': '1',
         'WP_SITE_URL': 'http://localhost:3000',
         'AIPS_CODEX_PREVIEW_URL': preview_url(environ.get('AIPS_CODEX_PREVIEW_URL', '')),
         'AIPS_AI_PROVIDER': 'wp_ai_client',
@@ -115,7 +116,11 @@ def configure(config, environ, state, repo):
     if isinstance(existing_hosts, list):
         existing_hosts = dict(item.split('=', 1) if '=' in item else item.split(':', 1)
                               for item in existing_hosts)
-    web['extra_hosts'] = dict(existing_hosts, **proxy_hosts(environ))
+    managed_hosts = proxy_hosts(environ)
+    web['extra_hosts'] = dict(existing_hosts, **managed_hosts)
+    # BuildKit does not inherit service extra_hosts; PECL and apt need the same
+    # proxy hostname mapping while building the image.
+    web['build']['extra_hosts'] = managed_hosts
     return config
 
 

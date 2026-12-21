@@ -255,7 +255,11 @@ PLUGIN_SLUG="ai-post-scheduler"
 # Check if plugin is mounted as a volume (development mode)
 if [ -d "/var/www/html/wp-content/plugins/${PLUGIN_SLUG}" ]; then
   echo "[entrypoint] Plugin ${PLUGIN_SLUG} found (mounted volume for development)."
-  chown -R www-data:www-data /var/www/html/wp-content/plugins/${PLUGIN_SLUG}
+  # Rootless Codex mounts map www-data to an unmapped host owner. Preserve the
+  # cloud checkout's ownership so the agent can still edit and test its files.
+  if [ "${AIPS_CODEX_ENVIRONMENT:-}" != "1" ]; then
+    chown -R www-data:www-data /var/www/html/wp-content/plugins/${PLUGIN_SLUG}
+  fi
 elif [ -d "/plugin-src/${PLUGIN_SLUG}" ]; then
   echo "[entrypoint] Copying plugin ${PLUGIN_SLUG} from image into WordPress plugins..."
   cp -R /plugin-src/"${PLUGIN_SLUG}" /var/www/html/wp-content/plugins/

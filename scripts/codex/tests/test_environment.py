@@ -53,8 +53,10 @@ class ProfileTests(unittest.TestCase):
         web = config['services']['web']
         self.assertEqual(web['environment']['HTTPS_PROXY'], self.env['HTTPS_PROXY'])
         self.assertEqual(web['environment']['GOOGLE_API_KEY'], 'opaque-placeholder')
+        self.assertEqual(web['environment']['AIPS_CODEX_ENVIRONMENT'], '1')
         self.assertIn('db,web', web['environment']['NO_PROXY'])
         self.assertEqual(web['extra_hosts']['proxy'], '192.0.2.10')
+        self.assertEqual(web['build']['extra_hosts']['proxy'], '192.0.2.10')
         self.assertEqual(web['extra_hosts']['host.docker.internal'], 'host-gateway')
         ca = [v for v in web['volumes'] if v['target'] == '/etc/ssl/certs/ca-certificates.crt']
         self.assertEqual(len(ca), 1)
@@ -82,6 +84,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(web['environment']['HTTPS_PROXY'], 'http://new-proxy:8099')
         self.assertEqual(web['environment']['AIPS_CODEX_PREVIEW_URL'], 'https://new-preview.example.test')
         self.assertIn('new-proxy', web['extra_hosts'])
+        self.assertIn('new-proxy', web['build']['extra_hosts'])
 
     def test_preview_rejects_untrusted_origins(self):
         for value in ('http://preview.test', 'https://user:pass@preview.test',
@@ -154,7 +157,7 @@ class ComposeModelTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('php'), 'host PHP is unavailable')
 class RuntimeTests(unittest.TestCase):
-    def invoke(self, host):
+    def invoke(self, host, url='https://api.wordpress.org/core/version-check/1.7/'):
         runtime = MODULE_PATH.parent / 'runtime.php'
         # Stub only filter registration; the bootstrap executes its real logic.
         script = '''
@@ -167,12 +170,12 @@ echo json_encode(array(
     'https' => $_SERVER['HTTPS'] ?? null,
     'proxy' => WP_PROXY_HOST,
     'port' => WP_PROXY_PORT,
-    'ca' => $GLOBALS['filter'](array('sslverify' => true))
+    'ca' => $GLOBALS['filter'](array('sslverify' => true, 'reject_unsafe_urls' => true), $argv[3])
 ));
 '''
         env = dict(os.environ, HTTPS_PROXY='http://proxy:8099',
                    AIPS_CODEX_PREVIEW_URL='https://preview.example.test')
-        result = subprocess.run(['php', '-r', script, str(runtime), host],
+        result = subprocess.run(['php', '-r', script, str(runtime), host, url],
                                 check=True, capture_output=True, text=True, env=env)
         return json.loads(result.stdout)
 
@@ -192,6 +195,14 @@ echo json_encode(array(
 
     def test_untrusted_host_does_not_control_wordpress_origin(self):
         self.assertIsNone(self.invoke('attacker.example.test')['home'])
+
+    def test_only_official_plugin_archives_bypass_container_dns_validation(self):
+        self.assertFalse(self.invoke('localhost',
+            'https://downloads.wordpress.org/plugin/ai.1.6.0.zip')['ca']['reject_unsafe_urls'])
+        self.assertTrue(self.invoke('localhost',
+            'https://downloads.wordpress.org/core/wordpress.zip')['ca']['reject_unsafe_urls'])
+        self.assertTrue(self.invoke('localhost',
+            'https://other.example.test/plugin/ai.zip')['ca']['reject_unsafe_urls'])
 
 
 if __name__ == '__main__':

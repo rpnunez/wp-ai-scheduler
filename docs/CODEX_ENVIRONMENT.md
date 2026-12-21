@@ -119,12 +119,15 @@ conflict fails instead of silently switching ports. No production plugin setting
 or Docker daemon configuration changes.
 
 The CA bundle combines system roots with the managed proxy CA. Builds mount it
-only during RUN steps. The web container mounts it read-only, alongside the
+only during RUN steps and map the managed proxy hostname for BuildKit. The web container mounts it read-only, alongside the
 development-only PHP bootstrap. The WordPress HTTP CA hook is mounted as a
 directory before the first entrypoint run, so connector downloads can use it. The bootstrap defines proxy settings before
 WordPress loads, supplies its HTTP API with the CA bundle, and enables HTTPS/home
 URLs only for the explicitly configured preview host. Local health checks retain
 their localhost origin. No arbitrary forwarded-host headers are trusted.
+The entrypoint leaves the bind-mounted plugin checkout owned by the cloud user.
+The runtime bootstrap allows WordPress's official HTTPS plugin archives through
+the managed proxy when container DNS cannot resolve their hostname.
 
 An admin password is generated on the first install and retained in the ignored,
 owner-readable `.env`. For manual login, retrieve only that specific value in the
@@ -211,7 +214,14 @@ Local checks on 2026-12-09:
   **50 tests, 243 assertions**. It started/stopped no services and preserved both
   running services. This verifies the existing test path, not the Codex cloud profile.
 
-Still pending in an actual Codex setup session: image build and installation,
-repeated install/start, authenticated preview/browser checks, one real Gemini
-draft, and verification from a newly published task. No real key was entered,
-no provider call was made, and no environment was published by the local checks.
+At the time of those local checks, cloud installation and validation had not run.
+
+Cloud setup check on 2026-12-21: the image built, Composer installed development
+dependencies, and WordPress plus AIPS, AI, and the Google connector started.
+The local login request returned HTTP 200. The Codex helper tests passed (10
+passed, 4 skipped because host PHP is unavailable). A focused lock test ran 10
+tests with 41 assertions and one skip. The documented admin/menu plus migration
+batch ran 55 tests with 27 failures; a fresh test database produced the same
+failures, including menu expectation and missing migration table assertions.
+Authenticated preview/browser checks, live Gemini generation, and a new-task
+snapshot restore have not been verified.

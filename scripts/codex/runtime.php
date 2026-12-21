@@ -38,9 +38,20 @@ if ($aips_codex_host && isset($_SERVER['HTTP_HOST']) &&
 
 // WordPress otherwise supplies its own CA bundle instead of the managed CA.
 if (function_exists('add_filter')) {
-	add_filter('http_request_args', function ($args) {
+    add_filter('http_request_args', function ($args, $url) {
 		$args['sslcertificates'] = '/etc/ssl/certs/ca-certificates.crt';
+		// WP-CLI validates download hosts with container DNS before using the
+		// managed proxy. DNS is unavailable there, but the proxy resolves the
+		// official WordPress plugin archive host itself.
+		$parts = parse_url($url);
+		if (is_array($parts) && 'https' === ($parts['scheme'] ?? '') &&
+			'downloads.wordpress.org' === ($parts['host'] ?? '') &&
+			!isset($parts['user']) && !isset($parts['pass']) &&
+			!isset($parts['port']) &&
+			str_starts_with($parts['path'] ?? '', '/plugin/')) {
+			$args['reject_unsafe_urls'] = false;
+		}
 		return $args;
-	});
+	}, 10, 2);
 }
 unset($aips_codex_proxy, $aips_codex_parts, $aips_codex_origin, $aips_codex_host);
