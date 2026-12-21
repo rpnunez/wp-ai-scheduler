@@ -853,13 +853,36 @@
 @media (max-width: 600px) {
 	.aips-content-intelligence-tab .aips-stats-grid,
 	.aips-content-clusters-tab .aips-stats-grid,
-	.aips-content-cannibalization-tab .aips-stats-grid,
+	.aips-content-cannibalization-tab .aips-stats-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+
+	/* Link Report cards carry long descriptions, so they stay one per row. */
 	.aips-link-report-tab .aips-stats-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
+	.aips-content-intelligence-tab .aips-stat-card #aips-stat-active-model {
+		font-size: 16px !important;
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+	}
+
+	/* An odd last card spans both columns instead of leaving a hole. */
+	.aips-content-intelligence-tab .aips-stats-grid > .aips-stat-card:last-child:nth-child(odd),
+	.aips-content-clusters-tab .aips-stats-grid > .aips-stat-card:last-child:nth-child(odd),
+	.aips-content-cannibalization-tab .aips-stats-grid > .aips-stat-card:last-child:nth-child(odd),
+	.aips-link-report-tab .aips-stats-grid > .aips-stat-card:last-child:nth-child(odd) {
+		grid-column: 1 / -1;
+	}
+
+	.aips-content-intelligence-tab .aips-stat-card,
+	.aips-content-clusters-tab .aips-stat-card,
+	.aips-content-cannibalization-tab .aips-stat-card,
 	.aips-link-report-tab .aips-stat-card {
 		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 }
 
@@ -934,7 +957,7 @@
 	color: var(--aips-gray-900);
 }
 
-.aips-content-intelligence-tab .aips-stat-value-sm {
+.aips-content-intelligence-tab .aips-stat-card #aips-stat-active-model {
 	font-size: 14px;
 	font-weight: 600;
 }
@@ -2007,4 +2030,10 @@
 		max-width: 100%;
 		white-space: normal;
 	}
+}
+
+/* Content Indexer: the scope select must show its longest option without truncating. */
+.wp-admin .aips-content-indexer-toolbar #aips-scan-entity-scope {
+	min-width: 260px;
+	max-width: 100%;
 }

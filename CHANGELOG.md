@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed - Topic Clusters, Content Indexer
+- Stat cards show two per row on phones (an odd last card spans both) instead of one tall card per row; the vector model name no longer breaks mid-word. Link Report cards stay one per row.
+- The Content Indexer scope select is wide enough to show "All Content (Posts & Topics)".
+
 ### Fixed - Modal review (groups A, C, D, E)
 - Link Template and Template Overrides footers are no longer gray and split: the AI Edit footer rule is scoped to its own modal.
 - Add Author keeps Save and Cancel visible; AI Suggest sits on the label row; Suggest Authors header wraps its description.
