@@ -545,7 +545,9 @@ $site_ctx = AIPS_Site_Context::get();
 
 
 <?php /* ------------------------------------------------------------------ */
-/* HTML templates used by AIPS.Templates.render() in authors.js             */
+/* HTML templates used by AIPS.Templates.render() and renderRaw() in       */
+/* authors.js. The shared topic templates below are rendered with renderRaw() */
+/* because they take prebuilt HTML ({{rows}}, {{actions}}, ...).             */
 /* ------------------------------------------------------------------ */ ?>
 
 <!-- Topics list, topic actions, feedback and topic logs (shared with the other authors screen) -->

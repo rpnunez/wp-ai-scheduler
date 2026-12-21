@@ -11,7 +11,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const pluginRoot = path.resolve(__dirname, '../..');
-const BLOCK = /<script\s+type="text\/html"\s+id="([^"]+)"/g;
+// Matches type and id in any order, with single or double quotes.
+const BLOCK = /<script\b(?=[^>]*\btype=["']text\/html["'])[^>]*\bid=["']([^"']+)["'][^>]*>/gi;
 
 function phpFiles(dir) {
 	return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
