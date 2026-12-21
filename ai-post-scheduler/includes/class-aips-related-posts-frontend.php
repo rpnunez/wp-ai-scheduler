@@ -111,6 +111,19 @@ class AIPS_Related_Posts_Frontend {
 	}
 
 	/**
+	 * Get display defaults shared by the shortcode and dynamic block.
+	 */
+	private function get_display_defaults(): array {
+		return array(
+			'count'           => (int) $this->config->get_option('aips_related_posts_count', 4),
+			'heading'         => $this->config->get_option('aips_related_posts_heading', __('Related Articles', 'ai-post-scheduler')),
+			'layout'          => $this->config->get_option('aips_related_posts_layout', 'grid'),
+			'show_thumbnails' => (bool) $this->config->get_option('aips_related_posts_show_thumbnails', true),
+			'show_excerpts'   => (bool) $this->config->get_option('aips_related_posts_show_excerpts', true),
+		);
+	}
+
+	/**
 	 * Render [aips_related_posts] shortcode.
 	 *
 	 * @param array $atts Shortcode attributes.
@@ -126,11 +139,7 @@ class AIPS_Related_Posts_Frontend {
 		$parsed = shortcode_atts(
 			array(
 				'id'              => get_the_ID(),
-				'count'           => (int) $this->config->get_option('aips_related_posts_count', 4),
-				'heading'         => $this->config->get_option('aips_related_posts_heading', __('Related Articles', 'ai-post-scheduler')),
-				'layout'          => $this->config->get_option('aips_related_posts_layout', 'grid'),
-				'show_thumbnails' => (bool) $this->config->get_option('aips_related_posts_show_thumbnails', true),
-				'show_excerpts'   => (bool) $this->config->get_option('aips_related_posts_show_excerpts', true),
+				...$this->get_display_defaults(),
 				'class'           => '',
 			),
 			$atts,
@@ -156,26 +165,11 @@ class AIPS_Related_Posts_Frontend {
 		register_block_type('aips/related-posts', array(
 			'render_callback' => array($this, 'render_block'),
 			'attributes'      => array(
-				'count' => array(
-					'type'    => 'number',
-					'default' => 4,
-				),
-				'heading' => array(
-					'type'    => 'string',
-					'default' => 'Related Articles',
-				),
-				'layout' => array(
-					'type'    => 'string',
-					'default' => 'grid',
-				),
-				'showThumbnails' => array(
-					'type'    => 'boolean',
-					'default' => true,
-				),
-				'showExcerpts' => array(
-					'type'    => 'boolean',
-					'default' => true,
-				),
+				'count' => array('type' => 'number'),
+				'heading' => array('type' => 'string'),
+				'layout' => array('type' => 'string'),
+				'showThumbnails' => array('type' => 'boolean'),
+				'showExcerpts' => array('type' => 'boolean'),
 			),
 		));
 	}
@@ -194,12 +188,13 @@ class AIPS_Related_Posts_Frontend {
 			return '';
 		}
 
+		$defaults = $this->get_display_defaults();
 		return $this->related_service->render_related_posts_html($post_id, array(
-			'count'           => isset($attributes['count']) ? (int) $attributes['count'] : 4,
-			'heading'         => isset($attributes['heading']) ? sanitize_text_field($attributes['heading']) : '',
-			'layout'          => isset($attributes['layout']) ? sanitize_key($attributes['layout']) : 'grid',
-			'show_thumbnails' => isset($attributes['showThumbnails']) ? (bool) $attributes['showThumbnails'] : true,
-			'show_excerpts'   => isset($attributes['showExcerpts']) ? (bool) $attributes['showExcerpts'] : true,
+			'count'           => isset($attributes['count']) ? (int) $attributes['count'] : $defaults['count'],
+			'heading'         => isset($attributes['heading']) ? sanitize_text_field($attributes['heading']) : $defaults['heading'],
+			'layout'          => isset($attributes['layout']) ? sanitize_key($attributes['layout']) : $defaults['layout'],
+			'show_thumbnails' => isset($attributes['showThumbnails']) ? (bool) $attributes['showThumbnails'] : $defaults['show_thumbnails'],
+			'show_excerpts'   => isset($attributes['showExcerpts']) ? (bool) $attributes['showExcerpts'] : $defaults['show_excerpts'],
 		));
 	}
 }
