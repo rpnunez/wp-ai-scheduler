@@ -1418,7 +1418,7 @@
 
 						contentContainer.html(html);
 					} else {
-						contentContainer.html('<div class="notice notice-error inline"><p>' + (response.data.message || aipsPostReviewL10n.previewError) + '</p></div>');
+						contentContainer.html('<div class="notice notice-error inline"><p>' + AIPS.Templates.escape((response && response.data && response.data.message) || aipsPostReviewL10n.previewError || 'Failed to load preview.') + '</p></div>');
 					}
 				},
 				error: function () {
