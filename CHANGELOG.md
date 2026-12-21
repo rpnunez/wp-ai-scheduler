@@ -5,6 +5,21 @@
 - The onboarding wizard notice escapes the server message (new `aips-tmpl-onboarding-notice` template; onboarding.js now depends on `aips-templates-script`).
 - Removed the inline-HTML fallbacks in the Content Indexer audit table and Research page for when AIPS.Templates was missing; those scripts always load it. Research and Taxonomy no longer fall back to an escape function that did not escape.
 
+### Performance (PR #2573 / #2572)
+- **Related Posts:** Lazy-load `AIPS_Related_Posts_Service` and `AIPS_Embeddings_Service` so `AIPS_AI_Service` is not instantiated on every request; serve only stored relationships on page views and queue a daily-throttled rebuild when a post with an embedding has too few; enqueue `aips-related-posts` CSS only when auto-append is enabled or when rendered.
+- **Cache:** Hash DB cache keys exceeding 191 characters and log failed writes; add `auto` cache driver default that selects `wp_object_cache` when Redis/Memcached or an external object cache is present.
+- **Upgrade & Heartbeat:** Gate `check_upgrades()` to `is_admin()` (preserving `#2419` self-heal); skip redundant `aips_bg_summary` transient writes when unchanged; move Link Report 5s polling onto WordPress Heartbeat.
+- **Generation Limiter & DB:** Replace `WP_Query` in `AIPS_Post_Generation_Limiter::get_count_for_period()` with a direct `COUNT(*)` query cached for 15 minutes and invalidated on `transition_post_status` / `delete_post`; bump DB version to `3.11.1` to drop redundant leftmost-prefix indexes and autoload `aips_redirects_index`.
+
+### Fixed
+- AI Edit (`aips_get_post_components`, `aips_regenerate_component`) checks `edit_post` on the requested post before it looks up or creates a history record, so a user who cannot edit a post can no longer create history rows for it.
+- AI Edit rejects a `history_id` whose record has no `post_id` (or a different one) instead of skipping the ownership check.
+- `aips_get_post_ai_insights` requires `edit_post` on the post, like the other Post Insights actions.
+- The AI connection test returns plain text and `admin.js` escapes it before inserting it, so provider error text cannot inject HTML. The AI Edit preview error and the Authors topics error are escaped too.
+- `AIPS_Ajax_Response::forbidden()` and `AIPS_Ajax_Response::invalid_nonce()` exist. Post Insights called them, so a denied or bad-nonce request returned a PHP fatal error (HTTP 500) instead of a JSON error.
+- A corrupt `aips_sources_fetch_lease` value no longer blocks source fetching forever; it is taken over like an expired lease.
+- Post editor AI Edit boxes rendered twice: In the block editor each "AI Edit: ..." box (Post Title, Slug, Excerpt, Content, Featured Image, Post Images) appeared once in the sidebar panels and again as a classic meta box below the editor. The classic meta boxes are now flagged classic-editor-only (`__back_compat_meta_box`), as the AI Edit & Directives box already was, so the block editor shows one set. The Classic Editor is unchanged.
+
 ### Changed - AIPS_History split into focused classes and removed
 - `AIPS_History` (922 lines covering labels, eight AJAX endpoints, CSV export, retry, page rendering and about fifteen forwarding methods) is deleted. Its work now lives in six classes:
   - `AIPS_History_Controller`: the eight History AJAX endpoints (`aips_bulk_delete_history`, `aips_clear_history`, `aips_export_history`, `aips_get_history_details`, `aips_get_history_logs`, `aips_get_history_modal_html`, `aips_reload_history`, `aips_retry_generation`), with the same responses as before.
@@ -37,6 +52,10 @@
 - AI Assistance history reads apply the retention period themselves, so expired suggestions stay hidden while the hourly cleanup has not run.
 - A `campaign_rotate` schedule whose run goes through the batch queue moves to its next template when the last slice finishes, so a failed run retries the same template.
 - The campaign wizard's "Use existing template" links that template instead of copying it, and keeps the wizard's post status, type, category, tags and author as campaign overrides. A template that no longer exists stops the wizard with `campaign_template_not_found`.
+
+### Changed - History modal builder split into focused classes
+- `AIPS_History_Modal_Builder` (1,509 lines) now only assembles the modal payload; the payload it returns is unchanged. The work moved to `AIPS_History_Display_Logs_Builder` (log normalization, AI request/response pairing, filter counts), `AIPS_History_Trigger_Resolver`, `AIPS_History_Run_Summary_Analyzer`, `AIPS_History_Modal_Overview_Builder` (header, summary, detail cards, metrics, suggested action), `AIPS_History_Timeline_Builder`, `AIPS_History_Json_Tree_Renderer`, and the static helpers `AIPS_History_Ai_Phase` and `AIPS_History_Display_Format`.
+- Removed the modal builder's unused repository constructor argument, its public `build_history_timeline_data()`, `analyze_history_modal_summary()`, `extract_history_trigger_info()` and `format_duration_for_display()`. `AIPS_History_Controller` builds the modal builder with no arguments, and tests use the new classes directly.
 
 ### Fixed - Content Intelligence scan controls (issue #2493 follow-up)
 - **Resume Now resumes the scan**, and the scan also resumes on its own when an auto-cooldown runs out. Before, Resume Now only hid the banner.

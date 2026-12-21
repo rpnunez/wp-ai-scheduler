@@ -79,6 +79,7 @@ class AIPS_History_Controller {
 		add_action('wp_ajax_aips_get_history_details', array($this, 'ajax_get_history_details'));
 		add_action('wp_ajax_aips_get_history_logs', array($this, 'ajax_get_history_logs'));
 		add_action('wp_ajax_aips_get_history_modal_html', array($this, 'ajax_get_history_modal_html'));
+		add_action('wp_ajax_aips_load_history_group', array($this, 'ajax_load_history_group'));
 		add_action('wp_ajax_aips_reload_history', array($this, 'ajax_reload_history'));
 		add_action('wp_ajax_aips_retry_generation', array($this, 'ajax_retry_generation'));
 	}
@@ -91,7 +92,13 @@ class AIPS_History_Controller {
 	public function ajax_bulk_delete_history() {
 		$this->verify_request();
 
-		$ids = isset($_POST['ids']) && is_array($_POST['ids']) ? array_map('absint', $_POST['ids']) : array();
+		// A page can represent more IDs than PHP's max_input_vars allows.
+		$raw = $_POST['ids'] ?? array();
+		if (isset($_POST['ids_csv']) && is_string($_POST['ids_csv'])) {
+			$csv = wp_unslash($_POST['ids_csv']);
+			$raw = preg_match('/^[1-9][0-9]*(?:,[1-9][0-9]*)*$/D', $csv) ? explode(',', $csv) : array();
+		}
+		$ids = is_array($raw) ? array_values(array_unique(array_filter(array_map('absint', array_filter($raw, 'is_scalar'))))) : array();
 
 		if (empty($ids)) {
 			AIPS_Ajax_Response::error(__('No items selected.', 'ai-post-scheduler'));
@@ -264,6 +271,31 @@ class AIPS_History_Controller {
 		));
 	}
 
+	/** Expand one bounded set of IDs captured by the original filtered page. */
+	public function ajax_load_history_group() {
+		$this->verify_request();
+		$group = isset($_POST['group_id']) && is_string($_POST['group_id']) ? wp_unslash($_POST['group_id']) : '';
+		$raw = isset($_POST['ids']) && is_string($_POST['ids']) ? wp_unslash($_POST['ids']) : '';
+		$ids = explode(',', $raw);
+		if (!preg_match('/^grp_[1-9][0-9]*_([1-9][0-9]*)$/D', $group, $matches)
+			|| $matches[1] !== $ids[0] || count($ids) < 2 || count($ids) > AIPS_History_Repository::GROUP_MAX_ROWS
+			|| count(array_unique($ids)) !== count($ids)
+			|| !array_reduce($ids, static function ($ok, $id) {
+				return $ok && (int) $id > 0 && (string) (int) $id === $id;
+			}, true)) {
+			AIPS_Ajax_Response::error(__('Invalid history group.', 'ai-post-scheduler'));
+			return;
+		}
+
+		$items = $this->repository->get_list_rows(array_map('intval', $ids));
+		if (count($items) !== count($ids)) {
+			AIPS_Ajax_Response::error(__('History changed. Reload the page to refresh this group.', 'ai-post-scheduler'));
+			return;
+		}
+		$this->renderer->prepare_items_for_display($items);
+		AIPS_Ajax_Response::success(array('items_html' => $this->renderer->render_group_children($items, $group)));
+	}
+
 	/**
 	 * AJAX handler to reload the history table and updated stats.
 	 *
@@ -276,8 +308,10 @@ class AIPS_History_Controller {
 		$this->verify_request();
 
 		$filters = AIPS_History_Filters::from_request($_POST);
+		$lazy = filter_var($_POST['lazy_groups'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
 		$history = $this->repository->get_history($filters->to_query_args(array(
+			'lazy_groups' => $lazy,
 			'fields'   => 'list',
 			'per_page' => AIPS_History_Filters::per_page(),
 			'collapse' => $this->renderer->should_collapse($filters->status),
@@ -286,7 +320,7 @@ class AIPS_History_Controller {
 		$this->renderer->prepare_items_for_display($history['items']);
 
 		$items_html = !empty($history['items'])
-			? $this->renderer->render_table_rows_html($history['items'], $filters->status, isset($history['group_max_rows']) ? (int) $history['group_max_rows'] : 0)
+			? $this->renderer->render_table_rows_html($history['items'], $filters->status, isset($history['group_max_rows']) ? (int) $history['group_max_rows'] : 0, $lazy)
 			: '';
 
 		ob_start();
@@ -295,7 +329,7 @@ class AIPS_History_Controller {
 
 		AIPS_Ajax_Response::success(array(
 			'items_html'      => $items_html,
-			'timeline_html'   => $this->renderer->render_timeline_html($history['items']),
+			'timeline_html'   => $lazy ? '' : $this->renderer->render_timeline_html($history['items']),
 			'pagination_html' => $pagination_html,
 			'paged'           => $filters->page,
 			'stats'           => $this->analytics->get_stats($filters->stats_filters()),
@@ -380,7 +414,7 @@ class AIPS_History_Controller {
 	 */
 	private function modal_builder() {
 		if (null === $this->modal_builder) {
-			$this->modal_builder = new AIPS_History_Modal_Builder($this->repository);
+			$this->modal_builder = new AIPS_History_Modal_Builder();
 		}
 		return $this->modal_builder;
 	}

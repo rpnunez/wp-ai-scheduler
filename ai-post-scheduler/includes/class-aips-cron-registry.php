@@ -309,6 +309,7 @@ class AIPS_Cron_Registry {
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK              => __( 'Background Job Tick', 'ai-post-scheduler' ),
 			'aips_index_posts_batch'                          => __( 'Internal Links Index Batch', 'ai-post-scheduler' ),
 			'aips_process_pending_indexer_queue'              => __( 'Pending Indexer Queue', 'ai-post-scheduler' ),
+			'aips_rebuild_related_posts'                      => __( 'Rebuild Related Posts', 'ai-post-scheduler' ),
 		);
 	}
 
@@ -438,6 +439,16 @@ class AIPS_Cron_Registry {
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK => array(
 				'callback'      => static function ( $job_id ) {
 					AIPS_Container::get_instance()->make( AIPS_Job_Manager::class )->handle_tick( (string) $job_id );
+				},
+				'accepted_args' => 1,
+			),
+			'aips_rebuild_related_posts' => array(
+				'callback'      => static function ( $post_id ) {
+					$post_id = absint( $post_id );
+					if ( $post_id > 0 ) {
+						( new AIPS_Relationship_Builder() )->compute_for_posts( array( $post_id ) );
+						AIPS_Cache_Factory::instance()->delete_group( AIPS_Related_Posts_Service::CACHE_GROUP );
+					}
 				},
 				'accepted_args' => 1,
 			),

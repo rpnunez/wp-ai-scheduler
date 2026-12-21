@@ -55,6 +55,7 @@ class AIPS_History_Page {
 
 		$history = $this->repository->get_history($filters->to_query_args(array(
 			'fields'   => 'list',
+			'lazy_groups' => true,
 			'per_page' => AIPS_History_Filters::per_page(),
 			'collapse' => $this->renderer->should_collapse($filters->status),
 		)));
