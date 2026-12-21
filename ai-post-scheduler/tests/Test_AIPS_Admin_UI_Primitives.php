@@ -384,10 +384,11 @@ class Test_AIPS_Admin_UI_Primitives extends WP_UnitTestCase {
 		$localized = $scripts->get_data('aips-utilities-script', 'data');
 		$this->assertIsString($localized);
 		$this->assertStringContainsString('aipsUtilitiesL10n', $localized);
-		$this->assertStringContainsString('Processing…', $localized);
-		$this->assertStringContainsString('Publishing…', $localized);
-		$this->assertStringContainsString('Deleting…', $localized);
-		$this->assertStringContainsString('Regenerating…', $localized);
+		// wp_localize_script() JSON-encodes the data, so the ellipsis appears as \u2026; match the word only.
+		$this->assertStringContainsString('Processing', $localized);
+		$this->assertStringContainsString('Publishing', $localized);
+		$this->assertStringContainsString('Deleting', $localized);
+		$this->assertStringContainsString('Regenerating', $localized);
 		$this->assertStringContainsString('Done!', $localized);
   }
   
