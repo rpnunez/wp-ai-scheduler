@@ -26,7 +26,6 @@ $retention_days    = (int) AIPS_Config::get_instance()->get_option('aips_ai_erro
 	<!-- Tab Header -->
 	<div class="aips-tab-header">
 		<div>
-			<h2 class="aips-tab-title"><?php esc_html_e('AI Call Errors & Failures', 'ai-post-scheduler'); ?></h2>
 			<p class="aips-tab-desc"><?php esc_html_e('Unified intelligence console for tracking AI generation errors, API timeouts, rate limit hits, and provider failure details across all generation runs.', 'ai-post-scheduler'); ?></p>
 		</div>
 	</div>
@@ -153,7 +152,7 @@ $retention_days    = (int) AIPS_Config::get_instance()->get_option('aips_ai_erro
 			</div>
 
 			<!-- Action Buttons -->
-			<div class="aips-filter-group aips-filter-actions">
+			<div class="aips-filter-group aips-filter-actions aips-filters__actions">
 				<button type="button" class="aips-btn aips-btn-primary" id="aips-ai-errors-filter-btn">
 					<span class="dashicons dashicons-filter"></span>
 					<span><?php esc_html_e('Filter', 'ai-post-scheduler'); ?></span>
@@ -191,8 +190,8 @@ $retention_days    = (int) AIPS_Config::get_instance()->get_option('aips_ai_erro
 	</div>
 
 	<!-- Error Logs Table -->
-	<div class="aips-table-container aips-ai-errors-table-wrap">
-		<table class="wp-list-table widefat striped fixed table-view-list" id="aips-ai-errors-table">
+	<div class="aips-table-scroll aips-ai-errors-table-wrap">
+		<table class="aips-table aips-ai-errors-table" id="aips-ai-errors-table">
 			<thead>
 				<tr>
 					<th scope="col" class="column-date"><?php esc_html_e('Date / Time', 'ai-post-scheduler'); ?></th>
@@ -363,7 +362,10 @@ $retention_days    = (int) AIPS_Config::get_instance()->get_option('aips_ai_erro
 			<span class="aips-badge aips-badge-info">{{component_label}}</span>
 		</td>
 		<td class="column-error">
-			<div class="aips-ai-error-cell-msg">{{error_message}}</div>
+			<div class="aips-ai-error-cell-msg">
+				<div class="aips-log-text aips-log-text--clamp">{{error_message}}</div>
+				<button type="button" class="aips-log-text-toggle" hidden aria-expanded="false">{{show_more_label}}</button>
+			</div>
 		</td>
 		<td class="column-run">
 			<div class="aips-ai-error-cell-title" title="{{post_title}}">{{post_title}}</div>

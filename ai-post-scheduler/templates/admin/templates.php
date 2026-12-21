@@ -9,26 +9,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 ?>
-        <?php if (!empty($templates)):
-            $templates_class = new AIPS_Templates();
-            $campaigns_repo = AIPS_Campaigns_Repository::instance();
-            $campaign_options = $campaigns_repo->get_campaign_filter_options();
-            $campaign_map = array();
-            foreach ($campaign_options as $campaign_option) {
-                $campaign_map[(int) $campaign_option->id] = $campaign_option;
-            }
-            $template_campaign_map = $campaigns_repo->get_template_campaign_mappings();
-            $category_name_map = array();
-            if (!empty($categories) && is_array($categories)) {
-                foreach ($categories as $category) {
-                    $category_name_map[(int) $category->term_id] = $category->name;
-                }
-            }
-
-            // Pre-fetch stats to avoid N+1 queries
-            $all_generated_counts = AIPS_History_Analytics_Repository::instance()->get_all_template_stats();
-            $all_pending_stats = $templates_class->get_all_pending_stats();
-        ?>
+        <?php if ($has_templates): ?>
         <!-- Content Panel with Filter Bar -->
         <div class="aips-content-panel">
             <!-- Filter Bar -->
@@ -39,7 +20,7 @@ if (!defined('ABSPATH')) {
                     <select id="aips-template-filter-campaign" class="aips-form-select">
                         <option value=""><?php esc_html_e('All Campaigns', 'ai-post-scheduler'); ?></option>
                         <?php foreach ($campaign_options as $co): ?>
-                        <option value="<?php echo esc_attr($co->id); ?>"><?php echo esc_html($co->name); ?></option>
+                        <option value="<?php echo esc_attr($co->id); ?>" <?php selected($filters['campaign'], $co->id); ?>><?php echo esc_html($co->name); ?></option>
                         <?php endforeach; ?>
                     </select>
                     <?php endif; ?>
@@ -48,21 +29,21 @@ if (!defined('ABSPATH')) {
                     <select id="aips-template-filter-category" class="aips-form-select">
                         <option value=""><?php esc_html_e('All Categories', 'ai-post-scheduler'); ?></option>
                         <?php foreach ($categories as $cat): ?>
-                        <option value="<?php echo esc_attr($cat->term_id); ?>"><?php echo esc_html($cat->name); ?></option>
+                        <option value="<?php echo esc_attr($cat->term_id); ?>" <?php selected($filters['category'], $cat->term_id); ?>><?php echo esc_html($cat->name); ?></option>
                         <?php endforeach; ?>
                     </select>
                     <?php endif; ?>
                     <label class="screen-reader-text" for="aips-template-filter-status"><?php esc_html_e('Filter by Status:', 'ai-post-scheduler'); ?></label>
                     <select id="aips-template-filter-status" class="aips-form-select">
                         <option value=""><?php esc_html_e('All Statuses', 'ai-post-scheduler'); ?></option>
-                        <option value="active"><?php esc_html_e('Active', 'ai-post-scheduler'); ?></option>
-                        <option value="inactive"><?php esc_html_e('Inactive', 'ai-post-scheduler'); ?></option>
+                        <option value="active" <?php selected($filters['status'], 'active'); ?>><?php esc_html_e('Active', 'ai-post-scheduler'); ?></option>
+                        <option value="inactive" <?php selected($filters['status'], 'inactive'); ?>><?php esc_html_e('Inactive', 'ai-post-scheduler'); ?></option>
                     </select>
                 </div>
                 <div class="aips-filter-right">
                     <label class="screen-reader-text" for="aips-template-search"><?php esc_html_e('Search Templates:', 'ai-post-scheduler'); ?></label>
-                    <input type="search" id="aips-template-search" class="aips-form-input" placeholder="<?php esc_attr_e('Search templates...', 'ai-post-scheduler'); ?>">
-                    <button type="button" id="aips-template-search-clear" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" style="display: none;"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></button>
+                    <input type="search" id="aips-template-search" value="<?php echo esc_attr($filters['search']); ?>" class="aips-form-input" placeholder="<?php esc_attr_e('Search templates...', 'ai-post-scheduler'); ?>">
+                    <button type="button" id="aips-template-search-clear" class="aips-btn aips-btn-sm aips-btn-ghost" title="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" aria-label="<?php esc_attr_e('Clear', 'ai-post-scheduler'); ?>" <?php if ('' === $filters['search']) echo 'style="display: none;"'; ?>><span class="dashicons dashicons-dismiss"  aria-hidden="true"></span></button>
                 </div>
             </div>
 
@@ -81,7 +62,7 @@ if (!defined('ABSPATH')) {
             
             <!-- Templates Table -->
             <div class="aips-panel-body no-padding aips-templates-list">
-                <table class="aips-table">
+                <table class="aips-table" <?php if (!$template_count) echo 'hidden'; ?>>
                     <thead>
                         <tr>
                             <th scope="col" class="manage-column column-cb check-column"><input type="checkbox" id="aips-templates-cb-all"></th>
@@ -230,7 +211,7 @@ if (!defined('ABSPATH')) {
                 </table>
                 
                 <!-- No Search Results State -->
-                <div id="aips-template-search-no-results" class="aips-empty-state" style="display: none; padding: 60px 20px;">
+                <div id="aips-template-search-no-results" class="aips-empty-state" style="<?php if ($template_count) echo 'display: none;'; ?> padding: 60px 20px;">
                     <div class="dashicons dashicons-search aips-empty-state-icon" aria-hidden="true"></div>
                     <h3 class="aips-empty-state-title"><?php esc_html_e('No Templates Found', 'ai-post-scheduler'); ?></h3>
                     <p class="aips-empty-state-description"><?php esc_html_e('No templates match your search criteria. Try a different search term.', 'ai-post-scheduler'); ?></p>
@@ -241,9 +222,18 @@ if (!defined('ABSPATH')) {
             </div>
             <!-- Table footer -->
             <div class="tablenav">
+				<?php if ($total_pages > 1): ?>
+					<div class="tablenav-pages">
+						<?php echo wp_kses_post(paginate_links(array(
+							'base'    => add_query_arg('tpl_page', '%#%'),
+							'format'  => '',
+							'current' => $current_page,
+							'total'   => $total_pages,
+						))); ?>
+					</div>
+				<?php endif; ?>
                 <span class="aips-table-footer-count">
                     <?php
-                    $template_count = count( $templates );
                     printf(
                         esc_html(
                             _n(

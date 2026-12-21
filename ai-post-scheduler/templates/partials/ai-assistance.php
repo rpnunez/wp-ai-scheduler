@@ -39,20 +39,26 @@ if (!defined('ABSPATH')) {
 <!-- AI Assistance: History Modal -->
 <div id="aips-ai-assist-history-modal" class="aips-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="aips-ai-assist-history-modal-title">
 	<div class="aips-modal-content aips-modal-large">
-		<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close', 'ai-post-scheduler'); ?>">&times;</button>
-		<h2 id="aips-ai-assist-history-modal-title"><?php esc_html_e('AI Suggestion History', 'ai-post-scheduler'); ?></h2>
-		<p id="aips-ai-assist-history-field-label" class="description"></p>
-		<div class="aips-tab-nav" id="aips-ai-assist-history-tabs">
-			<a href="#" class="aips-tab-link active" data-tab="aips-ai-assist-history-session"><?php esc_html_e('This Session', 'ai-post-scheduler'); ?></a>
-			<a href="#" class="aips-tab-link" data-tab="aips-ai-assist-history-alltime"><?php esc_html_e('All Time', 'ai-post-scheduler'); ?></a>
+		<div class="aips-modal-header">
+			<h2 id="aips-ai-assist-history-modal-title"><?php esc_html_e('AI Suggestion History', 'ai-post-scheduler'); ?></h2>
+			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close', 'ai-post-scheduler'); ?>">&times;</button>
 		</div>
-		<div id="aips-ai-assist-history-session-tab" class="aips-tab-content">
-			<p class="description"><?php esc_html_e('Loading...', 'ai-post-scheduler'); ?></p>
+		<div class="aips-modal-body">
+			<p id="aips-ai-assist-history-field-label" class="description"></p>
+			<div class="aips-tab-nav" id="aips-ai-assist-history-tabs">
+				<a href="#" class="aips-tab-link active" data-tab="aips-ai-assist-history-session"><?php esc_html_e('This Session', 'ai-post-scheduler'); ?></a>
+				<a href="#" class="aips-tab-link" data-tab="aips-ai-assist-history-alltime"><?php esc_html_e('All Time', 'ai-post-scheduler'); ?></a>
+			</div>
+			<div id="aips-ai-assist-history-session-tab" class="aips-tab-content">
+				<p class="description"><?php esc_html_e('Loading...', 'ai-post-scheduler'); ?></p>
+			</div>
+			<div id="aips-ai-assist-history-alltime-tab" class="aips-tab-content" style="display:none;">
+				<p class="description"><?php esc_html_e('Loading...', 'ai-post-scheduler'); ?></p>
+			</div>
 		</div>
-		<div id="aips-ai-assist-history-alltime-tab" class="aips-tab-content" style="display:none;">
-			<p class="description"><?php esc_html_e('Loading...', 'ai-post-scheduler'); ?></p>
+		<div class="aips-modal-footer">
+			<button type="button" class="button-link-delete aips-ai-assist-history-clear"><?php esc_html_e('Clear all AI Assistance history', 'ai-post-scheduler'); ?></button>
 		</div>
-		<p><button type="button" class="button-link-delete aips-ai-assist-history-clear"><?php esc_html_e('Clear all AI Assistance history', 'ai-post-scheduler'); ?></button></p>
 	</div>
 </div>
 

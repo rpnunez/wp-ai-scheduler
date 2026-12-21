@@ -137,9 +137,10 @@
 		 */
 		syncMode: function() {
 			this.unbindFlyout();
+			// The in-page section nav is shown on every device, so section links never
+			// depend on hovering the admin menu.
+			this.ensureFallbackNav();
 			if (this.isDisabled()) {
-				// Keep section destinations reachable when the desktop panel is unavailable.
-				this.ensureFallbackNav();
 				return;
 			}
 			this.bindFlyoutTriggers();
@@ -328,6 +329,10 @@
 				$host.after(navHtml);
 			} else {
 				$host.prepend(navHtml);
+			}
+			// filters.js may already have run; give the injected nav its scroll hint too.
+			if (AIPS.HubNav && typeof AIPS.HubNav.init === 'function') {
+				AIPS.HubNav.init();
 			}
 		},
 

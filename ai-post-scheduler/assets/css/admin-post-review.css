@@ -421,11 +421,6 @@
 	transition: box-shadow var(--aips-transition-base), transform var(--aips-transition-base), border-color var(--aips-transition-base);
 }
 
-.aips-post-card:hover {
-	box-shadow: var(--aips-shadow-base);
-	transform: translateY(-2px);
-	border-color: var(--aips-gray-300);
-}
 
 .aips-post-card.is-selected {
 	border-color: var(--aips-primary);
@@ -737,13 +732,17 @@
 /* Responsive grid queries */
 @media (max-width: 1080px) {
 	.aips-pending-posts-grid {
-		grid-template-columns: repeat(2, 1fr);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.aips-post-card {
+		min-width: 0;
 	}
 }
 
 @media (max-width: 680px) {
 	.aips-pending-posts-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 	}
 
 	.aips-card-banner {

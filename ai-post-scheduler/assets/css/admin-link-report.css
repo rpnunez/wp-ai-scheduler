@@ -352,3 +352,34 @@
 .aips-silos-tab .aips-hidden {
 	display: none;
 }
+
+/* Phone: stacked forms and toolbars. */
+@media (max-width: 782px) {
+	/* `flex: 1 1 260px` on the target field became a 260px HEIGHT once the form stacked, leaving a large blank gap. */
+	.aips-link-rules-form > .aips-link-rules-field,
+	.aips-link-rules-form > .aips-link-rules-target {
+		flex: 0 0 auto;
+		width: 100%;
+	}
+
+	.aips-link-rules-form .aips-link-rules-submit {
+		flex-direction: row;
+	}
+
+	/* Selects and inputs in the Redirects/Silos toolbars shrink to the card instead of pushing the page wider. */
+	.aips-redirects-provider-form,
+	.aips-redirects-toolbar,
+	.aips-silos-toolbar {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.aips-redirects-provider-form select,
+	.aips-redirects-toolbar :is(select, input[type="search"], input[type="text"]),
+	.aips-silos-toolbar select {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+	}
+}

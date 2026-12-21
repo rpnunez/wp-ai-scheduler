@@ -491,7 +491,8 @@
             $(document).on('click', '.aips-ai-var-tag', this.copyAIVariable);
 
             // Template Search
-            $(document).on('keyup search', '#aips-template-search', this.filterTemplates);
+            $(document).on('input search', '#aips-template-search', this.filterTemplates);
+            $(document).on('change', '#aips-template-filter-campaign, #aips-template-filter-category, #aips-template-filter-status', this.filterTemplates);
             $(document).on('click', '#aips-template-search-clear', this.clearTemplateSearch);
             $(document).on('click', '.aips-clear-search-btn', this.clearTemplateSearch);
         },
@@ -4390,60 +4391,50 @@
             }
         },
 
-        /**
-         * Filter the templates table in real time by the typed search term.
-         *
-         * Matches against the `.column-name` and `.column-category` cells of
-         * each row. Shows a "no results" notice and hides the table when no rows
-         * match a non-empty term.
-         *
-         * Bound to the `keyup` and `search` events on `#aips-template-search`.
-         */
+        /** Search all templates, keeping the focused input in place while results change. */
         filterTemplates: function() {
-            var term = $('#aips-template-search').val().toLowerCase().trim();
-            var $rows = $('.aips-templates-list tbody tr');
-            var $noResults = $('#aips-template-search-no-results');
-            var $table = $('.aips-templates-list table');
-            var $clearBtn = $('#aips-template-search-clear');
-            var hasVisible = false;
-
-            if (term.length > 0) {
-                $clearBtn.show();
-            } else {
-                $clearBtn.hide();
+            clearTimeout(AIPS.templateSearchTimer);
+            if (AIPS.templateSearchRequest) {
+                AIPS.templateSearchRequest.abort();
             }
-
-            $rows.each(function() {
-                var $row = $(this);
-                var name = $row.find('.column-name').text().toLowerCase();
-                var category = $row.find('.column-category').text().toLowerCase();
-
-                if (name.indexOf(term) > -1 || category.indexOf(term) > -1) {
-                    $row.show();
-                    hasVisible = true;
+            var url = new URL(window.location.href);
+            url.searchParams.delete('tpl_page');
+            ['campaign', 'category', 'status', 'search'].forEach(function(key) {
+                var selector = key === 'search' ? '#aips-template-search' : '#aips-template-filter-' + key;
+                var value = String($(selector).val() || '').trim();
+                if (value) {
+                    url.searchParams.set('tpl_' + key, value);
                 } else {
-                    $row.hide();
+                    url.searchParams.delete('tpl_' + key);
                 }
             });
-
-            if (!hasVisible && term.length > 0) {
-                $table.hide();
-                $noResults.show();
-            } else {
-                $table.show();
-                $noResults.hide();
-            }
+            $('#aips-template-search-clear').toggle(url.searchParams.has('tpl_search'));
+            var $list = $('.aips-templates-list').attr('aria-busy', 'true');
+            AIPS.templateSearchTimer = setTimeout(function() {
+                AIPS.templateSearchRequest = $.get(url.href).done(function(html) {
+                    var $result = $($.parseHTML(html)).find('.aips-templates-list');
+                    if (!$result.length) {
+                        window.location.assign(url.href);
+                        return;
+                    }
+                    $list.next('.tablenav').replaceWith($result.next('.tablenav'));
+                    $list.replaceWith($result);
+                    window.history.replaceState(window.history.state, '', url.href);
+                }).fail(function(xhr, status) {
+                    if (status !== 'abort') {
+                        $list.removeAttr('aria-busy');
+                        AIPS.Utilities.showToast(xhr.statusText, 'error');
+                    }
+                });
+            }, 350);
         },
 
-        /**
-         * Clear the template search input and re-run the filter to show all rows.
-         *
-         * @param {Event} e - Click event from `#aips-template-search-clear` or
-         *                    `.aips-clear-search-btn`.
-         */
         clearTemplateSearch: function(e) {
             e.preventDefault();
-            $('#aips-template-search').val('').trigger('keyup');
+            if ($(this).hasClass('aips-clear-search-btn')) {
+                $('[id^="aips-template-filter-"]').val('');
+            }
+            $('#aips-template-search').val('').trigger('input');
         },
 
         /**

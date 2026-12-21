@@ -513,16 +513,29 @@ class AIPS_History_Analytics_Repository {
 	}
 
 	/**
-	 * Get statistics for all templates.
+	 * Get statistics for all templates or just those on the current page.
 	 *
+	 * @param int[]|null $template_ids Null includes every template.
 	 * @return array Associative array of template ID => count.
 	 */
-	public function get_all_template_stats() {
+	public function get_all_template_stats($template_ids = null) {
+		$scope = '';
+		if (null !== $template_ids) {
+			$ids = array_filter(array_map('absint', $template_ids));
+			if (!$ids) {
+				return array();
+			}
+			$scope = $this->wpdb->prepare(
+				' AND template_id IN (' . implode(',', array_fill(0, count($ids), '%d')) . ')',
+				$ids
+			);
+		}
 		$generation_cond = AIPS_History_Sql::generation_run_condition();
 		$results = $this->wpdb->get_results("
 			SELECT template_id, COUNT(*) as count
 			FROM {$this->table_name}
 			WHERE status IN ('completed', 'partial')
+			  {$scope}
 			  AND {$generation_cond}
 			GROUP BY template_id
 		");

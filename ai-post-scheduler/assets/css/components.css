@@ -1,0 +1,1441 @@
+/**
+ * AI Post Scheduler shared UI components.
+ *
+ * Loaded after admin.css. Everything here is built on the tokens in
+ * design-tokens.css so that every page renders cards, filters and tables the
+ * same way.
+ *
+ *   1. Card component   (.aips-card and every legacy card family)
+ *   2. Card grids       (.aips-card-grid, .aips-stack and the legacy stat grids)
+ *   3. Stat card layout (icon + label + value + sub-text, both legacy markups)
+ *   4. Interactive cards (the only cards that react to hover)
+ *   5. Filter component (.aips-filters; .aips-filter-bar is an alias)
+ *   6. Bulk / toolbar rows on small screens
+ *   7. Scrollable tables and readable log text
+ *
+ * Selectors are prefixed with .wp-admin to out-rank page-level stylesheets
+ * that load later without resorting to !important.
+ */
+
+/* ==========================================================================
+   1. Card component
+   One surface for every card family. Hover is NOT part of the surface: only
+   interactive cards (section 4) react to the pointer.
+   ========================================================================== */
+
+.wp-admin :is(
+	.aips-card,
+	.aips-stat-card,
+	.aips-summary-card,
+	.aips-schedule-summary-card,
+	.aips-status-card,
+	.aips-health-card,
+	.aips-settings-section-card,
+	.aips-ai-errors-stat-card,
+	.aips-silo-card,
+	.aips-cluster-card,
+	.aips-il-card,
+	.aips-insert-location-card,
+	.aips-gap-card,
+	.aips-post-card,
+	.aips-post-image-card,
+	.aips-suggestion-card,
+	.aips-sched-template-card,
+	.aips-stress-diff-card,
+	.aips-launchpad-card,
+	.glass-morphic
+) {
+	background: var(--aips-card-bg);
+	border: 1px solid var(--aips-card-border-color);
+	border-radius: var(--aips-card-radius);
+	box-shadow: var(--aips-card-shadow);
+	box-sizing: border-box;
+}
+
+/* Cards that are laid out flat (no internal header/body sections) share one padding. */
+.wp-admin :is(
+	.aips-card,
+	.aips-stat-card,
+	.aips-summary-card,
+	.aips-ai-errors-stat-card
+) {
+	padding: var(--aips-card-pad);
+}
+
+/* Cards that are not placed in a grid get a consistent vertical rhythm. */
+.wp-admin :where(.aips-card, .aips-stat-card) + :where(.aips-card, .aips-stat-card) {
+	margin-top: var(--aips-card-gap);
+}
+
+/* ==========================================================================
+   2. Card grids
+   The grid (not the card) owns the spacing, so cards never add margins.
+   ========================================================================== */
+
+.aips-card-grid,
+.wp-admin :is(
+	.aips-stats-grid,
+	.aips-summary-grid,
+	.aips-author-topics-stats,
+	.aips-topics-stats,
+	.aips-post-slices-summary,
+	.aips-ai-errors-stats-grid
+) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+	gap: var(--aips-card-gap);
+	margin-top: 0;
+	margin-bottom: var(--aips-card-gap);
+}
+
+/* Grid and stack children never add their own margin; the container's gap is the only spacing. */
+.wp-admin :is(
+	.aips-card-grid,
+	.aips-stats-grid,
+	.aips-summary-grid,
+	.aips-author-topics-stats,
+	.aips-topics-stats,
+	.aips-post-slices-summary,
+	.aips-ai-errors-stats-grid,
+	.aips-stack
+) > * {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+/* Grids that define their own columns only adopt the shared gap. */
+.wp-admin :is(.aips-status-grid, .aips-schedule-status-summary-cards) {
+	gap: var(--aips-card-gap);
+	margin-bottom: var(--aips-card-gap);
+}
+
+/* Vertical stack of cards or panels */
+.aips-stack {
+	display: flex;
+	flex-direction: column;
+	gap: var(--aips-card-gap);
+}
+
+.aips-stack > * {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+/* The AI Errors summary keeps its 4 / 2 / 1 column behaviour, on the shared gap. */
+.wp-admin .aips-ai-errors-stats-grid {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1200px) {
+	.wp-admin .aips-ai-errors-stats-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (max-width: 600px) {
+	.wp-admin .aips-ai-errors-stats-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* ==========================================================================
+   3. Stat card layout
+   Two legacy markups render identically:
+     A. .aips-stat-icon-wrap + .aips-stat-content
+     B. .aips-stat-header(.aips-stat-label + .aips-stat-icon) + .aips-stat-value-wrap + .aips-stat-subtext
+   Layout is a 2-column grid: icon on the left, text on the right.
+   ========================================================================== */
+
+.wp-admin .aips-stat-card {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-areas:
+		"icon label"
+		"icon value"
+		"icon sub";
+	column-gap: var(--aips-card-pad-sm);
+	row-gap: 0;
+	align-items: center;
+	min-height: 0;
+	justify-content: stretch;
+}
+
+/* Markup B: header becomes transparent so label + icon join the card grid. */
+.wp-admin .aips-stat-card > .aips-stat-header {
+	display: contents;
+}
+
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-label {
+	grid-area: label;
+}
+
+.wp-admin .aips-stat-card > .aips-stat-value-wrap {
+	grid-area: value;
+	margin: 2px 0 0;
+}
+
+.wp-admin .aips-stat-card > .aips-stat-subtext {
+	grid-area: sub;
+	margin: 2px 0 0;
+}
+
+/* Anything else inside a stat card (progress bars, links, notes) spans the full width below. */
+.wp-admin .aips-stat-card > :not(.aips-stat-icon-wrap):not(.aips-stat-content):not(.aips-stat-header):not(.aips-stat-value-wrap):not(.aips-stat-subtext) {
+	grid-column: 1 / -1;
+	margin-top: var(--aips-card-pad-sm);
+}
+
+/* Icon badge: same size, shape and tinting for both markups and AI Errors / Schedule cards. */
+.wp-admin :is(
+	.aips-stat-icon-wrap,
+	.aips-ai-errors-stat-icon-wrap,
+	.aips-summary-card-icon,
+	.aips-stat-card .aips-stat-header .aips-stat-icon
+) {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	width: var(--aips-card-icon-size);
+	height: var(--aips-card-icon-size);
+	border-radius: var(--aips-radius-full);
+	background: var(--aips-primary-light);
+	color: var(--aips-primary);
+}
+
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-icon {
+	grid-area: icon;
+	font-size: 20px;
+	line-height: 1;
+	/* Markup B tints the glyph via .aips-text-*; derive the badge from that colour. */
+	background: color-mix(in srgb, currentColor 12%, transparent);
+	color: var(--aips-gray-500);
+}
+
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-icon.aips-text-success { color: var(--aips-success); }
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-icon.aips-text-warning { color: var(--aips-warning-dark); }
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-icon.aips-text-danger { color: var(--aips-error); }
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-icon.aips-text-info,
+.wp-admin .aips-stat-card .aips-stat-header .aips-stat-icon.aips-text-primary { color: var(--aips-primary); }
+
+.wp-admin :is(.aips-stat-icon-wrap, .aips-ai-errors-stat-icon-wrap) .dashicons {
+	font-size: 20px;
+	width: 20px;
+	height: 20px;
+}
+
+/* Tone modifiers (markup A and AI Errors) */
+.wp-admin :is(.aips-stat-success, .aips-stat-card.aips-stat-success) .aips-stat-icon-wrap {
+	background: var(--aips-success-light);
+	color: var(--aips-success);
+}
+
+.wp-admin :is(.aips-stat-danger, .aips-stat-card.aips-stat-danger) .aips-stat-icon-wrap,
+.wp-admin .aips-ai-errors-stat-icon-wrap.aips-stat-icon-danger {
+	background: var(--aips-error-light);
+	color: var(--aips-error);
+}
+
+.wp-admin :is(.aips-stat-info, .aips-stat-card.aips-stat-info) .aips-stat-icon-wrap,
+.wp-admin .aips-ai-errors-stat-icon-wrap.aips-stat-icon-info {
+	background: var(--aips-info-light);
+	color: var(--aips-info);
+}
+
+.wp-admin :is(.aips-stat-warning, .aips-stat-card.aips-stat-warning) .aips-stat-icon-wrap {
+	background: var(--aips-warning-light);
+	color: var(--aips-warning-dark);
+}
+
+/* Neutral tone: status / health / informational cards with no semantic colour. */
+.wp-admin .aips-stat-icon-wrap.aips-stat-icon-neutral {
+	background: var(--aips-gray-50);
+	color: var(--aips-gray-600);
+}
+
+/* Shared typography for every stat card */
+.wp-admin :is(.aips-stat-content, .aips-ai-errors-stat-info) {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.wp-admin :is(.aips-stat-card, .aips-ai-errors-stat-card) :is(.aips-stat-label, .aips-ai-errors-stat-label) {
+	font-size: var(--aips-text-xs);
+	font-weight: var(--aips-font-semibold);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	line-height: var(--aips-leading-snug);
+	color: var(--aips-gray-600);
+}
+
+.wp-admin :is(.aips-stat-card, .aips-ai-errors-stat-card) :is(.aips-stat-value, .aips-stat-number, .aips-ai-errors-stat-val) {
+	font-size: var(--aips-text-2xl);
+	font-weight: var(--aips-font-bold);
+	line-height: var(--aips-leading-tight);
+	color: var(--aips-gray-900);
+}
+
+.wp-admin :is(.aips-stat-card, .aips-ai-errors-stat-card) :is(.aips-stat-sub-meta, .aips-stat-subtext, .aips-ai-errors-stat-sub) {
+	display: block;
+	font-size: var(--aips-text-xs);
+	line-height: var(--aips-leading-snug);
+	color: var(--aips-gray-500);
+}
+
+/* ==========================================================================
+   4. Interactive cards
+   The ONLY cards with a hover effect: border tint + a slightly larger shadow.
+   No background change and no movement. Static cards never react to hover.
+   ========================================================================== */
+
+.wp-admin :is(
+	.aips-card--interactive,
+	a.aips-stat-card,
+	a.aips-card,
+	.aips-launchpad-card,
+	.aips-il-card,
+	.aips-post-card
+) {
+	cursor: pointer;
+	transition: border-color var(--aips-transition-fast), box-shadow var(--aips-transition-fast);
+}
+
+.wp-admin :is(
+	.aips-card--interactive,
+	a.aips-stat-card,
+	a.aips-card,
+	.aips-launchpad-card,
+	.aips-il-card,
+	.aips-post-card
+):is(:hover, :focus-visible) {
+	transform: none;
+	border-color: var(--aips-primary);
+	box-shadow: var(--aips-card-shadow-hover);
+}
+
+.wp-admin :is(.aips-card--interactive, a.aips-stat-card, a.aips-card):focus-visible {
+	outline: 2px solid var(--aips-primary);
+	outline-offset: 2px;
+}
+
+/* Static cards must not animate or move even if a page-level rule asks them to. */
+.wp-admin :is(
+	.aips-card,
+	.aips-stat-card,
+	.aips-summary-card,
+	.aips-status-card,
+	.aips-health-card,
+	.aips-ai-errors-stat-card,
+	.glass-morphic
+):not(.aips-card--interactive):not(a):hover {
+	transform: none;
+}
+
+/* ==========================================================================
+   5. Filter component
+   .aips-filters is the component; .aips-filter-bar is kept as an alias so
+   existing templates and JS hooks keep working. assets/js/filters.js adds the
+   .aips-filters class, a "Filters" toggle and .aips-filter-advanced to the
+   controls that collapse on small screens.
+   ========================================================================== */
+
+.wp-admin .aips-filters .aips-filters__toggle {
+	display: none; /* phones only, see media query */
+}
+
+.aips-filters__toggle .aips-filters__count {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 20px;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: var(--aips-radius-full);
+	background: var(--aips-primary);
+	color: var(--aips-white);
+	font-size: var(--aips-text-2xs);
+	font-weight: var(--aips-font-semibold);
+	line-height: 1;
+}
+
+.aips-filters__toggle .aips-filters__count[hidden] {
+	display: none;
+}
+
+.aips-filters__toggle .aips-filters__chevron {
+	transition: transform var(--aips-transition-fast);
+}
+
+.aips-filters.is-open .aips-filters__toggle .aips-filters__chevron {
+	transform: rotate(180deg);
+}
+
+/* Explicit structure used by the AI Errors reference implementation. */
+.aips-filters__field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--aips-space-1);
+	min-width: 0;
+}
+
+.aips-filters__field > label {
+	font-size: var(--aips-text-xs);
+	font-weight: var(--aips-font-semibold);
+	color: var(--aips-gray-600);
+}
+
+.aips-filters__actions {
+	display: flex;
+	align-items: center;
+	gap: var(--aips-space-2);
+	flex-wrap: wrap;
+}
+
+/* Desktop: a date range reads as one inline "From [date] To [date]" control instead of
+   label-over-input blocks that force the bar onto extra rows. */
+@media (min-width: 783px) {
+	.wp-admin .aips-filter-bar .aips-filter-dates {
+		display: flex;
+		align-items: center;
+		gap: var(--aips-space-2);
+		flex-wrap: nowrap;
+		white-space: nowrap;
+	}
+
+	.wp-admin .aips-filter-bar .aips-filter-dates label {
+		margin: 0;
+		font-size: var(--aips-text-xs);
+		font-weight: var(--aips-font-semibold);
+		color: var(--aips-gray-600);
+	}
+
+	.wp-admin .aips-filter-bar .aips-filter-dates .aips-form-input {
+		width: auto;
+		min-width: 0;
+	}
+
+}
+
+/* An empty list table shows its empty state once; the repeated footer column headings add nothing. */
+.wp-admin .wp-list-table.is-empty tfoot {
+	display: none;
+}
+
+/* The page header is always full width. Where WordPress renders its Screen Options tab (list-table screens) and the
+   header is the first thing on the page, the tab would sit on the header's top-right corner, so reserve space above
+   the card instead of beside it. A notice before the header already clears the tab. */
+.wp-admin #wpbody:has(#screen-meta-links) .aips-wrap > :is(.aips-page-container:first-child, .wp-header-end + .aips-page-container) > .aips-page-header:first-child {
+	margin-top: 28px;
+}
+
+@media (max-width: 782px) {
+	.wp-admin .aips-filters,
+	.wp-admin .aips-filter-bar {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex-wrap: nowrap;
+		gap: var(--aips-space-3);
+		padding: var(--aips-space-3);
+	}
+
+	/* Every wrapper inside the bar spans the full width and stacks. */
+	.wp-admin .aips-filters :is(
+		.aips-filter-left,
+		.aips-filter-right,
+		.aips-filter-group,
+		.aips-filter-form,
+		.aips-filter-search-wrap,
+		.aips-filter-dates,
+		.aips-filter-presets,
+		.aips-history-filter-row,
+		.aips-history-filter-selects,
+		.aips-history-filter-search,
+		.aips-filters__fields
+	),
+	.wp-admin .aips-filter-bar :is(
+		.aips-filter-left,
+		.aips-filter-right,
+		.aips-filter-group,
+		.aips-filter-form,
+		.aips-filter-search-wrap,
+		.aips-filter-dates,
+		.aips-filter-presets,
+		.aips-history-filter-row,
+		.aips-history-filter-selects,
+		.aips-history-filter-search
+	) {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--aips-space-3);
+		width: 100%;
+		max-width: none;
+		min-width: 0;
+		margin-left: 0;
+		margin-right: 0;
+	}
+
+	/* Fields: full width, comfortable touch height. */
+	.wp-admin .aips-filters :is(select, .aips-form-select, .aips-form-input, input[type="search"], input[type="text"], input[type="date"], input[type="number"]),
+	.wp-admin .aips-filter-bar :is(select, .aips-form-select, .aips-form-input, input[type="search"], input[type="text"], input[type="date"], input[type="number"]) {
+		width: 100%;
+		max-width: none;
+		min-width: 0;
+		min-height: var(--aips-touch-target);
+		box-sizing: border-box;
+	}
+
+	/* Visible labels sit above their field. */
+	.wp-admin .aips-filters label:not(.screen-reader-text):not(:has(input[type="checkbox"], input[type="radio"])) {
+		display: block;
+		margin: 0 0 var(--aips-space-1);
+		font-size: var(--aips-text-xs);
+		font-weight: var(--aips-font-semibold);
+		color: var(--aips-gray-600);
+	}
+
+	/* Date presets: one scrollable segmented row instead of a wrapping stack. */
+	.wp-admin .aips-filters .aips-btn-group,
+	.wp-admin .aips-filters .aips-date-preset-group {
+		display: flex;
+		flex-direction: row;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+		width: 100%;
+	}
+
+	.wp-admin .aips-filters .aips-date-preset-group .aips-btn {
+		flex: 1 0 auto;
+		white-space: nowrap;
+	}
+
+	/* Buttons: touch-sized and never glued together. */
+	.wp-admin .aips-filters .aips-btn,
+	.wp-admin .aips-filter-bar .aips-btn,
+	.wp-admin .aips-filters .button {
+		min-height: var(--aips-touch-target);
+		justify-content: center;
+	}
+
+	.wp-admin .aips-filters :is(.aips-filter-actions, .aips-filters__actions),
+	.wp-admin .aips-filter-bar :is(.aips-filter-actions, .aips-filters__actions) {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--aips-space-2);
+		width: 100%;
+	}
+
+	/* The primary action gets its own full-width row; secondary actions share the next. */
+	.wp-admin .aips-filters :is(.aips-filter-actions, .aips-filters__actions) > .aips-btn-primary {
+		grid-column: 1 / -1;
+	}
+
+	.wp-admin .aips-filters :is(.aips-filter-actions, .aips-filters__actions) .aips-dropdown,
+	.wp-admin .aips-filters :is(.aips-filter-actions, .aips-filters__actions) .aips-dropdown > .aips-btn {
+		width: 100%;
+	}
+
+	/* Collapse toggle */
+	.wp-admin .aips-filters .aips-filters__toggle {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--aips-space-2);
+		order: -1;
+		width: 100%;
+	}
+
+	.wp-admin .aips-filters .aips-filters__toggle .aips-filters__toggle-label {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--aips-space-2);
+	}
+
+	/* Advanced controls are hidden until the toggle is opened. */
+	.wp-admin .aips-filters:not(.is-open) .aips-filter-advanced {
+		display: none;
+	}
+}
+
+/* ==========================================================================
+   6. Bulk actions / toolbars on small screens
+   ========================================================================== */
+
+@media (max-width: 782px) {
+	.wp-admin :is(.aips-panel-toolbar, .aips-toolbar, .aips-bulk-bar, .aips-pending-toolbar) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--aips-space-2);
+		padding: var(--aips-space-3);
+	}
+
+	.wp-admin :is(.aips-toolbar-left, .aips-toolbar-right, .aips-toolbar-actions) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--aips-space-2);
+		width: 100%;
+		margin-left: 0;
+	}
+
+	.wp-admin :is(.aips-panel-toolbar, .aips-toolbar, .aips-bulk-bar) :is(.aips-btn, .button, select, .aips-form-select) {
+		min-height: var(--aips-touch-target);
+	}
+
+	.wp-admin :is(.aips-panel-toolbar, .aips-toolbar, .aips-bulk-bar) :is(select, .aips-form-select) {
+		flex: 1 1 140px;
+		max-width: none;
+	}
+
+	.aips-has-sticky-bulk-bar #wpbody-content {
+		padding-bottom: var(--aips-bulk-bar-height, 72px);
+	}
+
+	/* While rows are selected the bulk toolbar sticks to the bottom of the screen
+	   (assets/js/filters.js adds .is-sticky and a same-height spacer). */
+	.wp-admin .is-sticky:is(.aips-panel-toolbar, .aips-pending-toolbar, .aips-bulk-bar) {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: var(--aips-z-fixed);
+		box-sizing: border-box;
+		padding-bottom: calc(var(--aips-space-3) + env(safe-area-inset-bottom, 0px));
+		background: var(--aips-white);
+		border-top: 1px solid var(--aips-gray-200);
+		box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
+	}
+}
+
+/* ==========================================================================
+   7. Scrollable tables and readable log text
+   ========================================================================== */
+
+/* Horizontal scroll container with a soft edge fade as a scroll hint. */
+.aips-table-scroll {
+	position: relative;
+	max-width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	border: 1px solid var(--aips-card-border-color);
+	border-radius: var(--aips-card-radius);
+	background:
+		linear-gradient(to right, var(--aips-white) 30%, rgba(255, 255, 255, 0)) left center / 24px 100% no-repeat local,
+		linear-gradient(to left, var(--aips-white) 30%, rgba(255, 255, 255, 0)) right center / 24px 100% no-repeat local,
+		linear-gradient(to right, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0)) left center / 10px 100% no-repeat scroll,
+		linear-gradient(to left, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0)) right center / 10px 100% no-repeat scroll,
+		var(--aips-white);
+}
+
+/* The 782px "safety net" turns .aips-table into a block; inside a scroller it must stay a table. */
+.wp-admin .aips-table-scroll > .aips-table {
+	display: table;
+	width: 100%;
+	min-width: 720px;
+	overflow: visible;
+	table-layout: auto;
+}
+
+.wp-admin .aips-table-scroll > .aips-table thead th {
+	white-space: nowrap;
+}
+
+/* Tables wrapped automatically by AIPS.TableScroll (includes core list tables). */
+.wp-admin .aips-table-scroll--auto > :is(table.aips-table, table.wp-list-table) {
+	display: table;
+	width: 100%;
+	min-width: 560px;
+	margin: 0;
+	border: 0;
+	table-layout: auto;
+}
+
+.wp-admin .aips-table-scroll--auto > table thead th {
+	white-space: nowrap;
+}
+
+/* Narrow tables fit a phone, so they do not need to scroll. */
+.wp-admin .aips-table-scroll--auto.aips-table-scroll--compact > table {
+	min-width: 0;
+}
+
+/* Long log / error text wraps instead of being cut off. */
+.aips-log-text {
+	font-family: var(--aips-font-mono);
+	font-size: var(--aips-text-xs);
+	line-height: var(--aips-leading-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+.aips-log-text--clamp {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+	overflow: hidden;
+}
+
+.aips-log-text--clamp.is-expanded {
+	display: block;
+	-webkit-line-clamp: unset;
+	line-clamp: unset;
+	overflow: visible;
+}
+
+.aips-log-text-toggle {
+	margin-top: var(--aips-space-1);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--aips-primary);
+	font-size: var(--aips-text-xs);
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+/* Pre-formatted blocks scroll instead of overflowing the viewport. */
+.wp-admin :is(.aips-ai-error-code-block, .aips-ai-error-diagnostic-block) {
+	max-width: 100%;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.aips-filters__toggle .aips-filters__chevron,
+	.wp-admin :is(.aips-card--interactive, a.aips-stat-card, .aips-launchpad-card, .aips-il-card, .aips-post-card) {
+		transition: none;
+	}
+}
+
+/* ==========================================================================
+   8. Status panels and AI Errors table refinements
+   ========================================================================== */
+
+/* Status / health panels get the same neutral icon badge as stat cards. */
+.wp-admin .aips-status-card .aips-panel-header h2 {
+	display: flex;
+	align-items: center;
+	gap: var(--aips-space-2);
+}
+
+.wp-admin .aips-status-card .aips-panel-header h2::before {
+	content: "\f111"; /* dashicons-admin-generic */
+	font-family: dashicons;
+	font-size: 16px;
+	font-weight: 400;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--aips-radius-full);
+	background: var(--aips-gray-50);
+	color: var(--aips-gray-600);
+}
+
+/* Sticky first column while scrolling any table sideways on a phone.
+   Tables whose first column is a checkbox column just scroll. */
+@media (max-width: 782px) {
+	.wp-admin .aips-table-scroll > table:not(:has(> thead > tr > .check-column)) :is(th, td):first-child {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: var(--aips-white);
+		box-shadow: 1px 0 0 var(--aips-gray-100);
+	}
+
+	.wp-admin .aips-table-scroll > table:not(:has(> thead > tr > .check-column)) thead th:first-child {
+		background: var(--aips-gray-50);
+		z-index: 2;
+	}
+
+	.wp-admin .aips-table-scroll > table:not(:has(> thead > tr > .check-column)) tbody tr:hover td:first-child {
+		background: var(--aips-gray-50);
+	}
+}
+
+/* ==========================================================================
+   9. Card state and variant borders
+   The shared surface sets the whole border, so state / priority variants that
+   only change a border colour or side must be restated after it.
+   ========================================================================== */
+
+.wp-admin .aips-summary-card.highlight { border-left: 3px solid var(--aips-primary); }
+.wp-admin .aips-summary-card.warning { border-left: 3px solid var(--aips-warning); }
+.wp-admin .aips-summary-card.error { border-left: 3px solid var(--aips-error); }
+
+.wp-admin .aips-gap-card { border-left: 4px solid var(--aips-error); }
+.wp-admin .aips-gap-card.priority-medium { border-left-color: var(--aips-warning); }
+
+.wp-admin .aips-il-card.is-selected {
+	border-color: var(--aips-primary);
+}
+
+.wp-admin .aips-post-card.is-selected {
+	border-color: var(--aips-primary);
+	box-shadow: 0 0 0 2px var(--aips-primary);
+}
+
+/* ==========================================================================
+   10. Segmented view switchers on phones
+   Found by rendering real pages at 360px: the Schedules view switcher was wider
+   than its card and stretched the whole page sideways.
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-schedules-toolbar {
+		min-width: 0;
+	}
+
+	.wp-admin .aips-schedules-views {
+		display: flex;
+		flex-wrap: wrap;
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.wp-admin .aips-schedules-view {
+		flex: 1 1 auto;
+		justify-content: center;
+		white-space: nowrap;
+		min-height: var(--aips-touch-target, 44px);
+	}
+}
+
+/* Empty-state action buttons wrap and fill the width instead of spilling out of the box. */
+@media (max-width: 782px) {
+	.wp-admin .aips-empty-state-actions {
+		flex-wrap: wrap;
+		align-items: stretch;
+	}
+
+	.wp-admin .aips-empty-state-actions > .aips-btn {
+		flex: 1 1 100%;
+		min-height: var(--aips-touch-target, 44px);
+		justify-content: center;
+	}
+}
+
+/* ==========================================================================
+   11. System status key/value rows on phones
+   Label and status badge share the first line; the value gets the full width
+   below instead of a ~90px column.
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-status-kv-row {
+		grid-template-columns: 1fr auto;
+		grid-template-areas:
+			"label status"
+			"value value";
+		row-gap: var(--aips-space-1);
+		padding: var(--aips-space-3) var(--aips-space-4);
+	}
+
+	.wp-admin .aips-status-kv-label {
+		grid-area: label;
+	}
+
+	.wp-admin .aips-status-kv-status {
+		grid-area: status;
+	}
+
+	.wp-admin .aips-status-kv-value {
+		grid-area: value;
+	}
+}
+
+/* ==========================================================================
+   12. Settings and rail navigation on phones
+   The base rail rules use !important, so the overrides here need it too.
+   ========================================================================== */
+@media (max-width: 782px) {
+	/* Rail (Settings tabs): one scrollable row of pills instead of a tall list. */
+	.wp-admin .aips-rail-sidebar {
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+		padding: 6px !important;
+	}
+
+	.wp-admin .aips-rail-sidebar::-webkit-scrollbar {
+		display: none;
+	}
+
+	.wp-admin .aips-rail-nav {
+		flex-direction: row !important;
+		flex-wrap: nowrap;
+		gap: 2px !important;
+	}
+
+	.wp-admin .aips-rail-nav > li {
+		flex: 0 0 auto;
+	}
+
+	.wp-admin .aips-rail-item {
+		min-height: var(--aips-touch-target, 44px);
+		white-space: nowrap;
+		align-items: center;
+	}
+
+	.wp-admin .aips-rail-desc {
+		display: none;
+	}
+
+	.wp-admin .aips-rail-sidebar.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-rail-sidebar.has-more-left {
+		-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-rail-sidebar.has-more-left.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	/* Settings sections collapse into tap-to-open groups (see AIPS.SettingsSections). */
+	.wp-admin .aips-settings-section-card.is-collapsible .aips-settings-card-title {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--aips-space-3);
+		min-height: var(--aips-touch-target, 44px);
+		cursor: pointer;
+	}
+
+	.wp-admin .aips-settings-section-card.is-collapsible .aips-settings-card-title::after {
+		content: "\f347"; /* dashicons-arrow-down-alt2 */
+		font-family: dashicons;
+		font-weight: 400;
+		transition: transform var(--aips-transition-base);
+	}
+
+	.wp-admin .aips-settings-section-card.is-collapsed .aips-settings-card-title::after {
+		transform: rotate(-90deg);
+	}
+
+	.wp-admin .aips-settings-section-card.is-collapsed > table.form-table {
+		display: none;
+	}
+}
+
+/* ==========================================================================
+   13. Monetization view switcher on phones
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-afl-subnav-bar {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	/* One scrollable row instead of three wrapped rows of buttons. */
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: var(--aips-space-2);
+		min-width: 0;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group::-webkit-scrollbar {
+		display: none;
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group .aips-btn {
+		flex: 0 0 auto;
+		min-height: var(--aips-touch-target, 44px);
+		white-space: nowrap;
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group.has-more-left {
+		-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin .aips-afl-subnav-bar > .aips-btn-group.has-more-left.has-more-right {
+		-webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	.wp-admin #aips-afl-suggestions-top-actions .aips-btn {
+		width: 100%;
+		min-height: var(--aips-touch-target, 44px);
+		justify-content: center;
+	}
+}
+
+/* ==========================================================================
+   14. Schedules list rows on phones
+   WordPress's stacked list-table layout leaves ~14px of padding above and below
+   each row's title; trim it a little (not too tight: touch targets stay 44px).
+   ========================================================================== */
+@media (max-width: 782px) {
+	.wp-admin .aips-schedules-table tbody tr > :is(th, td).column-primary {
+		padding-top: var(--aips-space-2);
+		padding-bottom: var(--aips-space-2);
+	}
+
+	.wp-admin .aips-schedules-table .aips-sched-title {
+		line-height: var(--aips-leading-snug, 1.35);
+	}
+}
+
+/* Desktop rows: a little less padding above and below each row (about 10px instead of 16px); still easy to scan. */
+@media (min-width: 783px) {
+	.wp-admin .aips-list-table-wrap .aips-schedules-table tbody tr > :is(th, td) {
+		padding-top: 10px;
+		padding-bottom: 10px;
+	}
+}
+
+/* Checkbox groups are flex columns with their own gap; the <br> the renderer emits between labels
+   would otherwise add a second gap and push the options far apart. */
+.wp-admin .aips-checkbox-group > br {
+	display: none;
+}
+
+/* Wide enough that the Offers search placeholder is not clipped. */
+@media (min-width: 783px) {
+	.wp-admin .aips-afl-search-input {
+		min-width: 300px;
+	}
+}
+
+/* History filters on phones: the desktop `flex: 0 1 180px` on the ID selectors became a 180px HEIGHT once the bar stacks. */
+@media (max-width: 782px) {
+	.wp-admin .aips-history-filter-bar #aips-history-search-input,
+	.wp-admin .aips-history-filter-bar #aips-filter-correlation,
+	.wp-admin .aips-history-filter-bar .aips-form-select,
+	.wp-admin .aips-history-filter-row-dates .aips-date-range-group .aips-form-input {
+		flex: 0 0 auto;
+		width: 100%;
+		max-width: none;
+	}
+
+	.wp-admin .aips-history-filter-row-dates .aips-date-range-group {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		width: 100%;
+	}
+
+	.wp-admin .aips-history-filter-row-dates .aips-date-range-sep {
+		display: none;
+	}
+}
+
+/* Phone: panel header actions (e.g. Link Report "Review Suggestions" + "Start Auto-Link Run") wrap inside the card instead of spilling past it. */
+@media (max-width: 782px) {
+	.wp-admin .aips-panel-header-actions {
+		flex-wrap: wrap;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.wp-admin .aips-panel-header-actions > .aips-btn {
+		flex: 1 1 auto;
+		justify-content: center;
+		max-width: 100%;
+	}
+}
+
+/* Phone: the Generated Posts title column was squeezed to ~70px (a word per line); the table scrolls, so give it room. */
+@media (max-width: 782px) {
+	.wp-admin .aips-post-review-table .column-title,
+	.wp-admin .aips-post-review-table .column-primary,
+	.wp-admin .aips-generated-posts-table :is(th, td):nth-child(2) {
+		min-width: 190px;
+	}
+}
+
+/* Dashboard on phones. */
+@media (max-width: 782px) {
+	/* Section heading + its date/description meta stack instead of squeezing the title into two lines beside it. */
+	.wp-admin .aips-dashboard-section-title {
+		flex-wrap: wrap;
+	}
+
+	.wp-admin .aips-dashboard-section-title .aips-section-meta {
+		flex: 1 1 100%;
+		margin-left: 0;
+	}
+
+	/* Analytics Detail tabs: all four visible as a 2x2 grid, not a sideways scroller that hides two of them. */
+	.wp-admin .aips-dashboard-detail-grid .aips-tab-headers {
+		flex-wrap: wrap;
+		overflow-x: visible;
+	}
+
+	.wp-admin .aips-dashboard-detail-grid .aips-tab-btn {
+		flex: 1 1 50%;
+		justify-content: center;
+		white-space: normal;
+	}
+
+	/* Long or unbreakable post titles wrap instead of being clipped by the card. */
+	.wp-admin .aips-dashboard-tab-panels .aips-table td,
+	.wp-admin .aips-dashboard-tab-panels .aips-table .cell-primary {
+		overflow-wrap: anywhere;
+		white-space: normal;
+		min-width: 0;
+	}
+}
+
+/* History detail drawer on phones: full-screen sheet (the desktop drawer has a 480px minimum width), all four tabs visible. */
+@media (max-width: 782px) {
+	#aips-history-logs-modal .aips-history-drawer-panel {
+		width: 100vw !important;
+		max-width: 100vw !important;
+		height: 100dvh;
+		max-height: none !important;
+		margin: 0 !important;
+	}
+
+	#aips-history-logs-modal .aips-modal-content {
+		width: 100vw;
+		max-width: 100vw;
+		max-height: none;
+		border-radius: 0;
+	}
+
+	/* The body, content and title each added their own 15-16px, insetting everything by 32-48px. */
+	#aips-history-logs-modal .aips-modal-body,
+	#aips-history-logs-modal .aips-modal-content-body {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+
+	#aips-history-logs-modal .aips-modal-header {
+		padding: 12px 16px;
+	}
+
+	#aips-history-logs-modal #aips-history-logs-modal-title {
+		padding-left: 0;
+		padding-right: 0;
+	}
+
+	.wp-admin .aips-history-detail-tabs {
+		gap: 0;
+	}
+
+	.wp-admin .aips-history-detail-tab {
+		flex: 1 1 auto;
+		justify-content: center;
+		padding: 10px 4px;
+		font-size: var(--aips-text-sm);
+	}
+}
+
+/* Settings and page titles on phones. */
+@media (max-width: 782px) {
+	/* Label sits close to its field (18px + 18px of padding left a ~36px gap between them). */
+	.wp-admin .aips-settings-section-card table.form-table > tbody > tr > th {
+		padding: 14px 16px 4px;
+	}
+
+	.wp-admin .aips-settings-section-card table.form-table > tbody > tr > td {
+		padding: 0 16px 14px;
+	}
+
+	/* Save button spans the width like other primary phone actions. */
+	.wp-admin .aips-settings-form p.submit .aips-btn,
+	.wp-admin form p.submit .aips-btn-primary {
+		width: 100%;
+		min-height: var(--aips-touch-target, 44px);
+	}
+
+	/* Long "Section / Page" titles wrap inside their own box instead of dropping the icon onto a line by itself. */
+	.wp-admin .aips-page-title {
+		flex-wrap: nowrap;
+		align-items: flex-start;
+	}
+
+	.wp-admin .aips-page-title > .aips-page-title-icon {
+		flex: 0 0 auto;
+		margin-top: 2px;
+	}
+
+	.wp-admin .aips-page-title > .aips-title-breadcrumb-trail {
+		min-width: 0;
+	}
+}
+
+/* Card headers on phones: the icon sits beside the title's first line instead of centring in a 60px gutter, so descriptions get the width. */
+@media (max-width: 782px) {
+	.wp-admin .aips-panel-header-content {
+		align-items: flex-start;
+		gap: var(--aips-space-2);
+	}
+
+	.wp-admin .aips-panel-header-content > .dashicons-icon-lg {
+		margin: 2px 0 0;
+		flex: 0 0 auto;
+	}
+
+	.wp-admin .aips-panel-header-content > div {
+		min-width: 0;
+	}
+}
+
+/* Phone: an empty scrolling table shows just its message (the 560px column header row clipped the text). */
+@media (max-width: 782px) {
+	.wp-admin .aips-table-scroll--auto > table:has(> tbody > tr:only-child > td[colspan]) {
+		min-width: 0;
+	}
+
+	.wp-admin .aips-table-scroll--auto > table:has(> tbody > tr:only-child > td[colspan]) > thead {
+		display: none;
+	}
+}
+
+/* ==========================================================================
+   Modals (desktop review)
+   ========================================================================== */
+
+/* "AI Suggest" moves onto the label row instead of adding a ~30px strip under every field (the Author form was 3,400px tall). */
+.wp-admin .aips-modal .aips-ai-assist-wrap > label:first-child {
+	display: block;
+	min-height: 22px;
+	padding-right: 120px;
+}
+
+.wp-admin .aips-modal .aips-ai-assist-wrap > .aips-ai-assist-btn-group {
+	position: absolute;
+	top: -3px;
+	right: 0;
+	margin-top: 0;
+	flex-wrap: nowrap;
+}
+
+/* When a modal's footer lives inside its scrolling body (Author, Suggest Authors), keep Save/Cancel pinned instead of at the bottom of a very long form. */
+.wp-admin .aips-modal-body .aips-modal-footer {
+	position: sticky;
+	bottom: -20px;
+	z-index: 2;
+	margin: var(--aips-space-4) -20px -20px;
+	background: var(--aips-white, #fff);
+}
+
+/* Suggest Authors: the intro sentence sits under the title row like every other modal, not beside the close button. */
+.wp-admin .aips-modal-header:has(> .description) {
+	flex-wrap: wrap;
+}
+
+.wp-admin .aips-modal-header > .description {
+	order: 3;
+	flex: 1 0 100%;
+	margin: var(--aips-space-1) 0 0;
+}
+
+/* Shared confirm / form dialogs (AIPS.Utilities.confirm, showModal). */
+.aips-confirm-dialog {
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100vh - 32px);
+}
+
+.aips-confirm-body {
+	overflow-y: auto;
+	min-height: 0;
+}
+
+/* Long unbreakable text (URLs, ids) wraps inside the dialog instead of being clipped at its edge. */
+.aips-confirm-message,
+.aips-confirm-heading {
+	overflow-wrap: anywhere;
+}
+
+/* Inputs and selects share one height (the select rendered ~15px taller than the text inputs). */
+.aips-confirm-body :is(input[type="text"], input[type="number"], input[type="email"], input[type="url"], select) {
+	box-sizing: border-box;
+	width: 100%;
+	height: 40px;
+	min-height: 40px;
+	line-height: 1.4;
+}
+
+/* Let fixed dialogs stack above the WordPress toolbar and Screen Options. */
+.wp-admin :is(.aips-wrap, .aips-page-container):has(.aips-modal) {
+	z-index: auto;
+}
+
+@media (max-width: 782px) {
+	/* Match the phone body padding so the sticky actions stay inside the scrollport. */
+	.wp-admin .aips-modal-body .aips-modal-footer {
+		bottom: -15px;
+		margin-inline: -15px;
+		margin-bottom: -15px;
+	}
+
+	.wp-admin .aips-modal-footer {
+		padding: 12px 15px;
+		flex-wrap: wrap;
+	}
+
+	.wp-admin .aips-modal-footer .aips-btn {
+		max-width: 100%;
+		height: auto;
+		white-space: normal;
+	}
+
+	/* Keep all four steps and the wizard actions reachable without sideways scrolling. */
+	#aips-template-modal .aips-wizard-progress {
+		padding: 10px 8px;
+	}
+
+	#aips-template-modal .aips-wizard-progress::before {
+		inset: 26px 12% auto;
+	}
+
+	#aips-template-modal .aips-wizard-step {
+		min-width: 0;
+		gap: 4px;
+		overflow-wrap: anywhere;
+	}
+
+	#aips-template-modal .aips-step-number {
+		box-sizing: border-box;
+		width: 32px;
+		height: 32px;
+	}
+
+	#aips-template-modal .aips-wizard-footer {
+		padding: 10px;
+		gap: 6px;
+	}
+
+	#aips-template-modal .aips-footer-center {
+		gap: 6px;
+		flex-wrap: wrap;
+		order: -1;
+		flex: 1 0 100%;
+	}
+
+	#aips-template-modal :is(.aips-footer-left, .aips-footer-right) {
+		display: contents;
+	}
+
+	#aips-template-modal .aips-wizard-footer .aips-btn {
+		flex: 1 1 auto;
+		padding: 6px 4px;
+		line-height: 1.3;
+	}
+
+	#aips-template-modal .aips-wizard-footer .aips-footer-center .aips-btn {
+		flex: 1 1 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	#aips-template-modal .aips-wizard-footer .dashicons {
+		display: none;
+	}
+
+	/* Anchor help to the field instead of centering a wide bubble on a tiny icon. */
+	#aips-template-modal :is(h3, label, summary):has(> .aips-help-tooltip) {
+		position: relative;
+	}
+
+	#aips-template-modal .aips-help-tooltip {
+		position: static;
+	}
+
+	#aips-template-modal .aips-help-tooltip::after {
+		inset: 100% 0 auto;
+		width: auto;
+		transform: none;
+		box-sizing: border-box;
+	}
+
+	/* Restore the Dashicon in place of the desktop tooltip arrow. */
+	#aips-template-modal .aips-help-tooltip.dashicons-editor-help::before {
+		content: "\f223";
+		position: static;
+		border: none;
+		opacity: 1;
+		visibility: visible;
+	}
+
+	#aips-integration-fields-table {
+		display: block;
+		overflow-x: auto;
+	}
+}
+
+/* View Session modal (mobile review): let the title and actions wrap instead of clipping Download. */
+@media (max-width: 782px) {
+	.wp-admin .aips-modal-header:has(> .aips-modal-header-actions) {
+		flex-wrap: wrap;
+		gap: var(--aips-space-2, 8px);
+	}
+
+	.wp-admin .aips-modal-header:has(> .aips-modal-header-actions) > h2 {
+		flex: 1 0 100%;
+	}
+
+	.wp-admin .aips-modal-header-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--aips-space-2, 8px);
+		min-width: 0;
+		width: 100%;
+	}
+
+	.wp-admin .aips-modal-header-actions .aips-modal-close {
+		margin-left: auto;
+	}
+}
+
+/* Modals (group B desktop review): multi-selects fill their column; scan options read as rows. */
+.wp-admin .aips-modal .aips-form-select[multiple] {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	padding-block: var(--aips-space-1, 4px);
+}
+
+.wp-admin .aips-modal fieldset .aips-checkbox-label-block {
+	display: block;
+	position: relative;
+	margin: 0 0 var(--aips-space-3, 12px);
+	padding-left: 26px;
+}
+
+.wp-admin .aips-modal fieldset .aips-checkbox-label-block > input[type="radio"] {
+	position: absolute;
+	left: 0;
+	top: 2px;
+	margin: 0;
+}
+
+.wp-admin .aips-modal fieldset .aips-checkbox-label-block > .description {
+	display: block;
+	margin-top: 2px;
+}
+
+@media (max-width: 782px) {
+	/* Phone radios are 25px; leave room so the text does not touch them. */
+	.wp-admin .aips-modal fieldset .aips-checkbox-label-block {
+		padding-left: 34px;
+	}
+}

@@ -114,7 +114,7 @@ if (!defined('ABSPATH')) {
 				<!-- Generated posts table -->
 				<div class="aips-panel-body no-padding">
 					<?php if (!empty($posts_data)): ?>
-					<table class="aips-table">
+					<table class="aips-table aips-generated-posts-table">
 						<thead>
 							<tr>
 								<th scope="col" class="manage-column column-cb check-column"><input type="checkbox" id="aips-generated-cb-all"></th>

@@ -221,3 +221,59 @@
     width: 100%;
     justify-content: center;
 }
+
+/* ==========================================================================
+   Mobile (WordPress admin breakpoint)
+   ========================================================================== */
+@media (max-width: 782px) {
+    .wp-admin .aips-planner-form-grid-2-1 {
+        grid-template-columns: 1fr;
+    }
+
+    .wp-admin .aips-planner-count-input {
+        width: 100%;
+    }
+
+    .wp-admin .aips-planner-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .wp-admin .aips-planner-toolbar-right {
+        flex-wrap: wrap;
+    }
+
+    .wp-admin .aips-planner-topic-search {
+        max-width: none;
+        flex: 1 1 100%;
+    }
+
+    .wp-admin .aips-planner-selection-count {
+        margin-left: 0;
+    }
+
+    .wp-admin .topic-item {
+        min-height: var(--aips-touch-target, 44px);
+        align-items: center;
+    }
+
+    .wp-admin .topic-checkbox {
+        flex-shrink: 0;
+    }
+
+    .wp-admin .aips-planner-generate-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .wp-admin .aips-planner-generate-actions .aips-btn {
+        width: 100%;
+        justify-content: center;
+    }
+}
+
+/* Space the primary action off the fields above it. */
+.aips-planner-form-actions {
+	margin-top: var(--aips-space-4);
+}

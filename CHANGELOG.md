@@ -1,5 +1,63 @@
 ## [Unreleased]
 
+### Fixed - Topic Clusters, Content Indexer
+- Stat cards show two per row on phones (an odd last card spans both) instead of one tall card per row; the vector model name no longer breaks mid-word. Link Report cards stay one per row.
+- The Content Indexer scope select is wide enough to show "All Content (Posts & Topics)".
+
+### Fixed - Modal review (groups A, C, D, E)
+- Link Template and Template Overrides footers are no longer gray and split: the AI Edit footer rule is scoped to its own modal.
+- Add Author keeps Save and Cancel visible; AI Suggest sits on the label row; Suggest Authors header wraps its description.
+- Confirm and `showModal` dialogs wrap long text, scroll inside the viewport and align select heights with inputs.
+- AI Suggestion History and Content Gap Ideas use the standard modal structure.
+- View Session wraps its title and actions on phones. Campaign detail template actions wrap instead of widening the page.
+
+### Fixed - Studio and Sources
+- Templates renders 50 rows at a time so the wizard stays responsive with large libraries. Search and filters cover the full list. Generation counts are queried only for visible templates.
+- Source actions wrap when the desktop table has too little room for one row.
+- The admin toolbar has a compact phone button and stacked menu sections. Toasts fit within the phone viewport.
+
+### Fixed - Admin dialogs
+- WordPress toolbar controls no longer cover modal titles and close buttons. On phones, sticky form actions align with the dialog edges and the template wizard wraps its controls to fit the screen.
+
+### Fixed - Phone overflow sweep
+- Pending Review cards no longer widen the page (grid tracks can shrink at all widths).
+- System Health maintenance checkboxes fit the screen; the Schedules view switcher wraps instead of scrolling invisibly; the Topic Clusters explainer button no longer overflows.
+- Campaigns keep a readable name column and AI Errors category chips stay on one line in their scrolling tables.
+
+### Changed - Schedules list on phones
+- Schedule rows are about 10% shorter on phones (title cell padding trimmed from 14px to 8px; touch targets unchanged).
+
+### Changed - Hub section navigation on desktop
+- **The hub nav is now shown on desktop too**, not only on phones. Users no longer have to hover the AI Post Scheduler admin menu to see sibling pages and tabs. The in-page nav is built on every device (`ensureFallbackNav()` runs before the compact/touch check); the hover flyout is unchanged.
+- Desktop layout: grouped pills with their group headings; whole groups wrap onto a second line when a hub is too wide (Content, Diagnostics). On phones it stays a single scrollable row with edge fades.
+
+### Changed - Mobile responsiveness for Monetization
+- **View switcher is one scrollable row on phones** (Affiliate Offers / Suggestions / Ads / Blocks / Analytics wrapped into three rows before), with the edge-fade hint and the active view scrolled into view.
+- **Retroactive Suggestions view no longer stretches the page sideways:** the "Scan Published Posts" button stacks under the switcher at full width.
+
+### Changed - Mobile responsiveness for Settings
+- **Settings tabs are one scrollable row on phones** (was a tall vertical list with descriptions), with the same edge-fade scroll hint as the hub nav.
+- **Settings sections collapse on phones:** each tab's section cards become tap-to-open groups (the first stays open), so the Engine tab drops from about 11,900px to about 1,150px of scrolling. Desktop is unchanged.
+
+### Changed - Mobile responsiveness for hub and status pages
+- **Hub navigation is one scrollable row on phones:** the Automations / Content / Diagnostics / Campaigns section nav was a ~550px vertical list above every page; it is now a single row of 44px pills (group headings stay for screen readers) that scrolls the current section into view (`AIPS.HubNav`).
+- The nav row fades the edge that has more sections beyond it (and the left edge once scrolled), so it is obvious that it scrolls.
+- **System Info rows:** label and status badge share the first line and the value gets the full width below, instead of a ~90px value column.
+
+### Changed - Mobile responsiveness for list pages
+- **Tables scroll sideways on phones everywhere:** `AIPS.TableScroll` (in `assets/js/filters.js`) wraps every `.aips-table` and core `.wp-list-table` in `.aips-table-scroll`, with a sticky first column at 782px and below. Tables whose first column is a checkbox column, and core tables that use WordPress's own primary-column layout, are left as they are.
+- **Narrow-screen rules for `research.css`, `planner.css` and `campaigns.css`:** stacked layouts, 44px touch targets, wrapping action rows, single-column grids and a scrollable wizard step bar.
+- **Fixes found by rendering the real pages at 360px:** the Schedules view switcher (All / Post Generation / Blueprints) stays inside its card instead of stretching the page sideways (it now wraps; see the phone overflow sweep above), and empty-state buttons wrap and fill the width instead of spilling out of their box.
+
+### Changed - Shared Admin UI Components (Cards, Filters, Tables)
+- **Unified card component:** added `--aips-card-*` tokens and `assets/css/components.css`. One surface (background, border, radius, shadow, padding) now applies to every card family (stat, summary, status, item, panel). Removed the duplicate `.aips-card` block in `admin.css` that added a stray `margin-bottom` on top of the grid gap, so stacked cards are 12px apart on mobile and 16px on desktop. Added `.aips-card-grid` and `.aips-stack` layout primitives.
+- **Consistent hover:** only interactive cards (`.aips-card--interactive`, links, launchpad, selectable cards) react to hover, with a border tint and shadow. Removed background, shadow and lift effects from static cards.
+- **Consistent icons:** both legacy stat-card markups now render the same icon badge. The flat stat cards on Campaigns, Campaign Detail and Research gained icons.
+- **Collapsible filters on small screens:** new `assets/js/filters.js` enhances every `.aips-filter-bar` with a "Filters" toggle and active-filter count. Secondary controls collapse at 782px and below, actions get 44px touch targets and spacing, and desktop layouts are unchanged. Existing filter IDs and hooks are preserved.
+- **Sticky bulk actions on phones:** `AIPS.BulkBar` (in `filters.js`) fixes a bulk-actions toolbar to the bottom of the screen at 782px and below while at least one row is selected. Pages with their own floating bar (Pending Review) are left alone.
+- **Status panels:** status/health panel headers get the same neutral icon badge as stat cards.
+- **AI Errors page:** the table now scrolls horizontally on narrow screens (`.aips-table-scroll`), uses `.aips-table` instead of `wp-list-table fixed`, and long error text wraps with a 3-line clamp and a "Show more" toggle instead of being cut off. Removed `!important` from `.aips-stat-icon`.
+
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
 - templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.

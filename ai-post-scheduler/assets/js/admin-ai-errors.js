@@ -105,6 +105,16 @@
 				.on('keydown', this.handleSearchKeydown.bind(this));
 			$(document).on('click', '.aips-ai-error-row', this.handleRowClick.bind(this));
 			$(document).on('click', '.aips-ai-error-view-btn', this.handleViewDetailsClick.bind(this));
+			$(document).on('click', '.aips-log-text-toggle', this.handleLogTextToggle.bind(this));
+			// Line wrapping changes with the viewport width (rotation, resize).
+			var resizeTimer = null;
+			var self = this;
+			$(window).on('resize', function () {
+				window.clearTimeout(resizeTimer);
+				resizeTimer = window.setTimeout(function () {
+					self.revealLogTextToggles($('#aips-ai-errors-tbody'));
+				}, 150);
+			});
 			$(document).on('click', '.aips-ai-errors-page-btn', this.handlePaginationClick.bind(this));
 			$('#aips-ai-error-modal').on('click', '.aips-modal-close, .aips-modal-overlay', this.handleModalClose.bind(this));
 			$(document).on('keydown', this.handleModalKeydown.bind(this));
@@ -680,11 +690,43 @@
 					error_message: item.error_message || item.message || '',
 					post_title: item.post_title || runLabel,
 					run_label: runLabel,
-					view_details_label: l10n.viewDetails || 'View Details'
+					view_details_label: l10n.viewDetails || 'View Details',
+					show_more_label: l10n.showMore || 'Show more'
 				});
 			}
 
 			$tbody.html(rowsHtml);
+			this.revealLogTextToggles($tbody);
+		},
+
+		/**
+		 * Show the "Show more" toggle only for messages that are actually clamped.
+		 *
+		 * @param {jQuery} $scope
+		 */
+		revealLogTextToggles: function ($scope) {
+			$scope.find('.aips-log-text--clamp').each(function () {
+				var $text = $(this);
+				// An expanded message must keep its toggle so it can be collapsed again.
+				var overflowing = $text.hasClass('is-expanded') || this.scrollHeight > this.clientHeight + 1;
+				$text.siblings('.aips-log-text-toggle').prop('hidden', !overflowing);
+			});
+		},
+
+		/**
+		 * Expand or collapse a clamped error message in place.
+		 *
+		 * @param {Event} e
+		 */
+		handleLogTextToggle: function (e) {
+			var l10n = window.aipsAiErrorsL10n || {};
+			var $btn = $(e.currentTarget);
+			var $text = $btn.siblings('.aips-log-text--clamp');
+			var expanded = !$text.hasClass('is-expanded');
+
+			$text.toggleClass('is-expanded', expanded);
+			$btn.attr('aria-expanded', expanded ? 'true' : 'false')
+				.text(expanded ? (l10n.showLess || 'Show less') : (l10n.showMore || 'Show more'));
 		},
 
 		/**

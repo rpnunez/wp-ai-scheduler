@@ -288,7 +288,7 @@
             if (!topics || topics.length === 0) {
                 html = AIPS.Templates.render('aips-tmpl-research-empty-state', {
                     title: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
-                    description: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
+                    description: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmptyHint || aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
                     button_id: isFiltered ? 'aips-clear-filters' : 'aips-start-research',
                     button_class: isFiltered ? 'aips-btn-secondary' : 'aips-btn-primary',
                     button_label: isFiltered

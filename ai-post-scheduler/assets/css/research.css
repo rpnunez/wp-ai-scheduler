@@ -259,3 +259,120 @@
 #aips-trending-topic-posts-content .button {
     margin-right: 5px;
 }
+
+/* ==========================================================================
+   Mobile (WordPress admin breakpoint)
+   ========================================================================== */
+@media (max-width: 782px) {
+    .wp-admin .aips-research-table th,
+    .wp-admin .aips-research-table td {
+        padding: 12px 10px;
+    }
+
+    .wp-admin .research-actions {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .wp-admin .research-actions button {
+        min-height: var(--aips-touch-target, 44px);
+        padding: 8px 12px;
+    }
+
+    .wp-admin .aips-research-pagination {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        text-align: center;
+    }
+
+    .wp-admin .aips-research-pagination .page-numbers {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .wp-admin .aips-research-pagination .page-numbers a,
+    .wp-admin .aips-research-pagination .page-numbers span {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: var(--aips-touch-target, 44px);
+        min-height: var(--aips-touch-target, 44px);
+    }
+
+    .wp-admin .aips-gap-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .wp-admin .aips-gap-analysis-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .wp-admin .aips-gap-analysis-controls input {
+        min-width: 0;
+        width: 100%;
+    }
+}
+
+/* ==========================================================================
+   Research: alignment and spacing polish
+   ========================================================================== */
+
+/* Stat cards: label and number share one left edge (the label was centred above a left-aligned number). */
+.wp-admin .aips-topics-stats .aips-stat-card {
+	/* A shared rule made this a grid that stretched to ~109px; a flex row hugs the content. */
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	align-content: center;
+	gap: var(--aips-space-3);
+	min-width: 0;
+}
+
+.wp-admin .aips-topics-stats .aips-stat-content {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+}
+
+.wp-admin .aips-topics-stats .aips-stat-label {
+	text-align: left;
+}
+
+/* The New Research form rows had ~30px of padding above and below each field. */
+.wp-admin #trending-tab .form-table th,
+.wp-admin #trending-tab .form-table td {
+	padding-top: 10px;
+	padding-bottom: 10px;
+}
+
+/* "Add to List" no longer touches the textarea above it. */
+.wp-admin #btn-parse-manual {
+	margin-top: var(--aips-space-2);
+}
+
+@media (max-width: 782px) {
+	/* Four stat cards as a 2x2 grid instead of four stacked rows. */
+	.wp-admin .aips-topics-stats {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--aips-space-2);
+	}
+
+	.wp-admin .aips-topics-stats .aips-stat-card {
+		padding: var(--aips-space-3);
+	}
+}
+
+/* Filter-bar checkboxes sit on the same centre line as their label text (WordPress's -4px margin pushed them up). */
+.wp-admin .aips-filter-label-inline {
+	align-items: center;
+	gap: 6px;
+}
+
+.wp-admin .aips-filter-label-inline input[type="checkbox"] {
+	margin: 0;
+}
