@@ -154,13 +154,31 @@ class Test_AIPS_Generator_Golden extends WP_UnitTestCase {
         );
 
         // Seed a trusted source in group 5 so the sources block is actually exercised.
+        // create() ignores group fields, so the group link is written explicitly.
         $sources_repo = new AIPS_Sources_Repository();
-        $sources_repo->create(array(
-            'url'             => 'https://example.org/renewable-energy-2026',
-            'label'           => 'IEA Renewables Report',
-            'extracted_text'  => 'Global solar and wind capacity grew by 22% in 2025.',
-            'source_group_id' => 5,
-            'is_active'       => 1,
+        $source_id    = $sources_repo->create(array(
+            'url'         => 'https://example.org/renewable-energy-2026',
+            'label'       => 'IEA Renewables Report',
+            'is_active'   => 1,
+        ));
+        $this->assertNotFalse($source_id, 'Seeding the trusted source must succeed.');
+
+        // Link the source to group 5 with a plain insert: set_source_terms() issues
+        // START TRANSACTION/COMMIT, which would commit the test's rollback transaction
+        // and leak the seeded rows into later tests.
+        global $wpdb;
+        $this->assertSame(1, $wpdb->insert(
+            $wpdb->prefix . 'aips_source_group_terms',
+            array('source_id' => $source_id, 'term_id' => 5),
+            array('%d', '%d')
+        ), 'Linking the source to group 5 must succeed.');
+        $this->assertSame(array('https://example.org/renewable-energy-2026'), $sources_repo->get_urls_by_group_term_ids(array(5)), 'Group 5 must resolve to exactly the seeded source.');
+
+        $data_repo = new AIPS_Sources_Data_Repository();
+        $data_repo->insert_if_new($source_id, array(
+            'url'            => 'https://example.org/renewable-energy-2026',
+            'extracted_text' => 'Global solar and wind capacity grew by 22% in 2025.',
+            'fetch_status'   => 'success',
         ));
 
         $context = new AIPS_Template_Context($template, null, 'Renewable Energy Trends');

@@ -57,6 +57,9 @@ if (!class_exists('AIPS_Golden_Helper')) {
             // Replace post IDs / history IDs / term IDs if present in tags or URLs
             $text = preg_replace('/https?:\/\/[a-z0-9\.:\/-]+/i', '<SITE_URL>', $text);
 
+            // Replace auto-increment source IDs in trusted-source blocks (not reset by test rollbacks)
+            $text = preg_replace('/<source_data id="\d+"/', '<source_data id="<SOURCE_ID>"', $text);
+
             // Normalize line endings to LF
             $text = str_replace(array("\r\n", "\r"), "\n", $text);
 
