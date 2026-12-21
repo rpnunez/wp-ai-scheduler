@@ -493,7 +493,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
     public function test_generate_image_redacts_api_key_and_secrets_from_exception() {
         $stub = new class extends AIPS_Stub_AI_Provider {
             public function generate_image(string $prompt, array $params): string {
-                throw new Exception('Image gateway rejected sk-custom-secret-999 and Bearer tok-1234567890');
+                throw new Exception('Image gateway rejected sk-custom-secret-999 and Bearer tok-1234567890abcdefghij');
             }
         };
         $service = $this->make_service($stub);
@@ -502,7 +502,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
 
         $this->assertWPError($result);
         $this->assertStringNotContainsString('sk-custom-secret-999', $result->get_error_message());
-        $this->assertStringNotContainsString('tok-1234567890', $result->get_error_message());
+        $this->assertStringNotContainsString('tok-1234567890abcdefghij', $result->get_error_message());
         $this->assertStringContainsString('[REDACTED]', $result->get_error_message());
     }
 
