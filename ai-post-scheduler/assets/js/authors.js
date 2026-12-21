@@ -798,7 +798,7 @@
 						// reveal the topics table for the requested tab.
 						this.hideTopicsLoading();
 					} else {
-						$('#aips-topics-content').html('<p>' + (response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingTopics) + '</p>');
+						$('#aips-topics-content').html('<p>' + AIPS.Utilities.escapeHtml(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingTopics) + '</p>');
 						this.hideTopicsLoading();
 					}
 				},
@@ -1981,7 +1981,7 @@
 						this.renderTopicLogs(response.data.logs);
 					} else {
 						 $('#aips-topic-logs-modal').find('.aips-modal-content-body').html(
-							'<p>' + (response.data && response.data.message ? response.data.message : aipsAuthorsL10n.logViewerError) + '</p>'
+							'<p>' + AIPS.Utilities.escapeHtml(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.logViewerError) + '</p>'
 						);
 					}
 				},
@@ -2079,7 +2079,7 @@
 						this.renderTopicPosts(posts);
 					} else {
 						$('#aips-topic-posts-modal').find('.aips-modal-content-body').html(
-							'<p>' + (response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingPosts) + '</p>'
+							'<p>' + AIPS.Utilities.escapeHtml(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingPosts) + '</p>'
 						);
 					}
 				},
@@ -2830,7 +2830,7 @@
 						this.applyQueueFilters();
 					} else {
 						$('#aips-queue-topics-list').html(
-							'<div class="aips-panel-body"><p>' + (response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingQueue || 'Error loading queue.') + '</p></div>'
+							'<div class="aips-panel-body"><p>' + AIPS.Utilities.escapeHtml(response.data && response.data.message ? response.data.message : aipsAuthorsL10n.errorLoadingQueue || 'Error loading queue.') + '</p></div>'
 						);
 						$('#aips-queue-tablenav').hide();
 					}

@@ -742,10 +742,13 @@
                     nonce: aipsAjax.nonce
                 },
                 success: function(response) {
-                    if (response.success) {
-                        $result.addClass('aips-status-ok').html('<span class="dashicons dashicons-yes"></span> ' + response.data.message);
+                    // The message is plain text and can include AI provider
+                    // error text, so it is always escaped before insertion.
+                    var message = AIPS.Utilities.escapeHtml((response && response.data && response.data.message) || '');
+                    if (response && response.success) {
+                        $result.addClass('aips-status-ok').html('<span class="dashicons dashicons-yes"></span> ' + message);
                     } else {
-                        $result.addClass('aips-status-error').html('<span class="dashicons dashicons-warning"></span> ' + response.data.message);
+                        $result.addClass('aips-status-error').html('<span class="dashicons dashicons-warning"></span> ' + message);
                     }
                 },
                 error: function() {
