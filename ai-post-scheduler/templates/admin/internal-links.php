@@ -510,21 +510,6 @@ $bg_is_active = !empty($bg_snapshot['is_active']);
 <ul class="aips-suggestions-list">{{items}}</ul>
 </script>
 
-<!-- Button: Start Indexing (restored after AJAX) -->
-<script type="text/html" id="aips-tmpl-il-btn-start-indexing">
-<span class="dashicons dashicons-database-import" aria-hidden="true"></span> {{label}}
-</script>
-
-<!-- Button: Generate Suggestions (restored after AJAX) -->
-<script type="text/html" id="aips-tmpl-il-btn-generate">
-<span class="dashicons dashicons-search" aria-hidden="true"></span> {{label}}
-</script>
-
-<!-- Button: Re-index Post (restored after AJAX) -->
-<script type="text/html" id="aips-tmpl-il-btn-reindex">
-<span class="dashicons dashicons-update" aria-hidden="true"></span> {{label}}
-</script>
-
 <!-- Preview insertion: green-highlighted link with inline hover actions -->
 <script type="text/html" id="aips-tmpl-il-preview-insertion">
 <span class="aips-il-preview-insertion" data-suggestion-id="{{suggestionId}}" data-match="{{matchEsc}}">{{before}}<mark class="aips-il-preview-link">{{anchor}}</mark>{{after}}<span class="aips-il-preview-actions" style="display:none;"> <button type="button" class="aips-il-preview-edit-btn aips-btn aips-btn-xs aips-btn-secondary" data-suggestion-id="{{suggestionId}}"><span class="dashicons dashicons-edit" aria-hidden="true"></span><span class="screen-reader-text">{{editLabel}}</span></button> <button type="button" class="aips-il-preview-undo-btn aips-btn aips-btn-xs aips-btn-ghost aips-btn-danger" data-suggestion-id="{{suggestionId}}"><span class="dashicons dashicons-undo" aria-hidden="true"></span><span class="screen-reader-text">{{undoLabel}}</span></button></span></span>

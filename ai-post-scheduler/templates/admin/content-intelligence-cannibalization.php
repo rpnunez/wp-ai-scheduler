@@ -264,15 +264,6 @@ if (!defined('ABSPATH')) {
 	</div>
 </script>
 
-<!-- Template: Audit empty state row -->
-<script type="text/html" id="aips-tmpl-indexer-audit-empty">
-	<tr>
-		<td colspan="5" class="aips-audit-empty-cell">
-			{{message}}
-		</td>
-	</tr>
-</script>
-
 <!-- Template: Audit group header for Entity A -->
 <script type="text/html" id="aips-tmpl-indexer-audit-group-header">
 	<tr class="aips-audit-group-header" data-toggle-target=".{{groupId}}" data-audit-type="{{auditType}}">
