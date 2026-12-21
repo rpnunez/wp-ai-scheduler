@@ -215,14 +215,20 @@ test-stop: ## Stop the db, web and phpMyAdmin containers (keeps containers' data
 check-deps: ## Compare the WordPress core / AI plugin / connector pins with the latest releases
 	bash ./scripts/update-deps.sh --check
 
+# update-deps.sh --signal-unchanged exits 3 when no pin moved: then the web
+# container is left alone (not rebuilt, and not started if it was down).
 update-deps: ## Bump the committed version pins to the latest releases and recreate the web container
-	bash ./scripts/update-deps.sh
-	@echo "$(BLUE)Recreating the web container to apply the pins...$(NC)"
-	docker compose up -d --build web
-	@echo "$(GREEN)Done. Run the tests (make test-session ARGS=...) and commit the bump.$(NC)"
+	@rc=0; bash ./scripts/update-deps.sh --signal-unchanged || rc=$$?; \
+	if [ $$rc -eq 3 ]; then echo "$(GREEN)Pins already current; web container left as it is.$(NC)"; exit 0; fi; \
+	if [ $$rc -ne 0 ]; then exit $$rc; fi; \
+	echo "$(BLUE)Recreating the web container to apply the pins...$(NC)"; \
+	docker compose up -d --build web && \
+	echo "$(GREEN)Done. Run the tests (make test-session ARGS=...) and commit the bump.$(NC)"
 
 update-deps-local: ## Try the latest releases via .env only (committed pins unchanged)
-	bash ./scripts/update-deps.sh --local
+	@rc=0; bash ./scripts/update-deps.sh --local --signal-unchanged || rc=$$?; \
+	if [ $$rc -eq 3 ]; then echo "$(GREEN)Nothing to change; web container left as it is.$(NC)"; exit 0; fi; \
+	if [ $$rc -ne 0 ]; then exit $$rc; fi; \
 	docker compose up -d --build web
 
 test-ci: ## Run the host-side CI runner (needs host PHP + composer)

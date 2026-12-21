@@ -43,7 +43,7 @@ For local development, environment setup, and Docker instructions, see the [deve
 - [Hooks reference](docs/HOOKS.md) — actions and filters
 - [Migration guide](docs/MIGRATIONS.md) — database and version migrations
 - [Development guidelines](docs/DEVELOPMENT_GUIDELINES.md) — architecture and contribution conventions
-- [Changelog](ai-post-scheduler/CHANGELOG.md) — release history
+- [Changelog](CHANGELOG.md) — release history
 
 ## Contributing
 

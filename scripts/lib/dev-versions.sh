@@ -8,7 +8,20 @@
 # Resolution order for aips_dev_version: environment, .env, compose default.
 
 AIPS_DEV_VERSIONS_ROOT="${AIPS_DEV_VERSIONS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-AIPS_DEV_VERSION_KEYS="WP_CORE_VERSION AI_PLUGIN_VERSION AI_CONNECTOR_VERSION"
+AIPS_DEV_VERSION_KEYS="WP_CORE_VERSION AI_PLUGIN_VERSION AI_PROVIDER_GOOGLE_VERSION AI_PROVIDER_OPENAI_VERSION AI_PROVIDER_ANTHROPIC_VERSION"
+
+# wordpress.org slug a pin belongs to: AI_PLUGIN_VERSION -> ai,
+# AI_PROVIDER_GOOGLE_VERSION -> ai-provider-for-google. Empty for core.
+aips_dev_version_slug() {
+	case "$1" in
+		AI_PLUGIN_VERSION) echo "ai" ;;
+		AI_PROVIDER_*_VERSION)
+			local name="${1#AI_PROVIDER_}"
+			name="${name%_VERSION}"
+			printf 'ai-provider-for-%s\n' "$(printf '%s' "$name" | tr '[:upper:]_' '[:lower:]-')"
+			;;
+	esac
+}
 
 # Print the default of KEY in docker-compose.yml ("${KEY:-value}" -> value).
 aips_compose_default() {

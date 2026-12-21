@@ -53,7 +53,7 @@ services:
       WP_CORE_SOURCE: "${WP_CORE_SOURCE:-image}"
 
       # Version pins: the committed known-good versions of WordPress core, the
-      # official AI plugin (ai) and the AI connector plugin. The entrypoint
+      # official AI plugin (ai) and the AI connector plugins. The entrypoint
       # installs, upgrades or downgrades to match on every container start.
       # Values: an exact version (core as x.y.z: "7.2.0"), an x.y core line
       # ("7.2" = newest 7.2.x), "latest" (update on every start), or empty
@@ -61,7 +61,10 @@ services:
       # bump the committed pins with `make update-deps`.
       WP_CORE_VERSION: "${WP_CORE_VERSION:-7.2.0}"
       AI_PLUGIN_VERSION: "${AI_PLUGIN_VERSION:-1.6.0}"
-      AI_CONNECTOR_VERSION: "${AI_CONNECTOR_VERSION:-1.3.1}"
+      # Each connector plugin has its own pin; DEFAULT_AI_CONNECTOR_PLUGIN picks which one is installed.
+      AI_PROVIDER_GOOGLE_VERSION: "${AI_PROVIDER_GOOGLE_VERSION:-1.3.1}"
+      AI_PROVIDER_OPENAI_VERSION: "${AI_PROVIDER_OPENAI_VERSION:-1.3.1}"
+      AI_PROVIDER_ANTHROPIC_VERSION: "${AI_PROVIDER_ANTHROPIC_VERSION:-1.0.6}"
       WP_TABLE_PREFIX: "${WP_TABLE_PREFIX:-wp_}"
       PHPMYADMIN_PORT: "${PHPMYADMIN_PORT:-8082}"
 

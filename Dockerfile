@@ -44,6 +44,10 @@ RUN a2enmod rewrite expires headers
 # Copy plugin source into image
 COPY ai-post-scheduler /plugin-src/ai-post-scheduler
 
+# Version-pin helpers sourced by the entrypoint
+COPY scripts/lib/wp-version-sync.sh /usr/local/lib/aips/wp-version-sync.sh
+RUN sed -i 's/\r$//' /usr/local/lib/aips/wp-version-sync.sh
+
 # Copy custom entrypoint and make executable
 COPY docker-entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh

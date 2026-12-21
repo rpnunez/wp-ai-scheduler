@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Check or bump the pinned dev-stack versions: WordPress core, the official
-# WordPress AI plugin (ai) and the AI connector plugin (DEFAULT_AI_CONNECTOR_PLUGIN).
+# WordPress AI plugin (ai) and each AI connector plugin (ai-provider-for-*).
 #
 # Usage:
 #   bash scripts/update-deps.sh            # bump the committed pins to the latest releases
 #   bash scripts/update-deps.sh --check    # report only; exit 1 when a pin is behind
 #   bash scripts/update-deps.sh --local    # write the latest releases to .env only (try before committing)
+#   --signal-unchanged                     # with the default or --local mode: exit 3 when nothing changed
 #
 # The committed pins are the defaults in docker-compose.yml. The default mode
 # rewrites them (plus the WP_IMAGE_TAG default in docker-compose.yml and the
@@ -24,19 +25,26 @@ DOCKERFILE="$REPO_ROOT/Dockerfile"
 ENV_FILE="$REPO_ROOT/.env"
 
 MODE="write"
-case "${1:-}" in
-	"") ;;
-	--check) MODE="check" ;;
-	--local) MODE="local" ;;
-	-h|--help)
-		sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
-		exit 0
-		;;
-	*)
-		echo "Unknown option: $1 (use --check, --local or --help)" >&2
-		exit 2
-		;;
-esac
+SIGNAL_UNCHANGED=0
+for arg in "$@"; do
+	case "$arg" in
+		--check) MODE="check" ;;
+		--local) MODE="local" ;;
+		--signal-unchanged) SIGNAL_UNCHANGED=1 ;;
+		-h|--help)
+			sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+			exit 0
+			;;
+		*)
+			echo "Unknown option: $arg (use --check, --local, --signal-unchanged or --help)" >&2
+			exit 2
+			;;
+	esac
+done
+
+# Tests set AIPS_UPDATE_DEPS_FIXTURES to a directory of canned answers
+# (core.json, plugin-<slug>.json, tag-<tag>) instead of calling the network.
+FIXTURES="${AIPS_UPDATE_DEPS_FIXTURES:-}"
 
 fetch() {
 	if command -v curl >/dev/null 2>&1; then
@@ -52,14 +60,17 @@ json_version() {
 }
 
 latest_core() {
+	if [ -n "$FIXTURES" ]; then json_version < "$FIXTURES/core.json"; return; fi
 	fetch "https://api.wordpress.org/core/version-check/1.7/" | json_version
 }
 
 latest_plugin() {
+	if [ -n "$FIXTURES" ]; then json_version < "$FIXTURES/plugin-$1.json"; return; fi
 	fetch "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=$1&request%5Bfields%5D%5Bsections%5D=0" | json_version
 }
 
 docker_tag_exists() {
+	if [ -n "$FIXTURES" ]; then [ -e "$FIXTURES/tag-$1" ]; return; fi
 	fetch "https://hub.docker.com/v2/repositories/library/wordpress/tags/$1" >/dev/null 2>&1
 }
 
@@ -80,31 +91,31 @@ set_env_file_value() {
 	fi
 }
 
-CONNECTOR_SLUG="$(aips_dev_version DEFAULT_AI_CONNECTOR_PLUGIN)"
-CONNECTOR_SLUG="${CONNECTOR_SLUG:-ai-provider-for-google}"
-
 echo "Checking wordpress.org for the latest releases..."
-LATEST_WP_CORE_VERSION="$(latest_core || true)"
-# Pin core as x.y.z: an exact "7.2.0", never "7.2" (which the entrypoint reads as "newest 7.2.x").
-[ -z "$LATEST_WP_CORE_VERSION" ] || LATEST_WP_CORE_VERSION="$(aips_full_wp_version "$LATEST_WP_CORE_VERSION")"
-LATEST_AI_PLUGIN_VERSION="$(latest_plugin ai || true)"
-LATEST_AI_CONNECTOR_VERSION="$(latest_plugin "$CONNECTOR_SLUG" || true)"
-
 for key in $AIPS_DEV_VERSION_KEYS; do
-	latest_var="LATEST_${key}"
-	if [ -z "${!latest_var}" ]; then
-		echo "Error: could not read the latest version for ${key} from wordpress.org." >&2
+	slug="$(aips_dev_version_slug "$key")"
+	if [ -z "$slug" ]; then
+		latest="$(latest_core || true)"
+		# Pin core as x.y.z: an exact "7.2.0", never "7.2" (which the entrypoint reads as "newest 7.2.x").
+		[ -z "$latest" ] || latest="$(aips_full_wp_version "$latest")"
+	else
+		latest="$(latest_plugin "$slug" || true)"
+	fi
+	if [ -z "$latest" ]; then
+		echo "Error: could not read the latest version of ${slug:-WordPress core} from wordpress.org." >&2
 		exit 1
 	fi
+	printf -v "LATEST_${key}" '%s' "$latest"
 done
 
 label() {
 	case "$1" in
 		WP_CORE_VERSION) echo "WordPress core" ;;
-		AI_PLUGIN_VERSION) echo "AI plugin (ai)" ;;
-		AI_CONNECTOR_VERSION) echo "Connector (${CONNECTOR_SLUG})" ;;
+		*) aips_dev_version_slug "$1" ;;
 	esac
 }
+
+CORE_SOURCE="$(aips_dev_version WP_CORE_SOURCE)"
 
 OUTDATED=0
 CHANGED=0
@@ -126,7 +137,9 @@ for key in $AIPS_DEV_VERSION_KEYS; do
 		cmp_pinned="$(aips_full_wp_version "$pinned")"
 	fi
 
-	if [ -z "$pinned" ]; then
+	if [ "$key" = "WP_CORE_VERSION" ] && [ "$CORE_SOURCE" = "trunk" ]; then
+		status="skipped (WP_CORE_SOURCE=trunk)"
+	elif [ -z "$pinned" ]; then
 		status="unmanaged (empty pin)"
 	elif [ "$pinned" = "latest" ]; then
 		status="tracks latest"
@@ -217,3 +230,7 @@ case "$MODE" in
 		fi
 		;;
 esac
+
+if [ "$MODE" != "check" ] && [ "$CHANGED" = "0" ] && [ "$SIGNAL_UNCHANGED" = "1" ]; then
+	exit 3
+fi

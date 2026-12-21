@@ -15,7 +15,7 @@ make test-session ARGS="tests/Test_A.php tests/Test_B.php"   # preferred: runs, 
 make test ARGS="tests/Test_A.php"                            # same run, but leaves the stack up
 ```
 
-Several `*.php` files run as a single PHPUnit process (PHPUnit 9 only takes one path, so the runner lists them in a temporary config), giving one summary and one set of coverage/log outputs. Options such as `--filter` apply to every file. A run where zero tests executed exits non-zero. Quote regex filters: `ARGS="--filter 'Test_A|Test_B'"`. The argument parsing is covered by `bash scripts/tests/test-run-docker-test.sh`.
+Several `*.php` files run as a single PHPUnit process (PHPUnit 9 only takes one path, so the runner lists them in a temporary config), giving one summary and one set of coverage/log outputs. Options such as `--filter` apply to every file. A run where zero tests executed exits non-zero. Quote regex filters: `ARGS="--filter 'Test_A|Test_B'"`. The argument parsing is covered by `bash scripts/tests/test-run-docker-test.sh`. The dev-stack version pins (entrypoint sync and `make check-deps`/`update-deps`) are covered by `bash scripts/tests/test-dev-versions.sh`; neither script needs Docker or network access.
 
 Rules:
 

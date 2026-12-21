@@ -135,15 +135,19 @@ make info            # Show WordPress and plugin info
 
 ### WordPress core and AI plugin versions
 
-The stack pins three versions. The known-good values are the defaults in `docker-compose.yml`:
+The stack pins WordPress core, the AI plugin and each AI connector plugin. The known-good values are the defaults in `docker-compose.yml`:
 
 | Variable | Pins | Default |
 |---|---|---|
 | `WP_CORE_VERSION` | WordPress core | `7.2.0` |
 | `AI_PLUGIN_VERSION` | Official WordPress AI plugin (`ai`) | `1.6.0` |
-| `AI_CONNECTOR_VERSION` | The plugin named in `DEFAULT_AI_CONNECTOR_PLUGIN` (`ai-provider-for-google`) | `1.3.1` |
+| `AI_PROVIDER_GOOGLE_VERSION` | `ai-provider-for-google` | `1.3.1` |
+| `AI_PROVIDER_OPENAI_VERSION` | `ai-provider-for-openai` | `1.3.1` |
+| `AI_PROVIDER_ANTHROPIC_VERSION` | `ai-provider-for-anthropic` | `1.0.6` |
 
-On every start the web container compares what is installed in the `wordpress_data_v2` volume with the pins. It installs, upgrades or downgrades to match, then runs `wp core update-db` if core changed. A bump in git therefore reaches existing volumes; you don't need to delete them. A failed download only logs a warning, so an offline start still boots with what is installed.
+Only the connector named in `DEFAULT_AI_CONNECTOR_PLUGIN` is installed, at its own pin. A connector slug with no pin variable is installed at its latest release.
+
+On every start the web container compares what is installed in the `wordpress_data_v2` volume with the pins. It installs, upgrades or downgrades to match, then runs `wp core update-db` if core changed. A bump in git therefore reaches existing volumes; you don't need to delete them. A failed download only logs a warning, so an offline start still boots with what is installed. The startup log ends with a "Version pins" summary: one line per component with its pin, the installed version and `OK`, `MISMATCH` or `MISSING`.
 
 Each pin takes an exact version, `latest` (update on every start), or an empty value (leave whatever is installed). Write an exact core pin as `x.y.z` (`7.2.0`, not `7.2`). A two-part core pin such as `7.2` means "the newest 7.2.x": the container moves to that line if needed and installs its latest patch, which checks wordpress.org on every start. With `WP_CORE_SOURCE=trunk` the core pin is ignored.
 
@@ -151,9 +155,11 @@ Lowering the core pin downgrades the files with `wp core update --force`, but Wo
 
 ```bash
 make check-deps          # Compare the pins with the latest wordpress.org releases (exit 1 when behind)
-make update-deps         # Bump the pins (and the base image minor) in docker-compose.yml/Dockerfile, recreate web
+make update-deps         # Bump the pins (and the base image minor) in docker-compose.yml/Dockerfile; recreate web only if a pin moved
 make update-deps-local   # Try the latest releases through .env only; the committed pins stay as they are
 ```
+
+The sync logic lives in `scripts/lib/wp-version-sync.sh` (copied into the image and sourced by `docker-entrypoint.sh`). `bash scripts/tests/test-dev-versions.sh` tests it, `scripts/lib/dev-versions.sh` and `scripts/update-deps.sh` without Docker or network access, using a stub `wp` and canned wordpress.org answers.
 
 To upgrade: run `make update-deps`, run the tests (`make test-session ARGS="..."`), check the admin and the AI features, then commit the `docker-compose.yml`/`Dockerfile` change on its own. To try a version locally, set it in `.env` and run `docker compose up -d web`. Remove the line again to follow the committed pins; `make check-deps` points out `.env` lines that override them.
 
