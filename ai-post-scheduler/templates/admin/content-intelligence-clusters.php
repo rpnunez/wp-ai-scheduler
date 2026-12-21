@@ -204,8 +204,8 @@ if (!defined('ABSPATH')) {
 	</div>
 
 	<!-- Modal: Content Gap Suggestions -->
-	<div id="aips-gap-modal" class="aips-modal-backdrop aips-hidden">
-		<div class="aips-modal aips-modal-lg" role="dialog" aria-modal="true" aria-labelledby="aips-gap-modal-title-text">
+	<div id="aips-gap-modal" class="aips-modal aips-hidden" style="display:none;">
+		<div class="aips-modal-content aips-modal-large" role="dialog" aria-modal="true" aria-labelledby="aips-gap-modal-title-text">
 			<div class="aips-modal-header aips-gap-modal-header">
 				<div>
 					<h3 class="aips-modal-title" id="aips-gap-modal-title-text">
