@@ -1420,11 +1420,9 @@ class AIPS_Generator {
     }
 
     /**
-     * Record selected source-data snapshots once they are injected into a prompt.
+     * Record source selection diagnostics and snapshot usage once a prompt is submitted.
      *
-     * @param array $snapshots Selected source snapshot metadata.
-     * @param array $term_ids  Source group term IDs.
-     * @param array $sources   Source rows.
+     * @param array $selection Source selection payload from AIPS_Prompt_Builder::build_sources_selection().
      * @return void
      */
     private function submit_sources_selection(array $selection) {

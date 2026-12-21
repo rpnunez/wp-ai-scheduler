@@ -283,10 +283,13 @@ class Test_AIPS_Sources_Selection extends WP_UnitTestCase {
 
 			$result = $generator->generate_content($prompt, array(), 'content');
 			$this->assertSame('Generated article without sources', $result);
-			$this->assertCount(1, $history->records);
-			$this->assertSame('warning', $history->records[0][0]);
-			$this->assertStringContainsString('No sources or sources selected are disabled', $history->records[0][1]);
-			$this->assertSame($expected_reason, $history->records[0][4]['source_selection_diagnostic']['reason']);
+			// generate_content() also records ai_request / ai_response entries; check only the warnings.
+			$warnings = array_values(array_filter($history->records, function ($record) {
+				return 'warning' === $record[0];
+			}));
+			$this->assertCount(1, $warnings);
+			$this->assertStringContainsString('No sources or sources selected are disabled', $warnings[0][1]);
+			$this->assertSame($expected_reason, $warnings[0][4]['source_selection_diagnostic']['reason']);
 		}
 
 		$repo->delete($inactive_id);

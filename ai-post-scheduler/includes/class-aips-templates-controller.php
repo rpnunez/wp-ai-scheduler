@@ -423,6 +423,10 @@ class AIPS_Templates_Controller {
             'post_category' => $this->extract_post_categories( isset($_POST['post_category']) ? $_POST['post_category'] : null ),
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
+            'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
+                ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
+                : wp_json_encode(array()),
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
@@ -430,6 +434,10 @@ class AIPS_Templates_Controller {
 
         if (empty(trim($data['prompt_template']))) {
             AIPS_Ajax_Response::error(__('Prompt template is required.', 'ai-post-scheduler'));
+        }
+
+        if ($data['include_sources'] && empty(array_filter(json_decode($data['source_group_ids'], true)))) {
+            AIPS_Ajax_Response::error(__('Select at least one source group when sources are enabled.', 'ai-post-scheduler'));
         }
 
         if (mb_strlen($data['name']) > 255) {

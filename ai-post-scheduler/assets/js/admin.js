@@ -1613,6 +1613,12 @@
                 post_category: $('#post_category').val(),
                 post_tags: $('#post_tags').val(),
                 post_author: $('#post_author').val(),
+                include_sources: $('#include_sources').is(':checked') ? 1 : 0,
+                source_group_ids: (function() {
+                    var ids = [];
+                    $('#aips-template-modal .aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
+                    return ids;
+                }()),
             };
 
             var req = $.ajax({
