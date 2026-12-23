@@ -31,38 +31,50 @@ final class AIPS_Subject_Repository {
 		foreach (array('aips_templates', 'aips_voices') as $key) {
 			$table = $tables[$key];
 			$body = 'aips_templates' === $key ? 'prompt_template' : 'content_instructions';
-			$rows = $wpdb->get_results("SELECT id, title_prompt, $body AS body FROM $table WHERE title_prompt LIKE '%{{%' OR $body LIKE '%{{%'");
-			if ($wpdb->last_error) {
-				return false;
-			}
-			foreach ($rows as $row) {
-				if (preg_match('/\{\{\s*subject\s*\}\}/', $row->title_prompt . $row->body)) {
-					$report[$key][$row->id]['subject'] = true;
+			$cursor = 0;
+			do {
+				$rows = $wpdb->get_results($wpdb->prepare(
+					"SELECT id, title_prompt, $body AS body FROM $table
+					 WHERE id > %d AND (title_prompt LIKE %s OR $body LIKE %s)
+					 ORDER BY id LIMIT 100",
+					$cursor, '%{{%', '%{{%'
+				));
+				if ($wpdb->last_error) {
+					return false;
 				}
-				$title = AIPS_Subject_Run::migrate_title((string) $row->title_prompt);
-				if ($title === (string) $row->title_prompt) {
-					// Rebuild the report after interruption between the row update and option write.
-					if (empty($report[$key][$row->id]['migrated']) && str_contains($title, '{{subject}}')) {
-						$original = get_option('aips_312_original_' . $key . '_' . $row->id);
-						if (is_string($original) && AIPS_Subject_Run::migrate_title($original) === $title) {
-							$report[$key][$row->id]['migrated'] = true;
-						}
+				foreach ($rows as $row) {
+					$cursor = (int) $row->id;
+					if (preg_match('/\{\{\s*subject\s*\}\}/', $row->title_prompt . $row->body)) {
+						$report[$key][$row->id]['subject'] = true;
 					}
-					continue;
+					$title = AIPS_Subject_Run::migrate_title((string) $row->title_prompt);
+					if ($title === (string) $row->title_prompt) {
+						// Rebuild the report after interruption between the row update and option write.
+						if (empty($report[$key][$row->id]['migrated']) && str_contains($title, '{{subject}}')) {
+							$original = get_option('aips_312_original_' . $key . '_' . $row->id);
+							if (is_string($original) && AIPS_Subject_Run::migrate_title($original) === $title) {
+								$report[$key][$row->id]['migrated'] = true;
+							}
+						}
+						continue;
+					}
+					if (!empty($report[$key][$row->id]['migrated'])) {
+						continue; // Preserve edits after an earlier successful upgrade.
+					}
+					$backup = 'aips_312_original_' . $key . '_' . $row->id;
+					if (!add_option($backup, $row->title_prompt, '', false) && get_option($backup) !== $row->title_prompt) {
+						return false;
+					}
+					if (!self::replace_prompt($table, (int) $row->id, $row->title_prompt, $title)) {
+						return false;
+					}
+					$report[$key][$row->id]['migrated'] = true;
 				}
-				if (!empty($report[$key][$row->id]['migrated'])) {
-					continue; // Preserve edits after an earlier successful upgrade.
-				}
-				$backup = 'aips_312_original_' . $key . '_' . $row->id;
-				if (!add_option($backup, $row->title_prompt, '', false) && get_option($backup) !== $row->title_prompt) {
-					return false;
-				}
-				if (!self::replace_prompt($table, (int) $row->id, $row->title_prompt, $title)) {
-					return false;
-				}
-				$report[$key][$row->id]['migrated'] = true;
-			}
+			} while (count($rows) === 100);
 		}
+		// A previous request may have stopped between a row write and invalidation.
+		// Due schedule queries cache joined template prompts separately.
+		(new self())->invalidate_cache_tags(array('templates', 'voices', 'schedules', 'unified_schedule'), 'subject_upgrade');
 		update_option('aips_312_subject_migration', $report, false);
 		if (get_option('aips_312_subject_migration', array()) !== $report) {
 			return false;
@@ -84,7 +96,11 @@ final class AIPS_Subject_Repository {
 		));
 		if ($changed) {
 			$domain = AIPS_DB_Manager::get_full_table_names()['aips_templates'] === $table ? 'template' : 'voice';
-			(new self())->invalidate_cache_domain($domain, array($domain . '_id' => $id), 'subject_prompt_migration');
+			$repository = new self();
+			$repository->invalidate_cache_domain($domain, array($domain . '_id' => $id), 'subject_prompt_migration');
+			if ('template' === $domain) {
+				$repository->invalidate_cache_domain('schedule', array(), 'subject_prompt_migration');
+			}
 		}
 		return $changed && $after === $wpdb->get_var($wpdb->prepare("SELECT title_prompt FROM $table WHERE id = %d", $id));
 	}
