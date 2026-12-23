@@ -1,16 +1,13 @@
 ## [Unreleased]
 
-## 3.12.1
-
-- Recheck automatic subjects against concurrent reservations and expire abandoned reservations after an hour.
-- Keep the selected subject during review regeneration and preserve retry context.
-- Show the effective source of each duplicate setting and report incomplete subject upgrades.
-- Install the batch index on earlier 3.12.0 installations and protect later edits during prompt recovery.
-
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.
 - Add optional subject prompts, inherited duplicate controls, automatic title prompt migration and per-post variable snapshots.
+- Recheck automatic subjects against concurrent reservations and expire abandoned reservations after an hour.
+- Keep the selected subject during review regeneration and preserve retry context.
+- Show the effective source of each duplicate setting and report incomplete subject upgrades.
+- Verify the batch index during upgrade and protect later edits during prompt recovery.
 
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
