@@ -1,8 +1,14 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
+if (!trait_exists('AIPS_Cacheable_Repository')) {
+	require_once __DIR__ . '/trait-aips-cacheable-repository.php';
+}
+
 /** Per-generation snapshots and template-scoped subject reservations. */
 final class AIPS_Subject_Repository {
+	use AIPS_Cacheable_Repository;
+
 	public static function migrate_prompts(): bool {
 		global $wpdb;
 		$tables = AIPS_DB_Manager::get_full_table_names();
@@ -62,10 +68,15 @@ final class AIPS_Subject_Repository {
 
 	private static function replace_prompt(string $table, int $id, string $before, string $after): bool {
 		global $wpdb;
-		return 1 === $wpdb->query($wpdb->prepare(
+		$changed = 1 === $wpdb->query($wpdb->prepare(
 			"UPDATE $table SET title_prompt = %s WHERE id = %d AND BINARY title_prompt = %s",
 			$after, $id, $before
 		));
+		if ($changed) {
+			$domain = AIPS_DB_Manager::get_full_table_names()['aips_templates'] === $table ? 'template' : 'voice';
+			(new self())->invalidate_cache_domain($domain, array($domain . '_id' => $id), 'subject_prompt_migration');
+		}
+		return $changed;
 	}
 
 	/** Operator recovery only. Never overwrite later edits. */
