@@ -154,7 +154,7 @@ final class AIPS_Subject_Run {
 	}
 
 	private function select($generator, $instructions, $policy, $history) {
-		$check = !empty($policy['enabled']) && $history;
+		$check = !empty($policy['enabled']);
 		$best = 2;
 		$vectors = $rejected = array();
 		for ($attempt = 1; $attempt <= $policy['attempts']; ++$attempt) {
@@ -179,7 +179,9 @@ final class AIPS_Subject_Run {
 					foreach ($new as $text) {
 						$score = max($score, self::similarity($candidate, $text));
 					}
-					$history->record('info', 'Subject similarity', compact('attempt', 'score', 'semantic', 'policy'));
+					if ($history) {
+						$history->record('info', 'Subject similarity', compact('attempt', 'score', 'semantic', 'policy'));
+					}
 				}
 				if ($score < $best) {
 					$best = $score;
