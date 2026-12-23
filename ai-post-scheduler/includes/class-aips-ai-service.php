@@ -615,7 +615,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
             return null;
         }
 
-        $schema['required'] = $type === 'post_metadata' ? array('title') : array();
+        $schema['required'] = $type === 'post_metadata' && isset($schema['properties']['title']) ? array('title') : array();
         if ($type === 'post_image_prompt_recovery' && isset($data['content_image_prompts']) && is_array($data['content_image_prompts'])) {
             $data = $data['content_image_prompts'];
         }
