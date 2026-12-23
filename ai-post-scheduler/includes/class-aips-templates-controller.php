@@ -187,6 +187,14 @@ class AIPS_Templates_Controller {
 		if (AIPS_Subject_Run::circular($data['subject_prompt'], $data['title_prompt'])) {
 			AIPS_Ajax_Response::error(__('Remove subject and title references from Subject Prompt. In Title Prompt use {{subject}} instead of {{topic}} or {{title}}.', 'ai-post-scheduler'));
 		}
+		// Older clients omit the controls. Explicit blanks still reset to inheritance.
+		if ($data['id']) {
+			foreach (array('subject_prompt', 'subject_policy') as $field) {
+				if (!isset($_POST[$field])) {
+					unset($data[$field]);
+				}
+			}
+		}
         if (empty(trim($data['name'])) || empty(trim($data['prompt_template']))) {
             AIPS_Ajax_Response::error(__('Name and prompt template are required.', 'ai-post-scheduler'));
         }

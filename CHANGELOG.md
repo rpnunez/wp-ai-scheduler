@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## 3.12.1
+
+- Recheck automatic subjects against concurrent reservations and expire abandoned reservations after an hour.
+- Keep the selected subject during review regeneration and preserve retry context.
+- Show the effective source of each duplicate setting and report incomplete subject upgrades.
+- Install the batch index on earlier 3.12.0 installations and protect later edits during prompt recovery.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

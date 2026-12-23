@@ -1,5 +1,13 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Subject storage follow-up (3.12.1)
+
+Sites on 3.12.0 also run schema reconciliation. The upgrade checks batch_key and the subject_batch index before marking the upgrade complete. A failed check keeps the previous database version and displays an error on Templates. Resolve the logged database error and allow the upgrade to retry. A valid body placeholder needs no intervention.
+
+For targeted recovery while this version is active, pause generation and back up the database. Call AIPS_Subject_Repository::restore_prompt('aips_templates', $id) or use 'aips_voices' for voice instructions. The method returns false if the backup is missing or the current text no longer exactly matches the migrated text. Restoring old title references can reintroduce a circular prompt. Correct those references before resuming generation on this version.
+
+Unlinked reservations stop blocking generation after one hour. The daily WordPress wp_scheduled_delete hook removes up to 500 snapshots older than a day when neither the post nor the history row exists.
+
 ## Subject and title resolution (3.12.0)
 
 The existing schedule topic column stores the optional Subject. dbDelta adds subject_prompt and subject_policy to templates, schedule_subject_policy to schedules and aips_subject_runs for per-history snapshots and reservations. Blank policy fields inherit. Existing settings remain unchanged.

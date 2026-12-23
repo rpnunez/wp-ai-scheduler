@@ -208,7 +208,7 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 					<select id="schedule_template" name="template_id" required>
 						<option value=""><?php esc_html_e('Select Template', 'ai-post-scheduler'); ?></option>
 						<?php foreach ($templates as $template): ?>
-						<option data-subject-policy="<?php echo esc_attr($template->subject_policy ?? ''); ?>" value="<?php echo esc_attr($template->id); ?>"><?php echo esc_html($template->name); ?></option>
+						<option data-subject-policy="<?php echo esc_attr(wp_json_encode(AIPS_Subject_Run::clean($template->subject_policy ?? array()))); ?>" value="<?php echo esc_attr($template->id); ?>"><?php echo esc_html($template->name); ?></option>
 						<?php endforeach; ?>
 					</select>
 				</div>

@@ -11,7 +11,8 @@
 		const panel = $(selector);
 		const values = {};
 		const defaults = panel.data('defaults') || {};
-		const parent = selector === '#schedule_subject_policy' ? $('#schedule_template option:selected').data('subject-policy') || {} : {};
+		const schedule = selector === '#schedule_subject_policy';
+		const parent = schedule ? $('#schedule_template option:selected').data('subject-policy') || {} : {};
 		if (typeof saved === 'string') {
 			try { saved = JSON.parse(saved); } catch (error) { saved = {}; }
 		}
@@ -23,7 +24,10 @@
 			values[key] = this.value;
 			const effective = this.value || String(parent[key] ?? defaults[key]);
 			const label = this.options ? Array.from(this.options).find(option => option.value === effective)?.text : effective;
-			$(this).siblings('small').text(this.value ? '' : label);
+			const source = this.value !== ''
+				? (schedule ? 'schedule' : 'template')
+				: (parent[key] != null && parent[key] !== '' ? 'template' : 'global');
+			$(this).siblings('small').text(panel.attr('data-' + source + '-label') + ' \u00b7 ' + (label ?? effective));
 		});
 		return values;
 	}
@@ -5375,6 +5379,7 @@
 
                 if (preselectIdNum > 0) {
                     $('#schedule_template').val(preselectIdNum);
+					subjectPolicy('#schedule_subject_policy');
                 }
                 if (preselectStructureIdNum > 0) {
                     $('#article_structure_id').val(preselectStructureIdNum);
