@@ -11,7 +11,9 @@ final class AIPS_Subject_Repository {
 				return false;
 			}
 		}
-		if (!$wpdb->get_var("SHOW COLUMNS FROM {$tables['aips_templates']} LIKE 'subject_policy'")) {
+		if (!$wpdb->get_var("SHOW COLUMNS FROM {$tables['aips_templates']} LIKE 'subject_policy'")
+			|| !$wpdb->get_var("SHOW COLUMNS FROM {$tables['aips_subject_runs']} LIKE 'batch_key'")
+			|| !$wpdb->get_var("SHOW INDEX FROM {$tables['aips_subject_runs']} WHERE Key_name = 'subject_batch'")) {
 			return false;
 		}
 		$report = (array) get_option('aips_312_subject_migration', array());
@@ -28,20 +30,71 @@ final class AIPS_Subject_Repository {
 				}
 				$title = AIPS_Subject_Run::migrate_title((string) $row->title_prompt);
 				if ($title === (string) $row->title_prompt) {
+					// Rebuild the report after interruption between the row update and option write.
+					if (empty($report[$key][$row->id]['migrated']) && str_contains($title, '{{subject}}')) {
+						$original = get_option('aips_312_original_' . $key . '_' . $row->id);
+						if (is_string($original) && AIPS_Subject_Run::migrate_title($original) === $title) {
+							$report[$key][$row->id]['migrated'] = true;
+						}
+					}
 					continue;
 				}
-				$report[$key][$row->id]['migrated'] = true;
+				if (!empty($report[$key][$row->id]['migrated'])) {
+					continue; // Preserve edits after an earlier successful upgrade.
+				}
 				$backup = 'aips_312_original_' . $key . '_' . $row->id;
 				if (!add_option($backup, $row->title_prompt, '', false) && get_option($backup) !== $row->title_prompt) {
 					return false;
 				}
-				if (false === $wpdb->update($table, array('title_prompt' => $title), array('id' => $row->id, 'title_prompt' => $row->title_prompt))) {
+				if (!self::replace_prompt($table, (int) $row->id, $row->title_prompt, $title)) {
 					return false;
 				}
+				$report[$key][$row->id]['migrated'] = true;
 			}
 		}
 		update_option('aips_312_subject_migration', $report, false);
+		if (get_option('aips_312_subject_migration', array()) !== $report) {
+			return false;
+		}
+		delete_option('aips_subject_upgrade_failed');
 		return true;
+	}
+
+	private static function replace_prompt(string $table, int $id, string $before, string $after): bool {
+		global $wpdb;
+		return 1 === $wpdb->query($wpdb->prepare(
+			"UPDATE $table SET title_prompt = %s WHERE id = %d AND BINARY title_prompt = %s",
+			$after, $id, $before
+		));
+	}
+
+	/** Operator recovery only. Never overwrite later edits. */
+	public static function restore_prompt(string $key, int $id): bool {
+		if (!in_array($key, array('aips_templates', 'aips_voices'), true) || $id < 1) {
+			return false;
+		}
+		$original = get_option('aips_312_original_' . $key . '_' . $id);
+		if (!is_string($original) || !self::replace_prompt(AIPS_DB_Manager::get_full_table_names()[$key], $id, AIPS_Subject_Run::migrate_title($original), $original)) {
+			return false;
+		}
+		$report = (array) get_option('aips_312_subject_migration', array());
+		unset($report[$key][$id]['migrated']);
+		update_option('aips_312_subject_migration', $report, false);
+		return true;
+	}
+
+	/** Retain retryable history and any snapshot still attached to a post. */
+	public static function purge_orphans(): void {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_subject_runs';
+		$history = $wpdb->prefix . 'aips_history';
+		$wpdb->query($wpdb->prepare(
+			"DELETE FROM $table WHERE created_at < %d
+			 AND NOT EXISTS (SELECT 1 FROM $history h WHERE h.id = $table.history_id)
+			 AND NOT EXISTS (SELECT 1 FROM {$wpdb->posts} p WHERE p.ID = $table.post_id)
+			 LIMIT 500",
+			AIPS_DateTime::now()->timestamp() - DAY_IN_SECONDS
+		));
 	}
 
 	public static function load(int $history_id, int $post_id = 0): array {

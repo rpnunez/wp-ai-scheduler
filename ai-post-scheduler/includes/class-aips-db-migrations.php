@@ -397,7 +397,8 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
-		if ( version_compare( $from_version, '3.12.0', '<' ) && ! AIPS_Subject_Repository::migrate_prompts() ) {
+		if ( version_compare( $from_version, '3.12.1', '<' ) && ! AIPS_Subject_Repository::migrate_prompts() ) {
+			update_option('aips_subject_upgrade_failed', 1, false);
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Subject migration failed. Upgrade will retry.', 'error' );
 			return;

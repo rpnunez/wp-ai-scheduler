@@ -9,6 +9,9 @@ if (!defined('ABSPATH')) {
     exit;
 }
 ?>
+<?php if (get_option('aips_subject_upgrade_failed')) : ?>
+	<div class="notice notice-error inline"><p><?php esc_html_e('The subject upgrade could not finish. Check the database upgrade log. WordPress will retry the upgrade.', 'ai-post-scheduler'); ?></p></div>
+<?php endif; ?>
         <?php if (!empty($templates)):
             $templates_class = new AIPS_Templates();
             $campaigns_repo = AIPS_Campaigns_Repository::instance();

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.12.0
+ * Version: 3.12.1
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.12.0');
+    define('AIPS_VERSION', '3.12.1');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -143,6 +143,7 @@ final class AI_Post_Scheduler {
     private function init_hooks() {
         add_action('plugins_loaded', array($this, 'check_upgrades'));
         add_action('init', array($this, 'init'));
+		add_action('wp_scheduled_delete', array(AIPS_Subject_Repository::class, 'purge_orphans'));
     }
 
     /**

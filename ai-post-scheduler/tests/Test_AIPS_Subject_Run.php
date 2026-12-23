@@ -59,6 +59,12 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertTrue(AIPS_Subject_Repository::save($run, 24));
 		$this->assertSame($run->variables, AIPS_Subject_Repository::load(42)['variables']);
 		$this->assertContains('PHPStan', AIPS_Subject_Repository::recent($id, 30));
+		$this->assertTrue(AIPS_Subject_Repository::restore_prompt('aips_templates', $id));
+		$this->assertSame('Write about {{ topic }}', $repo->get_by_id($id)->title_prompt);
+		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
+		$repo->update($id, array('title_prompt' => 'Write About {{subject}}'));
+		$this->assertFalse(AIPS_Subject_Repository::restore_prompt('aips_templates', $id));
+		$this->assertSame('Write About {{subject}}', $repo->get_by_id($id)->title_prompt);
 	}
 
 	public function test_local_similarity_and_limits() {
