@@ -77,27 +77,48 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 	}
 
 	public function sources() {
-		return array('template' => array(false), 'schedule' => array(true));
+		return array(
+			'template' => array(false, false),
+			'schedule' => array(true, false),
+			'legacy template without subject prompt' => array(false, true),
+			'legacy schedule without subject prompt' => array(true, true),
+		);
 	}
 
 	/** @dataProvider sources */
-	public function test_run_now_persists_generated_headline_with_blank_input($schedule) {
+	public function test_run_now_persists_generated_headline_with_blank_input($schedule, $legacy) {
 		$templates = new AIPS_Template_Repository();
 		$id = $templates->create(array(
 			'name' => 'Developer Tooling', 'post_status' => 'draft', 'is_active' => 1,
-			'prompt_template' => 'Guide to {{topic}} for {{audience}}. Headline: {{title}}',
-			'subject_prompt' => 'Choose a Git feature', 'title_prompt' => 'Write about {{subject}} for {{audience}}',
-			'subject_policy' => array('enabled' => 0),
+			'prompt_template' => 'Guide to {{topic}} for {{audience}}. Headline: {{title}}. Subject: {{subject}}',
+			'subject_prompt' => $legacy ? '' : 'Choose a Git feature',
+			'title_prompt' => $legacy ? 'Write about {{ topic }} for {{audience}}' : 'Write about {{subject}} for {{audience}}',
+			'subject_policy' => $legacy ? array() : array('enabled' => 0),
 		));
 		$this->assertGreaterThan(0, $id);
+		if ($schedule) {
+			$schedules = new AIPS_Schedule_Repository();
+			$schedule_id = $schedules->create(array('template_id' => $id, 'frequency' => 'daily', 'topic' => '', 'next_run' => AIPS_DateTime::now()->timestamp()));
+			$this->assertGreaterThan(0, $schedule_id);
+		}
+		if ($legacy) {
+			$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
+			$template = $templates->get_by_id($id);
+			$this->assertSame('Write about {{subject}} for {{audience}}', $template->title_prompt);
+			$this->assertStringContainsString('{{topic}}', $template->prompt_template);
+			if ($schedule) {
+				$this->assertSame('', (string) $schedules->get_by_id($schedule_id)->topic);
+			}
+		}
 		$ai = $this->createMock(AIPS_AI_Service_Interface::class);
 		$ai->method('is_available')->willReturn(true);
 		$requests = array();
-		$ai->method('generate_text')->willReturnCallback(function ($prompt, $options) use (&$requests) {
+		$ai->method('generate_text')->willReturnCallback(function ($prompt, $options) use (&$requests, $legacy) {
 			$type = $options['request_type'];
 			$requests[] = $type;
 			if ('subject' === $type) {
-				$this->assertStringContainsString('Choose a Git feature', $prompt);
+				$this->assertStringContainsString($legacy ? 'Developer Tooling' : 'Choose a Git feature', $prompt);
+				$this->assertStringNotContainsString('{{', $prompt);
 				return 'Git Worktrees';
 			}
 			if ('post_ai_variables' === $type) {
@@ -110,15 +131,13 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 			if ('content' === $type) {
 				$this->assertStringContainsString('Guide to Working in Parallel with Git for PHP developers', $prompt);
 				$this->assertStringNotContainsString('{{topic}}', $prompt);
+				$this->assertStringContainsString('Headline: Working in Parallel with Git. Subject: Git Worktrees', $prompt);
 				return str_repeat('A worktree lets you keep separate directories for different Git branches. ', 15);
 			}
 			return 'An introduction to parallel work with Git worktrees.';
 		});
 		$generator = new AIPS_Generator(null, $ai);
 		if ($schedule) {
-			$schedules = new AIPS_Schedule_Repository();
-			$schedule_id = $schedules->create(array('template_id' => $id, 'frequency' => 'daily', 'topic' => '', 'next_run' => AIPS_DateTime::now()->timestamp()));
-			$this->assertGreaterThan(0, $schedule_id);
 			$scheduler = new AIPS_Scheduler();
 			$scheduler->set_generator($generator);
 			$result = $scheduler->run_schedule_now($schedule_id, 1, false);

@@ -98,7 +98,7 @@ class AIPS_Prompt_Builder_Post_Content {
 			if (!is_wp_error($structured_prompt)) {
 				// A generated subject must not cause a schedule's structure to discard
 				// the template instructions that previously ran with a blank subject.
-				$processed_prompt = AIPS_Subject_Run::current() && !$context->get_topic()
+				$processed_prompt = AIPS_Subject_Run::current() && '' === trim((string) $context->get_topic())
 					? $processed_prompt . "\n\n" . $structured_prompt
 					: $structured_prompt;
 				$used_structured_prompt = true;

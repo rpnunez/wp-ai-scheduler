@@ -627,9 +627,10 @@ class AIPS_Generator {
             $context_parts[] = "Generated Article Content:\n" . $this->smart_truncate_content($content, 1600);
         }
 
-        if (!empty($context->get_topic())) {
-            $context_parts[] = 'Topic: ' . $context->get_topic();
-        }
+		$subject = AIPS_Subject_Run::current()?->subject ?: $context->get_topic();
+		if (!empty($subject)) {
+			$context_parts[] = 'Topic: ' . $subject;
+		}
 
         return implode("\n\n", $context_parts);
     }
@@ -646,9 +647,10 @@ class AIPS_Generator {
     private function build_featured_image_variable_context_conversational($context) {
         $context_parts = array('Use the article and title from this conversation as the context.');
 
-        if (!empty($context->get_topic())) {
-            $context_parts[] = 'Topic: ' . $context->get_topic();
-        }
+		$subject = AIPS_Subject_Run::current()?->subject ?: $context->get_topic();
+		if (!empty($subject)) {
+			$context_parts[] = 'Topic: ' . $subject;
+		}
 
         return implode("\n\n", $context_parts);
     }
@@ -1008,7 +1010,7 @@ class AIPS_Generator {
                     $order = (int) $img->placeholder_index;
                     $tpl = !empty($img->image_prompt)
                         ? $this->template_processor->process($img->image_prompt, $context->get_topic())
-                        : sprintf('An illustrative editorial photograph for the article section, on the topic "%s"', $context->get_topic());
+                        : sprintf('An illustrative editorial photograph for the article section, on the topic "%s"', AIPS_Subject_Run::current()?->subject ?: $context->get_topic());
                     $content_image_templates[$order] = $tpl;
                 }
             }
@@ -1776,7 +1778,7 @@ class AIPS_Generator {
                 ? $precomputed_prompts[$order]
                 : (isset($precomputed_prompts[(string) $order]) ? $precomputed_prompts[(string) $order] : null);
 
-            $resolved = $this->resolve_post_image($img, $title, $context->get_topic(), $precomputed);
+            $resolved = $this->resolve_post_image($img, $title, AIPS_Subject_Run::current()?->subject ?: $context->get_topic(), $precomputed);
             $is_success = $resolved['attachment_id'] > 0;
             $all_succeeded = $all_succeeded && $is_success;
 
@@ -2474,7 +2476,7 @@ class AIPS_Generator {
 	 */
 	private function resolve_generated_title($context, $content, $metadata) {
 		if (AIPS_Subject_Run::current()?->title) {
-			return array('title' => AIPS_Subject_Run::current()->title, 'success' => true);
+			return array('title' => AIPS_Subject_Run::current()->title, 'success' => true, 'is_placeholder' => false);
 		}
 		if ($metadata !== null) {
 			$title = $metadata['title'];
