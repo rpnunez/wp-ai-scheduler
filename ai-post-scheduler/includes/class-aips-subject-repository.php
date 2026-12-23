@@ -12,14 +12,19 @@ final class AIPS_Subject_Repository {
 	public static function migrate_prompts(): bool {
 		global $wpdb;
 		$tables = AIPS_DB_Manager::get_full_table_names();
-		foreach (array('aips_templates' => 'subject_prompt', 'aips_schedule' => 'schedule_subject_policy', 'aips_subject_runs' => 'snapshot') as $key => $field) {
-			if (!$wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$tables[$key]} LIKE %s", $field))) {
+		$required = array(
+			'aips_templates' => array('subject_prompt', 'subject_policy'),
+			'aips_schedule' => array('schedule_subject_policy'),
+			'aips_subject_runs' => array('history_id', 'template_id', 'post_id', 'subject', 'batch_key', 'snapshot', 'created_at'),
+		);
+		foreach ($required as $key => $fields) {
+			$columns = $wpdb->get_col("SHOW COLUMNS FROM {$tables[$key]}");
+			if ($wpdb->last_error || array_diff($fields, $columns)) {
 				return false;
 			}
 		}
-		if (!$wpdb->get_var("SHOW COLUMNS FROM {$tables['aips_templates']} LIKE 'subject_policy'")
-			|| !$wpdb->get_var("SHOW COLUMNS FROM {$tables['aips_subject_runs']} LIKE 'batch_key'")
-			|| !$wpdb->get_var("SHOW INDEX FROM {$tables['aips_subject_runs']} WHERE Key_name = 'subject_batch'")) {
+		$index = $wpdb->get_results("SHOW INDEX FROM {$tables['aips_subject_runs']} WHERE Key_name = 'subject_batch'");
+		if ($wpdb->last_error || array('batch_key', 'template_id') !== array_column($index, 'Column_name')) {
 			return false;
 		}
 		$report = (array) get_option('aips_312_subject_migration', array());
@@ -68,6 +73,11 @@ final class AIPS_Subject_Repository {
 
 	private static function replace_prompt(string $table, int $id, string $before, string $after): bool {
 		global $wpdb;
+		// Both title_prompt columns are TEXT. Avoid silent truncation when
+		// replacing many short aliases on non-strict MySQL installations.
+		if (strlen($after) > 65535) {
+			return false;
+		}
 		$changed = 1 === $wpdb->query($wpdb->prepare(
 			"UPDATE $table SET title_prompt = %s WHERE id = %d AND BINARY title_prompt = %s",
 			$after, $id, $before
@@ -76,7 +86,7 @@ final class AIPS_Subject_Repository {
 			$domain = AIPS_DB_Manager::get_full_table_names()['aips_templates'] === $table ? 'template' : 'voice';
 			(new self())->invalidate_cache_domain($domain, array($domain . '_id' => $id), 'subject_prompt_migration');
 		}
-		return $changed;
+		return $changed && $after === $wpdb->get_var($wpdb->prepare("SELECT title_prompt FROM $table WHERE id = %d", $id));
 	}
 
 	/** Operator recovery only. Never overwrite later edits. */

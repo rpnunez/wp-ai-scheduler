@@ -60,8 +60,32 @@ class AIPS_DB_Migrations {
 		$current_version = AIPS_Config::get_instance()->get_option( 'aips_db_version' );
 
 		if ( empty( $current_version ) || version_compare( $current_version, AIPS_VERSION, '<' ) || ! self::critical_tables_exist() ) {
-			$instance = new self();
-			$instance->run_upgrade( (string) $current_version );
+			global $wpdb;
+			// Admin and cron requests may see the old version at the same time.
+			// Use a connection lock so an interrupted migration can retry.
+			$key = 'aips-upgrade-' . md5(DB_NAME . ':' . $wpdb->prefix);
+			$locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $key));
+			if (1 !== (int) $locked) {
+				(new AIPS_Logger())->log('Database upgrade lock unavailable. Upgrade will retry.', 'warning');
+				return;
+			}
+			try {
+				// A request that waited for the lock can still have the old option cached.
+				$stored = $wpdb->get_var("SELECT option_value FROM {$wpdb->options} WHERE option_name = 'aips_db_version'");
+				if ($wpdb->last_error) {
+					return;
+				}
+				if ($stored !== $current_version) {
+					wp_cache_delete('aips_db_version', 'options');
+					wp_cache_delete('alloptions', 'options');
+				}
+				if (version_compare((string) $stored, AIPS_VERSION, '<') || !self::critical_tables_exist()) {
+					$instance = new self();
+					$instance->run_upgrade((string) $stored);
+				}
+			} finally {
+				$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $key));
+			}
 		}
 	}
 
@@ -77,7 +101,7 @@ class AIPS_DB_Migrations {
 		// that received new schema without a version bump self-heal. aips_jobs
 		// (the unified job store) is included so it is created on sites that
 		// predate it. See #2419.
-		foreach ( array( 'aips_embeddings', 'aips_jobs' ) as $table ) {
+		foreach ( array( 'aips_embeddings', 'aips_jobs', 'aips_subject_runs' ) as $table ) {
 			$required_table = $wpdb->prefix . $table;
 			$found          = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $required_table ) );
 			if ( $found !== $required_table ) {
@@ -140,7 +164,7 @@ class AIPS_DB_Migrations {
 		// Apply Layer-1 schema changes (new tables / new columns) so that plugin
 		// updates delivered via WordPress auto-update — which skip activate() —
 		// still get a complete, up-to-date schema.
-		$install_result = AIPS_DB_Manager::install_tables();
+		$install_result = AIPS_DB_Manager::install_tables(false);
 
 		if ( is_wp_error( $install_result ) ) {
 			$this->logger->log(
@@ -269,8 +293,7 @@ class AIPS_DB_Migrations {
 		}
 
 		if ( version_compare( $from_version, '3.7.19', '<' ) && ! $this->migrate_to_3_7_19() ) {
-			// install_tables() has already stamped the schema version. Restore the
-			// previous gate so a failed structural ALTER is retried next request.
+			// Keep the previous gate so a failed structural ALTER is retried next request.
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Source attempt-state migration failed; database upgrade will retry.', 'error' );
 			return;
@@ -2163,7 +2186,7 @@ class AIPS_DB_Migrations {
 	 * @return bool
 	 */
 	private function migrate_to_3_8_6(): bool {
-		$install_result = AIPS_DB_Manager::install_tables();
+		$install_result = AIPS_DB_Manager::install_tables(false);
 		if ( is_wp_error( $install_result ) ) {
 			return false;
 		}
@@ -3076,7 +3099,7 @@ class AIPS_DB_Migrations {
 
 		// Ensure install_tables has created aips_campaign_templates.
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {
-			AIPS_DB_Manager::install_tables();
+			AIPS_DB_Manager::install_tables(false);
 		}
 
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {

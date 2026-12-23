@@ -112,6 +112,10 @@ final class AIPS_Subject_Run {
 	}
 
 	public function prepare($context, $generator, $history = null) {
+		$version = get_option('aips_db_version', '');
+		if (version_compare((string) $version, '3.12.0', '<')) {
+			return new WP_Error('aips_subject_upgrade_pending', __('The subject database upgrade is pending. Retry generation after the upgrade completes.', 'ai-post-scheduler'));
+		}
 		$source = AIPS_Campaign_Context::unwrap($context);
 		$trigger = method_exists($source, 'get_trigger_context') ? $source->get_trigger_context() : array();
 		$batch = !empty($trigger['slot_time']) ? ($trigger['schedule_id'] ?? 0) . ':' . $trigger['slot_time'] : ($trigger['correlation_id'] ?? AIPS_Correlation_ID::get());

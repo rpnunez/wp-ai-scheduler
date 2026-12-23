@@ -241,7 +241,9 @@ final class AI_Post_Scheduler {
      * @return void
      */
     public function check_upgrades($force = false) {
-        if (!$force && !is_admin()) {
+        // A due schedule may be the first request after a plugin update.
+		$cron_upgrade = wp_doing_cron() && version_compare((string) get_option('aips_db_version', ''), AIPS_VERSION, '<');
+        if (!$force && !is_admin() && !$cron_upgrade) {
             return;
         }
         AIPS_DB_Migrations::check_and_run();

@@ -24,6 +24,15 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		parent::tearDown();
 	}
 
+	public function test_schema_repair_cannot_complete_pending_subject_upgrade() {
+		AIPS_Config::get_instance()->set_option('aips_db_version', '3.11.1');
+		$this->assertTrue(AIPS_DB_Manager::install_tables());
+		$this->assertSame('3.11.1', get_option('aips_db_version'));
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertSame(AIPS_VERSION, get_option('aips_db_version'));
+		$this->assertFalse(get_option('aips_subject_upgrade_failed'));
+	}
+
 	/**
 	 * install_tables() must persist aips_db_version so the schema level is
 	 * always recorded, regardless of the call site.

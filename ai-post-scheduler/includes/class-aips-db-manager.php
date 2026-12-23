@@ -1034,7 +1034,7 @@ class AIPS_DB_Manager {
         return $sql;
     }
 
-    public static function install_tables() {
+    public static function install_tables(bool $initialize_version = true) {
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
         $instance = new self();
         $schema = $instance->get_schema();
@@ -1060,8 +1060,11 @@ class AIPS_DB_Manager {
         // Seed default data for new installations or upgrades
         self::seed_default_data();
 
-        // Record that the DB schema is now at the current plugin version
-        update_option('aips_db_version', AIPS_VERSION);
+		// Repairs must never advance a pending data migration. Only initialize
+		// a missing version on a standalone installation.
+		if ($initialize_version) {
+			add_option('aips_db_version', AIPS_VERSION);
+		}
 
         return true;
     }
