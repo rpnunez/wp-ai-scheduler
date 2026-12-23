@@ -16,18 +16,18 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 	const BODY = '<p>The generated article body about widgets.</p>';
 
 	public function test_content_only_ai_variable_is_resolved_before_content_generation() {
-		$service = $this->make_service(array('{"PHPFramework1":"Laravel"}', self::BODY, 'A Title', 'An excerpt.'));
+		$service = $this->make_service(array('A Title', '{"PHPFramework1":"Laravel"}', self::BODY, 'An excerpt.'));
 		$context = $this->make_context();
 		$context->get_template()->prompt_template = 'Compare {{PHPFramework1}}. Show `{{ $title }}` as code.';
 		$this->run_generation_with_context($service, $context);
-		$this->assertSame('post_ai_variables', $service->calls[0]['options']['request_type']);
-		$this->assertStringContainsString('Compare Laravel', $service->calls[1]['prompt']);
-		$this->assertStringContainsString('`{{ $title }}`', $service->calls[1]['prompt']);
-		$this->assertStringNotContainsString('PHPFramework1', $service->calls[1]['prompt']);
+		$this->assertSame('post_ai_variables', $service->calls[1]['options']['request_type']);
+		$this->assertStringContainsString('Compare Laravel', $service->calls[2]['prompt']);
+		$this->assertStringContainsString('`{{ $title }}`', $service->calls[2]['prompt']);
+		$this->assertStringNotContainsString('PHPFramework1', $service->calls[2]['prompt']);
 	}
 
 	public function test_shared_content_and_title_variable_is_resolved_once() {
-		$service = $this->make_service(array('{"PHPFramework1":"Laravel"}', self::BODY, 'A Title', 'An excerpt.'));
+		$service = $this->make_service(array('{"PHPFramework1":"Laravel"}', 'A Title', self::BODY, 'An excerpt.'));
 		$context = $this->make_context();
 		$context->get_template()->prompt_template = 'Compare {{PHPFramework1}}.';
 		$context->get_template()->title_prompt = 'Title for {{PHPFramework1}}.';
@@ -49,7 +49,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_generation', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array('title' => 'A Title', 'excerpt' => 'An excerpt.'),
@@ -86,7 +86,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_generation', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('Implied Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array('title' => 'Implied Title', 'excerpt' => 'Implied excerpt.'),
@@ -95,9 +95,9 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		$post_manager = $this->run_generation($ai_service);
 
 		// One text call for body, one combined JSON call for metadata.
-		$this->assertCount(1, $ai_service->calls);
+		$this->assertCount(2, $ai_service->calls);
 		$this->assertCount(1, $ai_service->json_calls);
-		$this->assertSame('content', $ai_service->calls[0]['options']['request_type']);
+		$this->assertSame('content', $ai_service->calls[1]['options']['request_type']);
 		$this->assertSame('post_metadata', $ai_service->json_calls[0]['options']['request_type']);
 		$this->assertSame(1200, $ai_service->json_calls[0]['options']['max_tokens']);
 		$this->assertSame('Implied Title', $post_manager->created_post_data['title']);
@@ -110,7 +110,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 
 		add_filter('aips_conversational_metadata_turn', '__return_false');
 
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = true;
 
 		$post_manager = $this->run_generation($ai_service);
@@ -129,7 +129,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		AIPS_Config::get_instance()->flush_option_cache();
 
 		// Body for content call, then fallback excerpt call
-		$ai_service = $this->make_service(array(self::BODY, 'A Standalone Fallback Excerpt.'));
+		$ai_service = $this->make_service(array('A Combined Title', self::BODY, 'A Standalone Fallback Excerpt.'));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array('title' => 'A Combined Title', 'excerpt' => ''),
@@ -137,8 +137,8 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 
 		$post_manager = $this->run_generation($ai_service);
 
-		// One JSON call attempted, then 1 fallback text call for excerpt (plus 1 content call = 2 text calls).
-		$this->assertCount(2, $ai_service->calls);
+		// One JSON call attempted, then 1 fallback text call for excerpt (plus title and content = 3 text calls).
+		$this->assertCount(3, $ai_service->calls);
 		$this->assertCount(1, $ai_service->json_calls);
 		$this->assertSame('A Combined Title', $post_manager->created_post_data['title']);
 		$this->assertSame('A Standalone Fallback Excerpt.', $post_manager->created_post_data['excerpt']);
@@ -151,7 +151,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('Preview Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array('title' => 'Preview Title', 'excerpt' => 'Preview excerpt.', 'slug' => 'preview-slug'),
@@ -169,25 +169,25 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 
 		$result = $generator->generate_preview($this->make_context('preview', true));
 
-		$this->assertCount(1, $ai_service->calls);
+		$this->assertCount(2, $ai_service->calls);
 		$this->assertCount(1, $ai_service->json_calls);
-		$this->assertSame('content_preview', $ai_service->calls[0]['options']['request_type']);
+		$this->assertSame('content_preview', $ai_service->calls[1]['options']['request_type']);
 		$this->assertSame('post_metadata', $ai_service->json_calls[0]['options']['request_type']);
 		$this->assertSame('Preview Title', $result['title']);
 		$this->assertSame('Preview excerpt.', $result['excerpt']);
 		$this->assertSame('preview-slug', $result['slug']);
 	}
 
-	public function test_flag_off_keeps_article_body_in_the_title_prompt() {
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+	public function test_flag_off_titles_before_body() {
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = true;
 
 		$this->run_generation($ai_service);
 
-		$title_call = $ai_service->calls[1];
+		$title_call = $ai_service->calls[0];
 
 		// Regression guard on the untouched path: the body must still be pasted in.
-		$this->assertStringContainsString(self::BODY, $title_call['prompt']);
+		$this->assertStringNotContainsString(self::BODY, $title_call['prompt']);
 		$this->assertArrayNotHasKey('conversation', $title_call['options']);
 	}
 
@@ -196,49 +196,44 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		AIPS_Config::get_instance()->flush_option_cache();
 		add_filter('aips_conversational_metadata_turn', '__return_false');
 
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = true;
 
 		$this->run_generation($ai_service);
 		remove_filter('aips_conversational_metadata_turn', '__return_false');
 
-		$title_call = $ai_service->calls[1];
+		$title_call = $ai_service->calls[0];
 
 		$this->assertStringNotContainsString(self::BODY, $title_call['prompt']);
-		$this->assertInstanceOf(AIPS_AI_Conversation::class, $title_call['options']['conversation']);
-
-		// The content prompt and the body it produced are the two recorded turns.
-		$turns = $title_call['options']['conversation']->to_array();
-		$this->assertCount(2, $turns);
-		$this->assertSame(self::BODY, $turns[1]['text']);
-
-		// By the excerpt turn the title exchange has been appended too.
+		$this->assertArrayNotHasKey('conversation', $title_call['options']);
 		$excerpt_call = $ai_service->calls[2];
 		$this->assertStringNotContainsString(self::BODY, $excerpt_call['prompt']);
-		$this->assertSame(4, count($excerpt_call['options']['conversation']->to_array()));
+		$turns = $excerpt_call['options']['conversation']->to_array();
+		$this->assertCount(2, $turns);
+		$this->assertSame(self::BODY, $turns[1]['text']);
 	}
 
 	public function test_flag_on_falls_back_when_provider_cannot_replay_history() {
 		update_option('aips_conversational_generation', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = false;
 
 		$this->run_generation($ai_service);
 
-		$title_call = $ai_service->calls[1];
+		$title_call = $ai_service->calls[0];
 
-		$this->assertStringContainsString(self::BODY, $title_call['prompt']);
+		$this->assertStringNotContainsString(self::BODY, $title_call['prompt']);
 		$this->assertArrayNotHasKey('conversation', $title_call['options']);
 	}
 
-	public function test_metadata_turn_collapses_title_and_excerpt_into_one_call() {
+	public function test_metadata_turn_preserves_the_precomputed_title() {
 		update_option('aips_conversational_generation', 1);
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Combined Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array('title' => 'A Combined Title', 'excerpt' => 'A combined excerpt.'),
@@ -247,7 +242,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		$post_manager = $this->run_generation($ai_service);
 
 		// One text call for the body, one JSON call for everything else.
-		$this->assertCount(1, $ai_service->calls);
+		$this->assertCount(2, $ai_service->calls);
 		$this->assertCount(1, $ai_service->json_calls);
 		$this->assertSame('A Combined Title', $post_manager->created_post_data['title']);
 		$this->assertSame('A combined excerpt.', $post_manager->created_post_data['excerpt']);
@@ -260,7 +255,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(new WP_Error('json_parse_error', 'Malformed JSON.'));
 
@@ -273,18 +268,18 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		$this->assertTrue($post_manager->created_post_data['component_statuses']['post_title']);
 	}
 
-	public function test_metadata_turn_without_a_title_falls_back() {
+	public function test_metadata_turn_without_a_title_keeps_first_title() {
 		update_option('aips_conversational_generation', 1);
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(array('excerpt' => 'Only an excerpt.'));
 
 		$post_manager = $this->run_generation($ai_service);
 
-		$this->assertCount(3, $ai_service->calls);
+		$this->assertCount(2, $ai_service->calls);
 		$this->assertSame('A Title', $post_manager->created_post_data['title']);
 	}
 
@@ -293,7 +288,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Combined Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array('title' => 'A Combined Title', 'excerpt' => 'A combined excerpt.', 'slug' => 'widgets-slug-guide'),
@@ -311,7 +306,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		AIPS_Config::get_instance()->flush_option_cache();
 
 		// Body, Title, Excerpt, then Slug returns empty string (failure)
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.', ''));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.', ''));
 		$ai_service->conversation_supported = false;
 
 		$context = $this->make_context('scheduled', true, 'Custom SEO slug prompt', 'publish');
@@ -327,7 +322,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		AIPS_Config::get_instance()->flush_option_cache();
 
 		// Body, Title, Excerpt, then Slug returns WP_Error (provider failure)
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.', new WP_Error('provider_error', 'API error')));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.', new WP_Error('provider_error', 'API error')));
 		$ai_service->conversation_supported = false;
 
 		$context = $this->make_context('scheduled', true, 'Custom SEO slug prompt', 'publish');
@@ -431,7 +426,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		$history   = new AIPS_Test_Conversational_History_Service();
 		$generator = new AIPS_Generator(
 			null,
-			$this->make_service(array(self::BODY, 'A Title', 'An excerpt.')),
+			$this->make_service(array('A Title', self::BODY, 'An excerpt.')),
 			null,
 			null,
 			null,
@@ -451,7 +446,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 	}
 
 	public function test_component_statuses_omits_post_images_when_context_has_no_content_images() {
-		$ai_service = $this->make_service(array(self::BODY, 'A Title', 'An excerpt.'));
+		$ai_service = $this->make_service(array('A Title', self::BODY, 'An excerpt.'));
 		$ai_service->conversation_supported = false;
 
 		$post_manager = $this->run_generation($ai_service);
@@ -460,7 +455,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 	}
 
 	public function test_generate_preview_includes_slug_and_post_images() {
-		$ai_service = $this->make_service(array(self::BODY, 'Preview Title', 'Preview excerpt.', 'preview-slug'));
+		$ai_service = $this->make_service(array('Preview Title', self::BODY, 'Preview excerpt.', 'preview-slug'));
 		$generator = new AIPS_Generator(null, $ai_service);
 
 		$template = (object) array(
@@ -494,7 +489,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Combined Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array(
@@ -533,7 +528,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Cool Post Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array(
@@ -567,7 +562,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Cool Post Title', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			array(
@@ -603,7 +598,7 @@ class Test_AIPS_Generator_Conversational extends WP_UnitTestCase {
 		update_option('aips_conversational_metadata_turn', 1);
 		AIPS_Config::get_instance()->flush_option_cache();
 
-		$ai_service = $this->make_service(array(self::BODY));
+		$ai_service = $this->make_service(array('A Multi-Image Post', self::BODY));
 		$ai_service->conversation_supported = true;
 		$ai_service->json_responses = array(
 			// Combined turn returns only index 1 (deficit: index 2 is missing)

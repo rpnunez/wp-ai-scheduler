@@ -228,10 +228,12 @@ class AIPS_DB_Manager {
 			template_id bigint(20) unsigned NOT NULL,
 			post_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			subject text NOT NULL,
+			batch_key varchar(64) NOT NULL DEFAULT '',
 			snapshot longtext NOT NULL,
 			created_at bigint(20) unsigned NOT NULL,
 			PRIMARY KEY  (history_id),
 			KEY template_history (template_id,history_id),
+			KEY subject_batch (batch_key,template_id),
 			KEY post_id (post_id)
 		) $charset_collate;";
 

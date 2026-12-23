@@ -38,7 +38,7 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertNotWPError(AIPS_DB_Manager::install_tables());
 		$repo = new AIPS_Template_Repository();
 		$id = $repo->create(array(
-			'name' => 'Migration fixture', 'prompt_template' => 'Body {{topic}}',
+			'name' => 'Migration fixture', 'post_status' => 'draft', 'prompt_template' => 'Body {{topic}}',
 			'title_prompt' => 'Write about {{ topic }}', 'subject_prompt' => 'Choose a PHP tool',
 			'subject_policy' => array('enabled' => 0, 'attempts' => 4),
 		));
@@ -67,5 +67,96 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertSame(10, AIPS_Subject_Run::clean(array('attempts' => 99))['attempts']);
 		$this->assertTrue(AIPS_Subject_Run::circular('Choose {{subject}}', ''));
 		$this->assertFalse(AIPS_Subject_Run::circular('', 'Write about {{subject}}'));
+	}
+
+	public function sources() {
+		return array('template' => array(false), 'schedule' => array(true));
+	}
+
+	/** @dataProvider sources */
+	public function test_run_now_persists_generated_headline_with_blank_input($schedule) {
+		$templates = new AIPS_Template_Repository();
+		$id = $templates->create(array(
+			'name' => 'Developer Tooling', 'post_status' => 'draft', 'is_active' => 1,
+			'prompt_template' => 'Guide to {{topic}} for {{audience}}. Headline: {{title}}',
+			'subject_prompt' => 'Choose a Git feature', 'title_prompt' => 'Write about {{subject}} for {{audience}}',
+			'subject_policy' => array('enabled' => 0),
+		));
+		$this->assertGreaterThan(0, $id);
+		$ai = $this->createMock(AIPS_AI_Service_Interface::class);
+		$ai->method('is_available')->willReturn(true);
+		$requests = array();
+		$ai->method('generate_text')->willReturnCallback(function ($prompt, $options) use (&$requests) {
+			$type = $options['request_type'];
+			$requests[] = $type;
+			if ('subject' === $type) {
+				$this->assertStringContainsString('Choose a Git feature', $prompt);
+				return 'Git Worktrees';
+			}
+			if ('post_ai_variables' === $type) {
+				return '{"audience":"PHP developers"}';
+			}
+			if ('title' === $type) {
+				$this->assertStringContainsString('Write about Git Worktrees for PHP developers', $prompt);
+				return 'Working in Parallel with Git';
+			}
+			if ('content' === $type) {
+				$this->assertStringContainsString('Guide to Working in Parallel with Git for PHP developers', $prompt);
+				$this->assertStringNotContainsString('{{topic}}', $prompt);
+				return str_repeat('A worktree lets you keep separate directories for different Git branches. ', 15);
+			}
+			return 'An introduction to parallel work with Git worktrees.';
+		});
+		$generator = new AIPS_Generator(null, $ai);
+		if ($schedule) {
+			$schedules = new AIPS_Schedule_Repository();
+			$schedule_id = $schedules->create(array('template_id' => $id, 'frequency' => 'daily', 'topic' => '', 'next_run' => AIPS_DateTime::now()->timestamp()));
+			$this->assertGreaterThan(0, $schedule_id);
+			$scheduler = new AIPS_Scheduler();
+			$scheduler->set_generator($generator);
+			$result = $scheduler->run_schedule_now($schedule_id, 1, false);
+		} else {
+			$result = $generator->generate_post($templates->get_by_id($id), null, '', array('creation_method' => 'manual'));
+		}
+		$this->assertNotWPError($result);
+		$post_id = is_array($result) ? reset($result) : $result;
+		$this->assertGreaterThan(0, $post_id);
+		$this->assertSame('Working in Parallel with Git', get_post_field('post_title', $post_id));
+		$this->assertSame(1, count(array_keys($requests, 'title')));
+		$this->assertSame(1, count(array_keys($requests, 'post_ai_variables')));
+		$this->assertSame('Git Worktrees', AIPS_Subject_Repository::load(0, $post_id)['subject']);
+	}
+
+	public function duplicate_actions() {
+		return array(array('skip'), array('draft'), array('accept'));
+	}
+
+	/** @dataProvider duplicate_actions */
+	public function test_duplicate_exhaustion($action) {
+		$existing = new AIPS_Subject_Run();
+		$existing->history_id = 99221;
+		$existing->template_id = 99222;
+		$existing->subject = 'Git Worktrees';
+		$this->assertTrue(AIPS_Subject_Repository::save($existing, 9223));
+		$template = (object) array(
+			'id' => 99222, 'name' => 'Tooling', 'prompt_template' => 'Cover {{topic}}',
+			'title_prompt' => 'Write about {{subject}}',
+			'subject_policy' => array('attempts' => 2, 'enabled' => 1, 'fallback' => $action),
+		);
+		$history = new class {
+			public function get_id() { return 99224; }
+			public function record() {}
+		};
+		$generator = $this->createMock(AIPS_Generator::class);
+		$generator->expects($this->exactly(2))->method('generate_content')->willReturn('Git Worktrees');
+		$generator->expects('skip' === $action ? $this->never() : $this->once())->method('generate_subject_title')->willReturn('Parallel work with Git');
+		$run = new AIPS_Subject_Run();
+		$result = $run->prepare(new AIPS_Template_Context($template), $generator, $history);
+		if ('skip' === $action) {
+			$this->assertSame('aips_duplicate_subject', $result->get_error_code());
+		} else {
+			$this->assertTrue($result);
+			$this->assertSame('draft' === $action, $run->draft);
+		}
 	}
 }

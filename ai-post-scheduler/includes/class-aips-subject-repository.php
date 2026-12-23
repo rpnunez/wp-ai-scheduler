@@ -11,6 +11,9 @@ final class AIPS_Subject_Repository {
 				return false;
 			}
 		}
+		if (!$wpdb->get_var("SHOW COLUMNS FROM {$tables['aips_templates']} LIKE 'subject_policy'")) {
+			return false;
+		}
 		$report = (array) get_option('aips_312_subject_migration', array());
 		foreach (array('aips_templates', 'aips_voices') as $key) {
 			$table = $tables[$key];
@@ -51,10 +54,15 @@ final class AIPS_Subject_Repository {
 		return json_decode((string) $row, true) ?: array();
 	}
 
-	public static function recent(int $template, int $limit): array {
+	public static function recent(int $template, int $limit, string $batch = ''): array {
 		global $wpdb;
 		$table = $wpdb->prefix . 'aips_subject_runs';
-		return $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE template_id = %d AND (post_id > 0 OR created_at >= %d) ORDER BY history_id DESC LIMIT %d", $template, AIPS_DateTime::now()->timestamp() - HOUR_IN_SECONDS, $limit));
+		$recent = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE template_id = %d AND (post_id > 0 OR created_at >= %d) ORDER BY history_id DESC LIMIT %d", $template, AIPS_DateTime::now()->timestamp() - HOUR_IN_SECONDS, $limit));
+		if ('' !== $batch) {
+			$current = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE batch_key = %s AND template_id = %d", $batch, $template));
+			$recent = array_merge($recent, $current);
+		}
+		return array_values(array_unique($recent));
 	}
 
 	public static function save(AIPS_Subject_Run $run, int $post_id = 0): bool {
@@ -65,6 +73,7 @@ final class AIPS_Subject_Repository {
 		return false !== $wpdb->replace($wpdb->prefix . 'aips_subject_runs', array(
 			'history_id' => $run->history_id,
 			'template_id' => $run->template_id,
+			'batch_key' => $run->batch_key,
 			'post_id' => $post_id,
 			'subject' => $run->subject,
 			'snapshot' => wp_json_encode($run),

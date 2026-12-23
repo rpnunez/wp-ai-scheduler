@@ -395,6 +395,7 @@ class AIPS_Generator {
 
 	public function generate_subject_title($context, AIPS_Subject_Run $run) {
 		$instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $run->subject);
+		$instructions = $this->template_processor->process(AIPS_Subject_Run::migrate_title($instructions), $run->subject);
 		$prompt = "Write one specific blog headline about the following subject. Return only the headline.\nSubject: " . $run->subject . "\n" . $instructions;
 		$prompt = apply_filters('aips_title_prompt', $prompt, $context, $run->subject, null, '');
 		$prompt = $this->prepare_content_ai_variables($prompt, $context);
@@ -594,7 +595,7 @@ class AIPS_Generator {
                 $this->current_history->record('warning', $message, array('variables' => $ai_variables, 'raw_response' => $result, 'component' => $log_type));
             }
         } else {
-            $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'resolved' => $resolved_values, 'component' => $log_type));
+            $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'component' => $log_type));
         }
 
 		if ($run = AIPS_Subject_Run::current()) {
@@ -676,6 +677,7 @@ class AIPS_Generator {
 
         if ($this->template_processor->has_ai_variables($image_prompt)) {
             $requested = $this->template_processor->extract_ai_variables($image_prompt);
+            $this->content_ai_variables = AIPS_Subject_Run::current()?->variables ?? $this->content_ai_variables;
             $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
             $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
 
@@ -1041,6 +1043,9 @@ class AIPS_Generator {
         }
 
         $prompt = $this->get_post_metadata_prompt_builder()->build($context, $ai_variables, $image_prompt_template, $include_slug, $content_image_templates);
+        if ($run = AIPS_Subject_Run::current()) {
+			$prompt = $this->template_processor->process_with_ai_variables($prompt, $run->subject, $run->variables);
+		}
         $schema = $this->get_post_metadata_prompt_builder()->get_schema($ai_variables, $image_prompt_template !== '', $include_slug, $content_image_templates);
 
         if ($this->current_history) {
@@ -1844,6 +1849,7 @@ class AIPS_Generator {
                 $raw_prompt = $image->image_prompt;
                 if ($this->template_processor->has_ai_variables($raw_prompt)) {
                     $requested = $this->template_processor->extract_ai_variables($raw_prompt);
+                    $this->content_ai_variables = AIPS_Subject_Run::current()?->variables ?? $this->content_ai_variables;
                     $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
                     $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
 

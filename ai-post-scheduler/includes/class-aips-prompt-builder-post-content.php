@@ -89,14 +89,18 @@ class AIPS_Prompt_Builder_Post_Content {
 
 		$processed_prompt = $context->get_content_prompt();
 		$article_structure_id = $context->get_article_structure_id();
-		$topic = $context->get_topic();
+		$topic = AIPS_Subject_Run::current()?->subject ?: $context->get_topic();
 		$used_structured_prompt = false;
 
 		if ($article_structure_id && $topic) {
 			$structured_prompt = $this->article_structure_section_builder->build($article_structure_id, $topic);
 
 			if (!is_wp_error($structured_prompt)) {
-				$processed_prompt = $structured_prompt;
+				// A generated subject must not cause a schedule's structure to discard
+				// the template instructions that previously ran with a blank subject.
+				$processed_prompt = AIPS_Subject_Run::current() && !$context->get_topic()
+					? $processed_prompt . "\n\n" . $structured_prompt
+					: $structured_prompt;
 				$used_structured_prompt = true;
 			}
 		}

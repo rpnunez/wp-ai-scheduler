@@ -11,6 +11,7 @@ final class AIPS_Subject_Run {
 	public int $template_id = 0;
 	public bool $draft = false;
 	public string $origin = '';
+	public string $batch_key = '';
 
 	public function enter(): void {
 		self::$stack[] = $this;
@@ -34,6 +35,13 @@ final class AIPS_Subject_Run {
 
 	public static function clean($input): array {
 		$data = is_string($input) ? json_decode($input, true) : $input;
+		if (!is_array($data)) {
+			return array();
+		}
+		if (isset($data['enabled']) && '' !== $data['enabled']) {
+			$enabled = filter_var($data['enabled'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+			$data['enabled'] = null === $enabled ? null : (int) $enabled;
+		}
 		$out = array();
 		foreach (array('enabled' => 1, 'window' => 500, 'threshold' => 100, 'attempts' => 10) as $key => $max) {
 			if (isset($data[$key]) && is_numeric($data[$key])) {
@@ -55,7 +63,10 @@ final class AIPS_Subject_Run {
 		if (!$defaults['threshold']) {
 			$defaults['threshold'] = round(100 * $config->get_option('aips_deduplication_threshold', 0.85));
 		}
-		$defaults['enabled'] = (int) $defaults['enabled'];
+		$defaults['enabled'] = (int) filter_var($defaults['enabled'], FILTER_VALIDATE_BOOLEAN);
+		if (!in_array($defaults['fallback'], array('draft', 'skip', 'accept'), true)) {
+			$defaults['fallback'] = 'skip';
+		}
 		return array_replace(self::clean($defaults), self::clean($template), self::clean($schedule));
 	}
 
@@ -103,9 +114,11 @@ final class AIPS_Subject_Run {
 	public function prepare($context, $generator, $history = null) {
 		$source = AIPS_Campaign_Context::unwrap($context);
 		$trigger = method_exists($source, 'get_trigger_context') ? $source->get_trigger_context() : array();
+		$batch = !empty($trigger['slot_time']) ? ($trigger['schedule_id'] ?? 0) . ':' . $trigger['slot_time'] : ($trigger['correlation_id'] ?? AIPS_Correlation_ID::get());
+		$this->batch_key = $batch ? hash('sha256', (string) $batch) : '';
 		$this->history_id = $history ? (int) $history->get_id() : 0;
 		$this->template_id = $source instanceof AIPS_Template_Context ? (int) $source->get_id() : 0;
-		$template = $this->template_id ? $source->get_template() : null;
+		$template = $source instanceof AIPS_Template_Context ? $source->get_template() : null;
 		if ($template instanceof AIPS_Template_Entry) {
 			$template = AIPS_Template_Repository::instance()->get_by_id($this->template_id);
 		}
@@ -123,7 +136,7 @@ final class AIPS_Subject_Run {
 		}
 		$prompt = trim((string) ($template->subject_prompt ?? ''));
 		$title = (string) $context->get_title_prompt();
-		if (self::migrate_title($title) !== $title || (!$this->subject && preg_match('/\{\{\s*(subject|topic|title)\s*\}\}/', $prompt))) {
+		if (self::circular('' === $this->subject ? $prompt : '', $title)) {
 			return new WP_Error('aips_subject_cycle', __('A prompt references its own result. Use {{subject}} in title prompts and remove subject or title references from subject prompts.', 'ai-post-scheduler'));
 		}
 		if ('' === $this->subject) {
@@ -144,7 +157,8 @@ final class AIPS_Subject_Run {
 			}
 			$this->title = trim(sanitize_text_field($result), " \t\n\r\"'");
 		}
-		if ('' === $this->title || preg_match('/\{\{[^}]+\}\}/', $this->title)) {
+		$validation = (new AIPS_Generation_Component_Validator())->validate_title($this->title, array('min_length' => 1));
+		if (!$validation['valid']) {
 			return new WP_Error('aips_invalid_title', __('The AI returned an invalid post title.', 'ai-post-scheduler'));
 		}
 		if ($history) {
@@ -158,7 +172,7 @@ final class AIPS_Subject_Run {
 		$best = 2;
 		$vectors = $rejected = array();
 		for ($attempt = 1; $attempt <= $policy['attempts']; ++$attempt) {
-			$recent = $check ? AIPS_Subject_Repository::recent($this->template_id, $policy['window']) : array();
+			$recent = $check ? AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key) : array();
 			$avoid = array_merge($recent, $rejected);
 			$result = $generator->generate_content($instructions . ($avoid ? "\nAvoid these prior subjects: " . wp_json_encode($avoid) : ''), array('conversation_turn' => false), 'subject');
 			if (is_wp_error($result)) {
@@ -175,7 +189,7 @@ final class AIPS_Subject_Run {
 			}
 			try {
 				if ($check) {
-					$new = array_diff(AIPS_Subject_Repository::recent($this->template_id, $policy['window']), $recent);
+					$new = array_diff(AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key), $recent);
 					foreach ($new as $text) {
 						$score = max($score, self::similarity($candidate, $text));
 					}

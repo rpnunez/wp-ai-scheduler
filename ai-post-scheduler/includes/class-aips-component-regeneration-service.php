@@ -455,7 +455,7 @@ class AIPS_Component_Regeneration_Service {
 		$run->variables = !empty($context['refresh_variables']) ? array() : ($saved['variables'] ?? array());
 		$run->enter();
 		try {
-			 $value = $this->get_coordinator()->regenerate_raw(
+			$value = $this->get_coordinator()->regenerate_raw(
 				'posts',
 				$component_key,
 				$post_id,
@@ -467,6 +467,7 @@ class AIPS_Component_Regeneration_Service {
 				$run->history_id = $history_id;
 				$run->template_id = $saved['template_id'] ?? 0;
 				$run->origin = $saved['origin'] ?? 'regeneration';
+				$run->batch_key = $saved['batch_key'] ?? '';
 				$run->draft = $saved['draft'] ?? false;
 				if ('post_title' === $component_key && is_string($value)) {
 					$run->title = $value;

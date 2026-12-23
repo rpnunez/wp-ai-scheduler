@@ -548,12 +548,13 @@ class AIPS_Schedule_Controller {
         $errors = array();
 
         $generator = new AIPS_Generator();
+		$batch_id = wp_generate_uuid4();
         $topic = isset($_POST['topic']) ? sanitize_text_field(wp_unslash($_POST['topic'])) : '';
 
         for ($i = 0; $i < $quantity; $i++) {
             $result = $generator->generate_post($template, $voice, $topic, array(
                 'creation_method' => 'manual',
-                'trigger_context' => array('detail' => __('Run now from Schedules', 'ai-post-scheduler')),
+                'trigger_context' => array('correlation_id' => $batch_id, 'detail' => __('Run now from Schedules', 'ai-post-scheduler')),
             ));
 
             if ($result instanceof WP_Error) {

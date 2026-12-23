@@ -458,10 +458,6 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			);
 		}
 
-		if (!AIPS_Subject_Repository::save($run, (int) $post_id)) {
-			$history->record('warning', 'Could not associate subject snapshot with post.');
-		}
-
 		if (!empty($applied_offer_ids)) {
 			update_post_meta($post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values(array_unique($applied_offer_ids)));
 		}
@@ -562,6 +558,10 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		if ($generation_incomplete) {
 			do_action('aips_post_generation_incomplete', $post_id, $component_statuses, $context, $history->get_id() ? $history->get_id() : 0);
+		}
+
+		if (!AIPS_Subject_Repository::save($run, (int) $post_id)) {
+			$history->record('warning', 'Could not associate subject snapshot with post.');
 		}
 
 		$completion_data = array(
