@@ -59,7 +59,7 @@ final class AIPS_Subject_Repository {
 		$table = $wpdb->prefix . 'aips_subject_runs';
 		$recent = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE template_id = %d AND (post_id > 0 OR created_at >= %d) ORDER BY history_id DESC LIMIT %d", $template, AIPS_DateTime::now()->timestamp() - HOUR_IN_SECONDS, $limit));
 		if ('' !== $batch) {
-			$current = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE batch_key = %s AND template_id = %d", $batch, $template));
+			$current = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE batch_key = %s AND template_id = %d AND (post_id > 0 OR created_at >= %d) ORDER BY history_id DESC", $batch, $template, AIPS_DateTime::now()->timestamp() - HOUR_IN_SECONDS));
 			$recent = array_merge($recent, $current);
 		}
 		return array_values(array_unique($recent));

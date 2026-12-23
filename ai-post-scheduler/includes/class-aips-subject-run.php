@@ -79,12 +79,12 @@ final class AIPS_Subject_Run {
 		return 2 * count(array_intersect($x, $y)) / max(1, count($x) + count($y));
 	}
 
-	private function score(string $candidate, array $recent, array &$vectors, &$semantic, int $threshold): float {
+	private function score(string $candidate, array $recent, array &$vectors, &$semantic): float {
 		$best = 0.0;
 		foreach ($recent as $previous) {
 			$best = max($best, self::similarity($candidate, $previous));
 		}
-		if (!$recent || $best >= $threshold / 100) {
+		if (!$recent || $best >= 1.0) {
 			return $best;
 		}
 		try {
@@ -172,7 +172,6 @@ final class AIPS_Subject_Run {
 
 	private function select($generator, $instructions, $policy, $history) {
 		$check = !empty($policy['enabled']);
-		$best = 2;
 		$vectors = $rejected = array();
 		for ($attempt = 1; $attempt <= $policy['attempts']; ++$attempt) {
 			$recent = $check ? AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key) : array();
@@ -185,41 +184,63 @@ final class AIPS_Subject_Run {
 			if ('' === $candidate || str_contains($candidate, '{{')) {
 				return new WP_Error('aips_invalid_subject', __('The AI returned an invalid subject.', 'ai-post-scheduler'));
 			}
-			$semantic = 'not needed';
-			$score = $this->score($candidate, $recent, $vectors, $semantic, $policy['threshold']);
-			if ($check && !AIPS_Subject_Repository::lock($this->template_id)) {
-				return new WP_Error('aips_subject_busy', __('Another post is reserving a subject. Please retry.', 'ai-post-scheduler'));
-			}
-			try {
-				if ($check) {
-					$new = array_diff(AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key), $recent);
-					foreach ($new as $text) {
-						$score = max($score, self::similarity($candidate, $text));
-					}
-					if ($history) {
-						$history->record('info', 'Subject similarity', compact('attempt', 'score', 'semantic', 'policy'));
+			// Score outside the lock. A competing reservation invalidates the
+			// whole ranking, including the least-similar fallback.
+			$final = $attempt === $policy['attempts'];
+			$choices = $final ? array_unique(array_merge($rejected, array($candidate))) : array($candidate);
+			for ($pass = 0; $pass < 4; ++$pass) {
+				$best = INF;
+				foreach ($choices as $choice) {
+					$method = 'local';
+					$similarity = $this->score($choice, $recent, $vectors, $method);
+					if ($similarity < $best) {
+						$best = $similarity;
+						$selected = $choice;
+						$semantic = $method;
 					}
 				}
-				if ($score < $best) {
-					$best = $score;
-					$this->subject = $candidate;
+				if ($check && !AIPS_Subject_Repository::lock($this->template_id)) {
+					break;
 				}
-				if ($score >= $policy['threshold'] / 100) {
+				try {
+					if ($check) {
+						$current = AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key);
+						if ($recent !== $current) {
+							$recent = $current;
+							continue;
+						}
+					}
+					$duplicate = $check && $best >= $policy['threshold'] / 100;
+					$decision = !$duplicate ? 'unique' : ($final ? $policy['fallback'] : 'retry');
+					if (!$check) {
+						$decision = 'disabled';
+					}
+					if (!in_array($decision, array('retry', 'skip'), true)) {
+						$this->subject = $selected;
+						$this->draft = 'draft' === $decision;
+						if (!AIPS_Subject_Repository::save($this)) {
+							return new WP_Error('aips_snapshot', __('Could not reserve the subject.', 'ai-post-scheduler'));
+						}
+					}
+				} finally {
+					if ($check) {
+						AIPS_Subject_Repository::lock($this->template_id, true);
+					}
+				}
+				if ($history) {
+					$score = $best;
+					$history->record('info', 'Subject similarity', compact('attempt', 'score', 'semantic', 'policy', 'decision'));
+				}
+				if ('retry' === $decision) {
 					$rejected[] = $candidate;
-					if ($attempt < $policy['attempts']) {
-						continue;
-					}
-					if ('skip' === $policy['fallback']) {
-						return new WP_Error('aips_duplicate_subject', __('Post skipped because all suggested subjects were too similar.', 'ai-post-scheduler'));
-					}
-					$this->draft = 'draft' === $policy['fallback'];
+					continue 2;
 				}
-				return AIPS_Subject_Repository::save($this) ?: new WP_Error('aips_snapshot', __('Could not reserve the subject.', 'ai-post-scheduler'));
-			} finally {
-				if ($check) {
-					AIPS_Subject_Repository::lock($this->template_id, true);
+				if ('skip' === $decision) {
+					return new WP_Error('aips_duplicate_subject', __('Post skipped because all suggested subjects were too similar.', 'ai-post-scheduler'));
 				}
+				return true;
 			}
+			return new WP_Error('aips_subject_busy', __('Another post is reserving a subject. Please retry.', 'ai-post-scheduler'));
 		}
 	}
 }

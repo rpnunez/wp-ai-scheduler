@@ -127,6 +127,22 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertSame('Git Worktrees', AIPS_Subject_Repository::load(0, $post_id)['subject']);
 	}
 
+	public function test_batch_includes_older_posts_but_expires_abandoned_reservations() {
+		global $wpdb;
+		$run = new AIPS_Subject_Run();
+		$run->template_id = 87711;
+		$run->batch_key = hash('sha256', 'same-slot');
+		foreach (array('Earlier', 'Latest', 'Abandoned') as $index => $text) {
+			$run->subject = $text;
+			$run->history_id = 87720 + $index;
+			$this->assertTrue(AIPS_Subject_Repository::save($run, 2 === $index ? 0 : 87730 + $index));
+		}
+		$wpdb->update($wpdb->prefix . 'aips_subject_runs', array('created_at' => 1), array('batch_key' => $run->batch_key));
+		$this->assertSame(array('Latest'), AIPS_Subject_Repository::recent(87711, 1));
+		$this->assertSame(array('Latest', 'Earlier'), AIPS_Subject_Repository::recent(87711, 1, $run->batch_key));
+		$this->assertSame('Abandoned', AIPS_Subject_Repository::load(87722)['subject']);
+	}
+
 	public function duplicate_actions() {
 		return array(array('skip'), array('draft'), array('accept'));
 	}

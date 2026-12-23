@@ -239,6 +239,11 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		$topic_validation = $run->prepare($context, $this->generator, $history);
 		if (is_wp_error($topic_validation)) {
+			if ('aips_duplicate_subject' === $topic_validation->get_error_code()) {
+				$history->record('info', $topic_validation->get_error_message());
+				$history->complete_terminated($topic_validation->get_error_message());
+				return AIPS_Generation_Result::from_wp_error($topic_validation, microtime(true) - $generation_start, (int) $history->get_id());
+			}
 			$this->last_error = $topic_validation;
 			$error_data       = is_array($topic_validation->get_error_data()) ? $topic_validation->get_error_data() : array();
 
