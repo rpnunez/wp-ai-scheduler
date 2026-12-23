@@ -134,7 +134,9 @@ class AIPS_History_Retry_Service {
 
 		if (!is_wp_error($rebuilt) && !empty($rebuilt['generation_context']) && $rebuilt['generation_context'] instanceof AIPS_Generation_Context) {
 			if (method_exists($rebuilt['generation_context'], 'set_trigger_context')) {
-				$rebuilt['generation_context']->set_trigger_context(array('detail' => $detail, 'retry_history_id' => $history_id));
+				$context = $rebuilt['generation_context'];
+				$trigger = method_exists($context, 'get_trigger_context') ? (array) $context->get_trigger_context() : array();
+				$context->set_trigger_context(array_merge($trigger, array('detail' => $detail, 'retry_history_id' => $history_id)));
 			}
 			$result = $this->generator()->generate_post($rebuilt['generation_context']);
 		} elseif (!empty($history_item->template_id)) {

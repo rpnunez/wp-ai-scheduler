@@ -592,7 +592,7 @@ class AIPS_Generator {
             $context = array('variables' => $ai_variables, 'component' => $log_type);
             $this->logger->log($message, 'warning', $context);
             if ($this->current_history) {
-                $this->current_history->record('warning', $message, array('variables' => $ai_variables, 'raw_response' => $result, 'component' => $log_type));
+                $this->current_history->record('warning', $message, array('variables' => $ai_variables, 'component' => $log_type));
             }
         } else {
             $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'component' => $log_type));

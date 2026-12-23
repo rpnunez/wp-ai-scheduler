@@ -143,6 +143,9 @@ final class AIPS_Subject_Run {
 			$this->origin = $prompt ? 'prompt' : 'inferred';
 			if ('' !== $prompt) {
 				$prompt = $generator->prepare_subject_prompt($context, $prompt);
+				if (preg_match('/\{\{[^}]+\}\}/', $prompt)) {
+					return new WP_Error('aips_subject_variable', __('Unresolved variable in subject instructions.', 'ai-post-scheduler'));
+				}
 			}
 			$instructions = AIPS_Subject_Prompt_Builder::build($context, $prompt);
 			$result = $this->select($generator, $instructions, $policy, $history);
