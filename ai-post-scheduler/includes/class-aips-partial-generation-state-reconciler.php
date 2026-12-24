@@ -175,6 +175,9 @@ class AIPS_Partial_Generation_State_Reconciler {
 	/**
 	 * Reconcile partial-generation metadata for a post object when it is eligible.
 	 *
+	 * Eligibility depends on the generation metadata, not the post type: templates
+	 * can generate pages and custom post types.
+	 *
 	 * @param int        $post_id  Post ID.
 	 * @param WP_Post    $post     Post object.
 	 * @param bool       $update   Whether this is an existing post being updated.
@@ -183,7 +186,7 @@ class AIPS_Partial_Generation_State_Reconciler {
 	 */
 	private function reconcile_from_post_object($post_id, $post, $update, $source) {
 		$post_id = absint($post_id);
-		if (!$update || empty($post_id) || !$post || $post->post_type !== 'post') {
+		if (!$update || empty($post_id) || !$post) {
 			return;
 		}
 

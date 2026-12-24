@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed - Generated pages and custom post types
+- Duplicate titles are now checked against the post type being created, so a generated page or custom type gets a numeric suffix when its title is already used by that type.
+- Editing an incomplete generated page or custom type now updates its component statuses and generation history, as it already did for posts.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

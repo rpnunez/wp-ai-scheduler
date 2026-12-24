@@ -100,9 +100,6 @@ class AIPS_Post_Manager {
             }
         }
 
-        // Apply a final exact-title dedupe guard before insertion.
-        $title = $this->ensure_unique_post_title($title, 'post');
-
         // Support both legacy template and new context approaches
         $context = isset($data['context']) ? $data['context'] : null;
         $template = isset($data['template']) ? $data['template'] : null;
@@ -129,6 +126,14 @@ class AIPS_Post_Manager {
             );
         }
 
+        // Unregistered types are saved as regular posts.
+        if (!post_type_exists($post_type)) {
+            $post_type = 'post';
+        }
+
+        // Apply a final exact-title dedupe guard before insertion, against the type being created.
+        $title = $this->ensure_unique_post_title($title, $post_type);
+
         // Allow the caller (service layer) to explicitly override the resolved
         // Post Status — e.g. the generator forces 'draft' when required
         // components failed to generate, regardless of the template/context's
@@ -146,7 +151,7 @@ class AIPS_Post_Manager {
             'post_excerpt' => $excerpt,
             'post_status' => $post_status,
             'post_author' => $post_author,
-            'post_type' => post_type_exists($post_type) ? $post_type : 'post',
+            'post_type' => $post_type,
         );
 
         if (!empty($post_category)) {
