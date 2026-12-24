@@ -46,6 +46,7 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertSame('Write about {{ topic }}', $repo->get_by_id($id)->title_prompt);
 		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
 		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
+		AIPS_Cache::reset_request_cache();
 		$row = $repo->get_by_id($id);
 		$this->assertSame('Write about {{subject}}', $row->title_prompt);
 		$this->assertSame('Body {{topic}}', $row->prompt_template);
@@ -200,5 +201,40 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 			$this->assertTrue($result);
 			$this->assertSame('draft' === $action, $run->draft);
 		}
+	}
+
+	public function test_null_history_still_runs_duplicate_check() {
+		$existing = new AIPS_Subject_Run();
+		$existing->history_id = 99321;
+		$existing->template_id = 99322;
+		$existing->subject = 'Git Worktrees';
+		$this->assertTrue(AIPS_Subject_Repository::save($existing, 9323));
+		$template = (object) array(
+			'id' => 99322, 'name' => 'Tooling', 'prompt_template' => 'Cover {{topic}}',
+			'title_prompt' => 'Write about {{subject}}',
+			'subject_policy' => array('attempts' => 1, 'enabled' => 1, 'fallback' => 'skip'),
+		);
+		$generator = $this->createMock(AIPS_Generator::class);
+		$generator->expects($this->once())->method('generate_content')->willReturn('Git Worktrees');
+		$generator->expects($this->never())->method('generate_subject_title');
+		$run = new AIPS_Subject_Run();
+		$result = $run->prepare(new AIPS_Template_Context($template), $generator, null);
+		$this->assertWPError($result);
+		$this->assertSame('aips_duplicate_subject', $result->get_error_code());
+	}
+
+	public function test_subject_prompt_builder_omits_body_when_prompt_provided() {
+		$template = (object) array(
+			'id' => 99401, 'name' => 'Tooling', 'prompt_template' => 'Body {{topic}}',
+			'title_prompt' => 'Headline {{subject}}',
+		);
+		$context = new AIPS_Template_Context($template);
+		$inferred = AIPS_Subject_Prompt_Builder::build($context, '');
+		$this->assertStringContainsString('"body":"Body [variable]"', $inferred);
+		$this->assertStringContainsString('"headline":"Headline [variable]"', $inferred);
+		$custom = AIPS_Subject_Prompt_Builder::build($context, 'Pick a tool');
+		$this->assertStringNotContainsString('"body":', $custom);
+		$this->assertStringNotContainsString('"headline":', $custom);
+		$this->assertStringContainsString('Pick a tool', $custom);
 	}
 }
