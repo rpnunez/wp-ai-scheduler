@@ -584,6 +584,8 @@ class AIPS_Post_Review {
 			AIPS_Ajax_Response::error(__('Template not found.', 'ai-post-scheduler'));
 		}
 		
+		$subject = $this->review_subject($history_id, (int) $history_item->post_id);
+		$hold_draft = $this->review_hold_draft($history_id, (int) $history_item->post_id);
 		// Detach the history container, then delete the existing draft.
 		// A vetoed or failed deletion restores the previous association.
 		if ($history_item->post_id) {
@@ -615,9 +617,12 @@ class AIPS_Post_Review {
 		
 		// Trigger regeneration using the generator (same API as history retry)
 		$generator = new AIPS_Generator();
-		$result = $generator->generate_post($template, null, null, array(
+		$result = $generator->generate_post($template, null, $subject, array(
 			'creation_method' => 'regenerate',
-			'trigger_context' => array('detail' => sprintf(__('Regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id)),
+			'trigger_context' => array(
+				'detail'     => sprintf(__('Regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id),
+				'hold_draft' => $hold_draft,
+			),
 		));
 		
 		if (is_wp_error($result)) {
@@ -782,14 +787,19 @@ class AIPS_Post_Review {
 					);
 				}
 
+				$subject = $this->review_subject($history_id, $post_id);
+				$hold_draft = $this->review_hold_draft($history_id, $post_id);
 				$deleted = $this->delete_draft_for_regeneration($history_id, $history_item, $post_id);
 				if (is_wp_error($deleted)) {
 					return $deleted;
 				}
 
-				$regen_result = $generator->generate_post($template, null, null, array(
+				$regen_result = $generator->generate_post($template, null, $subject, array(
 					'creation_method' => 'regenerate',
-					'trigger_context' => array('detail' => sprintf(__('Bulk regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id)),
+					'trigger_context' => array(
+						'detail'     => sprintf(__('Bulk regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id),
+						'hold_draft' => $hold_draft,
+					),
 				));
 
 				if (is_wp_error($regen_result)) {
@@ -1040,5 +1050,16 @@ class AIPS_Post_Review {
 			'count' => $success_count,
 			'failed' => $failed_count,
 		));
+	}
+
+	/** Whether the reviewed post was held as a draft because its subject repeated another. */
+	private function review_hold_draft(int $history_id, int $post_id): bool {
+		return !empty(AIPS_Subject_Repository::load($history_id, $post_id)['draft']);
+	}
+
+	/** Full review regenerations refresh variables but keep the selected subject. */
+	private function review_subject(int $history_id, int $post_id): string {
+		$snapshot = AIPS_Subject_Repository::load($history_id, $post_id);
+		return $snapshot['subject'] ?? ($post_id ? (string) get_post_field('post_title', $post_id) : '');
 	}
 }

@@ -97,8 +97,9 @@ class AIPS_Generation_Context_Factory {
 			}
 
 			// Get topic string if available from topic_id
-			$topic_string = null;
-			if ($history->topic_id) {
+			$snapshot = AIPS_Subject_Repository::load((int) $history_id, (int) ($history->post_id ?? 0));
+			$topic_string = $snapshot['subject'] ?? null;
+			if (!$topic_string && $history->topic_id) {
 				$topic_data = $this->author_topics_repository->get_by_id($history->topic_id);
 				if ($topic_data) {
 					$topic_string = $topic_data->topic_title;

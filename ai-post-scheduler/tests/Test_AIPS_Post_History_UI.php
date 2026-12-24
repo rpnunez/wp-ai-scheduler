@@ -132,6 +132,10 @@ class Test_AIPS_Post_History_UI extends WP_UnitTestCase {
 
 if (!class_exists('AIPS_Test_Stub_History_Repository', false)) {
 	class AIPS_Test_Stub_History_Repository implements AIPS_History_Repository_Interface {
+	public function get_list_rows(array $ids, bool $resolve_status = true): array {
+		return array();
+	}
+
 		public $history_by_post = array();
 
 		public function get_history($args = array()) {

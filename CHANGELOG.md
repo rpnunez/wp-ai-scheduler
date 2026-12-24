@@ -7,6 +7,22 @@
 - `scripts/run-wp-tests-docker.sh` tests against `WP_CORE_VERSION` instead of `latest`.
 - `start-dev.sh` no longer writes `WP_IMAGE_TAG` into `.env`, and it removes the old auto-written `7.1-php8.3-apache` value.
 
+## 3.12.0
+
+- Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.
+- Add optional subject prompts, inherited duplicate controls, automatic title prompt migration and per-post variable snapshots.
+- Recheck automatic subjects against concurrent reservations and expire abandoned reservations after an hour.
+- Keep the selected subject during review regeneration and preserve retry context.
+- Show the effective source of each duplicate setting and report incomplete subject upgrades.
+- Verify the batch index during upgrade and protect later edits during prompt recovery.
+- Treat posts skipped as duplicates as a normal result: no failure notification, no failed job and no catch-up for the same slot.
+- Retry schedules after a pending subject upgrade, a busy reservation or an unreadable subject history instead of deactivating them.
+- Run the subject upgrade under WP-CLI cron, on databases without `GET_LOCK` and after importing an older backup. One prompt that cannot be upgraded no longer blocks other templates.
+- Store `{{subject}}` whenever a template or voice title prompt is saved, and search Unsplash by the subject instead of the headline.
+- Add recent titles, content format and post style to the headline prompt, and match affiliate offers by the same subject before and after generation.
+- Report that the slug was skipped when "regenerate all" stops because the title failed.
+- Compare at most 25 recent subjects by meaning (`aips_subject_semantic_limit`), and keep the draft hold when a held duplicate is regenerated from review.
+
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
 - templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.

@@ -493,8 +493,8 @@ class Test_AIPS_Post_Images_Generation extends WP_UnitTestCase {
 			new AIPS_Test_Post_Image_Service(array('media' => $attachment_id)),
 			$manager,
 			array(
-				'<p>[post_image index="1"]</p><p>[post_image index="2"]</p><p>[post_image index="3"]</p><p>[post_image index="9"]</p>',
 				'Title',
+				'<p>[post_image index="1"]</p><p>[post_image index="2"]</p><p>[post_image index="3"]</p><p>[post_image index="9"]</p>',
 				'Excerpt',
 			)
 		);
