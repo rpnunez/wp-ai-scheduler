@@ -18,6 +18,7 @@ class Test_AIPS_Related_Posts_Frontend extends WP_UnitTestCase {
 			$config = $this->createMock(AIPS_Config::class);
 			$config->method('get_option')->willReturnCallback(static function ($key, $fallback) {
 				$options = array(
+					'aips_related_posts_enabled'         => '1',
 					'aips_related_posts_count'           => '7',
 					'aips_related_posts_heading'         => 'Read more',
 					'aips_related_posts_layout'          => 'list',
@@ -59,6 +60,34 @@ class Test_AIPS_Related_Posts_Frontend extends WP_UnitTestCase {
 				'show_thumbnails' => true,
 				'show_excerpts'   => false,
 			), json_decode($block->render($overrides), true));
+
+			// Partial override preserves remaining settings defaults and clamps count >= 1.
+			$this->assertSame(array(
+				'count'           => 1,
+				'heading'         => 'Read more',
+				'layout'          => 'list',
+				'show_thumbnails' => false,
+				'show_excerpts'   => false,
+			), json_decode($block->render(array('count' => 0, 'showExcerpts' => 'false')), true));
+
+			// Lazy service resolution when instantiated without $service (boot_common() path).
+			$container = AIPS_Container::get_instance();
+			$container->singleton(AIPS_Related_Posts_Service::class, static function () use ($service) {
+				return $service;
+			});
+			$lazy_frontend = new AIPS_Related_Posts_Frontend(null, $config);
+			$this->assertSame($defaults, json_decode($lazy_frontend->render_block(array()), true));
+
+			// Disabled setting suppresses block output via $this->config.
+			$disabled_config = $this->createMock(AIPS_Config::class);
+			$disabled_config->method('get_option')->willReturnCallback(static function ($key, $fallback) {
+				if ('aips_related_posts_enabled' === $key) {
+					return '0';
+				}
+				return $fallback;
+			});
+			$disabled_frontend = new AIPS_Related_Posts_Frontend($service, $disabled_config);
+			$this->assertSame('', $disabled_frontend->render_block(array()));
 		} finally {
 			$post = $previous_post;
 			$shortcode_tags = $previous_tags;

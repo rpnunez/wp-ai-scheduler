@@ -198,7 +198,7 @@ class AIPS_Related_Posts_Frontend {
 	 * @return string Rendered HTML.
 	 */
 	public function render_block($attributes) {
-		if (!AIPS_Config::get_instance()->get_option('aips_related_posts_enabled')) {
+		if (!$this->config->get_option('aips_related_posts_enabled', true)) {
 			return '';
 		}
 
@@ -210,12 +210,12 @@ class AIPS_Related_Posts_Frontend {
 		}
 
 		$defaults = $this->get_display_defaults();
-		return $this->related_service->render_related_posts_html($post_id, array(
-			'count'           => isset($attributes['count']) ? (int) $attributes['count'] : $defaults['count'],
+		return $this->get_related_service()->render_related_posts_html($post_id, array(
+			'count'           => isset($attributes['count']) ? max(1, (int) $attributes['count']) : $defaults['count'],
 			'heading'         => isset($attributes['heading']) ? sanitize_text_field($attributes['heading']) : $defaults['heading'],
 			'layout'          => isset($attributes['layout']) ? sanitize_key($attributes['layout']) : $defaults['layout'],
-			'show_thumbnails' => isset($attributes['showThumbnails']) ? (bool) $attributes['showThumbnails'] : $defaults['show_thumbnails'],
-			'show_excerpts'   => isset($attributes['showExcerpts']) ? (bool) $attributes['showExcerpts'] : $defaults['show_excerpts'],
+			'show_thumbnails' => isset($attributes['showThumbnails']) ? filter_var($attributes['showThumbnails'], FILTER_VALIDATE_BOOLEAN) : $defaults['show_thumbnails'],
+			'show_excerpts'   => isset($attributes['showExcerpts']) ? filter_var($attributes['showExcerpts'], FILTER_VALIDATE_BOOLEAN) : $defaults['show_excerpts'],
 		));
 	}
 }
