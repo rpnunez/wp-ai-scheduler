@@ -117,9 +117,9 @@
 			var $modal = $(MODAL);
 
 			$modal.find('#aips-run-now-summary').html(AIPS.Templates.render('aips-tmpl-run-now-summary', run));
-			$modal.find('#aips-run-now-sources').html(AIPS.Templates.render('aips-tmpl-run-now-sources', run));
+			$modal.find('#aips-run-now-sources').html($.trim(AIPS.Templates.render('aips-tmpl-run-now-sources', run)));
 			$modal.find('.aips-run-now-mode-text').each(function() {
-				var text = run.modes[$(this).attr('data-mode')];
+				var text = run.modes && run.modes[$(this).attr('data-mode')];
 				if (text) {
 					$(this).text(text);
 				}

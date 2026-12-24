@@ -89,6 +89,14 @@ class AIPS_Schedule_Run_Preview {
 
 		if (empty($row['is_active'])) {
 			$notices[] = __('This schedule is paused. Running it now won\'t turn it back on.', 'ai-post-scheduler');
+		} elseif (AIPS_Unified_Schedule_Service::TYPE_BLUEPRINT === $row['type']) {
+			foreach ((array) ($row['stages'] ?? array()) as $stage) {
+				if (empty($stage['is_active'])) {
+					$notices[] = AIPS_Unified_Schedule_Service::TYPE_AUTHOR_TOPIC === $stage['type']
+						? __('The topics stage is paused, but Run Now will still run it without turning it back on.', 'ai-post-scheduler')
+						: __('The posts stage is paused, but Run Now will still run it without turning it back on.', 'ai-post-scheduler');
+				}
+			}
 		}
 
 		$circuit_state = isset($row['circuit_state']) ? $row['circuit_state'] : 'closed';
@@ -368,8 +376,8 @@ class AIPS_Schedule_Run_Preview {
 	/**
 	 * Effect of each run mode on a Persona schedule or Blueprint.
 	 *
-	 * Mirrors update_author_schedule() in the Persona schedulers, which leaves a
-	 * slot that is still in the future where it is.
+	 * Mirrors update_author_schedule() in the Persona schedulers: a manual run
+	 * that uses a future slot moves it one interval forward.
 	 *
 	 * @param array $row Normalised schedule row.
 	 * @return array{advance: string, independent: string}
@@ -385,15 +393,32 @@ class AIPS_Schedule_Run_Preview {
 			);
 		}
 
-		$stages = array();
+		$author_id = !empty($row['author_id']) ? (int) $row['author_id'] : (int) $row['id'];
+		$author    = $this->authors->get_by_id($author_id);
+		$indexed   = array();
 		foreach ((array) ($row['stages'] ?? array()) as $stage) {
-			$label = AIPS_Unified_Schedule_Service::TYPE_AUTHOR_TOPIC === $stage['type']
-				/* translators: %s: date and time */
-				? __('Next topics run: %s.', 'ai-post-scheduler')
-				/* translators: %s: date and time */
-				: __('Next posts run: %s.', 'ai-post-scheduler');
+			$indexed[$stage['type']] = $stage;
+		}
 
-			$stages[] = sprintf($label, $this->format_time($this->persona_next_run($stage), ''));
+		$stage_specs = array(
+			AIPS_Unified_Schedule_Service::TYPE_AUTHOR_TOPIC => array(
+				/* translators: %s: date and time */
+				'label'     => __('Next topics run: %s.', 'ai-post-scheduler'),
+				'frequency' => $author->topic_generation_frequency ?? '',
+				'next_run'  => $author->topic_generation_next_run ?? 0,
+			),
+			AIPS_Unified_Schedule_Service::TYPE_AUTHOR_POST => array(
+				/* translators: %s: date and time */
+				'label'     => __('Next posts run: %s.', 'ai-post-scheduler'),
+				'frequency' => $author->post_generation_frequency ?? '',
+				'next_run'  => $author->post_generation_next_run ?? 0,
+			),
+		);
+
+		$stages = array();
+		foreach ($stage_specs as $stage_type => $fallback) {
+			$stage    = isset($indexed[$stage_type]) ? $indexed[$stage_type] : $fallback;
+			$stages[] = sprintf($fallback['label'], $this->format_time($this->persona_next_run($stage), ''));
 		}
 
 		return array(

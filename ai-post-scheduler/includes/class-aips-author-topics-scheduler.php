@@ -484,14 +484,20 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	 * @param object $author          Author object from database.
 	 * @param bool   $use_future_slot Whether this run uses up a slot that is not due yet. Only
 	 *                                successful manual runs do; otherwise a future slot stays put.
+	 * @param bool   $succeeded       Whether topic generation succeeded.
 	 */
-	private function update_author_schedule($author, $use_future_slot = false) {
+	private function update_author_schedule($author, $use_future_slot = false, $succeeded = true) {
 		$base_run = !empty($author->topic_generation_next_run) ? (int) $author->topic_generation_next_run : AIPS_DateTime::now()->timestamp();
 
 		// Advance from the scheduled slot to preserve phase and time-of-day.
 		$next_run = $use_future_slot
 			? $this->interval_calculator->calculate_next_run_after_using_slot($author->topic_generation_frequency, $base_run)
 			: $this->interval_calculator->calculate_next_run($author->topic_generation_frequency, $base_run);
+
+		// On failure with a future slot that stayed put, avoid overwriting topic_generation_last_run.
+		if (!$succeeded && !empty($author->topic_generation_next_run) && (int) $next_run === (int) $author->topic_generation_next_run) {
+			return;
+		}
 		
 		$this->authors_repository->update_topic_generation_schedule($author->id, $next_run);
 		
@@ -525,7 +531,7 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 		// success or author-specific errors.
 		if ($advance_schedule && (!is_wp_error($result) || !AIPS_AI_Error_Classifier::is_systemic_generation_error($result))) {
 			// A failed run leaves a future slot in place, as template schedules do.
-			$this->update_author_schedule($author, $use_future_slot && !is_wp_error($result));
+			$this->update_author_schedule($author, $use_future_slot && !is_wp_error($result), !is_wp_error($result));
 		}
 
 		return $result;
