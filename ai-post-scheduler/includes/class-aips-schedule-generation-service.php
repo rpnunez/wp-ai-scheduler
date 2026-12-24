@@ -1304,7 +1304,7 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $merged ) );
 
-		return $this->wrap_in_campaign_context( $context, $schedule, $template_row, $template_id );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row );
 	}
 
 	/**
@@ -1331,38 +1331,7 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule ) );
 
-		return $this->wrap_in_campaign_context( $context, $schedule, $template_row, (int) $schedule->template_id );
-	}
-
-	/**
-	 * Wrap a generation context in its campaign when the schedule belongs to one.
-	 *
-	 * @param AIPS_Generation_Context $context      Inner context.
-	 * @param object                  $schedule     Schedule row (raw or merged).
-	 * @param object|null             $template_row Template row; a campaign template row carries `campaign_overrides`.
-	 * @param int                     $template_id  Template the context generates from.
-	 * @return AIPS_Generation_Context
-	 */
-	private function wrap_in_campaign_context( $context, $schedule, $template_row, int $template_id ) {
-		$campaign_id = ! empty( $schedule->campaign_id ) ? absint( $schedule->campaign_id ) : 0;
-		if ( ! $campaign_id ) {
-			return $context;
-		}
-
-		$campaigns = AIPS_Campaigns_Repository::instance();
-		$campaign  = $campaigns->get_campaign_by_id( $campaign_id );
-		if ( ! $campaign ) {
-			return $context;
-		}
-
-		if ( is_object( $template_row ) && isset( $template_row->campaign_overrides ) ) {
-			$decoded   = json_decode( (string) $template_row->campaign_overrides, true );
-			$overrides = is_array( $decoded ) ? $decoded : array();
-		} else {
-			$overrides = (array) $campaigns->get_template_overrides( $campaign_id, $template_id );
-		}
-
-		return new AIPS_Campaign_Context( $context, $campaign, $overrides );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row );
 	}
 
 	/**

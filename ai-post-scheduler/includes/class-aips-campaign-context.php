@@ -466,8 +466,7 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	public function get_voice() {
 		$voice_id = $this->get_voice_id();
 		if ($voice_id) {
-			$voices_repo = AIPS_Container::get_instance()->make(AIPS_Voices_Repository::class);
-			return $voices_repo->get_by_id($voice_id);
+			return AIPS_Voices_Repository::instance()->get_by_id($voice_id);
 		}
 
 		if (method_exists($this->inner_context, 'get_voice')) {

@@ -152,21 +152,47 @@ class AIPS_Generation_Context_Factory {
 			return new WP_Error('invalid_context', __('Unable to determine generation context type.', 'ai-post-scheduler'));
 		}
 
-		if (!empty($history->campaign_id) && $context['generation_context'] instanceof AIPS_Generation_Context) {
-			if (class_exists('AIPS_Campaigns_Repository')) {
-				$campaigns_repository = AIPS_Campaigns_Repository::instance();
-				$campaign             = $campaigns_repository->get_campaign_by_id((int) $history->campaign_id);
-				if ($campaign) {
-					// Regenerate with the same per-template campaign overrides the
-					// post was first generated with (post status, author, etc.).
-					$overrides = !empty($history->template_id)
-						? $campaigns_repository->get_template_overrides((int) $history->campaign_id, (int) $history->template_id)
-						: array();
-					$context['generation_context'] = new AIPS_Campaign_Context($context['generation_context'], $campaign, $overrides);
-				}
-			}
+		if ($context['generation_context'] instanceof AIPS_Generation_Context) {
+			// Regenerate with the same per-template campaign overrides the
+			// post was first generated with (post status, author, etc.).
+			$context['generation_context'] = self::wrap_in_campaign(
+				$context['generation_context'],
+				(int) ($history->campaign_id ?? 0),
+				(int) ($history->template_id ?? 0)
+			);
 		}
 
 		return $context;
+	}
+
+	/**
+	 * Wrap a generation context in its campaign, applying the campaign's
+	 * directives, defaults and per-template overrides.
+	 *
+	 * @param AIPS_Generation_Context $context      Inner context.
+	 * @param int                     $campaign_id  Campaign ID, or 0 for none.
+	 * @param int                     $template_id  Template the context generates from, or 0.
+	 * @param object|null             $template_row Optional template row; a campaign template row carries `campaign_overrides`.
+	 * @return AIPS_Generation_Context The wrapped context, or the inner one when there is no such campaign.
+	 */
+	public static function wrap_in_campaign(AIPS_Generation_Context $context, int $campaign_id, int $template_id, $template_row = null): AIPS_Generation_Context {
+		if ($campaign_id <= 0) {
+			return $context;
+		}
+
+		$campaigns = AIPS_Campaigns_Repository::instance();
+		$campaign  = $campaigns->get_campaign_by_id($campaign_id);
+		if (!$campaign) {
+			return $context;
+		}
+
+		if (is_object($template_row) && isset($template_row->campaign_overrides)) {
+			$decoded   = json_decode((string) $template_row->campaign_overrides, true);
+			$overrides = is_array($decoded) ? $decoded : array();
+		} else {
+			$overrides = (array) $campaigns->get_template_overrides($campaign_id, $template_id);
+		}
+
+		return new AIPS_Campaign_Context($context, $campaign, $overrides);
 	}
 }

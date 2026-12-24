@@ -382,7 +382,11 @@ class AIPS_Schedule_Catchup_Service {
 		);
 
 		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
-		$context = new AIPS_Template_Context( $template_entry, null, $topic, 'catchup' );
+		$context = AIPS_Generation_Context_Factory::wrap_in_campaign(
+			new AIPS_Template_Context( $template_entry, null, $topic, 'catchup' ),
+			absint( $schedule->campaign_id ?? 0 ),
+			(int) $schedule->template_id
+		);
 
 		$config            = AIPS_Config::get_instance();
 		$created_this_tick = 0;

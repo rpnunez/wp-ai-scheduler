@@ -56,12 +56,10 @@ class AIPS_Templates {
             'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
             'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
-            'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
             'image_prompt' => isset($data['image_prompt']) ? wp_kses_post($data['image_prompt']) : '',
             'generate_featured_image' => isset($data['generate_featured_image']) ? (int) $data['generate_featured_image'] : 0,
-            'generate_slug' => isset($data['generate_slug']) ? (int) $data['generate_slug'] : 0,
             'featured_image_source' => $featured_image_source,
             'featured_image_unsplash_keywords' => isset($data['featured_image_unsplash_keywords']) ? sanitize_textarea_field($data['featured_image_unsplash_keywords']) : '',
             'featured_image_media_ids' => $media_ids,
@@ -87,7 +85,8 @@ class AIPS_Templates {
             $template_data['post_type'] = sanitize_key($data['post_type']);
         }
 
-		foreach (array('subject_prompt', 'subject_policy') as $key) {
+		// Forwarded only when supplied, so an update without them keeps the saved values.
+		foreach (array('subject_prompt', 'subject_policy', 'generate_slug', 'slug_prompt') as $key) {
 			if (isset($data[$key])) {
 				$template_data[$key] = $data[$key];
 			}

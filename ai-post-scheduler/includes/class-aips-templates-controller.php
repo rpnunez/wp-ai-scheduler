@@ -135,7 +135,6 @@ class AIPS_Templates_Controller {
         }
 
         $generate_featured_image = isset($_POST['generate_featured_image']) ? $_POST['generate_featured_image'] : 0;
-        $generate_slug = isset($_POST['generate_slug']) ? $_POST['generate_slug'] : 0;
 
         $data = array(
             'id' => isset($_POST['template_id']) ? absint($_POST['template_id']) : 0,
@@ -145,12 +144,10 @@ class AIPS_Templates_Controller {
 			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
 			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
-            'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'post_quantity' => isset($_POST['post_quantity']) ? absint($_POST['post_quantity']) : 1,
             'image_prompt' => isset($_POST['image_prompt']) ? wp_kses_post(wp_unslash($_POST['image_prompt'])) : '',
             'generate_featured_image' => $this->normalize_boolean_flag($generate_featured_image),
-            'generate_slug' => $this->normalize_boolean_flag($generate_slug),
             'featured_image_source' => (new AIPS_Post_Images_Service())->normalize_source(isset($_POST['featured_image_source']) ? wp_unslash($_POST['featured_image_source']) : 'ai_prompt'),
             'featured_image_unsplash_keywords' => isset($_POST['featured_image_unsplash_keywords']) ? sanitize_textarea_field(wp_unslash($_POST['featured_image_unsplash_keywords'])) : '',
             'featured_image_media_ids' => isset($_POST['featured_image_media_ids']) ? sanitize_text_field(wp_unslash($_POST['featured_image_media_ids'])) : '',
@@ -189,7 +186,7 @@ class AIPS_Templates_Controller {
 		}
 		// Older clients omit the controls. Explicit blanks still reset to inheritance.
 		if ($data['id']) {
-			foreach (array('subject_prompt', 'subject_policy') as $field) {
+			foreach (array('subject_prompt', 'subject_policy', 'generate_slug', 'slug_prompt') as $field) {
 				if (!isset($_POST[$field])) {
 					unset($data[$field]);
 				}
@@ -440,6 +437,10 @@ class AIPS_Templates_Controller {
             'post_category' => $this->extract_post_categories( isset($_POST['post_category']) ? $_POST['post_category'] : null ),
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
+            'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
+                ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
+                : wp_json_encode(array()),
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,

@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Fixed - Template settings ignored or lost
+- Scheduled, batched, catch-up, campaign, planner, trending-topic, onboarding and review-regeneration runs now use the voice saved on the template. A campaign's voice still wins.
+- The template form saves "Generate slug" and the slug prompt, and scheduled runs follow them. Updates that leave the two fields out keep the saved values.
+- Catch-up posts for a campaign schedule now follow that campaign's post status, directives, defaults and overrides, and are linked to the campaign.
+- Generating a post for a campaign that has a voice no longer fails with "Binding not found".
+- Test Generation uses the source groups selected in the form.
+- **Behavior change:** existing schedules whose template has a voice start using it on their next run. "Generate slug" was never saved from the form, so tick it again on templates that need it.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

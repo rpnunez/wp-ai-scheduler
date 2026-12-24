@@ -1436,6 +1436,8 @@
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
+                    generate_slug: $('#generate_slug').is(':checked') ? 1 : 0,
+                    slug_prompt: $('#slug_prompt').val() || '',
                     image_prompt: $('#image_prompt').val(),
                     featured_image_source: $('#featured_image_source').val(),
                     featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
@@ -1450,11 +1452,7 @@
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
                     ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
-                    source_group_ids: (function() {
-                        var ids = [];
-                        $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
-                        return ids;
-                    }()),
+                    source_group_ids: AIPS.getTemplateSourceGroupIds(),
                     is_active: $('#is_active').is(':checked') ? 1 : 0
                 },
                 success: function(response) {
@@ -1515,6 +1513,8 @@
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
+                    generate_slug: $('#generate_slug').is(':checked') ? 1 : 0,
+                    slug_prompt: $('#slug_prompt').val() || '',
                     image_prompt: $('#image_prompt').val(),
                     featured_image_source: $('#featured_image_source').val(),
                     featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
@@ -1529,11 +1529,7 @@
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
                     ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
-                    source_group_ids: (function() {
-                        var ids = [];
-                        $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
-                        return ids;
-                    }()),
+                    source_group_ids: AIPS.getTemplateSourceGroupIds(),
                     is_active: 0 // Save as inactive draft
                 },
                 success: function(response) {
@@ -1570,6 +1566,17 @@
                 isHtml: true,
                 timeout: 30000
             });
+        },
+
+        /**
+         * Collect the source group IDs ticked in the template form.
+         *
+         * @return {string[]} Checked source group term IDs.
+         */
+        getTemplateSourceGroupIds: function() {
+            return $('.aips-template-source-group-cb:checked').map(function() {
+                return $(this).val();
+            }).get();
         },
 
         /**
@@ -1623,6 +1630,8 @@
                 post_category: $('#post_category').val(),
                 post_tags: $('#post_tags').val(),
                 post_author: $('#post_author').val(),
+                include_sources: $('#include_sources').is(':checked') ? 1 : 0,
+                source_group_ids: AIPS.getTemplateSourceGroupIds()
             };
 
             var req = $.ajax({
@@ -5859,11 +5868,7 @@
                 generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
                 featured_image_source: $('#featured_image_source').val(),
                 include_sources: $('#include_sources').is(':checked') ? 1 : 0,
-                source_group_ids: (function() {
-                    var ids = [];
-                    $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
-                    return ids;
-                }())
+                source_group_ids: AIPS.getTemplateSourceGroupIds()
             };
 
             $.ajax({
