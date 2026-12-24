@@ -449,6 +449,13 @@
     z-index: 30;
 }
 
+/* Modals sit inside .aips-wrap's stacking context, below the raised Screen
+   Options tab, so hide the tab while one is open. jQuery's show() leaves an
+   empty style attribute, hence matching on "not hidden". */
+body:has(.aips-modal[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) :is(#screen-meta, #screen-meta-links) {
+    visibility: hidden;
+}
+
 
 /* Compact, troubleshooting-first History page. */
 .aips-history-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); border-bottom:1px solid var(--aips-gray-200); background:#fff; }
@@ -11269,8 +11276,25 @@ a.aips-sched-recent-title:focus {
 		flex-direction: column;
 	}
 
+	/* Center below the 46px mobile admin bar, which sits above the modal. */
+	.aips-automations-wrap .aips-modal {
+		box-sizing: border-box;
+		padding-top: 46px;
+	}
+
+	.aips-automations-wrap .aips-modal > .aips-modal-content {
+		max-height: calc(100% - 24px);
+	}
+
+	/* Scroll inside the bar; a wider bar widens the page and pushes modals off-center. */
 	.aips-schedules-views {
+		box-sizing: border-box;
+		max-width: 100%;
 		overflow-x: auto;
+	}
+
+	.aips-schedules-view {
+		flex-shrink: 0;
 	}
 
 	.aips-schedules-table-wrap .search-box input[type="search"] {
