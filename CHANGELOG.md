@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.
