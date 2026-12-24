@@ -19,9 +19,28 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
-		AIPS_Config::get_instance()->set_option('aips_db_version', null);
-		delete_option('aips_db_version');
 		parent::tearDown();
+		_aips_restore_db_version();
+	}
+
+	/**
+	 * Sites already on 3.12.0 must still receive the performance audit schema.
+	 */
+	public function test_upgrade_from_3_12_0_schedules_history_context_migration() {
+		wp_clear_scheduled_hook('aips_migrate_history_has_context');
+		AIPS_Config::get_instance()->set_option('aips_db_version', '3.12.0');
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertSame(AIPS_VERSION, get_option('aips_db_version'));
+		$this->assertNotFalse(wp_next_scheduled('aips_migrate_history_has_context'));
+	}
+
+	public function test_schema_repair_cannot_complete_pending_subject_upgrade() {
+		AIPS_Config::get_instance()->set_option('aips_db_version', '3.11.1');
+		$this->assertTrue(AIPS_DB_Manager::install_tables());
+		$this->assertSame('3.11.1', get_option('aips_db_version'));
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertSame(AIPS_VERSION, get_option('aips_db_version'));
+		$this->assertFalse(get_option('aips_subject_upgrade_failed'));
 	}
 
 	/**

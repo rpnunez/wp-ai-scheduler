@@ -11,7 +11,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const pluginRoot = path.resolve(__dirname, '../..');
-const source = fs.readFileSync(path.join(pluginRoot, 'assets/js/admin-stress-test.js'), 'utf8');
+const source = fs.readFileSync(path.join(pluginRoot, 'assets/js/admin-stress-test.js'), 'utf8').replace(/\r\n/g, '\n');
 const templatesSource = fs.readFileSync(path.join(pluginRoot, 'assets/js/templates.js'), 'utf8');
 
 function loadEscapeTemplateData() {

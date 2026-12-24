@@ -21,9 +21,9 @@
 - Partial-generation reconciliation runs once per post state instead of twice per `wp_update_post()` (`save_post` and `wp_after_insert_post`).
 - Orphan analysis starts the link index backfill in the background (at most once an hour) when the index is unbuilt, so the slow content-scan fallback goes away on its own.
 - Cache system: new default driver `auto` (WP object cache when a persistent backend is installed, otherwise request-scoped; saved choices are kept); slow-result transients are retired by a global epoch bumped on any repository mutation; expired rows in the DB cache table are pruned by the automated prune; the WP object-cache driver shares flush generations between instances and `delete_group()` now works.
-- History: virtual indexed `aips_history.has_context` column (migration 3.11.3, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
-- Schema 3.11.3: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
-- Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.11.3. Large sites should expect the upgrade request to build these indexes.
+- History: virtual indexed `aips_history.has_context` column (migration 3.12.1, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
+- Schema 3.12.1: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
+- Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.12.1. Large sites should expect the upgrade request to build these indexes.
 
 ### Fixed - review of the performance audit (#2576)
 - Pruning no longer ends in a fatal error after deleting rows.
@@ -35,6 +35,22 @@
 - The slow-result cache is always retired after the last write of a burst, and by relationship and link index writes. Embedding totals are cleared after each write and expire after 5 minutes.
 - Object-cache group deletes and flushes persist when the backend returns integers as strings.
 - A History page number past the end shows the last page.
+
+## 3.12.0
+
+- Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.
+- Add optional subject prompts, inherited duplicate controls, automatic title prompt migration and per-post variable snapshots.
+- Recheck automatic subjects against concurrent reservations and expire abandoned reservations after an hour.
+- Keep the selected subject during review regeneration and preserve retry context.
+- Show the effective source of each duplicate setting and report incomplete subject upgrades.
+- Verify the batch index during upgrade and protect later edits during prompt recovery.
+- Treat posts skipped as duplicates as a normal result: no failure notification, no failed job and no catch-up for the same slot.
+- Retry schedules after a pending subject upgrade, a busy reservation or an unreadable subject history instead of deactivating them.
+- Run the subject upgrade under WP-CLI cron, on databases without `GET_LOCK` and after importing an older backup. One prompt that cannot be upgraded no longer blocks other templates.
+- Store `{{subject}}` whenever a template or voice title prompt is saved, and search Unsplash by the subject instead of the headline.
+- Add recent titles, content format and post style to the headline prompt, and match affiliate offers by the same subject before and after generation.
+- Report that the slug was skipped when "regenerate all" stops because the title failed.
+- Compare at most 25 recent subjects by meaning (`aips_subject_semantic_limit`), and keep the draft hold when a held duplicate is regenerated from review.
 
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.

@@ -357,7 +357,8 @@ class Test_AIPS_Performance_Hardening extends WP_UnitTestCase {
 	private function run_batch_progress( $processor, $schedule, $quantity, $is_manual ) {
 		$method = new ReflectionMethod( AIPS_Schedule_Generation_Service::class, 'execute_batch_progress' );
 		$method->setAccessible( true );
-		return $method->invoke( $processor, $schedule, null, $quantity, $is_manual );
+		$context = new AIPS_Template_Context( (object) array( 'id' => $schedule->template_id, 'name' => 'Batch', 'prompt_template' => 'Write a post.' ) );
+		return $method->invoke( $processor, $schedule, $context, $quantity, $is_manual );
 	}
 
 	public function test_automated_batch_yields_with_progress_data_when_time_runs_out() {

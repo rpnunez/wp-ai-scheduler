@@ -17,6 +17,10 @@
  * - Multiple sequential runs produce independent IDs
  */
 class AIPS_Test_Stub_History_Repository_For_Correlation implements AIPS_History_Repository_Interface {
+	public function get_list_rows(array $ids, bool $resolve_status = true): array {
+		return array();
+	}
+
 	private $capture;
 	private $id;
 	public function __construct($capture, $id) {

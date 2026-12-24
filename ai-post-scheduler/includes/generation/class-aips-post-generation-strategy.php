@@ -177,6 +177,16 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 	 * @return AIPS_Generation_Result
 	 */
 	public function execute_run(AIPS_Generation_Context $context): AIPS_Generation_Result {
+		$run = new AIPS_Subject_Run();
+		$run->enter();
+		try {
+			return $this->execute_run_scoped($context, $run);
+		} finally {
+			$run->leave();
+		}
+	}
+
+	private function execute_run_scoped(AIPS_Generation_Context $context, AIPS_Subject_Run $run) {
 		$this->last_error = null;
 		$generation_start = microtime(true);
 
@@ -227,9 +237,15 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		$this->record_generation_trigger($history, $context);
 
-		$topic_validation = $this->validate_topic_requirements($context);
+		$topic_validation = $run->prepare($context, $this->generator, $history);
 		if (is_wp_error($topic_validation)) {
+			// Legacy callers read the error code from here, including deliberate skips.
 			$this->last_error = $topic_validation;
+			if ('aips_duplicate_subject' === $topic_validation->get_error_code()) {
+				$history->record('info', $topic_validation->get_error_message());
+				$history->complete_terminated($topic_validation->get_error_message());
+				return AIPS_Generation_Result::from_wp_error($topic_validation, microtime(true) - $generation_start, (int) $history->get_id());
+			}
 			$error_data       = is_array($topic_validation->get_error_data()) ? $topic_validation->get_error_data() : array();
 
 			$history->record_error(
@@ -295,7 +311,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$pre_image_incomplete  = in_array(false, $pre_image_statuses, true);
 		$generation_incomplete = $pre_image_incomplete;
 
-		$intended_post_status = $context->get_post_status();
+		$intended_post_status = $run->draft ? 'draft' : $context->get_post_status();
 		$hold_for_post_images = !$pre_image_incomplete && $context->has_content_images();
 		$initial_post_status  = ($pre_image_incomplete || $hold_for_post_images) ? 'draft' : $intended_post_status;
 
@@ -303,7 +319,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$applied_offer_ids = array();
 		if ($context instanceof AIPS_Generation_Context && $context->get_affiliate_links_enabled() && !empty($content)) {
 			$aff_service = new AIPS_Affiliate_Links_Service();
-			$offers      = $aff_service->resolve_offers_for_context($context);
+			$offers      = $aff_service->resolve_offers_for_context($context, $run->subject);
 			if (!empty($offers)) {
 				$inserter           = new AIPS_Affiliate_Link_Inserter_Service();
 				$enforce_sponsored  = (bool) AIPS_Config::get_instance()->get_option('aips_affiliate_enforce_sponsored_rel', true);
@@ -408,7 +424,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			'excerpt'                => $excerpt,
 			'context'                => $context,
 			'post_status'            => $initial_post_status,
-			'focus_keyword'          => $context->get_topic() ? $context->get_topic() : $title,
+			'focus_keyword'          => $context->get_topic() ? $context->get_topic() : ( $run->subject ? $run->subject : $title ),
 			'meta_description'       => $excerpt,
 			'seo_title'              => $title,
 			'generation_incomplete'  => $generation_incomplete,
@@ -550,6 +566,10 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			do_action('aips_post_generation_incomplete', $post_id, $component_statuses, $context, $history->get_id() ? $history->get_id() : 0);
 		}
 
+		if (!AIPS_Subject_Repository::save($run, (int) $post_id)) {
+			$history->record('warning', 'Could not associate subject snapshot with post.');
+		}
+
 		$completion_data = array(
 			'post_id'               => $post_id,
 			'post_type'             => $context->get_post_type(),
@@ -672,95 +692,6 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 	}
 
 	/**
-	 * Validate that any {{topic}} placeholder referenced by active prompts has a non-empty topic.
-	 *
-	 * @param AIPS_Generation_Context $context Generation context.
-	 * @return true|WP_Error True when valid, WP_Error when {{topic}} is referenced without a topic.
-	 */
-	private function validate_topic_requirements(AIPS_Generation_Context $context) {
-		$topic = $context->get_topic();
-		if (is_string($topic) && '' !== trim($topic)) {
-			return true;
-		}
-
-		$referenced_in = array();
-
-		$content_prompt = (string) $context->get_content_prompt();
-		$voice_content  = '';
-		if ($context->get_type() === 'template' && $context->get_voice_id()) {
-			$voice = $context->get_voice();
-			if ($voice && !empty($voice->content_instructions)) {
-				$voice_content = (string) $voice->content_instructions;
-			}
-		}
-
-		$campaign_content = ($context instanceof AIPS_Campaign_Context) ? (string) $context->build_content_directives_block() : '';
-		if ($this->template_processor->references_variable($content_prompt, 'topic')
-			|| $this->template_processor->references_variable($voice_content, 'topic')
-			|| $this->template_processor->references_variable($campaign_content, 'topic')) {
-			$referenced_in[] = 'content';
-		}
-
-		if ($this->template_processor->references_variable((string) $context->get_title_prompt(), 'topic')) {
-			$referenced_in[] = 'title';
-		}
-
-		if ($context->should_generate_slug() && $this->template_processor->references_variable((string) $context->get_slug_prompt(), 'topic')) {
-			$referenced_in[] = 'slug';
-		}
-
-		$has_image_topic_ref = false;
-		if ($context->should_generate_featured_image()) {
-			$image_source = $context->get_featured_image_source();
-			if ($image_source === 'ai_prompt' && $this->template_processor->references_variable((string) $context->get_image_prompt(), 'topic')) {
-				$has_image_topic_ref = true;
-			} elseif ($image_source === 'unsplash' && $this->template_processor->references_variable((string) $context->get_unsplash_keywords(), 'topic')) {
-				$has_image_topic_ref = true;
-			}
-		}
-
-		if (!$has_image_topic_ref && $context->has_content_images()) {
-			foreach ($context->get_content_images() as $img) {
-				$img_prompt = '';
-				if (is_object($img) && !empty($img->image_prompt)) {
-					$img_prompt = (string) $img->image_prompt;
-				} elseif (is_array($img) && !empty($img['image_prompt'])) {
-					$img_prompt = (string) $img['image_prompt'];
-				}
-				if ('' !== $img_prompt && $this->template_processor->references_variable($img_prompt, 'topic')) {
-					$has_image_topic_ref = true;
-					break;
-				}
-			}
-		}
-
-		if ($has_image_topic_ref) {
-			$referenced_in[] = 'image';
-		}
-
-		if (empty($referenced_in)) {
-			return true;
-		}
-
-		$message = sprintf(
-			/* translators: 1: template/context name, 2: comma-separated list of prompt types */
-			__('Template "%1$s" references {{topic}} in its %2$s prompt(s), but no topic was provided by the Schedule or caller.', 'ai-post-scheduler'),
-			$context->get_name(),
-			implode(', ', $referenced_in)
-		);
-
-		return new WP_Error(
-			'aips_unresolved_topic_variable',
-			$message,
-			array(
-				'referenced_in' => $referenced_in,
-				'context_type'  => $context->get_type(),
-				'context_id'    => $context->get_id(),
-			)
-		);
-	}
-
-	/**
 	 * Execute a preview run without creating a WordPress post.
 	 *
 	 * Maintains full preview parity (conversational mode, combined metadata
@@ -771,6 +702,20 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 	 * @return array|WP_Error
 	 */
 	public function execute_preview_run(AIPS_Generation_Context $context) {
+		$run = new AIPS_Subject_Run();
+		$run->enter();
+		try {
+			return $this->execute_preview_run_scoped($context, $run);
+		} finally {
+			$run->leave();
+		}
+	}
+
+	private function execute_preview_run_scoped(AIPS_Generation_Context $context, AIPS_Subject_Run $run) {
+		$result = $run->prepare($context, $this->generator);
+		if (is_wp_error($result)) {
+			return $result;
+		}
 		$this->generator->open_conversation_session();
 
 		$content = $this->generator->run_preview_content_stage($context);
@@ -815,7 +760,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 					? $resolved_image_prompt
 					: $this->generator->process_featured_image_prompt($context, $content, $title);
 			} elseif ($context->get_featured_image_source() === 'unsplash') {
-				$keywords               = $context->get_unsplash_keywords();
+				$keywords               = AIPS_Subject_Run::migrate_title((string) $context->get_unsplash_keywords());
 				$topic_str              = $context->get_topic();
 				$result['image_prompt'] = $this->template_processor->process($keywords, $topic_str);
 			}

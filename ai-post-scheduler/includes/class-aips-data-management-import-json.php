@@ -138,6 +138,8 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 			AIPS_DB_Manager::notify_data_replaced();
 		}
 		
+		$upgraded = $this->upgrade_imported_data(array_keys(array_intersect_key($tables, $data['tables'])));
+
 		if ($error_count > 0) {
 			return new WP_Error(
 				'import_errors',
@@ -149,6 +151,6 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 			);
 		}
 		
-		return true;
+		return $upgraded;
 	}
 }

@@ -7,6 +7,11 @@
 
 class Test_AIPS_Campaigns_Migration extends WP_UnitTestCase {
 
+	public function tearDown(): void {
+		parent::tearDown();
+		_aips_restore_db_version();
+	}
+
 	/**
 	 * Drop a column when it exists.
 	 *

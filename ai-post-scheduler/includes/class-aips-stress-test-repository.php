@@ -5,7 +5,7 @@
  * Counts the posts and attachments that stress test runs leave behind.
  *
  * @package AI_Post_Scheduler
- * @since 3.11.3
+ * @since 3.12.1
  */
 
 if (!defined('ABSPATH')) {

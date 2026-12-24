@@ -251,6 +251,13 @@ class AIPS_Data_Management_Import_MySQL extends AIPS_Data_Management_Import {
 
 		// The dump drops and recreates tables, possibly from an older schema.
 		AIPS_DB_Migrations::sync_history_context_state();
+		$imported = array();
+		foreach ($queries as $query) {
+			if (preg_match('/^(?:INSERT(?:\s+INTO)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|CREATE\s+TABLE)\s+[`\'"]?([A-Za-z0-9_]+)/i', trim($query), $matches)) {
+				$imported[] = (string) array_search($matches[1], $plugin_tables, true);
+			}
+		}
+		$upgraded = $this->upgrade_imported_data($imported);
 		AIPS_DB_Manager::notify_data_replaced();
 		
 		if ($error_count > 0) {
@@ -265,7 +272,7 @@ class AIPS_Data_Management_Import_MySQL extends AIPS_Data_Management_Import {
 			);
 		}
 		
-		return true;
+		return $upgraded;
 	}
 	
 	/**

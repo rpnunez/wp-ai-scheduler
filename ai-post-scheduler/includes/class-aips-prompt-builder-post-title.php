@@ -150,6 +150,25 @@ class AIPS_Prompt_Builder_Post_Title {
 	}
 
 	/**
+	 * Build the headline prompt used before the article exists.
+	 *
+	 * @param AIPS_Generation_Context $context            Generation context.
+	 * @param string                  $subject            Selected subject.
+	 * @param string                  $title_instructions Processed title instructions.
+	 * @return string
+	 */
+	public function build_for_subject($context, $subject, $title_instructions) {
+		$prompt = "Write one specific blog headline about the following subject. Return only the headline.\nSubject: " . $subject . "\n" . $title_instructions;
+
+		// Earlier titles are reference data. Break their braces so that the
+		// variable resolver does not read them as placeholders.
+		$blocks = $this->append_diversity_blocks('', $context);
+		$prompt .= str_replace(array('{{', '}}'), array('{ {', '} }'), $blocks);
+
+		return apply_filters('aips_title_prompt', $prompt, $context, $subject, null, '');
+	}
+
+	/**
 	 * Build the common title prompt shell used by both legacy and context flows.
 	 *
 	 * @param string $title_instructions Processed title instructions.

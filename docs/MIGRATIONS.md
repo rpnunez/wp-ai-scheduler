@@ -1,5 +1,21 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Performance audit indexes and `has_context` (3.12.1)
+
+For existing sites below 3.12.1, `migrate_performance_audit_indexes()` adds the new `aips_history` indexes in one `ALTER TABLE` before `dbDelta` runs. The `aips_migrate_history_has_context` cron event then adds the generated `aips_history.has_context` column and its index. The column is optional: queries use the longer expression until it exists. The gate is 3.12.1 so that sites already on 3.12.0 still run both steps.
+
+## Subject and title resolution (3.12.0)
+
+The existing schedule topic column stores the optional Subject. dbDelta adds subject_prompt and subject_policy to templates, schedule_subject_policy to schedules and aips_subject_runs for per-history snapshots and reservations. Blank policy fields inherit. Existing settings remain unchanged.
+
+The upgrade replaces topic and title placeholders only in template and voice title instructions. Body references now receive the final headline automatically. Existing subject references use the built-in meaning. See the non-autoloaded aips_312_subject_migration option for affected IDs. Original title instructions are stored under aips_312_original_aips_templates_ID or aips_312_original_aips_voices_ID. For rollback, back up the database, stop generation, restore the previous plugin and restore each original only if the current prompt still matches its migrated version. Preserve later edits. Keep the added columns and snapshots until recovery is verified.
+
+The first admin or WP-Cron request after an update can start the migration. A database advisory lock serializes concurrent upgrades. The installer preserves an existing database version until data migration succeeds. The upgrade checks the subject columns and the ordered subject_batch index, reads prompts in groups of 100, verifies each changed title prompt, and invalidates cached schedules as well as templates and voices. A failed check keeps the previous database version and displays an error on Templates. Resolve the logged database error and allow the upgrade to retry. A valid body placeholder needs no intervention.
+
+For targeted recovery while this version is active, pause generation and back up the database. Call AIPS_Subject_Repository::restore_prompt('aips_templates', $id) or use 'aips_voices' for voice instructions. The method returns false if the backup is missing or the current text no longer exactly matches the migrated text. Restoring old title references can reintroduce a circular prompt. Correct those references before resuming generation on this version.
+
+Unlinked reservations stop blocking generation after one hour. The daily WordPress wp_scheduled_delete hook removes up to 500 snapshots older than a day when neither the post nor the history row exists.
+
 ## Campaign container (3.11.0)
 
 `migrate_to_3_11_0()` runs three idempotent steps and only acknowledges 3.11.0 when all of them succeed; a failed step restores the previous version gate so the next request retries.
