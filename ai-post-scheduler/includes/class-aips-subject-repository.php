@@ -207,7 +207,18 @@ final class AIPS_Subject_Repository {
 		if (!$run->history_id) {
 			return true;
 		}
-		return false !== $wpdb->replace($wpdb->prefix . 'aips_subject_runs', array(
+		$table = $wpdb->prefix . 'aips_subject_runs';
+		$existing = $wpdb->get_row($wpdb->prepare("SELECT post_id, created_at FROM $table WHERE history_id = %d", $run->history_id));
+		if ($existing) {
+			return false !== $wpdb->update($table, array(
+				'template_id' => $run->template_id,
+				'batch_key' => $run->batch_key,
+				'post_id' => $post_id > 0 ? $post_id : (int) $existing->post_id,
+				'subject' => $run->subject,
+				'snapshot' => wp_json_encode($run),
+			), array('history_id' => $run->history_id));
+		}
+		return false !== $wpdb->insert($table, array(
 			'history_id' => $run->history_id,
 			'template_id' => $run->template_id,
 			'batch_key' => $run->batch_key,

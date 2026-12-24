@@ -473,7 +473,9 @@ class AIPS_Component_Regeneration_Service {
 				if ('post_title' === $component_key && is_string($value)) {
 					$run->title = $value;
 				}
-				AIPS_Subject_Repository::save($run, $post_id);
+				if (!AIPS_Subject_Repository::save($run, $post_id) && $this->logger) {
+					$this->logger->log('Failed to persist updated subject snapshot during component regeneration', 'warning', array('post_id' => $post_id, 'component' => $component_key));
+				}
 			}
 			return $value;
 		} finally {
