@@ -11426,3 +11426,304 @@ a.aips-sched-recent-title:focus {
 	align-items: center;
 	margin-left: auto;
 }
+
+/* --------------------------------------------------------
+   Pipeline Flow Bar & Variable Chips (Template Wizard)
+   -------------------------------------------------------- */
+.aips-pipeline-flow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding: 8px 12px;
+	margin: 10px 0 16px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	font-size: 12px;
+}
+
+.aips-pipeline-stage {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: #646970;
+	font-weight: 500;
+}
+
+.aips-pipeline-stage.is-active {
+	color: #1d2327;
+	font-weight: 600;
+}
+
+.aips-pipeline-stage.is-done {
+	color: #007017;
+}
+
+.aips-pipeline-num {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: #dcdcde;
+	color: #1d2327;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.aips-pipeline-stage.is-active .aips-pipeline-num {
+	background: #2271b1;
+	color: #fff;
+}
+
+.aips-pipeline-stage.is-done .aips-pipeline-num {
+	background: #00a32a;
+	color: #fff;
+}
+
+.aips-pipeline-arrow {
+	color: #8c8f94;
+}
+
+.aips-var-chips-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 14px;
+	margin-top: 6px;
+	padding: 6px 8px;
+	background: #f6f7f7;
+	border: 1px solid #e0e2e5;
+	border-radius: 4px;
+}
+
+.aips-var-group {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.aips-var-group-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: #646970;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	margin-right: 2px;
+}
+
+.aips-var-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 7px;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 11px;
+	line-height: 1.5;
+	color: #1d2327;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 3px;
+	cursor: pointer;
+	transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.aips-var-chip:hover,
+.aips-var-chip:focus-visible {
+	border-color: #2271b1;
+	background: #f0f6fc;
+	color: #135e96;
+}
+
+.aips-var-chip-primary {
+	border-color: #72aee6;
+	background: #f0f6fc;
+	color: #135e96;
+	font-weight: 600;
+}
+
+.aips-var-chip-alias {
+	color: #646970;
+	border-style: dashed;
+}
+
+.aips-var-alias-note {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-size: 10px;
+	font-style: italic;
+	color: #646970;
+}
+
+.aips-var-chip.is-inserted {
+	border-color: #00a32a;
+	background: #edfaef;
+	color: #007017;
+}
+
+/* --------------------------------------------------------
+   Subject Policy Summary Badge
+   -------------------------------------------------------- */
+.aips-subject-policy > summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.aips-policy-summary-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.4;
+	border-radius: 10px;
+	background: #f0f0f1;
+	color: #50575e;
+	border: 1px solid #dcdcde;
+}
+
+.aips-policy-summary-badge.is-enabled {
+	background: #edfaef;
+	color: #007017;
+	border-color: #68de7c;
+}
+
+.aips-policy-summary-badge.is-bypassed {
+	background: #fcf9e8;
+	color: #614200;
+	border-color: #dba617;
+}
+
+/* --------------------------------------------------------
+   Schedule Wizard Snapshot Card, Subject Strip & Next Runs
+   -------------------------------------------------------- */
+.aips-template-snapshot-card {
+	margin-top: 12px;
+	padding: 12px 14px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+}
+
+.aips-template-snapshot-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 10px;
+}
+
+.aips-template-snapshot-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 10px;
+}
+
+.aips-tpl-snap-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.aips-tpl-snap-label {
+	font-size: 11px;
+	color: #646970;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+.aips-tpl-snap-value {
+	font-size: 13px;
+	color: #1d2327;
+	font-weight: 500;
+}
+
+.aips-template-snapshot-warnings {
+	margin: 10px 0 0;
+	padding: 8px 12px 8px 26px;
+	background: #fcf0f1;
+	border-left: 3px solid #d63638;
+	color: #8a2424;
+	font-size: 12px;
+	border-radius: 2px;
+}
+
+.aips-subject-summary-strip {
+	margin-top: 6px;
+	padding: 8px 12px;
+	border-radius: 4px;
+	font-size: 12px;
+	line-height: 1.4;
+	background: #f0f6fc;
+	border: 1px solid #c5d9ed;
+	color: #1d2327;
+}
+
+.aips-subject-summary-strip.is-fixed {
+	background: #fcf9e8;
+	border-color: #f0c33c;
+	color: #614200;
+}
+
+.aips-schedule-next-runs {
+	margin: 14px 0;
+	padding: 10px 14px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	font-size: 13px;
+}
+
+.aips-schedule-next-runs ul {
+	margin: 6px 0 0 18px;
+}
+
+/* --------------------------------------------------------
+   Visual Polish Fixes (verified via browser screenshots)
+   -------------------------------------------------------- */
+.aips-wizard-modal .aips-wizard-step.completed .aips-step-number {
+	font-size: 0;
+}
+
+.aips-wizard-modal .aips-wizard-step.completed .aips-step-number::before {
+	font-size: 14px;
+}
+
+.aips-wizard-modal select {
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	appearance: none;
+}
+
+#aips-schedule-wizard-summary.aips-summary-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+	gap: 10px;
+}
+
+#aips-schedule-wizard-summary .aips-summary-item {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	padding: 8px 10px;
+	background: #f6f7f7;
+	border: 1px solid #e0e2e5;
+	border-radius: 5px;
+}
+
+#aips-schedule-wizard-summary .aips-summary-item > strong {
+	font-size: 11px;
+	font-weight: 600;
+	color: #646970;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+#aips-schedule-wizard-summary .aips-summary-item > span {
+	font-size: 13px;
+	color: #1d2327;
+	font-weight: 500;
+}
