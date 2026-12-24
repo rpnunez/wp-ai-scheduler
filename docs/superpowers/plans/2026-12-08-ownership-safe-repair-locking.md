@@ -1,5 +1,7 @@
 # Ownership-safe repair locking implementation plan
 
+> **Status (2026-12-23, AIPS 3.11.1):** Implemented — `AIPS_Lock` (`ai-post-scheduler/includes/class-aips-lock.php`) is present on `main`.
+
 Goal: serialize partial repairs and convert catchable failures to WP_Error.
 Architecture: shared static AIPS_Lock API with per-request ownership, backed by an insert-only wp_options repository and conditional deletion. Repair keeps business logic in repair_unlocked and releases its five-minute lease in finally.
 Spec: user-approved plan in this chat (2026-12-08).

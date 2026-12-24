@@ -28,7 +28,7 @@ developer_instructions = """
 
 ### Route reviewers
 
-- Apply `.Codex/references/pr-xray-reviewer-routing.md`.
+- Apply `.claude/references/pr-xray-reviewer-routing.md`.
 - Select QA for every PR Xray.
 - Record why every reviewer was selected or skipped.
 - Assign every changed file to at least one reviewer or an explicit exclusion.

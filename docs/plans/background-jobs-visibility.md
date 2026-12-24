@@ -1,5 +1,7 @@
 # Plan: Background Jobs visibility on Diagnostics → Background Processes
 
+> **Status (2026-12-23, AIPS 3.11.1):** Implemented — `AIPS_Background_Jobs_Controller` (`class-aips-background-jobs-controller.php`) is present on `main`.
+
 Issue: [rpnunez/wp-ai-scheduler#2455](https://github.com/rpnunez/wp-ai-scheduler/issues/2455)
 Related: #2396, #2420
 
