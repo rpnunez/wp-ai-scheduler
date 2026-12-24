@@ -73,7 +73,7 @@ trait AIPS_Cacheable_Repository {
 		// across page loads. Keep slow results (and only those) in a short transient
 		// so expensive aggregates are not recomputed on every admin request.
 		$tier_config = AIPS_Repository_Cache_Config::get_tier_config( (string) ( $policy['tier'] ?? '' ) );
-		if (!empty( $tier_config['persistent_allowed'] ) && 'array' === $tier_config['driver_name'] && empty( $orig_opts['bypass_cache'] )) {
+		if (!empty( $tier_config['persistent_allowed'] ) && 'array' === $tier_config['driver_name'] && empty( $orig_opts['bypass_cache'] ) && empty( $orig_opts['force_refresh'] )) {
 			$inner = $callback;
 			$ttl   = min( 120, max( 30, (int) ( $policy['ttl'] ?? 120 ) ) );
 			$group = $this->repository_cache_group();

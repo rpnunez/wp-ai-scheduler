@@ -249,7 +249,7 @@ class AIPS_Embeddings_Service {
 				$this->logger->log('Generated embedding for text: ' . substr($text, 0, 50) . '...', 'debug');
 			},
 			function ($error) {
-				$this->logger->log('Embedding generation failed: ' . $error->get_error_message(), 'error');
+				$this->log_embedding_failure($error->get_error_message());
 			},
 			1
 		);

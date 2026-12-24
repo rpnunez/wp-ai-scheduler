@@ -1601,9 +1601,6 @@ class AIPS_Similarity_Evaluator {
 				: $this->count_incoming_internal_links($pid);
 			// null means "not measured yet" (fallback budget spent): never flag as unlinked.
 			$is_unlinked = ($incoming_links === 0);
-			if ($incoming_links === null) {
-				$incoming_links = 0;
-			}
 
 			$qualifies = false;
 			$orphan_type = '';

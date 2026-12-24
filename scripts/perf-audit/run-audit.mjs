@@ -83,9 +83,9 @@ if (mode === 'pages') {
     for (let i = 1; i <= WARM; i++) results.push(await visit(name, url, `warm${i}`));
     console.log(name, 'warm median AIPS q:', median(results.filter(r => r.name === name && r.state.startsWith('warm')).map(r => r.main.q_aips ?? 0)));
   }
-  // expired-cache state: toolbar summary TTL is 15s
+  // expired-cache state: toolbar summary TTL is 60s
   for (const [name, url] of EXPIRED ? PAGES.filter(p => ['dashboard', 'ctl-posts'].includes(p[0])) : []) {
-    await visit(name, url, 'prime'); await page.waitForTimeout(16000);
+    await visit(name, url, 'prime'); await page.waitForTimeout(61000);
     results.push(await visit(name, url, 'expired'));
   }
 }

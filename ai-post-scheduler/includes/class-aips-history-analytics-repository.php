@@ -309,16 +309,7 @@ class AIPS_History_Analytics_Repository {
 	 * @return array
 	 */
 	public function get_stats($filters = array()) {
-		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
-
-		return AIPS_Repository_Cache_Config::remember_if_slow(
-			'aips_hist_stats_' . $campaign_id,
-			2 * MINUTE_IN_SECONDS,
-			function () use ($filters) {
-				return $this->compute_stats($filters);
-			},
-			300
-		);
+		return $this->compute_stats($filters);
 	}
 
 	/**

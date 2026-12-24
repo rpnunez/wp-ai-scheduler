@@ -1011,7 +1011,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     public function count_partial_generations() {
         return (int) AIPS_Repository_Cache_Config::remember_if_slow(
             'aips_hist_partial_count',
-            2 * MINUTE_IN_SECONDS,
+            30,
             function () {
                 $posts_table = $this->wpdb->posts;
                 $latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('partial_meta_only' => true));

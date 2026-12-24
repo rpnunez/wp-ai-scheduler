@@ -389,6 +389,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
@@ -439,6 +441,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
@@ -485,6 +489,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
@@ -534,6 +540,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
@@ -635,6 +643,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
@@ -710,6 +720,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
