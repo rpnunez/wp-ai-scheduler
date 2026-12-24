@@ -107,6 +107,16 @@ class AIPS_Template_Entry {
 	public readonly string $post_status;
 
 	/**
+	 * Post type slug stored on the template, or 'post' when it has none.
+	 *
+	 * May name a type that is no longer registered; read it through
+	 * AIPS_Template_Context::get_post_type() to get a usable type.
+	 *
+	 * @var string
+	 */
+	public readonly string $post_type;
+
+	/**
 	 * Category IDs for generated posts (array of WP term IDs).
 	 *
 	 * An empty array means "no specific category" (WP default applies).
@@ -203,6 +213,7 @@ class AIPS_Template_Entry {
 	 * @param string|null $featured_image_unsplash_keywords Unsplash keywords.
 	 * @param string|null $featured_image_media_ids         Media library IDs.
 	 * @param string      $post_status                      WP post status.
+	 * @param string      $post_type                        WP post type slug.
 	 * @param array         $post_category                    Default category IDs.
 	 * @param string|null $post_tags                        Default tags.
 	 * @param int|null    $post_author                      Default author ID.
@@ -223,6 +234,7 @@ class AIPS_Template_Entry {
 		?string $featured_image_unsplash_keywords,
 		?string $featured_image_media_ids,
 		string $post_status,
+		string $post_type,
 		array $post_category,
 		?string $post_tags,
 		?int $post_author,
@@ -245,6 +257,7 @@ class AIPS_Template_Entry {
 		$this->featured_image_unsplash_keywords = $featured_image_unsplash_keywords;
 		$this->featured_image_media_ids         = $featured_image_media_ids;
 		$this->post_status                      = $post_status;
+		$this->post_type                        = $post_type;
 		$this->post_category                    = $post_category;
 		$this->post_tags                        = $post_tags;
 		$this->post_author                      = $post_author;
@@ -296,6 +309,7 @@ class AIPS_Template_Entry {
 			isset($source->featured_image_unsplash_keywords) && $source->featured_image_unsplash_keywords !== '' ? (string) $source->featured_image_unsplash_keywords : null,
 			isset($source->featured_image_media_ids) && $source->featured_image_media_ids !== '' ? (string) $source->featured_image_media_ids : null,
 			(string) ($source->post_status ?? 'draft'),
+			sanitize_key( (string) ($source->post_type ?? '') ) ?: 'post',
 			self::parse_post_categories( $source->post_category ?? null ),
 			isset($source->post_tags) && $source->post_tags !== '' ? (string) $source->post_tags : null,
 			isset($source->post_author) && null !== $source->post_author && '' !== $source->post_author ? (int) $source->post_author : null,

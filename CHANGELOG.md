@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed - Schedules ignored the template's post type
+- Scheduled, manual, batched, catch-up and campaign runs now create the post type chosen on the template instead of always creating a post. Campaign post type overrides still win, and an empty or unregistered type still creates a post.
+- **Behavior change:** existing schedules whose template uses a type other than Post (for example Page) start creating that type on their next run. Posts already created are not converted. Review the post type of scheduled templates after updating; it cannot be changed on an existing template, so create a new template if you want to keep creating posts.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

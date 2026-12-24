@@ -227,10 +227,15 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	/**
 	 * Get post type.
 	 *
+	 * Falls back to 'post' when the template has no type or its type is no
+	 * longer registered, so callers see the type the post is created with.
+	 *
 	 * @return string Post type.
 	 */
 	public function get_post_type() {
-		return isset($this->template->post_type) ? sanitize_key($this->template->post_type) : 'post';
+		$post_type = isset($this->template->post_type) ? sanitize_key($this->template->post_type) : '';
+
+		return post_type_exists($post_type) ? $post_type : 'post';
 	}
 
 	/**
