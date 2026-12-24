@@ -25,6 +25,16 @@
 - Titles are checked for duplicates within the post's own type, and the partial status is updated for custom post types too.
 - Retrying a failed author topic from History marks the topic as generated, so the next scheduled run does not write it again.
 
+### Fixed - Catch-up, templates and campaigns
+- Catch-up generates a campaign schedule's missed posts from the campaign's templates or post type rules, in the right number, instead of only from the schedule's own template.
+- A missed run is picked up again when the worker handling it died, and a batch that stopped long ago no longer blocks catch-up for its schedule.
+- Run Now, catch-up, moving a schedule and pausing it no longer cause extra "missed" posts at times that were never scheduled.
+- **Behavior change:** deleting a template pauses the schedules that depend on it and says how many. Saving a template as inactive warns about schedules that will wait. Schedules that rotate through or run all campaign templates keep running without their own template.
+- A template that could not be saved is reported as an error instead of "saved".
+- Campaign default categories accept category names, as the form suggests. Names that do not exist are ignored.
+- Editing a campaign template's overrides keeps its post type, and the campaign wizard keeps the voice when you pick an existing template.
+- Schedules that belong to a campaign can no longer be deleted from the Schedules page.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

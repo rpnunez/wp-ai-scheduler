@@ -223,10 +223,18 @@ class AIPS_Templates_Controller {
                 'user_id'       => get_current_user_id(),
             ));
 
+            $waiting         = ($data['id'] && empty($data['is_active'])) ? count($this->templates->get_dependent_schedule_ids($id)) : 0;
+            $schedule_notice = $waiting > 0 ? sprintf(
+                /* translators: %d: number of schedules */
+                _n('%d active schedule uses this template and will not run while the template is inactive.', '%d active schedules use this template and will not run while the template is inactive.', $waiting, 'ai-post-scheduler'),
+                $waiting
+            ) : '';
+
             AIPS_Ajax_Response::success(array(
                 'message' => __('Template saved successfully.', 'ai-post-scheduler'),
                 'template_id' => $id,
                 'slicing_notice' => $slicing_notice,
+                'schedule_notice' => $schedule_notice,
             ));
         } else {
             $this->record_template_event($data['id'] ? AIPS_History_Event_Type::TEMPLATE_UPDATED : AIPS_History_Event_Type::TEMPLATE_CREATED, absint($data['id']), $data['name'], false);
@@ -249,7 +257,8 @@ class AIPS_Templates_Controller {
             AIPS_Ajax_Response::error(__('Invalid template ID.', 'ai-post-scheduler'));
         }
 
-        $template = $this->templates->get($id);
+        $template       = $this->templates->get($id);
+        $schedule_count = count($this->templates->get_dependent_schedule_ids($id));
 
         if ($this->templates->delete($id)) {
             (new AIPS_Post_Images_Repository())->delete_for_entity('template', $id);
@@ -269,7 +278,15 @@ class AIPS_Templates_Controller {
                 'user_id'       => get_current_user_id(),
             ));
 
-            AIPS_Ajax_Response::success(array(), __('Template deleted successfully.', 'ai-post-scheduler'));
+            $message = __('Template deleted successfully.', 'ai-post-scheduler');
+            if ($schedule_count > 0) {
+                $message .= ' ' . sprintf(
+                    /* translators: %d: number of schedules */
+                    _n('%d schedule that used it was paused.', '%d schedules that used it were paused.', $schedule_count, 'ai-post-scheduler'),
+                    $schedule_count
+                );
+            }
+            AIPS_Ajax_Response::success(array('paused_schedules' => $schedule_count), $message);
         } else {
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_DELETED, $id, ($template && !empty($template->name)) ? (string) $template->name : '', false);
             AIPS_Ajax_Response::error(__('Failed to delete template.', 'ai-post-scheduler'));

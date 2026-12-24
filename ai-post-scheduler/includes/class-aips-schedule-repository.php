@@ -140,21 +140,35 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             'schedules.get_due_schedules',
             array( 'current_time' => $current_time, 'limit' => $limit ),
             function() use ( $current_time, $limit ) {
-                // Use INNER JOIN to ensure we only get schedules with valid active templates.
                 // Select t.* first, then s.* to let schedule fields override template fields where they overlap,
                 // but alias s.id as schedule_id to avoid confusion with template id.
                 return $this->wpdb->get_results( $this->wpdb->prepare( "
                     SELECT t.*, s.*, s.id AS schedule_id,
                            COALESCE(NULLIF(s.ad_slot_profile_id, 0), t.ad_slot_profile_id, 0) AS ad_slot_profile_id
                     FROM {$this->schedule_table} s
-                    INNER JOIN {$this->templates_table} t ON s.template_id = t.id
+                    LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
                     WHERE s.is_active = 1
                     AND s.next_run <= %d
-                    AND t.is_active = 1
+                    AND {$this->runnable_template_sql()}
                     ORDER BY s.next_run ASC
                     LIMIT %d
                 ", $current_time, $limit ) );
             }
+        );
+    }
+
+    /**
+     * SQL condition for schedules that have a template to generate from.
+     *
+     * Schedules that run their campaign's templates do not need their own.
+     *
+     * @return string
+     */
+    private function runnable_template_sql() {
+        return $this->wpdb->prepare(
+            '(t.is_active = 1 OR (s.campaign_id > 0 AND s.rotation_pattern IN (%s, %s)))',
+            AIPS_Campaign_Schedule_Plan::ROTATE,
+            AIPS_Campaign_Schedule_Plan::ALL
         );
     }
 
@@ -178,11 +192,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             SELECT t.*, s.*, s.id AS schedule_id,
                            COALESCE(NULLIF(s.ad_slot_profile_id, 0), t.ad_slot_profile_id, 0) AS ad_slot_profile_id
             FROM {$this->schedule_table} s
-            INNER JOIN {$this->templates_table} t ON s.template_id = t.id
+            LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
             WHERE s.id = %d
             AND s.is_active = 1
             AND s.next_run <= %d
-            AND t.is_active = 1
+            AND {$this->runnable_template_sql()}
             LIMIT 1
         ", (int) $id, (int) $current_time ) );
     }
@@ -699,7 +713,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      * @return bool True on success, false on failure.
      */
     public function set_active($id, $is_active) {
-        return $this->update($id, array('is_active' => $is_active));
+        $data = array('is_active' => $is_active);
+        if ($is_active) {
+            // Slots that passed while the schedule was paused are not missed runs.
+            $data['last_success_run'] = 0;
+        }
+        return $this->update($id, $data);
     }
 
     /**
@@ -917,7 +936,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $is_active = $is_active ? 1 : 0;
         $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
         $query_args = array_merge(array($is_active), $ids);
-        $status_sql = $is_active ? ", status = 'active'" : '';
+        $status_sql = $is_active ? ", status = 'active', last_success_run = 0" : '';
         $result = $this->wpdb->query(
             $this->wpdb->prepare(
                 "UPDATE {$this->schedule_table} SET is_active = %d{$status_sql} WHERE id IN ($placeholders)",

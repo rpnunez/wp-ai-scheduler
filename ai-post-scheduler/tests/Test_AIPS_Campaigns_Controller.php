@@ -290,8 +290,9 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$captured_overrides = null;
 		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
 			->disableOriginalConstructor()
-			->onlyMethods(array('update_template_overrides'))
+			->onlyMethods(array('update_template_overrides', 'get_template_overrides'))
 			->getMock();
+		$repository->method('get_template_overrides')->willReturn(array('post_type' => 'page'));
 		$repository->method('update_template_overrides')
 			->willReturnCallback(function($campaign_id, $template_id, $overrides) use (&$captured_overrides) {
 				$captured_overrides = $overrides;
@@ -328,6 +329,7 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$this->assertSame(12, $captured_overrides['article_structure_id']);
 		$this->assertSame(3, $captured_overrides['voice_id']);
 		$this->assertSame('publish', $captured_overrides['post_status']);
+		$this->assertSame('page', $captured_overrides['post_type'], 'The form does not show the post type, so the saved one is kept.');
 	}
 
 	public function test_ajax_link_campaign_template_success() {
@@ -378,8 +380,9 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 	public function test_ajax_update_campaign_template_overrides_success() {
 		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
 			->disableOriginalConstructor()
-			->onlyMethods(array('update_template_overrides'))
+			->onlyMethods(array('update_template_overrides', 'get_template_overrides'))
 			->getMock();
+		$repository->method('get_template_overrides')->willReturn(array('post_type' => 'page'));
 		$repository->method('update_template_overrides')->willReturn(true);
 
 		$controller = new AIPS_Campaigns_Controller($repository);

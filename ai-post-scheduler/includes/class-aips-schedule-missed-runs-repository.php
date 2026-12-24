@@ -18,6 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class AIPS_Schedule_Missed_Runs_Repository {
 
+	/** Seconds after which a running row's worker is considered dead. */
+	const LEASE_SECONDS = 900;
+
 	/** @var wpdb */
 	private $wpdb;
 
@@ -147,6 +150,19 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	}
 
 	/**
+	 * SQL condition for rows a worker can claim: pending, or left running by a worker that died.
+	 *
+	 * @param int $lease_seconds Lease duration in seconds.
+	 * @return string
+	 */
+	private function claimable_sql( int $lease_seconds = self::LEASE_SECONDS ): string {
+		return $this->wpdb->prepare(
+			"(status = 'pending' OR (status = 'running' AND claimed_at < %d))",
+			AIPS_DateTime::now()->timestamp() - max( 60, $lease_seconds )
+		);
+	}
+
+	/**
 	 * Get due pending ledger rows ready for catch-up execution.
 	 *
 	 * @param int      $limit Maximum rows to return.
@@ -159,7 +175,7 @@ class AIPS_Schedule_Missed_Runs_Repository {
 
 		return $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT * FROM {$this->table_name}
-			WHERE status = 'pending'
+			WHERE {$this->claimable_sql()}
 			AND next_attempt_at <= %d
 			ORDER BY slot_time ASC, id ASC
 			LIMIT %d",
@@ -177,7 +193,7 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	public function get_pending_for_schedule( int $schedule_id ): array {
 		return $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT * FROM {$this->table_name}
-			WHERE schedule_id = %d AND status = 'pending'
+			WHERE schedule_id = %d AND {$this->claimable_sql()}
 			ORDER BY slot_time ASC, id ASC",
 			$schedule_id
 		) );
@@ -192,7 +208,7 @@ class AIPS_Schedule_Missed_Runs_Repository {
 		$rows = $this->wpdb->get_results(
 			"SELECT schedule_id, COUNT(*) AS slots, COALESCE(SUM(remaining_quantity), 0) AS posts
 			FROM {$this->table_name}
-			WHERE status = 'pending'
+			WHERE {$this->claimable_sql()}
 			GROUP BY schedule_id"
 		);
 
@@ -210,21 +226,19 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	 * Atomically claim a pending (or expired-lease running) ledger row.
 	 *
 	 * @param int $id            Ledger row ID.
-	 * @param int $lease_seconds Lease duration in seconds. Default 900.
+	 * @param int $lease_seconds Lease duration in seconds.
 	 * @return bool True if claimed by this worker.
 	 */
-	public function claim_slot( int $id, int $lease_seconds = 900 ): bool {
-		$now    = AIPS_DateTime::now()->timestamp();
-		$cutoff = $now - max( 60, $lease_seconds );
+	public function claim_slot( int $id, int $lease_seconds = self::LEASE_SECONDS ): bool {
+		$now = AIPS_DateTime::now()->timestamp();
 
 		$affected = $this->wpdb->query( $this->wpdb->prepare(
 			"UPDATE {$this->table_name}
 			SET status = 'running', claimed_at = %d
 			WHERE id = %d
-			AND (status = 'pending' OR (status = 'running' AND claimed_at < %d))",
+			AND {$this->claimable_sql( $lease_seconds )}",
 			$now,
-			$id,
-			$cutoff
+			$id
 		) );
 
 		return (int) $affected > 0;

@@ -58,6 +58,30 @@ class AIPS_Campaign_Schedule_Plan {
 	}
 
 	/**
+	 * Whether a schedule generates from its campaign's templates instead of its own.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return bool
+	 */
+	public static function runs_campaign_templates($schedule) {
+		return !empty($schedule->campaign_id) && self::is_campaign_pattern($schedule->rotation_pattern ?? '');
+	}
+
+	/**
+	 * Stand-in for the own template of a campaign-driven schedule when that was deleted.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return object
+	 */
+	public static function placeholder_template($schedule) {
+		return (object) array(
+			'id'            => (int) $schedule->template_id,
+			'name'          => !empty($schedule->title) ? (string) $schedule->title : __('Campaign schedule', 'ai-post-scheduler'),
+			'post_quantity' => 1,
+		);
+	}
+
+	/**
 	 * Build the plan for one run of a schedule.
 	 *
 	 * @param object $schedule      Schedule row (raw or merged with its template).

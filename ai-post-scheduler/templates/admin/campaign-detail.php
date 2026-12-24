@@ -549,6 +549,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 								<div class="aips-form-row">
 									<label for="default_categories"><strong><?php esc_html_e('Default Categories', 'ai-post-scheduler'); ?></strong></label>
 									<input type="text" id="default_categories" name="default_categories" class="regular-text aips-w-full" value="<?php echo esc_attr($campaign->default_categories ?? ''); ?>" placeholder="<?php esc_attr_e('e.g., Technology, Reviews', 'ai-post-scheduler'); ?>">
+									<p class="description"><?php esc_html_e('Existing category names or IDs, separated by commas. Names that do not exist are ignored.', 'ai-post-scheduler'); ?></p>
 								</div>
 
 								<!-- Default Tags -->

@@ -279,6 +279,13 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
             $existing = $this->repository->get_by_id($schedule_id);
+            if (
+                $existing
+                && ((string) $existing->next_run !== (string) $schedule_data['next_run'] || $existing->frequency !== $frequency)
+            ) {
+                // Slots of the old timetable must not be counted as missed.
+                $schedule_data['last_success_run'] = 0;
+            }
             $this->repository->update($schedule_id, $schedule_data);
 
             // Record update event in the schedule's persistent history container

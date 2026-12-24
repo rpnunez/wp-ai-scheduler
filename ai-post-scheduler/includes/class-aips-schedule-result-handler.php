@@ -209,7 +209,7 @@ class AIPS_Schedule_Result_Handler {
 				$error_data = $result instanceof WP_Error ? $result->get_error_data() : array();
 				$remaining  = is_array($error_data) && isset($error_data['remaining_quantity'])
 					? max(1, (int) $error_data['remaining_quantity'])
-					: (isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1);
+					: max(1, (int) ($schedule->run_quantity ?? $schedule->post_quantity ?? 1));
 				$post_ids   = is_array($error_data) && !empty($error_data['post_ids']) && is_array($error_data['post_ids'])
 					? array_values(array_map('absint', $error_data['post_ids']))
 					: array();

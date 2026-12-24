@@ -1375,6 +1375,9 @@
                         },
                         success: function(response) {
                             if (response.success) {
+                                if (response.data.paused_schedules) {
+                                    AIPS.Utilities.showToast(response.data.message, 'warning');
+                                }
                                 $row.fadeOut(function() {
                                     $(this).remove();
                                 });
@@ -1460,6 +1463,9 @@
                         var savedId = response.data.template_id;
                         if (response.data && response.data.slicing_notice && response.data.slicing_notice.message) {
                             AIPS.Utilities.showToast(response.data.slicing_notice.message, 'warning');
+                        }
+                        if (response.data.schedule_notice) {
+                            AIPS.Utilities.showToast(response.data.schedule_notice, 'warning');
                         }
                         AIPS.lastSavedTemplateId = savedId;
                         AIPS.showPostSaveActions(savedId);

@@ -366,7 +366,11 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 		}
 
 		if (!empty($this->campaign->default_categories)) {
-			return $this->campaign->default_categories;
+			// The campaign form takes category names as well as IDs.
+			$category_ids = AIPS_Template_Data::resolve_category_list($this->campaign->default_categories);
+			if ($category_ids) {
+				return $category_ids;
+			}
 		}
 
 		return $this->inner_context->get_post_category();

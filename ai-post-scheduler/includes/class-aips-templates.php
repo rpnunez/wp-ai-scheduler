@@ -92,17 +92,47 @@ class AIPS_Templates {
 			}
 		}
         if (!empty($data['id'])) {
-            $this->repository->update(absint($data['id']), $template_data);
-            return absint($data['id']);
+            return $this->repository->update(absint($data['id']), $template_data) ? absint($data['id']) : false;
         } else {
             return $this->repository->create($template_data);
         }
     }
     
+    /**
+     * Delete a template and pause the schedules that depended on it.
+     *
+     * @param int $id Template ID.
+     * @return bool
+     */
     public function delete($id) {
-        return $this->repository->delete($id);
+        $schedule_ids = $this->get_dependent_schedule_ids($id);
+        $deleted      = $this->repository->delete($id);
+        if ($deleted && $schedule_ids) {
+            $this->schedule_repository->set_active_bulk($schedule_ids, 0);
+        }
+
+        return $deleted;
     }
     
+    /**
+     * Active schedules that cannot run without this template.
+     *
+     * Schedules that run their campaign's templates are left out.
+     *
+     * @param int $template_id Template ID.
+     * @return int[] Schedule IDs.
+     */
+    public function get_dependent_schedule_ids($template_id) {
+        $schedules = array_filter(
+            (array) $this->schedule_repository->get_active_schedules_by_template($template_id),
+            function ($schedule) {
+                return !AIPS_Campaign_Schedule_Plan::runs_campaign_templates($schedule);
+            }
+        );
+
+        return array_map('intval', array_values(wp_list_pluck($schedules, 'id')));
+    }
+
     public function get_pending_stats($template_id) {
         $schedules = $this->schedule_repository->get_active_schedules_by_template($template_id);
 

@@ -890,7 +890,7 @@ class AIPS_Schedule_Generation_Service {
 			} else {
 				$this->template_type_selector->invalidate_count_cache( $schedule_id );
 				if ( empty( $current_run_state['keep_schedule'] ) && ! is_wp_error( $cleanup_result ) ) {
-					$this->mark_manual_run_done( $schedule_id, (string) $schedule_obj->frequency, true );
+					$this->mark_manual_run_done( $schedule_id, (string) $schedule_obj->frequency );
 				}
 			}
 			if ( ! is_wp_error( $cleanup_result ) ) {
@@ -939,17 +939,15 @@ class AIPS_Schedule_Generation_Service {
 	/**
 	 * Record on the schedule that a manual run consumed its occurrence.
 	 *
+	 * last_success_run stays as it is: the missed-run sweep counts scheduled slots
+	 * from it, and the time of a manual run is not a slot.
+	 *
 	 * @param int    $schedule_id Schedule ID.
 	 * @param string $frequency   Schedule frequency.
-	 * @param bool   $has_posts   Whether the run created any posts.
 	 * @return void
 	 */
-	private function mark_manual_run_done( int $schedule_id, string $frequency, bool $has_posts ): void {
-		$now = AIPS_DateTime::now()->timestamp();
-		$this->repository->update_last_run( $schedule_id, $now );
-		if ( $has_posts ) {
-			$this->repository->update_last_success_run( $schedule_id, $now );
-		}
+	private function mark_manual_run_done( int $schedule_id, string $frequency ): void {
+		$this->repository->update_last_run( $schedule_id, AIPS_DateTime::now()->timestamp() );
 		if ( 'once' === $frequency ) {
 			$this->repository->update( $schedule_id, array(
 				'is_active' => 0,
@@ -1069,28 +1067,20 @@ class AIPS_Schedule_Generation_Service {
 		$run_state = $this->get_decoded_run_state( $schedule );
 		$status    = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
 
-		if ( 'batch_queued' === $status || 'batch_processing' === $status ) {
-			$schedule_id = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
-			$has_pending = $batch_service->has_pending_slices( $schedule_id );
-			if ( ! $has_pending && isset( $run_state['dispatched_at'] ) ) {
-				$window      = $batch_service->get_window_seconds();
-				$age         = AIPS_DateTime::now()->timestamp() - (int) $run_state['dispatched_at'];
-				$has_pending = ( $age < ( $window + AIPS_Batch_Queue_Service::REDISPATCH_GRACE_SECONDS ) );
-			}
-			if ( $has_pending ) {
-				$this->logger->log(
-					sprintf(
-						'Schedule %d already has an active batch queue (status: %s); skipping duplicate dispatch.',
-						$schedule_id,
-						$status
-					),
-					'info'
-				);
-				return true;
-			}
+		$schedule_id = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
+		if ( ! $batch_service->is_run_active( $schedule_id, $run_state ) ) {
+			return false;
 		}
 
-		return false;
+		$this->logger->log(
+			sprintf(
+				'Schedule %d already has an active batch queue (status: %s); skipping duplicate dispatch.',
+				$schedule_id,
+				$status
+			),
+			'info'
+		);
+		return true;
 	}
 
 	/**
@@ -1304,6 +1294,11 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		$template_data = $this->template_repository->get_by_id( $schedule->template_id );
+
+		if ( ! $template_data && AIPS_Campaign_Schedule_Plan::runs_campaign_templates( $schedule ) ) {
+			// The campaign supplies the templates, so the schedule's own one may be gone.
+			$template_data = AIPS_Campaign_Schedule_Plan::placeholder_template( $schedule );
+		}
 
 		if ( ! $template_data ) {
 			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
@@ -1797,6 +1792,8 @@ class AIPS_Schedule_Generation_Service {
 			$overall_result = $campaign_plan;
 		} else {
 			$run_quantity  = is_array( $campaign_plan ) ? (int) $campaign_plan['total'] : $post_quantity;
+			// A failed run without its own count goes to catch-up with this many posts.
+			$schedule->run_quantity = $run_quantity;
 			$batch_service = $this->get_batch_queue_service();
 			if ( $batch_service->needs_batch_queue( $run_quantity ) ) {
 				return $this->dispatch_large_batch( $schedule, $batch_service, $run_quantity, $is_manual, $history, is_array( $campaign_plan ) ? $campaign_plan : null, $advance_schedule );
@@ -1835,7 +1832,7 @@ class AIPS_Schedule_Generation_Service {
 			$this->template_type_selector->invalidate_count_cache( $schedule->schedule_id );
 
 			if ( $advance_schedule && ! is_wp_error( $overall_result ) ) {
-				$this->mark_manual_run_done( (int) $schedule->schedule_id, (string) $schedule->frequency, ! empty( $overall_result ) );
+				$this->mark_manual_run_done( (int) $schedule->schedule_id, (string) $schedule->frequency );
 			}
 		}
 
@@ -1968,6 +1965,19 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		return 1;
+	}
+
+	/**
+	 * Number of posts one full run creates, across all campaign templates or post type rules.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return int
+	 */
+	private function resolve_run_quantity( $schedule ): int {
+		$quantity = $this->resolve_post_quantity( $schedule );
+		$plan     = $this->get_campaign_plan()->build( $schedule, $quantity );
+
+		return is_array( $plan ) ? (int) $plan['total'] : $quantity;
 	}
 
 	/**
@@ -2387,7 +2397,7 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		$schedule_id = (int) $schedule->schedule_id;
-		$quantity    = $this->resolve_post_quantity( $schedule );
+		$quantity    = $this->resolve_run_quantity( $schedule );
 		$missed_repo = $this->get_missed_runs_repository();
 		$recorded    = 0;
 
@@ -2428,8 +2438,7 @@ class AIPS_Schedule_Generation_Service {
 				continue;
 			}
 
-			$is_campaign_pattern = isset( $schedule->rotation_pattern ) && AIPS_Campaign_Schedule_Plan::is_campaign_pattern( $schedule->rotation_pattern );
-			if ( ! $is_campaign_pattern ) {
+			if ( ! AIPS_Campaign_Schedule_Plan::runs_campaign_templates( $schedule ) ) {
 				$template = isset( $schedule->template_id ) ? $this->template_repository->get_by_id( $schedule->template_id ) : null;
 				if ( ! $template || ( isset( $template->is_active ) && ! $template->is_active ) ) {
 					continue;
@@ -2470,7 +2479,7 @@ class AIPS_Schedule_Generation_Service {
 			);
 
 			$schedule_id = isset( $schedule->schedule_id ) ? (int) $schedule->schedule_id : (int) $schedule->id;
-			$quantity    = $this->resolve_post_quantity( $schedule );
+			$quantity    = $this->resolve_run_quantity( $schedule );
 
 			foreach ( $expected_slots as $slot_time ) {
 				if ( ! AIPS_Schedule_Rules::is_allowed( $schedule, (int) $slot_time ) ) {
