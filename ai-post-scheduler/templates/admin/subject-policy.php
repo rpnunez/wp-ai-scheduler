@@ -1,6 +1,20 @@
 <?php
-if (!defined('ABSPATH')) { exit; }
+/**
+ * Duplicate prevention fields, shared by the template and schedule forms.
+ *
+ * A blank field inherits its value. JavaScript shows the effective value and
+ * where it comes from.
+ *
+ * @package AI_Post_Scheduler
+ * @since 3.12.0
+ *
+ * @var string $policy_id Element ID, set by the including template.
+ */
+if (!defined('ABSPATH')) {
+	exit;
+}
 
+// Field labels by setting key.
 $subject_labels = array(
 	'enabled' => __('Duplicate prevention', 'ai-post-scheduler'),
 	'window' => __('Recent subjects (1–500)', 'ai-post-scheduler'),
@@ -8,9 +22,15 @@ $subject_labels = array(
 	'threshold' => __('Similarity threshold (%)', 'ai-post-scheduler'),
 	'fallback' => __('When all subjects repeat', 'ai-post-scheduler'),
 );
+
+// Settings shown as a list. All others are number fields.
 $subject_choices = array(
 	'enabled' => array(1 => __('Enabled', 'ai-post-scheduler'), 0 => __('Disabled', 'ai-post-scheduler')),
-	'fallback' => array('skip' => __('Skip post', 'ai-post-scheduler'), 'draft' => __('Save as draft', 'ai-post-scheduler'), 'accept' => __('Use least similar', 'ai-post-scheduler')),
+	'fallback' => array(
+		'skip' => __('Skip post', 'ai-post-scheduler'),
+		'draft' => __('Save as draft', 'ai-post-scheduler'),
+		'accept' => __('Use least similar', 'ai-post-scheduler'),
+	),
 );
 ?>
 <details class="aips-form-row" id="<?php echo esc_attr($policy_id); ?>"
