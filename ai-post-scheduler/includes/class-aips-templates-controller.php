@@ -142,6 +142,8 @@ class AIPS_Templates_Controller {
             'name' => isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '',
             'description' => isset($_POST['description']) ? sanitize_textarea_field(wp_unslash($_POST['description'])) : '',
             'prompt_template' => isset($_POST['prompt_template']) ? wp_kses_post(wp_unslash($_POST['prompt_template'])) : '',
+			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
+			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
             'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
@@ -182,6 +184,17 @@ class AIPS_Templates_Controller {
             $data['post_type'] = sanitize_key(wp_unslash($_POST['post_type']));
         }
 
+		if (AIPS_Subject_Run::circular($data['subject_prompt'], $data['title_prompt'])) {
+			AIPS_Ajax_Response::error(__('Remove subject and title references from Subject Prompt. In Title Prompt use {{subject}} instead of {{topic}} or {{title}}.', 'ai-post-scheduler'));
+		}
+		// Older clients omit the controls. Explicit blanks still reset to inheritance.
+		if ($data['id']) {
+			foreach (array('subject_prompt', 'subject_policy') as $field) {
+				if (!isset($_POST[$field])) {
+					unset($data[$field]);
+				}
+			}
+		}
         if (empty(trim($data['name'])) || empty(trim($data['prompt_template']))) {
             AIPS_Ajax_Response::error(__('Name and prompt template are required.', 'ai-post-scheduler'));
         }
@@ -324,6 +337,8 @@ class AIPS_Templates_Controller {
             'name' => $template->name . ' ' . __('(Copy)', 'ai-post-scheduler'),
             'description' => isset($template->description) ? $template->description : '',
             'prompt_template' => $template->prompt_template,
+			'subject_prompt' => $template->subject_prompt ?? '',
+			'subject_policy' => $template->subject_policy ?? '',
             'title_prompt' => $template->title_prompt,
             'voice_id' => $template->voice_id,
             'post_quantity' => $template->post_quantity,
@@ -408,6 +423,8 @@ class AIPS_Templates_Controller {
             'name' => isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : 'Test Template',
             'description' => isset($_POST['description']) ? sanitize_textarea_field(wp_unslash($_POST['description'])) : '',
             'prompt_template' => isset($_POST['prompt_template']) ? wp_kses_post(wp_unslash($_POST['prompt_template'])) : '',
+			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
+			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
@@ -496,6 +513,8 @@ class AIPS_Templates_Controller {
         // Collect template data from POST
         $template_data = (object) array(
             'prompt_template' => isset($_POST['prompt_template']) ? wp_kses_post(wp_unslash($_POST['prompt_template'])) : '',
+			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
+			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
@@ -525,20 +544,22 @@ class AIPS_Templates_Controller {
 
         $sample_topic = 'Example Topic';
 
-        // Build content prompt
-        $preview_context = new AIPS_Template_Context($template_data, $voice, $sample_topic);
-        $content_prompt  = $prompt_builder->get_post_content_builder()->build($preview_context);
-
-        // Build title prompt
-        $sample_content = '[Generated article content would appear here]';
-        $title_prompt = $prompt_builder->get_post_title_builder()->build($template_data, $sample_topic, $voice, $sample_content);
-
-        // Build excerpt prompt (requires title and content)
-        $sample_title = '[Generated title would appear here]';
-        $excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($sample_title, $sample_content, $voice, $sample_topic);
-
-        // Build image prompt if enabled
-        $image_prompt_processed = $prompt_builder->get_post_featured_image_builder()->build($template_data, $sample_topic);
+		$preview_context = new AIPS_Template_Context($template_data, $voice, $sample_topic);
+		$run = new AIPS_Subject_Run();
+		$run->subject = $sample_topic;
+		$run->title = __('Example generated headline', 'ai-post-scheduler');
+		$run->enter();
+		try {
+			$content_prompt = $prompt_builder->get_post_content_builder()->build($preview_context);
+			$title_processor = new AIPS_Template_Processor();
+			$title_prompt = (new AIPS_Prompt_Builder_Post_Metadata($title_processor))->resolve_title_instructions($preview_context, $sample_topic);
+			$title_prompt = $title_processor->process(AIPS_Subject_Run::migrate_title($title_prompt), $sample_topic);
+			$sample_content = '[Generated article content would appear here]';
+			$excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($run->title, $sample_content, $voice, $sample_topic);
+			$image_prompt_processed = $prompt_builder->get_post_featured_image_builder()->build($template_data, $sample_topic);
+		} finally {
+			$run->leave();
+		}
 
         // Get voice name if applicable
         $voice_name = '';

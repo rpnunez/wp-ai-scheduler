@@ -100,9 +100,9 @@ admin-only dependencies for public traffic.
   `AIPS_Settings::get_content_strategy_options()`. Inspect `AIPS_AI_Service`
   and `AIPS_Resilience_Service` for provider failures. Preserve graceful
   handling when AI Engine is unavailable.
-- If a run fails with `aips_unresolved_topic_variable`, check the value supplied
-  for `{{topic}}` before debugging the AI provider. A prompt preview can supply
-  an example topic even when the real schedule has none. See the variable
+- If a run fails with `aips_subject_variable` or `aips_title_variable`, inspect
+  `AIPS_Subject_Run` and unresolved placeholders in `subject_prompt` /
+  `title_prompt` before debugging the AI provider. See the variable
   contract in `docs/FEATURE_LIST.md`.
 - For author work, trace `process_author_slice()`, `generate_post_from_topic()`
   and `retry_failed_post_slices()` in `AIPS_Author_Post_Generator`.

@@ -39,6 +39,29 @@ abstract class AIPS_Data_Management_Import {
 	abstract public function import($file_path);
 	
 	/**
+	 * Bring imported tables up to the current schema and prompt syntax.
+	 *
+	 * A backup from an older version can remove new columns and restore old
+	 * title variables, and the version check would not run the upgrade again.
+	 *
+	 * @param string[] $keys Imported plugin table keys.
+	 * @return bool|WP_Error True on success, WP_Error on failure.
+	 */
+	protected function upgrade_imported_data(array $keys) {
+		if (!array_intersect(array('aips_templates', 'aips_voices', 'aips_schedule', 'aips_subject_runs'), $keys)) {
+			return true;
+		}
+		$installed = AIPS_DB_Manager::install_tables(false);
+		if (is_wp_error($installed)) {
+			return $installed;
+		}
+		if (!AIPS_Subject_Repository::migrate_imported_prompts($keys)) {
+			return new WP_Error('import_upgrade_failed', __('The data was imported, but its title prompts could not be upgraded.', 'ai-post-scheduler'));
+		}
+		return true;
+	}
+
+	/**
 	 * Get all plugin table names
 	 * 
 	 * @return array

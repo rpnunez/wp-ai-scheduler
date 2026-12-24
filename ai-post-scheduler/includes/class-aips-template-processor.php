@@ -44,7 +44,7 @@ class AIPS_Template_Processor {
             $names[] = str_replace(array('{{', '}}'), '', $key);
         }
         $template  = $this->normalize_variable_spacing((string) $template, $names);
-        return str_replace(array_keys($variables), array_values($variables), $template);
+        return strtr($template, $variables);
     }
 
     /**
@@ -118,6 +118,10 @@ class AIPS_Template_Processor {
             $template = $this->normalize_variable_spacing((string) $template, array_map('strval', array_keys($ai_values)));
             foreach ($ai_values as $var_name => $value) {
                 $var_name = trim((string) $var_name);
+				// A stale snapshot or extra AI response key must not override a built-in.
+				if (in_array($var_name, array('subject', 'topic', 'title'), true)) {
+					continue;
+				}
                 // Sanitize AI-provided values before inserting into the template
                 if (is_string($value)) {
                     $safe_value = sanitize_textarea_field($value);
@@ -271,8 +275,9 @@ class AIPS_Template_Processor {
             '{{site_name}}' => get_bloginfo('name'),
             '{{site_description}}' => get_bloginfo('description'),
             '{{random_number}}' => rand(1, 1000),
-            '{{topic}}' => $topic ? $topic : '',
-            '{{title}}' => $topic ? $topic : '', // Alias for topic
+            '{{subject}}' => AIPS_Subject_Run::current()?->subject ?? (string) $topic,
+            '{{topic}}' => AIPS_Subject_Run::current()?->title ?? (string) $topic,
+            '{{title}}' => AIPS_Subject_Run::current()?->title ?? (string) $topic, // Alias for topic
         );
         
         /**

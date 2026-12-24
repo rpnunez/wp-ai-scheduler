@@ -29,7 +29,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			'id'                      => 101,
 			'name'                    => 'Framework Test Template',
 			'prompt_template'         => 'Write an article about {{topic}}.',
-			'title_prompt'            => 'Write a title for {{topic}}.',
+			'title_prompt'            => 'Write a title for {{subject}}.',
 			'slug_prompt'             => '',
 			'generate_slug'           => 1,
 			'post_status'             => 'draft',
@@ -425,10 +425,12 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			->onlyMethods(array(
 				'set_history_container',
 				'open_conversation_session',
+				'generate_subject_title',
 				'run_content_stage',
 				'close_conversation_session',
 			))
 			->getMock();
+		$fail_generator->method('generate_subject_title')->willReturn('Generated Title');
 		$fail_generator->method('run_content_stage')->willReturn(new WP_Error('content_failed', 'Required content failed'));
 
 		$fail_strategy = new AIPS_Post_Generation_Strategy(
@@ -449,6 +451,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			->onlyMethods(array(
 				'set_history_container',
 				'open_conversation_session',
+				'generate_subject_title',
 				'run_content_stage',
 				'run_metadata_stage',
 				'get_current_source_snapshots',
@@ -456,6 +459,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				'get_active_conversation',
 			))
 			->getMock();
+		$ok_generator->method('generate_subject_title')->willReturn('Generated Title');
 		$ok_generator->method('run_content_stage')->willReturn('<p>Generated body.</p>');
 		$ok_generator->method('run_metadata_stage')->willReturn(array(
 			'title'                          => 'Generated Title',
@@ -496,6 +500,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			->onlyMethods(array(
 				'set_history_container',
 				'open_conversation_session',
+				'generate_subject_title',
 				'run_content_stage',
 				'run_metadata_stage',
 				'get_current_source_snapshots',
@@ -503,6 +508,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				'get_active_conversation',
 			))
 			->getMock();
+		$partial_generator->method('generate_subject_title')->willReturn('Generated Title');
 		$partial_generator->method('run_content_stage')->willReturn('<p>Generated body.</p>');
 		$partial_generator->method('run_metadata_stage')->willReturn(array(
 			'title'                          => 'Generated Title',
@@ -557,6 +563,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			->disableOriginalConstructor()
 			->onlyMethods(array(
 				'open_conversation_session',
+				'generate_subject_title',
 				'run_preview_content_stage',
 				'is_metadata_turn_active',
 				'run_metadata_stage',
@@ -564,6 +571,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				'close_conversation_session',
 			))
 			->getMock();
+		$preview_gen->method('generate_subject_title')->willReturn('Generated Title');
 		$preview_gen->method('run_preview_content_stage')->willReturnOnConsecutiveCalls(
 			new WP_Error('preview_fail', 'Preview content error'),
 			"<p>Preview paragraph.</p>\n\n[post_image index=\"1\"]"
@@ -644,6 +652,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 			->onlyMethods(array(
 				'set_history_container',
 				'open_conversation_session',
+				'generate_subject_title',
 				'run_content_stage',
 				'run_metadata_stage',
 				'get_current_source_snapshots',
@@ -651,6 +660,7 @@ class Test_AIPS_Generation_Framework extends WP_UnitTestCase {
 				'get_active_conversation',
 			))
 			->getMock();
+		$run_gen->method('generate_subject_title')->willReturn('Generated Title');
 		$run_gen->method('run_content_stage')->willReturn('<p>Body</p>');
 		$run_gen->method('run_metadata_stage')->willReturn(array(
 			'title'                          => 'Title',

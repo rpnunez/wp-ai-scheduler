@@ -272,6 +272,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 
         $format = array('%d', '%s', '%s', '%d', '%d', '%s', '%s', '%d', '%s');
         
+		if (isset($data['schedule_subject_policy'])) {
+			$insert_data['schedule_subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['schedule_subject_policy']));
+			$format[] = '%s';
+		}
+
         if (isset($data['article_structure_id'])) {
             $insert_data['article_structure_id'] = !empty($data['article_structure_id']) ? absint($data['article_structure_id']) : null;
             $format[] = '%d';
@@ -403,6 +408,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             $format[] = '%d';
         }
         
+		if (isset($data['schedule_subject_policy'])) {
+			$update_data['schedule_subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['schedule_subject_policy']));
+			$format[] = '%s';
+		}
+
         if (isset($data['topic'])) {
             $update_data['topic'] = sanitize_text_field($data['topic']);
             $format[] = '%s';
