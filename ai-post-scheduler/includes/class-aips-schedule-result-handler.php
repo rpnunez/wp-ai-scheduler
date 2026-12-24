@@ -97,14 +97,15 @@ class AIPS_Schedule_Result_Handler {
      * @param mixed  $result Array of post IDs on success, WP_Error on failure.
      */
     public function handle_post_execution_cleanup($schedule, $result) {
+        $is_skipped = is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code();
         $is_success = !is_wp_error($result);
         $now        = AIPS_DateTime::now()->timestamp();
 
         if ($schedule->frequency === 'once') {
-            if ($is_success) {
-                // If it's a one-time schedule and successful, delete it
+            if ($is_success || $is_skipped) {
+                // If it's a one-time schedule and successful or deliberately skipped, delete it
                 $this->repository->delete($schedule->schedule_id);
-                $this->logger->log('One-time schedule completed and deleted', 'info', array('schedule_id' => $schedule->schedule_id));
+                $this->logger->log($is_skipped ? 'One-time schedule skipped due to duplicate subjects and deleted' : 'One-time schedule completed and deleted', 'info', array('schedule_id' => $schedule->schedule_id));
             } else {
                 if ($result instanceof WP_Error && $this->is_systemic_error($result)) {
                     $run_state = array();
@@ -186,7 +187,7 @@ class AIPS_Schedule_Result_Handler {
 					? (int) $schedule->slot_time
 					: $now;
 				$this->repository->update_last_success_run($schedule->schedule_id, $success_ts);
-			} elseif (!$is_success && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+			} elseif (!$is_success && !$is_skipped && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
 				$slot_time = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
 					? (int) $schedule->slot_time
 					: $now;

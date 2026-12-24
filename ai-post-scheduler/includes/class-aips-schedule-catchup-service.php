@@ -487,7 +487,9 @@ class AIPS_Schedule_Catchup_Service {
 
 		if ( $remaining_qty <= 0 ) {
 			$this->missed_repo->mark_done( $slot_id, $existing_post_ids );
-			$this->schedule_repo->update_last_success_run( $schedule_id, $now );
+			if ( $created_this_tick > 0 || ! empty( $existing_post_ids ) ) {
+				$this->schedule_repo->update_last_success_run( $schedule_id, $now );
+			}
 			if ( isset( $schedule->frequency ) && 'once' === $schedule->frequency ) {
 				$this->schedule_repo->delete( $schedule_id );
 			}
