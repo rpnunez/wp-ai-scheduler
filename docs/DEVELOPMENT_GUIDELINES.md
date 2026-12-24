@@ -6,11 +6,11 @@ Project-specific rules for the AI Post Scheduler plugin. Follow these in additio
 
 ## JS: Use AIPS.Templates for HTML
 
-Never build HTML via string concatenation in JS. Always use:
-- `AIPS.Templates.render(id, data)` — auto-escapes all `{{token}}` values (safe for text and attributes).
-- `AIPS.Templates.renderRaw(id, data)` — no escaping; only for already-trusted HTML.
+Never build HTML via string concatenation in JS. `AIPS.Templates` is a shim over WordPress core's `wp.template`:
+- `AIPS.Templates.render(id, data)` — use for all new code. In native syntax, `{{ data.x }}` is escaped and `{{{ data.x }}}` is raw (trusted HTML only); `<# if #>` and `<# _.each #>` handle conditionals and loops in the template.
+- `AIPS.Templates.renderRaw(id, data)` — legacy `{{key}}` templates only; prints bare tokens without escaping.
 
-Define markup in `<script type="text/html" id="tmpl-...">` blocks in the relevant admin template.
+Define markup in `<script type="text/html" id="aips-tmpl-...">` blocks in the relevant admin template, one definition per ID. Full guide: [JS_TEMPLATES.md](JS_TEMPLATES.md).
 
 ---
 

@@ -109,6 +109,11 @@ class AIPS_Cache_Factory {
 			);
 		}
 
+		if ( 'auto' === $driver_name ) {
+			$has_ext_cache = function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache();
+			$driver_name = $has_ext_cache ? 'wp_object_cache' : 'array';
+		}
+
 		switch ( $driver_name ) {
 			case 'db':
 				$prefix = (string) get_option( 'aips_cache_db_prefix', '' );
@@ -230,6 +235,7 @@ class AIPS_Cache_Factory {
 	 */
 	private static function normalize_driver_name( $driver_name ) {
 		switch ( (string) $driver_name ) {
+			case 'auto':
 			case 'db':
 			case 'wp_object_cache':
 			case 'array':

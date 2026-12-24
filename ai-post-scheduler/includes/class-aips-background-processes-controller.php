@@ -1510,7 +1510,13 @@ class AIPS_Background_Processes_Controller {
 	 */
 	public function get_heartbeat_payload(): array {
 		$snapshots = $this->get_snapshots();
-		$this->store_summary( $snapshots );
+		$cached    = get_transient( self::SUMMARY_TRANSIENT );
+		$is_fresh  = is_array( $cached ) && isset( $cached['at'], $cached['data'] )
+			&& ( time() - (int) $cached['at'] ) < self::SUMMARY_TTL;
+		// Skip the write while an identical summary is still fresh.
+		if ( ! $is_fresh || $snapshots !== $cached['data'] ) {
+			$this->store_summary( $snapshots );
+		}
 
 		$active_jobs  = $this->job_manager ? $this->job_manager->get_active_jobs() : array();
 		$active_ids   = array();

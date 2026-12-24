@@ -179,7 +179,7 @@ final class AI_Post_Scheduler {
             // Fresh install: redirect admins to the onboarding wizard once.
             set_transient('aips_onboarding_redirect', 1, MINUTE_IN_SECONDS * 10);
         }
-        $this->check_upgrades();
+        $this->check_upgrades(true);
 
         // Ensure tables exist even if version matches (e.g. re-activation after manual deletion or partial install)
         $install_result = AIPS_DB_Manager::install_tables();
@@ -239,7 +239,10 @@ final class AI_Post_Scheduler {
      *
      * @return void
      */
-    public function check_upgrades() {
+    public function check_upgrades($force = false) {
+        if (!$force && !is_admin()) {
+            return;
+        }
         AIPS_DB_Migrations::check_and_run();
     }
 
@@ -669,7 +672,7 @@ final class AI_Post_Scheduler {
             return new AIPS_Related_Posts_Service(
                 $container->make(AIPS_Relationships_Repository::class),
                 $container->make(AIPS_Embeddings_Repository::class),
-                $container->make(AIPS_Embeddings_Service::class),
+                null,
                 $container->make(AIPS_Config::class)
             );
         });
@@ -984,9 +987,19 @@ final class AI_Post_Scheduler {
             return $response;
         }, 10, 2);
 
-        // Related Posts Frontend integration (content filter, shortcode, block).
-        // The underlying service (which pulls in Embeddings + AI Service) is
-        // resolved lazily only when a related-posts surface actually renders.
+        // Link Report: follow backfill progress over Heartbeat instead of 5s AJAX polling.
+        add_filter('heartbeat_received', function ($response, $data) {
+            if (empty($data['aips_link_report']) || !current_user_can('manage_options')) {
+                return $response;
+            }
+            $response['aips_link_report'] = array(
+                'backfill' => AIPS_Container::get_instance()->make(AIPS_Link_Index_Service::class)->get_backfill_status(),
+            );
+            return $response;
+        }, 10, 2);
+
+        // Related Posts Frontend integration (content filter, shortcode, block)
+        // Registers hooks without eagerly instantiating AIPS_Related_Posts_Service / AIPS_AI_Service.
         new AIPS_Related_Posts_Frontend();
 
         // Custom cron intervals (fifteen_minutes, every_2_hours, etc.) must be available

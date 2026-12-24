@@ -190,9 +190,9 @@
         renderResearchResults: function(data) {
             var $container = $('#research-results-content');
             var topTopicsBlockHtml = '';
-            var esc = AIPS.Templates ? AIPS.Templates.escape : function(str) { return String(str || ''); };
+            var esc = AIPS.Templates.escape;
 
-            if (AIPS.Templates && data.top_topics && data.top_topics.length > 0) {
+            if (data.top_topics && data.top_topics.length > 0) {
                 var itemsHtml = data.top_topics.map(function(topic) {
                     var scoreClass = topic.score >= 90 ? 'high' : (topic.score >= 70 ? 'medium' : 'low');
                     var reasonHtml = topic.reason
@@ -280,23 +280,21 @@
             var freshOnly = $('#filter-fresh').is(':checked');
             var includeUsed = $('#filter-include-used').is(':checked');
             var isFiltered = niche || minScore !== '0' || freshOnly || includeUsed;
-            var esc = AIPS.Templates ? AIPS.Templates.escape : function(str) { return String(str || ''); };
+            var esc = AIPS.Templates.escape;
 
             AIPS.researchSelectedTopics = [];
             AIPS.updateSelectedTopics();
 
             if (!topics || topics.length === 0) {
-                if (AIPS.Templates) {
-                    html = AIPS.Templates.render('aips-tmpl-research-empty-state', {
-                        title: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
-                        description: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
-                        button_id: isFiltered ? 'aips-clear-filters' : 'aips-start-research',
-                        button_class: isFiltered ? 'aips-btn-secondary' : 'aips-btn-primary',
-                        button_label: isFiltered
-                            ? (aipsResearchL10n.clearFilters || aipsResearchL10n.clearSearch || 'Clear Filters')
-                            : (aipsResearchL10n.startResearch || 'Start Research')
-                    });
-                }
+                html = AIPS.Templates.render('aips-tmpl-research-empty-state', {
+                    title: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
+                    description: isFiltered ? aipsResearchL10n.noTopicsFound : (aipsResearchL10n.libraryEmpty || aipsResearchL10n.noTopicsFound),
+                    button_id: isFiltered ? 'aips-clear-filters' : 'aips-start-research',
+                    button_class: isFiltered ? 'aips-btn-secondary' : 'aips-btn-primary',
+                    button_label: isFiltered
+                        ? (aipsResearchL10n.clearFilters || aipsResearchL10n.clearSearch || 'Clear Filters')
+                        : (aipsResearchL10n.startResearch || 'Start Research')
+                });
 
                 $('#topics-container').html(html);
                 $('#bulk-schedule-section').hide();
@@ -304,63 +302,61 @@
                 return;
             }
 
-            if (AIPS.Templates) {
-                var rowsHtml = topics.map(function(topic) {
-                    var scoreClass = topic.score >= 90 ? 'high' : (topic.score >= 70 ? 'medium' : 'low');
-                    var keywords = Array.isArray(topic.keywords) ? topic.keywords : [];
-                    var keywordsHtml = keywords.map(function(kw) {
-                        return AIPS.Templates.render('aips-tmpl-research-keyword-tag', { keyword: kw });
-                    }).join('');
-
-                    var reasonHtml = topic.reason
-                        ? AIPS.Templates.render('aips-tmpl-research-topic-reason', { reason: topic.reason })
-                        : '';
-                    
-                    var generatedPostCount = parseInt(topic.generated_post_count || 0, 10);
-                    var postCountBadgeHtml = generatedPostCount > 0
-                        ? AIPS.Templates.render('aips-tmpl-research-topic-post-count-badge', {
-                            topic_id: esc(topic.id),
-                            count: esc(generatedPostCount)
-                        })
-                        : '';
-
-                    var statusLabel = (topic.status || 'new').toLowerCase();
-                    var statusLabelText = {
-                        'new': aipsResearchL10n.statusNew || 'New',
-                        'scheduled': aipsResearchL10n.statusScheduled || 'Scheduled',
-                        'generated': aipsResearchL10n.statusGenerated || 'Generated'
-                    }[statusLabel] || statusLabel;
-                    var statusChipHtml = AIPS.Templates.render('aips-tmpl-research-topic-status-chip', {
-                        status: esc(statusLabel),
-                        status_label: esc(statusLabelText)
-                    });
-
-                    return AIPS.Templates.renderRaw('aips-tmpl-research-topics-row', {
-                        id: esc(topic.id),
-                        topic: esc(topic.topic),
-                        status_chip_html: statusChipHtml,
-                        post_count_badge_html: postCountBadgeHtml,
-                        reason_html: reasonHtml,
-                        score_class: esc(scoreClass),
-                        score: esc(topic.score),
-                        niche: esc(topic.niche),
-                        keywords_html: keywordsHtml,
-                        researched_at: esc(AIPS.DateTime.formatRelative(topic.researched_at)),
-                        delete_label: esc(aipsResearchL10n.delete)
-                    });
+            var rowsHtml = topics.map(function(topic) {
+                var scoreClass = topic.score >= 90 ? 'high' : (topic.score >= 70 ? 'medium' : 'low');
+                var keywords = Array.isArray(topic.keywords) ? topic.keywords : [];
+                var keywordsHtml = keywords.map(function(kw) {
+                    return AIPS.Templates.render('aips-tmpl-research-keyword-tag', { keyword: kw });
                 }).join('');
 
-                var searchEmptyHtml = AIPS.Templates.render('aips-tmpl-research-topics-search-empty', {
-                    title: aipsResearchL10n.noTopicsFoundTitle,
-                    description: aipsResearchL10n.noTopicsFound,
-                    clear_label: aipsResearchL10n.clearSearch
+                var reasonHtml = topic.reason
+                    ? AIPS.Templates.render('aips-tmpl-research-topic-reason', { reason: topic.reason })
+                    : '';
+                
+                var generatedPostCount = parseInt(topic.generated_post_count || 0, 10);
+                var postCountBadgeHtml = generatedPostCount > 0
+                    ? AIPS.Templates.render('aips-tmpl-research-topic-post-count-badge', {
+                        topic_id: esc(topic.id),
+                        count: esc(generatedPostCount)
+                    })
+                    : '';
+
+                var statusLabel = (topic.status || 'new').toLowerCase();
+                var statusLabelText = {
+                    'new': aipsResearchL10n.statusNew || 'New',
+                    'scheduled': aipsResearchL10n.statusScheduled || 'Scheduled',
+                    'generated': aipsResearchL10n.statusGenerated || 'Generated'
+                }[statusLabel] || statusLabel;
+                var statusChipHtml = AIPS.Templates.render('aips-tmpl-research-topic-status-chip', {
+                    status: esc(statusLabel),
+                    status_label: esc(statusLabelText)
                 });
 
-                html = AIPS.Templates.renderRaw('aips-tmpl-research-topics-table', {
-                    rows_html: rowsHtml,
-                    search_empty_html: searchEmptyHtml
+                return AIPS.Templates.renderRaw('aips-tmpl-research-topics-row', {
+                    id: esc(topic.id),
+                    topic: esc(topic.topic),
+                    status_chip_html: statusChipHtml,
+                    post_count_badge_html: postCountBadgeHtml,
+                    reason_html: reasonHtml,
+                    score_class: esc(scoreClass),
+                    score: esc(topic.score),
+                    niche: esc(topic.niche),
+                    keywords_html: keywordsHtml,
+                    researched_at: esc(AIPS.DateTime.formatRelative(topic.researched_at)),
+                    delete_label: esc(aipsResearchL10n.delete)
                 });
-            }
+            }).join('');
+
+            var searchEmptyHtml = AIPS.Templates.render('aips-tmpl-research-topics-search-empty', {
+                title: aipsResearchL10n.noTopicsFoundTitle,
+                description: aipsResearchL10n.noTopicsFound,
+                clear_label: aipsResearchL10n.clearSearch
+            });
+
+            html = AIPS.Templates.renderRaw('aips-tmpl-research-topics-table', {
+                rows_html: rowsHtml,
+                search_empty_html: searchEmptyHtml
+            });
 
             $('#topics-container').html(html);
 
@@ -650,11 +646,7 @@
             $grid.empty();
 
             if (!gaps || gaps.length === 0) {
-                if (AIPS.Templates) {
-                    $grid.html(AIPS.Templates.renderRaw('aips-tmpl-research-gap-empty', {}));
-                } else {
-                    $grid.html('<p>No gaps found.</p>');
-                }
+                $grid.html(AIPS.Templates.renderRaw('aips-tmpl-research-gap-empty', {}));
                 $container.show();
                 return;
             }
@@ -662,27 +654,14 @@
             gaps.forEach(function(gap) {
                 var priorityClass = (gap.priority || 'Medium').toLowerCase();
 
-                if (AIPS.Templates) {
-                    $grid.append(AIPS.Templates.render('aips-tmpl-research-gap-card', {
-                        priority_class: priorityClass,
-                        priority: gap.priority || 'Medium',
-                        missing_topic: gap.missing_topic,
-                        reason: gap.reason,
-                        search_intent: gap.search_intent,
-                        generate_ideas_label: (aipsResearchL10n.generateIdeas || 'Generate Ideas')
-                    }));
-                } else {
-                    var cardHtml = '';
-                    cardHtml += '<div class="aips-gap-card priority-' + AIPS.Utilities.escapeAttribute(priorityClass) + '">';
-                    cardHtml += '<span class="aips-gap-badge ' + AIPS.Utilities.escapeAttribute(priorityClass) + '">' + AIPS.Utilities.escapeHtml(gap.priority) + ' Priority</span>';
-                    cardHtml += '<h4>' + AIPS.Utilities.escapeHtml(gap.missing_topic) + '</h4>';
-                    cardHtml += '<p class="aips-gap-reason">' + AIPS.Utilities.escapeHtml(gap.reason) + '</p>';
-                    cardHtml += '<p class="aips-gap-intent">Intent: ' + AIPS.Utilities.escapeHtml(gap.search_intent) + '</p>';
-                    cardHtml += '<div class="aips-gap-actions">';
-                    cardHtml += '<button class="aips-btn aips-btn-sm aips-btn-secondary generate-gap-ideas" data-topic="' + AIPS.Utilities.escapeAttribute(gap.missing_topic) + '">' + (aipsResearchL10n.generateIdeas || 'Generate Ideas') + '</button>';
-                    cardHtml += '</div></div>';
-                    $grid.append(cardHtml);
-                }
+                $grid.append(AIPS.Templates.render('aips-tmpl-research-gap-card', {
+                    priority_class: priorityClass,
+                    priority: gap.priority || 'Medium',
+                    missing_topic: gap.missing_topic,
+                    reason: gap.reason,
+                    search_intent: gap.search_intent,
+                    generate_ideas_label: (aipsResearchL10n.generateIdeas || 'Generate Ideas')
+                }));
             });
 
             $container.slideDown();
@@ -810,7 +789,7 @@
                 return;
             }
 
-            var esc = AIPS.Templates ? AIPS.Templates.escape : AIPS.Utilities.escapeHtml;
+            var esc = AIPS.Templates.escape;
 
             var rowsHtml = posts.map(function(post) {
                 var actionsHtml = '';

@@ -31,8 +31,8 @@ class AIPS_Related_Posts_Frontend {
 	/**
 	 * Initialize the frontend integration.
 	 *
-	 * The related-posts service is resolved lazily on first render so merely
-	 * registering hooks does not pull in Embeddings or AI Service on every request.
+	 * @param AIPS_Related_Posts_Service|null $related_service Optional service instance (lazy-resolved if omitted).
+	 * @param AIPS_Config|null                $config          Optional config instance.
 	 */
 	public function __construct(?AIPS_Related_Posts_Service $related_service = null, ?AIPS_Config $config = null) {
 		$this->related_service = $related_service;
@@ -42,12 +42,12 @@ class AIPS_Related_Posts_Frontend {
 	}
 
 	/**
-	 * Lazily resolve the related-posts service.
+	 * Lazily resolve AIPS_Related_Posts_Service only when needed.
 	 *
 	 * @return AIPS_Related_Posts_Service
 	 */
 	private function get_related_service(): AIPS_Related_Posts_Service {
-		if ($this->related_service === null) {
+		if (null === $this->related_service) {
 			$container             = AIPS_Container::get_instance();
 			$this->related_service = $container->has(AIPS_Related_Posts_Service::class)
 				? $container->make(AIPS_Related_Posts_Service::class)
@@ -86,7 +86,7 @@ class AIPS_Related_Posts_Frontend {
 				AIPS_VERSION
 			);
 
-			if (is_singular()) {
+			if (is_singular() && $this->config->get_option('aips_related_posts_auto_append', false)) {
 				wp_enqueue_style('aips-related-posts');
 			}
 		}
@@ -205,6 +205,10 @@ class AIPS_Related_Posts_Frontend {
 	 * @return string Rendered HTML.
 	 */
 	public function render_block($attributes) {
+		if (!AIPS_Config::get_instance()->get_option('aips_related_posts_enabled')) {
+			return '';
+		}
+
 		wp_enqueue_style('aips-related-posts');
 
 		$post_id = get_the_ID();
@@ -236,6 +240,7 @@ if (!function_exists('aips_get_related_posts')) {
 		if (!$post_id) {
 			return array();
 		}
+		wp_enqueue_style('aips-related-posts');
 		$service = AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class);
 		return $service->get_related_posts($post_id, $args);
 	}
@@ -254,6 +259,7 @@ if (!function_exists('aips_render_related_posts')) {
 		if (!$post_id) {
 			return;
 		}
+		wp_enqueue_style('aips-related-posts');
 		$service = AIPS_Container::get_instance()->make(AIPS_Related_Posts_Service::class);
 		echo $service->render_related_posts_html($post_id, $args); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}

@@ -110,8 +110,39 @@ class AIPS_Post_Generation_Limiter {
 	public function init(): void {
 		add_filter('aips_pre_generate_post', array($this, 'check_pre_generate'), 10, 2);
 		add_action('aips_post_generated', array($this, 'on_post_generated'), 10, 0);
+		add_action('transition_post_status', array($this, 'on_post_status_changed'), 10, 3);
+		add_action('before_delete_post', array($this, 'on_post_deleted'), 10, 1);
 		add_action('update_option_aips_generation_limiter_post_types', array($this, 'clear_cache'), 10, 0);
 		add_action('update_option_aips_generation_limiter_post_statuses', array($this, 'clear_cache'), 10, 0);
+	}
+
+	/**
+	 * Clear cached counts when a generated post changes status.
+	 *
+	 * @param string  $new_status New post status.
+	 * @param string  $old_status Old post status.
+	 * @param WP_Post $post       Post object.
+	 * @return void
+	 */
+	public function on_post_status_changed($new_status, $old_status, $post): void {
+		if ($new_status === $old_status || !($post instanceof WP_Post)) {
+			return;
+		}
+		if ('1' === get_post_meta($post->ID, self::META_KEY_GENERATED, true)) {
+			$this->clear_cache();
+		}
+	}
+
+	/**
+	 * Clear cached counts when a generated post is deleted.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return void
+	 */
+	public function on_post_deleted($post_id): void {
+		if ('1' === get_post_meta((int) $post_id, self::META_KEY_GENERATED, true)) {
+			$this->clear_cache();
+		}
 	}
 
 	/** Clear persisted counts and release an in-flight claim after a post is recorded. */
@@ -245,15 +276,15 @@ class AIPS_Post_Generation_Limiter {
 	/**
 	 * Count generated posts for a specific time period.
 	 *
-	 * Uses native WP_Query with date_query, post_status, post_type, and _aips_generated_post meta query.
+	 * Uses a direct COUNT(DISTINCT p.ID) query against wp_posts + wp_postmeta.
 	 *
 	 * Note on counting integrity:
-	 * In WordPress WP_Query, post_type and post_status are evaluated simultaneously as an SQL AND conjunction
-	 * (e.g. `WHERE post_type IN (...) AND post_status IN (...)`), meaning every matching post ID is evaluated
-	 * and counted exactly once by `found_posts`. There is zero double- or triple-counting of the same post ID
+	 * post_type and post_status are evaluated simultaneously as an SQL AND conjunction
+	 * (e.g. `WHERE p.post_type IN (...) AND p.post_status IN (...)`), meaning every matching post ID is evaluated
+	 * and counted exactly once. There is zero double- or triple-counting of the same post ID
 	 * across post types and post statuses.
 	 *
-	 * Backed by in-memory caching and a 60-second WordPress transient.
+	 * Backed by in-memory caching and a 15-minute WordPress transient.
 	 *
 	 * @param string      $period    Time period ('hourly', 'daily', 'weekly', 'monthly').
 	 * @param string|null $post_type Optional specific post type to count. If null, counts across all configured post types.
@@ -276,33 +307,25 @@ class AIPS_Post_Generation_Limiter {
 			return (int) $cached;
 		}
 
-		$query = new WP_Query(
-			array(
-				'post_type'              => $target_types,
-				'post_status'            => $statuses,
-				'posts_per_page'         => 1,
-				'fields'                 => 'ids',
-				'no_found_rows'          => false,
-				'update_post_meta_cache' => false,
-				'update_post_term_cache' => false,
-				'date_query'             => array(
-					array(
-						'column'    => 'post_date_gmt',
-						'after'     => $this->get_period_date_after($period),
-						'inclusive' => true,
-					),
-				),
-				'meta_query'             => array(
-					array(
-						'key'   => self::META_KEY_GENERATED,
-						'value' => '1',
-					),
-				),
-			)
+		global $wpdb;
+		$type_placeholders   = implode(',', array_fill(0, count($target_types), '%s'));
+		$status_placeholders = implode(',', array_fill(0, count($statuses), '%s'));
+		$after_gmt           = $this->get_period_date_after($period);
+
+		$sql = $wpdb->prepare(
+			"SELECT COUNT(DISTINCT p.ID)
+			FROM {$wpdb->posts} p
+			INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
+			WHERE p.post_type IN ($type_placeholders)
+			AND p.post_status IN ($status_placeholders)
+			AND p.post_date_gmt >= %s
+			AND pm.meta_key = %s
+			AND pm.meta_value = %s",
+			array_merge($target_types, $statuses, array($after_gmt, self::META_KEY_GENERATED, '1'))
 		);
 
-		$count = (int) $query->found_posts;
-		set_transient($transient_key, $count, 60);
+		$count = (int) $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery
+		set_transient($transient_key, $count, 15 * MINUTE_IN_SECONDS);
 
 		$this->in_memory_counts[$cache_key] = $count;
 		return $count;

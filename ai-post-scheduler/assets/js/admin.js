@@ -742,10 +742,13 @@
                     nonce: aipsAjax.nonce
                 },
                 success: function(response) {
-                    if (response.success) {
-                        $result.addClass('aips-status-ok').html('<span class="dashicons dashicons-yes"></span> ' + response.data.message);
+                    // The message is plain text and can include AI provider
+                    // error text, so it is always escaped before insertion.
+                    var message = AIPS.Utilities.escapeHtml((response && response.data && response.data.message) || '');
+                    if (response && response.success) {
+                        $result.addClass('aips-status-ok').html('<span class="dashicons dashicons-yes"></span> ' + message);
                     } else {
-                        $result.addClass('aips-status-error').html('<span class="dashicons dashicons-warning"></span> ' + response.data.message);
+                        $result.addClass('aips-status-error').html('<span class="dashicons dashicons-warning"></span> ' + message);
                     }
                 },
                 error: function() {
@@ -814,6 +817,7 @@
                 }
 
                 AIPS.syncPageHeaderFromRail($tabLink);
+                AIPS.syncDocumentTitleFromRail($tabLink, routeTab || tabId);
 
                 // Scroll page back to top when switching tabs in vertical rail layout or settings
                 try {
@@ -851,6 +855,12 @@
                         $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
                         $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
                     }
+                }
+
+                // Route-mapped page tabs (e.g. Studio structures / structure-sections)
+                // change the server tab, so keep document.title in step with it.
+                if (routeTab && !$tabLink.closest('.aips-modal').length) {
+                    AIPS.syncDocumentTitleFromRail($tabLink, routeTab);
                 }
             }
 
@@ -945,6 +955,43 @@
                     }));
                 }
             }
+        },
+
+        /**
+         * Keep `document.title` synchronized when switching rail or route-mapped tabs client-side.
+         *
+         * Preserves the `‹ AI Post Scheduler ‹ Site Name — WordPress` suffix rendered
+         * by PHP while updating the leading `{Section} ‹ {Hub}` segment.
+         *
+         * @param {jQuery} $tabLink Active rail link.
+         * @param {string} tabId    Active tab key.
+         * @return {void}
+         */
+        syncDocumentTitleFromRail: function($tabLink, tabId) {
+            if (typeof aipsAdminL10n === 'undefined' || !aipsAdminL10n.hubTitle || !aipsAdminL10n.pluginTitle) {
+                return;
+            }
+
+            var sectionLabels = aipsAdminL10n.sectionLabels || {};
+            var label = (tabId && Object.prototype.hasOwnProperty.call(sectionLabels, tabId))
+                ? String(sectionLabels[tabId] || '').trim()
+                : String($tabLink.find('.aips-rail-title').first().text() || '').trim();
+            if (!label && typeof $tabLink.text === 'function') {
+                label = String($tabLink.text() || '').trim();
+            }
+            var hubTitle = String(aipsAdminL10n.hubTitle).trim();
+            var pluginTitle = String(aipsAdminL10n.pluginTitle).trim();
+            var defaultTab = String(aipsAdminL10n.defaultTab || '').trim();
+            var sep = ' \u2039 ';
+            var marker = sep + pluginTitle;
+            var currentTitle = String(document.title || '');
+            var markerIndex = currentTitle.indexOf(marker);
+            var suffix = markerIndex !== -1 ? currentTitle.slice(markerIndex) : marker;
+            var prefix = (label && label !== hubTitle && (!defaultTab || tabId !== defaultTab))
+                ? (label + sep + hubTitle)
+                : hubTitle;
+
+            document.title = prefix + suffix;
         },
 
         /**
