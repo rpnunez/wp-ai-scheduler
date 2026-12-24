@@ -562,6 +562,11 @@ class AIPS_Component_Regeneration_Service {
 			$context['history_container'] = $trigger_container;
 		}
 
+		// Report this before the title runs, because a failed title ends the run.
+		if (!$generation_context->should_generate_slug()) {
+			$result['skipped']['slug'] = __('Slug generation skipped because it is not enabled for this context.', 'ai-post-scheduler');
+		}
+
 		$context['refresh_variables'] = true;
 		$title = $this->regenerate_title($context);
 		unset($context['refresh_variables']);
@@ -594,8 +599,6 @@ class AIPS_Component_Regeneration_Service {
 			} else {
 				$result['regenerated']['slug'] = $slug;
 			}
-		} else {
-			$result['skipped']['slug'] = __('Slug generation skipped because it is not enabled for this context.', 'ai-post-scheduler');
 		}
 
 		$excerpt = $this->regenerate_excerpt($context);

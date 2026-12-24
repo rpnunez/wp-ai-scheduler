@@ -55,6 +55,7 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$_POST    = array();
 		$_REQUEST = array();
 		parent::tearDown();
+		_aips_restore_db_version();
 	}
 
 	// -------------------------------------------------------------------------

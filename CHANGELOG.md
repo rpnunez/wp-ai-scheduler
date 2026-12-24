@@ -13,6 +13,7 @@
 - Run the subject upgrade under WP-CLI cron, on databases without `GET_LOCK` and after importing an older backup. One prompt that cannot be upgraded no longer blocks other templates.
 - Store `{{subject}}` whenever a template or voice title prompt is saved, and search Unsplash by the subject instead of the headline.
 - Add recent titles, content format and post style to the headline prompt, and match affiliate offers by the same subject before and after generation.
+- Report that the slug was skipped when "regenerate all" stops because the title failed.
 - Compare at most 25 recent subjects by meaning (`aips_subject_semantic_limit`), and keep the draft hold when a held duplicate is regenerated from review.
 
 ### Changed - JS templates (PR #2283)

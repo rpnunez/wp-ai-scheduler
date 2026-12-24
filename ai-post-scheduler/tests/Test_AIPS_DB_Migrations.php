@@ -19,9 +19,8 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	public function tearDown(): void {
-		AIPS_Config::get_instance()->set_option('aips_db_version', null);
-		delete_option('aips_db_version');
 		parent::tearDown();
+		_aips_restore_db_version();
 	}
 
 	public function test_schema_repair_cannot_complete_pending_subject_upgrade() {

@@ -2,7 +2,7 @@
     {
         "type": "text",
         "order": 1,
-        "prompt": "Write one specific blog headline about the following subject. Return only the headline.\nSubject: Artificial Intelligence in Healthcare\nGenerate an engaging title for Artificial Intelligence in Healthcare.",
+        "prompt": "Write one specific blog headline about the following subject. Return only the headline.\nSubject: Artificial Intelligence in Healthcare\nGenerate an engaging title for Artificial Intelligence in Healthcare.\n\nUse this content format for this generation:\n- implementation checklist\n\nTreat this as the primary structure and framing for this piece. Do not default to a generic overview unless this format naturally calls for it.\n\nUse this post style for this generation:\n- beginner onboarding\n\nTreat this as the editorial lens for the piece. Shape the title angle, examples, section emphasis, and framing around this style without simply naming the style in the post.",
         "params": {
             "post_generation": true,
             "max_tokens": 1200,
