@@ -15,7 +15,7 @@ make test-session ARGS="tests/Test_A.php tests/Test_B.php"   # preferred: runs, 
 make test ARGS="tests/Test_A.php"                            # same run, but leaves the stack up
 ```
 
-Several `*.php` files run as a single PHPUnit process (PHPUnit 9 only takes one path, so the runner lists them in a temporary config), giving one summary and one set of coverage/log outputs. Options such as `--filter` apply to every file. A run where zero tests executed exits non-zero. Quote regex filters: `ARGS="--filter 'Test_A|Test_B'"`. The argument parsing is covered by `bash scripts/tests/test-run-docker-test.sh`.
+Several `*.php` files run as a single PHPUnit process (PHPUnit 9 only takes one path, so the runner lists them in a temporary config), giving one summary and one set of coverage/log outputs. Options such as `--filter` apply to every file. A run where zero tests executed exits non-zero. Quote regex filters: `ARGS="--filter 'Test_A|Test_B'"`. The argument parsing is covered by `bash scripts/tests/test-run-docker-test.sh`. The dev-stack version pins (entrypoint sync and `make check-deps`/`update-deps`) are covered by `bash scripts/tests/test-dev-versions.sh`; neither script needs Docker or network access.
 
 Rules:
 
@@ -134,7 +134,7 @@ composer test:coverage
 | `MYSQL_ROOT_PASSWORD` | `root` | both runners | Root password used to create the test database. |
 | `AIPS_WP_TEST_SKIP_DB_CREATE` | `true` in the container runner | PHPUnit bootstrap | Skip creating the database (the runner already did). |
 | `AIPS_WP_TEST_DB_USER`, `AIPS_WP_TEST_DB_PASS`, `AIPS_WP_TEST_DB_HOST` | `root`, root password, `127.0.0.1:<MYSQL_PORT>` | host runner | Test database connection. |
-| `AIPS_WP_TEST_WP_VERSION` | `latest` | host runner | WordPress version for the test library. |
+| `AIPS_WP_TEST_WP_VERSION` | `WP_CORE_VERSION` (the dev-stack pin in `.env` or `docker-compose.yml`) | host runner | WordPress version for the test library. The container runner always tests against the stack's installed core. |
 | `AIPS_WP_TEST_AUTO_INSTALL_SVN` | unset (`true`) | `composer test:setup` | Set `false` to skip installing `svn`. |
 | `WP_TESTS_DIR`, `WP_CORE_DIR` | set by the runners | PHPUnit bootstrap | Test library and WordPress core paths. If invalid, the bootstrap fails fast. |
 

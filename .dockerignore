@@ -63,6 +63,7 @@ wordpress_data_v2/
 
 # Scripts (not needed in image)
 scripts/
+!scripts/lib/wp-version-sync.sh
 collect_changelogs.py
 
 # Development start scripts (not needed in image)

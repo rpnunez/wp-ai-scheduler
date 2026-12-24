@@ -1,4 +1,4 @@
-ARG WP_IMAGE_TAG=7.1-php8.3-apache
+ARG WP_IMAGE_TAG=7.2-php8.3-apache
 FROM wordpress:${WP_IMAGE_TAG}
 
 # Xdebug version to install via PECL. Leave empty to install the latest
@@ -43,6 +43,10 @@ RUN a2enmod rewrite expires headers
 
 # Copy plugin source into image
 COPY ai-post-scheduler /plugin-src/ai-post-scheduler
+
+# Version-pin helpers sourced by the entrypoint
+COPY scripts/lib/wp-version-sync.sh /usr/local/lib/aips/wp-version-sync.sh
+RUN sed -i 's/\r$//' /usr/local/lib/aips/wp-version-sync.sh
 
 # Copy custom entrypoint and make executable
 COPY docker-entrypoint.sh /usr/local/bin/entrypoint.sh

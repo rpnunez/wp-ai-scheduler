@@ -49,7 +49,12 @@ DB_NAME="${AIPS_WP_TEST_DB_NAME:-wp_ns_tests_docker}"
 DB_USER="${AIPS_WP_TEST_DB_USER:-root}"
 DB_PASS="${AIPS_WP_TEST_DB_PASS:-${MYSQL_ROOT_PASSWORD:-root}}"
 DB_HOST="${AIPS_WP_TEST_DB_HOST:-127.0.0.1:${MYSQL_PORT:-3307}}"
-WP_VERSION="${AIPS_WP_TEST_WP_VERSION:-latest}"
+# Test against the same WordPress core as the dev stack: AIPS_WP_TEST_WP_VERSION,
+# else WP_CORE_VERSION (.env or environment), else the docker-compose.yml pin.
+# shellcheck source=scripts/lib/dev-versions.sh
+source "$REPO_ROOT/scripts/lib/dev-versions.sh"
+WP_VERSION="${AIPS_WP_TEST_WP_VERSION:-$(aips_dev_version WP_CORE_VERSION)}"
+WP_VERSION="${WP_VERSION:-latest}"
 
 # Default paths are only Windows-style (C:/tmp/...) on Git-Bash/Cygwin, where
 # cygpath is available to translate them back to a Unix path below. On native

@@ -29,6 +29,11 @@ set -e
 : "${WP_CORE_SOURCE:=image}"            # WordPress core source: "image" (bundled, pinned) or "trunk" (git clone of WordPress trunk)
 : "${WP_TABLE_PREFIX:=wp_}"             # Database table prefix (set by start-dev.sh when importing a dump)
 : "${PHPMYADMIN_PORT:=8082}"            # Host port for phpMyAdmin (display only)
+: "${WP_CORE_VERSION:=}"               # Pinned WordPress core version ("latest", exact, or empty = unmanaged)
+: "${AI_PLUGIN_VERSION:=}"             # Pinned official AI plugin version (same values)
+: "${AI_PROVIDER_GOOGLE_VERSION:=}"    # Pinned ai-provider-for-google version (same values)
+: "${AI_PROVIDER_OPENAI_VERSION:=}"    # Pinned ai-provider-for-openai version (same values)
+: "${AI_PROVIDER_ANTHROPIC_VERSION:=}" # Pinned ai-provider-for-anthropic version (same values)
 
 
 
@@ -138,44 +143,32 @@ else
 fi
 
 #============================================================
+# Version pins
+#============================================================
+# Bring core and the AI plugins to the pins in docker-compose.yml (see
+# scripts/lib/wp-version-sync.sh for the values each pin takes).
+# shellcheck source=scripts/lib/wp-version-sync.sh
+source /usr/local/lib/aips/wp-version-sync.sh
+sync_core_version
+
+#============================================================
 # WordPress AI Infrastructure & Connectors Setup
 #============================================================
 
 # Ensure the plugins directory exists.
 mkdir -p /var/www/html/wp-content/plugins
 
-# Step 1: Install and activate the official WordPress AI plugin (ai)
-echo "[entrypoint] Checking for official WordPress AI plugin (ai)..."
-if ! wp plugin is-installed ai --path=/var/www/html --allow-root 2>/dev/null; then
-  echo "[entrypoint] Installing official WordPress AI plugin (ai)..."
-  wp plugin install ai --activate --path=/var/www/html --allow-root || {
-    echo "[entrypoint] WARNING: Failed to install official WordPress AI plugin (ai)."
-  }
-else
-  echo "[entrypoint] Official WordPress AI plugin (ai) is already installed."
-  if ! wp plugin is-active ai --path=/var/www/html --allow-root 2>/dev/null; then
-    echo "[entrypoint] Activating official WordPress AI plugin (ai)..."
-    wp plugin activate ai --path=/var/www/html --allow-root 2>/dev/null || true
-  fi
-fi
+# Step 1: Install and activate the official WordPress AI plugin (ai) at AI_PLUGIN_VERSION
+sync_plugin_version ai "${AI_PLUGIN_VERSION}" "official WordPress AI plugin"
 
-# Step 2: Install and activate default AI connector plugin
+# Step 2: Install and activate the default AI connector plugin at its own pin
+# (AI_PROVIDER_GOOGLE_VERSION for ai-provider-for-google, and so on; a slug
+# without a pin variable is unmanaged and gets the latest release).
 CONNECTOR_PLUGIN="${DEFAULT_AI_CONNECTOR_PLUGIN:-ai-provider-for-google}"
 if [ -n "${CONNECTOR_PLUGIN}" ]; then
-  echo "[entrypoint] Checking for AI connector plugin (${CONNECTOR_PLUGIN})..."
-  if ! wp plugin is-installed "${CONNECTOR_PLUGIN}" --path=/var/www/html --allow-root 2>/dev/null; then
-    echo "[entrypoint] Installing AI connector plugin (${CONNECTOR_PLUGIN})..."
-    wp plugin install "${CONNECTOR_PLUGIN}" --activate --path=/var/www/html --allow-root || {
-      echo "[entrypoint] WARNING: Failed to install connector plugin ${CONNECTOR_PLUGIN}."
-    }
-  else
-    echo "[entrypoint] AI connector plugin (${CONNECTOR_PLUGIN}) is already installed."
-    if ! wp plugin is-active "${CONNECTOR_PLUGIN}" --path=/var/www/html --allow-root 2>/dev/null; then
-      echo "[entrypoint] Activating AI connector plugin (${CONNECTOR_PLUGIN})..."
-      wp plugin activate "${CONNECTOR_PLUGIN}" --path=/var/www/html --allow-root 2>/dev/null || true
-    fi
-  fi
+  sync_plugin_version "${CONNECTOR_PLUGIN}" "$(connector_pin "${CONNECTOR_PLUGIN}")" "AI connector plugin"
 fi
+print_pin_summary "${CONNECTOR_PLUGIN}"
 
 # Step 3: Configure AI connector credentials in WordPress (only if corresponding connector plugin is installed)
 if wp plugin is-installed ai-provider-for-google --path=/var/www/html --allow-root 2>/dev/null; then
