@@ -1630,7 +1630,7 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $merged ) );
 
-		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row, $this->template_type_selector->get_own_structure( $schedule ) );
 	}
 
 	/**
@@ -1657,7 +1657,7 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule ) );
 
-		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row, $this->template_type_selector->get_own_structure( $schedule ) );
 	}
 
 	/**
@@ -2243,6 +2243,7 @@ class AIPS_Schedule_Generation_Service {
 		$all_post_ids    = $previous_ids;
 		$delay           = $is_manual ? 0 : $delay_seconds;
 		$loop_started_at = microtime( true );
+		$post_manager    = new AIPS_Post_Manager();
 
 		for ( $i = $start_index; $i < $post_quantity; $i++ ) {
 			if ( $i > $start_index ) {
@@ -2281,6 +2282,21 @@ class AIPS_Schedule_Generation_Service {
 				$trigger_ctx                  = method_exists( $item_context, 'get_trigger_context' ) ? (array) $item_context->get_trigger_context() : array();
 				$trigger_ctx['schedule_slot'] = sprintf( '%d:%d:%d', $schedule_id, (int) $schedule->slot_time, $i );
 				$item_context->set_trigger_context( $trigger_ctx );
+
+				// Already written, for example by a retry from History while the run was postponed.
+				$slot_post_id = $post_manager->get_post_id_for_slot( $trigger_ctx['schedule_slot'] );
+				if ( $slot_post_id > 0 ) {
+					$generated_ids[] = $slot_post_id;
+					$all_post_ids[]  = $slot_post_id;
+					$this->repository->update_batch_progress(
+						$schedule_id,
+						$previous_posts + $subject_skips + count( $generated_ids ),
+						$post_quantity,
+						$i,
+						$all_post_ids
+					);
+					continue;
+				}
 			}
 
 			$result = $this->generator->generate_post( $item_context );

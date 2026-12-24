@@ -173,9 +173,10 @@ class AIPS_Generation_Context_Factory {
 	 * @param int                     $campaign_id  Campaign ID, or 0 for none.
 	 * @param int                     $template_id  Template the context generates from, or 0.
 	 * @param object|null             $template_row Optional template row; a campaign template row carries `campaign_overrides`.
+	 * @param int                     $schedule_structure_id Article structure chosen on the schedule, or 0. It wins over the campaign default but not over a per-template override.
 	 * @return AIPS_Generation_Context The wrapped context, or the inner one when there is no such campaign.
 	 */
-	public static function wrap_in_campaign(AIPS_Generation_Context $context, int $campaign_id, int $template_id, $template_row = null): AIPS_Generation_Context {
+	public static function wrap_in_campaign(AIPS_Generation_Context $context, int $campaign_id, int $template_id, $template_row = null, int $schedule_structure_id = 0): AIPS_Generation_Context {
 		if ($campaign_id <= 0) {
 			return $context;
 		}
@@ -191,6 +192,10 @@ class AIPS_Generation_Context_Factory {
 			$overrides = is_array($decoded) ? $decoded : array();
 		} else {
 			$overrides = (array) $campaigns->get_template_overrides($campaign_id, $template_id);
+		}
+
+		if ($schedule_structure_id > 0 && empty($overrides['article_structure_id'])) {
+			$overrides['article_structure_id'] = $schedule_structure_id;
 		}
 
 		return new AIPS_Campaign_Context($context, $campaign, $overrides);

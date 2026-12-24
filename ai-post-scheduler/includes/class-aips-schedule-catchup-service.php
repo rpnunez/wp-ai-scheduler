@@ -561,7 +561,8 @@ class AIPS_Schedule_Catchup_Service {
 			new AIPS_Template_Context( $entry, null, $topic, 'catchup' ),
 			absint( $schedule->campaign_id ?? 0 ),
 			$template_id,
-			$row
+			$row,
+			$this->template_type_selector->get_own_structure( $schedule )
 		);
 	}
 

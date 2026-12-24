@@ -126,8 +126,94 @@ class AIPS_History_Retry_Service {
 	 * @return array|WP_Error
 	 */
 	private function regenerate($history_item) {
+		$slot_key = $this->find_schedule_slot((int) $history_item->id);
+		if ('' === $slot_key) {
+			return $this->generate_again($history_item);
+		}
+
+		// The post belongs to a scheduled run. Hold that run's missed slot while
+		// generating, so catch-up does not write the same post.
+		list($schedule_id, $slot_time) = array_map('absint', explode(':', $slot_key));
+		$in_use = new WP_Error('schedule_slot_in_use', __('This scheduled post already exists, or it is being generated now.', 'ai-post-scheduler'));
+		if ((new AIPS_Post_Manager())->has_post_for_slot($slot_key)) {
+			return $in_use;
+		}
+
+		$missed_runs = new AIPS_Schedule_Missed_Runs_Repository();
+		$row         = $missed_runs->get_by_schedule_and_slot($schedule_id, $slot_time);
+		$claimed     = $row && $missed_runs->claim_slot((int) $row->id);
+		if ($row && !$claimed && in_array($row->status, array('pending', 'running'), true)) {
+			return $in_use;
+		}
+
+		$result = null;
+		try {
+			$result = $this->generate_again($history_item, array(
+				'schedule_id'   => $schedule_id,
+				'slot_time'     => $slot_time,
+				'schedule_slot' => $slot_key,
+			));
+		} finally {
+			if ($claimed && (null === $result || is_wp_error($result))) {
+				$missed_runs->defer_slot((int) $row->id, (int) $row->next_attempt_at);
+			}
+		}
+
+		if (!is_wp_error($result) && $row && 'done' !== $row->status && $missed_runs->add_post($row, (int) $result['post_id'])) {
+			$this->advance_campaign_rotation($schedule_id, (int) $history_item->template_id);
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Find the schedule slot a History row was generated for.
+	 *
+	 * @param int $history_id History row ID.
+	 * @return string "<schedule_id>:<slot_time>:<index>", or '' when it was not a scheduled post.
+	 */
+	private function find_schedule_slot(int $history_id): string {
+		foreach ((new AIPS_History_Repository())->get_logs_by_history_id($history_id) as $log) {
+			$details = json_decode((string) $log->details, true);
+			$slot    = $details['input']['schedule_slot'] ?? '';
+			if (is_string($slot) && preg_match('/^[1-9]\d*:[1-9]\d*:\d+$/', $slot)) {
+				return $slot;
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Move a rotating campaign schedule past the template a retried run used.
+	 *
+	 * @param int $schedule_id Schedule ID.
+	 * @param int $template_id Template the retried post was generated from.
+	 * @return void
+	 */
+	private function advance_campaign_rotation(int $schedule_id, int $template_id) {
+		$schedules = new AIPS_Schedule_Repository();
+		$schedule  = $schedules->get_by_id($schedule_id);
+		$plan      = $schedule ? (new AIPS_Campaign_Schedule_Plan())->build($schedule, 1) : null;
+
+		if (is_array($plan) && isset($plan['next_cursor']) && array($template_id) === $plan['template_ids']) {
+			$schedules->update($schedule_id, array('campaign_template_cursor' => (int) $plan['next_cursor']));
+		}
+	}
+
+	/**
+	 * Generate from the row's rebuilt context, or from its template.
+	 *
+	 * @param object $history_item History row.
+	 * @param array  $trigger      Extra trigger context, such as the schedule slot.
+	 * @return array|WP_Error
+	 */
+	private function generate_again($history_item, array $trigger = array()) {
 		$history_id = (int) $history_item->id;
-		$detail     = sprintf(__('Retry of History #%d', 'ai-post-scheduler'), $history_id);
+		$trigger   += array(
+			'detail'           => sprintf(__('Retry of History #%d', 'ai-post-scheduler'), $history_id),
+			'retry_history_id' => $history_id,
+		);
 
 		// Rebuild the real generation context (supports both template/schedule and author-topic rows).
 		$rebuilt = $this->regen_service()->get_generation_context($history_id);
@@ -135,8 +221,8 @@ class AIPS_History_Retry_Service {
 		if (!is_wp_error($rebuilt) && !empty($rebuilt['generation_context']) && $rebuilt['generation_context'] instanceof AIPS_Generation_Context) {
 			if (method_exists($rebuilt['generation_context'], 'set_trigger_context')) {
 				$context = $rebuilt['generation_context'];
-				$trigger = method_exists($context, 'get_trigger_context') ? (array) $context->get_trigger_context() : array();
-				$context->set_trigger_context(array_merge($trigger, array('detail' => $detail, 'retry_history_id' => $history_id)));
+				$current = method_exists($context, 'get_trigger_context') ? (array) $context->get_trigger_context() : array();
+				$context->set_trigger_context(array_merge($current, $trigger));
 			}
 			$result = $this->generate_from_context($rebuilt['generation_context'], $history_item);
 		} elseif (!empty($history_item->template_id)) {
@@ -146,7 +232,7 @@ class AIPS_History_Retry_Service {
 			}
 			$result = $this->generator()->generate_post($template, null, null, array(
 				'creation_method' => 'retry',
-				'trigger_context' => array('detail' => $detail, 'retry_history_id' => $history_id),
+				'trigger_context' => $trigger,
 			));
 		} else {
 			return new WP_Error('aips_retry_no_context', __('History item has no recoverable template or author topic context.', 'ai-post-scheduler'));

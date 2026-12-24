@@ -34,6 +34,10 @@
 - Campaign default categories accept category names, as the form suggests. Names that do not exist are ignored.
 - Editing a campaign template's overrides keeps its post type, and the campaign wizard keeps the voice when you pick an existing template.
 - Schedules that belong to a campaign can no longer be deleted from the Schedules page.
+- Retrying a failed scheduled post from History closes its missed run, so catch-up and a postponed run no longer write the same post again. This works for posts that failed after this update.
+- **Behavior change:** an article structure chosen on a schedule now wins over the campaign's default structure. A template override still wins over both.
+- Structure rotation on a new schedule starts from the first structure instead of counting posts the template made before.
+- Saving the first template or schedule updates the list without reloading the page.
 
 ## 3.12.0
 

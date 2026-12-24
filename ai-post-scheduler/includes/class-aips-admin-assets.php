@@ -858,6 +858,7 @@ class AIPS_Admin_Assets {
             // Generic error/status strings used across multiple pages
             'errorOccurred'       => __('An error occurred.', 'ai-post-scheduler'),
             'errorTryAgain'       => __('An error occurred. Please try again.', 'ai-post-scheduler'),
+            'listRefreshFailed'   => __('The list could not be refreshed. Reload the page to see your changes.', 'ai-post-scheduler'),
             // Confirm dialog button labels (used by voices, schedules, structures, sections)
             'confirmCancelButton' => __('No, cancel', 'ai-post-scheduler'),
             'confirmDeleteButton' => __('Yes, delete', 'ai-post-scheduler'),

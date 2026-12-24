@@ -81,40 +81,40 @@
         /**
          * Refresh a specific content panel dynamically to avoid a full page reload.
          *
+         * Before the first item exists, or after the last one is removed, the page
+         * shows an empty-state panel in place of the list; that panel is used then.
+         *
          * @param {string} contentSelector - Selector for the main content to find and replace.
          * @param {string} emptyStateSelector - Optional. Fallback selector for the empty state container if the content doesn't exist yet.
          * @param {function} callback - Optional callback after successful replacement.
          */
         refreshContentPanel: function(contentSelector, emptyStateSelector, callback) {
-            $.get(location.href, function(html) {
-                var $newDoc = $('<div>').append($.parseHTML(html));
-                var $newContent = $newDoc.find(contentSelector).closest('.aips-content-panel');
-                var $existingPanel = $(contentSelector).closest('.aips-content-panel');
+            var showError = function() {
+                AIPS.Utilities.showToast(aipsAdminL10n.listRefreshFailed, 'warning');
+            };
 
-                if ($newContent.length) {
-                    if ($existingPanel.length) {
-                        $existingPanel.replaceWith($newContent);
-                    } else if (emptyStateSelector) {
-                        var $emptyStatePanel = $(emptyStateSelector).closest('.aips-content-panel');
-                        if ($emptyStatePanel.length) {
-                            $emptyStatePanel.replaceWith($newContent);
-                        } else {
-                            location.reload();
-                            return;
-                        }
-                    } else {
-                        location.reload();
-                        return;
-                    }
-                    if (typeof callback === 'function') {
-                        callback();
-                    }
-                } else {
-                    location.reload();
+            var findPanel = function($root) {
+                var $panel = $root.find(contentSelector).closest('.aips-content-panel');
+                if (!$panel.length && emptyStateSelector) {
+                    $panel = $root.find(emptyStateSelector).closest('.aips-content-panel');
                 }
-            }).fail(function() {
-                location.reload();
-            });
+                return $panel.length ? $panel : $root.find('.aips-content-panel').has('.aips-empty-state').first();
+            };
+
+            $.get(location.href, function(html) {
+                var $new = findPanel($('<div>').append($.parseHTML(html)));
+                var $old = findPanel($(document));
+
+                if (!$new.length || !$old.length) {
+                    showError();
+                    return;
+                }
+
+                $old.replaceWith($new);
+                if (typeof callback === 'function') {
+                    callback();
+                }
+            }).fail(showError);
         },
 
         /**

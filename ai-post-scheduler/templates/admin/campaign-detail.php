@@ -505,6 +505,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 											</option>
 										<?php endforeach; ?>
 									</select>
+									<p class="description"><?php esc_html_e('A structure chosen on a schedule or in a template\'s overrides is used instead.', 'ai-post-scheduler'); ?></p>
 								</div>
 
 								<!-- Default Post Status -->

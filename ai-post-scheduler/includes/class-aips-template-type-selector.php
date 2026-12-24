@@ -60,13 +60,11 @@ class AIPS_Template_Type_Selector {
 	 */
 	public function select_structure($schedule) {
 		// If specific structure is set, use it
-		if (!empty($schedule->article_structure_id)) {
-			$structure = $this->structure_repository->get_by_id($schedule->article_structure_id);
-			if ($this->is_structure_active($structure)) {
-				return $structure->id;
-			}
+		$own_structure_id = $this->get_own_structure($schedule);
+		if ($own_structure_id) {
+			return $own_structure_id;
 		}
-		
+
 		// If rotation pattern is set, use pattern-based selection
 		if (!empty($schedule->rotation_pattern)) {
 			return $this->select_by_pattern($schedule);
@@ -87,6 +85,22 @@ class AIPS_Template_Type_Selector {
 		return null;
 	}
 	
+	/**
+	 * Get the article structure chosen on the schedule itself.
+	 *
+	 * @param object $schedule Schedule object.
+	 * @return int Structure ID, or 0 when none is chosen or it is inactive.
+	 */
+	public function get_own_structure($schedule): int {
+		if (empty($schedule->article_structure_id)) {
+			return 0;
+		}
+
+		$structure = $this->structure_repository->get_by_id($schedule->article_structure_id);
+
+		return $this->is_structure_active($structure) ? (int) $structure->id : 0;
+	}
+
 	/**
 	 * Select structure based on rotation pattern.
 	 *

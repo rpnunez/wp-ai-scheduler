@@ -417,7 +417,8 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 
 	/**
 	 * Get effective article structure ID.
-	 * Precedence: Per-template override > Campaign default structure > Inner context structure.
+	 * Precedence: Per-template override > Schedule's own structure > Campaign default structure > Inner context structure.
+	 * AIPS_Generation_Context_Factory::wrap_in_campaign() passes the schedule's structure in as an override.
 	 *
 	 * @return int|null
 	 */

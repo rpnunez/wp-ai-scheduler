@@ -268,6 +268,34 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	}
 
 	/**
+	 * Count a post that was created outside catch-up toward a ledger row.
+	 *
+	 * The row is closed once no posts remain. Otherwise it goes back to the
+	 * status it had, so catch-up makes only the posts still missing.
+	 *
+	 * @param object $row     Ledger row as it was before the post was created.
+	 * @param int    $post_id Created post ID.
+	 * @return bool True when the row was closed.
+	 */
+	public function add_post( object $row, int $post_id ): bool {
+		$id         = (int) $row->id;
+		$post_ids   = ! empty( $row->post_ids ) ? json_decode( (string) $row->post_ids, true ) : array();
+		$post_ids   = is_array( $post_ids ) ? $post_ids : array();
+		$post_ids[] = $post_id;
+		$remaining  = max( 0, (int) $row->remaining_quantity - 1 );
+
+		if ( 0 === $remaining ) {
+			return $this->mark_done( $id, $post_ids );
+		}
+
+		$this->defer_slot( $id, (int) $row->next_attempt_at, false, $remaining, $post_ids );
+		if ( ! in_array( $row->status, array( 'pending', 'running' ), true ) ) {
+			$this->update_status( $id, (string) $row->status );
+		}
+		return false;
+	}
+
+	/**
 	 * Update status of a ledger row (skipped, expired, failed).
 	 *
 	 * @param int    $id     Ledger row ID.
