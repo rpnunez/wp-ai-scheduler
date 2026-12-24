@@ -63,6 +63,33 @@ class AIPS_Lock_Repository {
 		return $deleted;
 	}
 
+	/**
+	 * Take a database connection lock.
+	 *
+	 * @param string $key     Lock name, at most 64 characters.
+	 * @param int    $timeout Seconds to wait.
+	 * @return bool|null True when taken, false when another connection holds it,
+	 *                   null when the database server cannot provide the lock.
+	 */
+	public function take_connection_lock( string $key, int $timeout ): ?bool {
+		global $wpdb;
+		$suppressed = $wpdb->suppress_errors( true );
+		$result     = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $key, $timeout ) );
+		$wpdb->suppress_errors( $suppressed );
+		return null === $result ? null : 1 === (int) $result;
+	}
+
+	/**
+	 * Release a database connection lock.
+	 *
+	 * @param string $key Lock name.
+	 * @return bool
+	 */
+	public function release_connection_lock( string $key ): bool {
+		global $wpdb;
+		return 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $key ) );
+	}
+
 	/** @param string $key Changed option name. */
 	private function invalidate_cache( string $key ): void {
 		wp_cache_delete( $key, 'options' );

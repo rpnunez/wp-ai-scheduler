@@ -13,7 +13,7 @@
  *     editable, so the post-processor can always find the sections.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.0
+ * @since 3.12.2
  */
 
 if (!defined('ABSPATH')) {
@@ -127,7 +127,7 @@ class AIPS_Prompt_Builder_Content_Sections {
 		/**
 		 * Filter the content sections prompt block.
 		 *
-		 * @since 3.12.0
+		 * @since 3.12.2
 		 *
 		 * @param string $block    Prompt block.
 		 * @param array  $settings Normalised content section settings.

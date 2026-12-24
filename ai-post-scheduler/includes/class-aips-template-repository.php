@@ -176,7 +176,7 @@ class AIPS_Template_Repository {
             'name' => sanitize_text_field($data['name']),
             'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
-            'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
+            'title_prompt' => isset($data['title_prompt']) ? AIPS_Subject_Run::migrate_title(sanitize_text_field($data['title_prompt'])) : '',
             'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
@@ -205,6 +205,15 @@ class AIPS_Template_Repository {
         );
 
         $format = array('%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%s');
+
+		if (isset($data['subject_policy'])) {
+			$insert_data['subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['subject_policy']));
+			$format[] = '%s';
+		}
+		if (isset($data['subject_prompt'])) {
+			$insert_data['subject_prompt'] = sanitize_textarea_field($data['subject_prompt']);
+			$format[] = '%s';
+		}
 
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         // Read insert_id before cache invalidation: invalidation can write
@@ -246,7 +255,7 @@ class AIPS_Template_Repository {
         }
 
         if (isset($data['title_prompt'])) {
-            $update_data['title_prompt'] = sanitize_text_field($data['title_prompt']);
+            $update_data['title_prompt'] = AIPS_Subject_Run::migrate_title(sanitize_text_field($data['title_prompt']));
             $format[] = '%s';
         }
 
@@ -356,6 +365,15 @@ class AIPS_Template_Repository {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
             $format[] = '%d';
         }
+
+		if (isset($data['subject_policy'])) {
+			$update_data['subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['subject_policy']));
+			$format[] = '%s';
+		}
+		if (isset($data['subject_prompt'])) {
+			$update_data['subject_prompt'] = sanitize_textarea_field($data['subject_prompt']);
+			$format[] = '%s';
+		}
 
         if (empty($update_data)) {
             return false;

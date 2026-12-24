@@ -565,7 +565,7 @@ class Test_AIPS_Content_Sections extends WP_UnitTestCase {
 		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `content_sections`" );
 		$this->assertNull( $wpdb->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'content_sections'" ) );
 
-		$method = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_0' );
+		$method = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_2' );
 		$method->setAccessible( true );
 		$this->assertTrue( $method->invoke( new AIPS_DB_Migrations() ) );
 		$this->assertSame( 'content_sections', $wpdb->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'content_sections'" ) );

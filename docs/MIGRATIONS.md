@@ -1,8 +1,20 @@
 # AI Post Scheduler - Database Schema Updates
 
-## Content sections (3.12.0)
+## Content sections (3.12.2)
 
-`aips_templates` gains `content_sections` (`text DEFAULT NULL`): the template's FAQ, table of contents, pros and cons, who should buy and formatting settings as one JSON object (see `AIPS_Content_Sections`). It is in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds it on upgrade; `migrate_to_3_12_0()` then confirms it with `SHOW COLUMNS` and adds it if missing. A failed check restores the previous version gate so the next request retries. Existing templates keep NULL, which reads as every section off, so they generate exactly as before. `install_tables()` also seeds the prompt sections `faq`, `pros_cons` and `who_should_buy` (only keys that do not exist yet), which hold the editable guidance for those sections.
+`aips_templates` gains `content_sections` (`text DEFAULT NULL`): the template's FAQ, table of contents, pros and cons, who should buy and formatting settings as one JSON object (see `AIPS_Content_Sections`). It is in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds it on upgrade; `migrate_to_3_12_2()` then confirms it with `SHOW COLUMNS` and adds it if missing. A failed check restores the previous version gate so the next request retries. Existing templates keep NULL, which reads as every section off, so they generate exactly as before. `install_tables()` also seeds the prompt sections `faq`, `pros_cons` and `who_should_buy` (only keys that do not exist yet), which hold the editable guidance for those sections.
+
+## Subject and title resolution (3.12.0)
+
+The existing schedule topic column stores the optional Subject. dbDelta adds subject_prompt and subject_policy to templates, schedule_subject_policy to schedules and aips_subject_runs for per-history snapshots and reservations. Blank policy fields inherit. Existing settings remain unchanged.
+
+The upgrade replaces topic and title placeholders only in template and voice title instructions. Body references now receive the final headline automatically. Existing subject references use the built-in meaning. See the non-autoloaded aips_312_subject_migration option for affected IDs. Original title instructions are stored under aips_312_original_aips_templates_ID or aips_312_original_aips_voices_ID. For rollback, back up the database, stop generation, restore the previous plugin and restore each original only if the current prompt still matches its migrated version. Preserve later edits. Keep the added columns and snapshots until recovery is verified.
+
+The first admin or WP-Cron request after an update can start the migration. A database advisory lock serializes concurrent upgrades. The installer preserves an existing database version until data migration succeeds. The upgrade checks the subject columns and the ordered subject_batch index, reads prompts in groups of 100, verifies each changed title prompt, and invalidates cached schedules as well as templates and voices. A failed check keeps the previous database version and displays an error on Templates. Resolve the logged database error and allow the upgrade to retry. A valid body placeholder needs no intervention.
+
+For targeted recovery while this version is active, pause generation and back up the database. Call AIPS_Subject_Repository::restore_prompt('aips_templates', $id) or use 'aips_voices' for voice instructions. The method returns false if the backup is missing or the current text no longer exactly matches the migrated text. Restoring old title references can reintroduce a circular prompt. Correct those references before resuming generation on this version.
+
+Unlinked reservations stop blocking generation after one hour. The daily WordPress wp_scheduled_delete hook removes up to 500 snapshots older than a day when neither the post nor the history row exists.
 
 ## Campaign container (3.11.0)
 

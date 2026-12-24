@@ -454,8 +454,3 @@ if (!defined('ABSPATH')) {
 <script type="text/html" id="aips-tmpl-indexer-meter-count">
 	<strong>{{count}}</strong> / {{limit}}
 </script>
-
-<!-- Template: Entity badge -->
-<script type="text/html" id="aips-tmpl-indexer-entity-badge">
-	<span class="aips-entity-badge aips-entity-badge-{{type}}">{{label}}</span>
-</script>
