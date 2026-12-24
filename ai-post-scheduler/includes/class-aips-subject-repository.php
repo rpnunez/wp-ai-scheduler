@@ -178,12 +178,25 @@ final class AIPS_Subject_Repository {
 		return json_decode((string) $row, true) ?: array();
 	}
 
-	public static function recent(int $template, int $limit, string $batch = ''): array {
+	public static function is_ready(): bool {
+		return version_compare((string) get_option('aips_db_version', '0.0.0'), '3.12.0', '>=');
+	}
+
+	/**
+	 * @return array|WP_Error
+	 */
+	public static function recent(int $template, int $limit, string $batch = '') {
 		global $wpdb;
 		$table = $wpdb->prefix . 'aips_subject_runs';
 		$recent = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE template_id = %d AND (post_id > 0 OR created_at >= %d) ORDER BY history_id DESC LIMIT %d", $template, AIPS_DateTime::now()->timestamp() - HOUR_IN_SECONDS, $limit));
+		if ($wpdb->last_error) {
+			return new WP_Error('aips_subject_history_unavailable', __('Could not load recent subjects.', 'ai-post-scheduler'));
+		}
 		if ('' !== $batch) {
 			$current = $wpdb->get_col($wpdb->prepare("SELECT subject FROM $table WHERE batch_key = %s AND template_id = %d AND (post_id > 0 OR created_at >= %d) ORDER BY history_id DESC", $batch, $template, AIPS_DateTime::now()->timestamp() - HOUR_IN_SECONDS));
+			if ($wpdb->last_error) {
+				return new WP_Error('aips_subject_history_unavailable', __('Could not load batch subjects.', 'ai-post-scheduler'));
+			}
 			$recent = array_merge($recent, $current);
 		}
 		return array_values(array_unique($recent));
