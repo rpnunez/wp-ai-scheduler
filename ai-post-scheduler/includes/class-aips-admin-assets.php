@@ -1501,6 +1501,7 @@ class AIPS_Admin_Assets {
                 // Template wizard validation
                 'templateNameRequired'    => __('Template Name is required.', 'ai-post-scheduler'),
                 'contentPromptRequired'   => __('Content Prompt is required.', 'ai-post-scheduler'),
+                'sourcesRequired'         => __('Select at least one Source Group or uncheck "Include Sources?" before continuing.', 'ai-post-scheduler'),
                 // Draft save action
                 'draftSaved'              => __('Draft saved successfully.', 'ai-post-scheduler'),
                 'saveDraft'               => __('Save Draft', 'ai-post-scheduler'),

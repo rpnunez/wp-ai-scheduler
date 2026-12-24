@@ -496,6 +496,15 @@
 
             // Toggle source groups panel when Include Sources? checkbox changes.
             $(document).on('change', '#include_sources', this.toggleSourceGroupsSelector);
+            $(document).on('change', '#aips-template-modal .aips-template-source-group-cb', this.onTemplateSourceGroupChange);
+            $(document).on('submit', '#aips-template-form', function(e) {
+                if (AIPS.isTemplateSourcesInvalid()) {
+                    e.preventDefault();
+                    AIPS.syncTemplateSourcesValidation();
+                    AIPS.Utilities.showToast(aipsTemplatesL10n.sourcesRequired, 'warning');
+                    AIPS.wizardGoToStep(2, $('#aips-template-modal'));
+                }
+            });
 
             // Wizard navigation
             $(document).on('click', '.aips-wizard-next', this.wizardNext);
@@ -824,6 +833,12 @@
             e.preventDefault();
             var $tabNav = $tabLink.closest('.aips-tab-nav, .aips-topics-tabs, .aips-page-tabs, .aips-rail-nav, .aips-rail-sidebar');
 
+            if ($tabLink.closest('#aips-template-modal').length && AIPS.isTemplateSourcesInvalid()) {
+                AIPS.syncTemplateSourcesValidation();
+                AIPS.Utilities.showToast(aipsTemplatesL10n.sourcesRequired, 'warning');
+                return;
+            }
+
             if (!$tabNav.length) {
                 $tabNav = $tabLink.parent();
             }
@@ -1067,6 +1082,48 @@
         },
 
         /**
+         * Check whether "Include Sources?" is enabled without any selected Source Groups.
+         *
+         * @return {boolean} True when the template sources selection is invalid.
+         */
+        isTemplateSourcesInvalid: function() {
+            return $('#include_sources').is(':checked') && $('#aips-template-modal .aips-template-source-group-cb').filter(':checked').length === 0;
+        },
+
+        /**
+         * Report an invalid Template Source Groups selection: show the inline
+         * error, toast the sources message and focus the first group checkbox.
+         *
+         * Used by Step 2 validation and by backward navigation, so leaving Step 2
+         * always explains the sources problem rather than an unrelated required field.
+         *
+         * @param {Object} L10n - Localized strings holding `sourcesRequired`.
+         * @return {void}
+         */
+        reportTemplateSourcesInvalid: function(L10n) {
+            L10n = L10n || aipsTemplatesL10n;
+            AIPS.syncTemplateSourcesValidation();
+            AIPS.Utilities.showToast(L10n.sourcesRequired, 'error');
+            var $target = $('#aips-template-modal .aips-template-source-group-cb').first();
+            if ($target.length) {
+                $target.focus();
+            } else {
+                $('#include_sources').focus();
+            }
+        },
+
+        /**
+         * Update the inline validation message for Template Source Groups.
+         *
+         * @return {boolean} True when valid, false when invalid.
+         */
+        syncTemplateSourcesValidation: function() {
+            var invalid = AIPS.isTemplateSourcesInvalid();
+            $('#aips-template-sources-validation-error').toggle(invalid);
+            return !invalid;
+        },
+
+        /**
          * Show or hide the Source Groups selector based on the Include Sources checkbox.
          *
          * @return {void}
@@ -1074,6 +1131,16 @@
         toggleSourceGroupsSelector: function() {
             var checked = $('#include_sources').is(':checked');
             $('#template-source-groups-selector').toggle(checked);
+            AIPS.syncTemplateSourcesValidation();
+        },
+
+        /**
+         * Re-validate Template Source Groups whenever a source group checkbox changes.
+         *
+         * @return {void}
+         */
+        onTemplateSourceGroupChange: function() {
+            AIPS.syncTemplateSourcesValidation();
         },
 
         /**
@@ -1113,6 +1180,7 @@
             // Reset source groups
             $('.aips-template-source-group-cb').prop('checked', false);
             $('#template-source-groups-selector').hide();
+            AIPS.syncTemplateSourcesValidation();
             // Initialize wizard to step 1
             AIPS.wizardGoToStep(1, $('#aips-template-modal'));
             $('#aips-template-modal').show();
@@ -1276,6 +1344,7 @@
                         sgIds.forEach(function(tid) {
                             $('.aips-template-source-group-cb[value="' + tid + '"]').prop('checked', true);
                         });
+                        AIPS.syncTemplateSourcesValidation();
 
                         // Scan for AI Variables after loading template data
                         AIPS.initAIVariablesScanner();
@@ -1499,6 +1568,13 @@
                 return;
             }
 
+            if (AIPS.isTemplateSourcesInvalid()) {
+                AIPS.syncTemplateSourcesValidation();
+                AIPS.Utilities.showToast(aipsTemplatesL10n.sourcesRequired, 'warning');
+                AIPS.wizardGoToStep(2, $('#aips-template-modal'));
+                return;
+            }
+
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -1623,6 +1699,12 @@
                 post_category: $('#post_category').val(),
                 post_tags: $('#post_tags').val(),
                 post_author: $('#post_author').val(),
+                include_sources: $('#include_sources').is(':checked') ? 1 : 0,
+                source_group_ids: (function() {
+                    var ids = [];
+                    $('#aips-template-modal .aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
+                    return ids;
+                }()),
             };
 
             var req = $.ajax({
@@ -5521,6 +5603,10 @@
             var currentStep = parseInt($modal.data('current-step'), 10) || 1;
 
             if (currentStep > 1) {
+                if ($modal.attr('id') === 'aips-template-modal' && currentStep === 2 && AIPS.isTemplateSourcesInvalid()) {
+                    AIPS.reportTemplateSourcesInvalid(aipsTemplatesL10n);
+                    return;
+                }
                 AIPS.wizardGoToStep(currentStep - 1, $modal);
             }
         },
@@ -5544,8 +5630,12 @@
                 return;
             }
 
-            // If going backwards, just go there directly
+            // If going backwards, just go there directly (unless leaving Step 2 with invalid sources).
             if (targetStep < currentStep) {
+                if ($modal.attr('id') === 'aips-template-modal' && currentStep === 2 && AIPS.isTemplateSourcesInvalid()) {
+                    AIPS.reportTemplateSourcesInvalid(aipsTemplatesL10n);
+                    return;
+                }
                 AIPS.wizardGoToStep(targetStep, $modal);
                 return;
             }
@@ -5591,6 +5681,11 @@
                     return { step: rule.step, selector: rule.selector, message: L10n[rule.messageKey] };
                 }
             }
+            if (modalId === 'aips-template-modal' && AIPS.isTemplateSourcesInvalid()) {
+                AIPS.syncTemplateSourcesValidation();
+                var focusSelector = $('#aips-template-modal .aips-template-source-group-cb').length ? '#aips-template-modal .aips-template-source-group-cb:first' : '#include_sources';
+                return { step: 2, selector: focusSelector, message: L10n.sourcesRequired };
+            }
             return null;
         },
 
@@ -5620,6 +5715,10 @@
                     $(rule.selector).focus();
                     return false;
                 }
+            }
+            if (modalId === 'aips-template-modal' && step === 2 && AIPS.isTemplateSourcesInvalid()) {
+                AIPS.reportTemplateSourcesInvalid(L10n);
+                return false;
             }
             return true;
         },

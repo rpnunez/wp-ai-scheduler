@@ -548,6 +548,9 @@ foreach ((array) $templates as $failed_candidate) {
                                         <a href="<?php echo esc_url(AIPS_Admin_Menu_Helper::get_page_url('aips-sources')); ?>" target="_blank"><?php esc_html_e('Trusted Sources page', 'ai-post-scheduler'); ?></a>.
                                     </p>
                                 <?php endif; ?>
+                                <div id="aips-template-sources-validation-error" class="aips-inline-validation-error" style="display: none;" role="alert">
+                                    <?php esc_html_e('Select at least one Source Group or uncheck "Include Sources?" before continuing.', 'ai-post-scheduler'); ?>
+                                </div>
                             </div>
                         </div>
 

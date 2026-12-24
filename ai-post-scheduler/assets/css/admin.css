@@ -5270,6 +5270,15 @@ input[type="submit"].is-busy,
     margin-bottom: 20px;
 }
 
+.aips-inline-validation-error {
+    padding: 8px 12px;
+    background: #fcf0f1;
+    border-left: 4px solid #d63638;
+    color: #d63638;
+    margin-top: 8px;
+    font-size: 13px;
+}
+
 .aips-preview-metadata {
     background: #f6f7f7;
     border: 1px solid #dcdcde;

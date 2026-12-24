@@ -265,4 +265,65 @@ class Test_AIPS_Templates_Controller_Preview extends WP_Ajax_UnitTestCase {
 		$this->assertArrayHasKey('result', $response['data']);
 		$this->assertEmpty($response['data']['result']['slug']);
 	}
+
+	public function test_ajax_test_template_rejects_sources_without_groups() {
+		$_POST = array('nonce' => wp_create_nonce('aips_ajax_nonce'), 'name' => 'Fixture', 'prompt_template' => 'Write {{topic}}', 'include_sources' => '1');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$response = $this->capture_ajax_callable(array($this->controller, 'ajax_test_template'));
+		$this->assertFalse($response['success']);
+		$this->assertStringContainsString('source group', $response['data']['message']);
+	}
+
+	public function test_ajax_test_template_injects_selected_sources() {
+		$sources = new AIPS_Sources_Repository();
+		$source_id = $sources->create(array('url' => 'https://test-generation.selection.example.com', 'is_active' => 1));
+		$sources->set_source_terms($source_id, array(799));
+		$data = new AIPS_Sources_Data_Repository();
+		$data->insert_if_new($source_id, array('url' => 'https://test-generation.selection.example.com', 'extracted_text' => 'Test generation reference', 'fetch_status' => 'success'));
+
+		$_POST = array(
+			'nonce'            => wp_create_nonce('aips_ajax_nonce'),
+			'name'             => 'Fixture',
+			'prompt_template'  => 'Write about {{topic}}',
+			'include_sources'  => '1',
+			'source_group_ids' => array('799'),
+		);
+		$_REQUEST['nonce'] = $_POST['nonce'];
+
+		$prompts = array();
+		$container = AIPS_Container::get_instance();
+		$singletons_prop = new ReflectionProperty($container, 'singletons');
+		$singletons_prop->setAccessible(true);
+		$bindings_prop = new ReflectionProperty($container, 'singleton_bindings');
+		$bindings_prop->setAccessible(true);
+		$prev_singletons = $singletons_prop->getValue($container);
+		$prev_bindings   = $bindings_prop->getValue($container);
+
+		$mock_ai = $this->createMock(AIPS_AI_Service_Interface::class);
+		$mock_ai->method('is_available')->willReturn(true);
+		$mock_ai->method('supports_conversation')->willReturn(false);
+		$mock_ai->method('generate_text')->willReturnCallback(function ($prompt) use (&$prompts) {
+			$prompts[] = $prompt;
+			return 'Generated Preview Text';
+		});
+		$singletons = $prev_singletons;
+		$bindings   = $prev_bindings;
+		$singletons[AIPS_AI_Service_Interface::class] = $mock_ai;
+		$bindings[AIPS_AI_Service_Interface::class]   = static function () use ($mock_ai) {
+			return $mock_ai;
+		};
+		$singletons_prop->setValue($container, $singletons);
+		$bindings_prop->setValue($container, $bindings);
+
+		try {
+			$response = $this->capture_ajax_callable(array($this->controller, 'ajax_test_template'));
+		} finally {
+			$singletons_prop->setValue($container, $prev_singletons);
+			$bindings_prop->setValue($container, $prev_bindings);
+			$sources->delete($source_id);
+		}
+
+		$this->assertTrue($response['success']);
+		$this->assertStringContainsString('Test generation reference', implode("\n", $prompts));
+	}
 }

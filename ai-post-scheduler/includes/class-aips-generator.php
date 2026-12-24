@@ -1470,18 +1470,23 @@ class AIPS_Generator {
     }
 
     /**
-     * Record selected source-data snapshots once they are injected into a prompt.
+     * Record source selection diagnostics and snapshot usage once a prompt is submitted.
      *
-     * @param array $snapshots Selected source snapshot metadata.
-     * @param array $term_ids  Source group term IDs.
-     * @param array $sources   Source rows.
+     * @param array $selection Source selection payload from AIPS_Prompt_Builder::build_sources_selection().
      * @return void
      */
     private function submit_sources_selection(array $selection) {
         foreach ($selection['diagnostics'] ?? array() as $diagnostic) {
-            $this->logger->log('Source selection warning: ' . $diagnostic['reason'], 'warning', $diagnostic);
+            $reason = $diagnostic['reason'] ?? '';
+            $this->logger->log('Source selection warning: ' . $reason, 'warning', $diagnostic);
             if ($this->current_history) {
-                $this->current_history->record('warning', __('Source selection needs attention.', 'ai-post-scheduler'), $diagnostic, null, array('component' => 'content', 'source_selection_diagnostic' => $diagnostic));
+                $this->current_history->record(
+                    'warning',
+                    $this->get_source_selection_warning_message($reason),
+                    $diagnostic,
+                    null,
+                    array('component' => 'content', 'source_selection_diagnostic' => $diagnostic)
+                );
             }
         }
         $snapshots = $selection['snapshots'] ?? array();
@@ -1490,6 +1495,20 @@ class AIPS_Generator {
             $this->record_source_snapshots_injected($snapshots, $selection['group_ids'] ?? array(), $selection['sources'] ?? array());
             do_action('aips_source_snapshots_injected', $snapshots, $selection['group_ids'] ?? array(), $selection['sources'] ?? array());
         }
+    }
+
+    /**
+     * Map a source selection diagnostic reason to a clear History warning message.
+     *
+     * @param string $reason Diagnostic reason code.
+     * @return string Localized warning message.
+     */
+    private function get_source_selection_warning_message($reason) {
+        if ('no_groups' === $reason || 'no_active_sources' === $reason) {
+            return __('No sources or sources selected are disabled. Continuing generation without source references.', 'ai-post-scheduler');
+        }
+
+        return __('Source selection needs attention.', 'ai-post-scheduler');
     }
 
     public function record_source_snapshots_injected($snapshots, $term_ids = array(), $sources = array()) {
