@@ -550,21 +550,23 @@ class AIPS_Schedule_Generation_Service {
 		$context_for     = function ( $post_index ) use ( &$slice_contexts, $campaign_plan, $campaign_rows, $actual_template_model, $schedule, $total_quantity, $slot_time, $creation_method ) {
 			if ( $campaign_plan ) {
 				$template_id = AIPS_Campaign_Schedule_Plan::template_id_for_index( $campaign_plan, $post_index );
-				$row         = isset( $campaign_rows[ $template_id ] ) ? $campaign_rows[ $template_id ] : null;
+				$row         = isset( $campaign_rows[ $template_id ] ) ? AIPS_Campaign_Schedule_Plan::row_for_index( $campaign_plan, $campaign_rows[ $template_id ], $post_index ) : null;
+				$key         = AIPS_Campaign_Schedule_Plan::context_key_for_index( $campaign_plan, $post_index );
 			} else {
 				$template_id = (int) $schedule->template_id;
 				$row         = $actual_template_model;
+				$key         = $template_id;
 			}
 
 			if ( ! $row ) {
 				return null;
 			}
 
-			if ( ! isset( $slice_contexts[ $template_id ] ) ) {
-				$slice_contexts[ $template_id ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time, $creation_method );
+			if ( ! isset( $slice_contexts[ $key ] ) ) {
+				$slice_contexts[ $key ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time, $creation_method );
 			}
 
-			return $slice_contexts[ $template_id ];
+			return $slice_contexts[ $key ];
 		};
 
 		$config        = AIPS_Config::get_instance();
@@ -1088,6 +1090,7 @@ class AIPS_Schedule_Generation_Service {
 				$base_run,
 				max( AIPS_DateTime::now()->timestamp(), $base_run ) + 1
 			);
+			$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, (int) $next_run );
 			$this->repository->update( $schedule->id, array( 'next_run' => $next_run ) );
 		}
 
@@ -1140,6 +1143,14 @@ class AIPS_Schedule_Generation_Service {
 				$original_next_run = $schedule->next_run;
 				$run_state         = $this->get_decoded_run_state( $schedule );
 
+				// A run that already started may finish outside its timing rules.
+				if (
+					( ! isset( $run_state['status'] ) || self::RUN_STATE_YIELDED !== $run_state['status'] )
+					&& $this->defer_for_timing_rules( $schedule )
+				) {
+					return;
+				}
+
 				if (
 					isset( $run_state['status'], $run_state['resume_next_run'] )
 					&& self::RUN_STATE_YIELDED === $run_state['status']
@@ -1153,6 +1164,7 @@ class AIPS_Schedule_Generation_Service {
 						$schedule->frequency,
 						$original_next_run
 					);
+					$new_next_run = AIPS_Schedule_Rules::next_allowed( $schedule, (int) $new_next_run );
 				}
 
 				$lock_result = $this->repository->claim_due_schedule(
@@ -1218,6 +1230,67 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
+	 * Hold back a due schedule whose timing rules forbid generating right now.
+	 *
+	 * @param object $schedule Due schedule merged with its template.
+	 * @return bool True when the run was postponed or the schedule's season is over.
+	 */
+	private function defer_for_timing_rules( $schedule ): bool {
+		$now = AIPS_DateTime::now()->timestamp();
+		if ( AIPS_Schedule_Rules::is_allowed( $schedule, $now ) ) {
+			return false;
+		}
+
+		$schedule_id = (int) $schedule->schedule_id;
+
+		if ( AIPS_Schedule_Rules::has_ended( $schedule, $now ) ) {
+			$this->repository->update( $schedule_id, array(
+				'is_active' => 0,
+				'status'    => 'completed',
+			) );
+
+			$campaign_id = ! empty( $schedule->campaign_id ) ? (int) $schedule->campaign_id : 0;
+			if ( $campaign_id ) {
+				$campaigns = AIPS_Campaigns_Repository::instance();
+				$running   = array_filter(
+					$campaigns->get_schedules_by_campaign( $campaign_id ),
+					function ( $row ) use ( $schedule_id ) {
+						return ! empty( $row->is_active ) && (int) $row->id !== $schedule_id;
+					}
+				);
+				if ( ! $running ) {
+					$campaigns->update_campaign( $campaign_id, array( 'is_active' => 0 ) );
+				}
+			}
+
+			$message = __( 'Season end date passed; schedule deactivated.', 'ai-post-scheduler' );
+			$history = $this->result_handler->get_or_create_schedule_history( $schedule_id );
+			if ( $history ) {
+				$history->record(
+					'activity',
+					$message,
+					array(
+						'event_type'   => 'schedule_season_ended',
+						'event_status' => 'info',
+					),
+					null,
+					array( 'schedule_id' => $schedule_id )
+				);
+			}
+			$this->logger->log( 'Schedule ' . $schedule_id . ': ' . $message, 'info' );
+			return true;
+		}
+
+		$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, $now );
+		$this->repository->claim_due_schedule( $schedule_id, (int) $schedule->next_run, $next_run );
+		$this->logger->log(
+			sprintf( 'Schedule %d is outside its allowed days or hours; moved to %s UTC.', $schedule_id, gmdate( 'Y-m-d H:i', $next_run ) ),
+			'info'
+		);
+		return true;
+	}
+
+	/**
 	 * Run a campaign-driven schedule inline, one post at a time across the plan.
 	 *
 	 * Each campaign template generates from its own row merged with the raw
@@ -1243,8 +1316,9 @@ class AIPS_Schedule_Generation_Service {
 				return null;
 			}
 
-			if ( ! isset( $contexts[ $template_id ] ) ) {
-				$row                 = $rows[ $template_id ];
+			$key = AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index );
+			if ( ! isset( $contexts[ $key ] ) ) {
+				$row                 = AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $rows[ $template_id ], $index );
 				$merged              = AIPS_Template_Entry::merge_schedule( $row, $raw_schedule );
 				$merged->schedule_id = (int) $schedule->schedule_id;
 				$merged->template_id = $template_id;
@@ -1253,7 +1327,7 @@ class AIPS_Schedule_Generation_Service {
 					$merged->slot_time = $schedule->slot_time;
 				}
 
-				$contexts[ $template_id ] = $this->build_run_context(
+				$contexts[ $key ] = $this->build_run_context(
 					$merged,
 					(int) $plan['per_template'],
 					$this->template_type_selector->select_structure( $merged ),
@@ -1262,7 +1336,7 @@ class AIPS_Schedule_Generation_Service {
 				);
 			}
 
-			return $contexts[ $template_id ];
+			return $contexts[ $key ];
 		};
 
 		return $this->execute_batch_progress( $schedule, null, (int) $plan['total'], $is_manual, $context_for_index );
@@ -1426,7 +1500,7 @@ class AIPS_Schedule_Generation_Service {
 
 		// campaign_rotate and campaign_all schedules generate from their campaign's
 		// templates instead of the schedule's own template.
-		$campaign_plan = $this->get_campaign_plan()->build( $schedule, $post_quantity );
+		$campaign_plan = $this->get_campaign_plan()->build( $schedule, $post_quantity, $quantity_override );
 
 		$event_type       = $is_manual ? 'manual_schedule_started' : 'schedule_executed';
 		$log_activity_msg = $is_manual
@@ -2019,6 +2093,9 @@ class AIPS_Schedule_Generation_Service {
 		$recorded    = 0;
 
 		foreach ( $missed_slots as $slot_time ) {
+			if ( ! AIPS_Schedule_Rules::is_allowed( $schedule, (int) $slot_time ) ) {
+				continue;
+			}
 			if ( $missed_repo->record_missed_slot( $schedule_id, (int) $slot_time, 'cron_gap', $quantity ) ) {
 				$recorded++;
 			}
@@ -2097,6 +2174,9 @@ class AIPS_Schedule_Generation_Service {
 			$quantity    = $this->resolve_post_quantity( $schedule );
 
 			foreach ( $expected_slots as $slot_time ) {
+				if ( ! AIPS_Schedule_Rules::is_allowed( $schedule, (int) $slot_time ) ) {
+					continue;
+				}
 				if ( $in_flight_slot > 0 && $in_flight_slot === (int) $slot_time ) {
 					continue;
 				}

@@ -303,7 +303,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('post_type_rules', $data)) {
-            $insert_data['post_type_rules'] = !empty($data['post_type_rules']) ? wp_unslash($data['post_type_rules']) : null;
+            $insert_data['post_type_rules'] = !empty($data['post_type_rules']) ? $data['post_type_rules'] : null;
             $format[] = '%s';
         }
 
@@ -340,12 +340,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('run_state', $data)) {
-            $insert_data['run_state'] = !empty($data['run_state']) ? wp_unslash($data['run_state']) : null;
+            $insert_data['run_state'] = !empty($data['run_state']) ? $data['run_state'] : null;
             $format[] = '%s';
         }
 
         if (array_key_exists('batch_progress', $data)) {
-            $insert_data['batch_progress'] = !empty($data['batch_progress']) ? wp_unslash($data['batch_progress']) : null;
+            $insert_data['batch_progress'] = !empty($data['batch_progress']) ? $data['batch_progress'] : null;
             $format[] = '%s';
         }
         
@@ -455,7 +455,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('post_type_rules', $data)) {
-            $update_data['post_type_rules'] = !empty($data['post_type_rules']) ? wp_unslash($data['post_type_rules']) : null;
+            $update_data['post_type_rules'] = !empty($data['post_type_rules']) ? $data['post_type_rules'] : null;
             $format[] = '%s';
         }
 
@@ -507,12 +507,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('run_state', $data)) {
-            $update_data['run_state'] = !empty($data['run_state']) ? wp_unslash($data['run_state']) : null;
+            $update_data['run_state'] = !empty($data['run_state']) ? $data['run_state'] : null;
             $format[] = '%s';
         }
 
         if (array_key_exists('batch_progress', $data)) {
-            $update_data['batch_progress'] = !empty($data['batch_progress']) ? wp_unslash($data['batch_progress']) : null;
+            $update_data['batch_progress'] = !empty($data['batch_progress']) ? $data['batch_progress'] : null;
             $format[] = '%s';
         }
         

@@ -244,6 +244,9 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
         } elseif (empty($data['id'])) {
             $schedule_data['campaign_mode'] = 'template';
         }
+        if (array_key_exists('post_type_rules', $data)) {
+            $schedule_data['post_type_rules'] = $data['post_type_rules'];
+        }
         if (array_key_exists('blackout_dates', $data)) {
             $schedule_data['blackout_dates'] = $data['blackout_dates'];
         }
@@ -263,6 +266,14 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
         // Only touch the per-schedule Ad-Slot Profile override when the caller supplies it.
         if (array_key_exists('ad_slot_profile_id', $data)) {
             $schedule_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
+        }
+
+        // Start on a day and time the schedule's timing rules allow.
+        $rule_keys = array('blackout_dates', 'time_window_start', 'time_window_end', 'day_preferences', 'season_end_date');
+        $rules     = array_intersect_key($schedule_data, array_flip($rule_keys));
+        if (is_numeric($next_run) && array_filter($rules)) {
+            $rules['frequency']        = $frequency;
+            $schedule_data['next_run'] = AIPS_Schedule_Rules::next_allowed((object) $rules, (int) $next_run);
         }
 
         if (!empty($data['id'])) {
