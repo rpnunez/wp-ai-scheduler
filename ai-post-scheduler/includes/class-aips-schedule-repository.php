@@ -719,6 +719,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         if ($is_active) {
             // Slots that passed while the schedule was paused are not missed runs.
             $data['last_success_run'] = 0;
+            $existing = $this->get_by_id($id);
+            $now      = AIPS_DateTime::now()->timestamp();
+            if ($existing && 'once' !== $existing->frequency && (int) $existing->next_run < $now) {
+                $data['next_run'] = $now;
+            }
+            $data['run_state'] = null;
         }
         return $this->update($id, $data);
     }
@@ -939,7 +945,13 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $is_active = $is_active ? 1 : 0;
         $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
         $query_args = array_merge(array($is_active), $ids);
-        $status_sql = $is_active ? ", status = 'active', last_success_run = 0" : '';
+        $status_sql = $is_active
+            ? ", status = 'active', last_success_run = 0, run_state = NULL, next_run = CASE WHEN frequency <> 'once' AND next_run < %d THEN %d ELSE next_run END"
+            : '';
+        if ($is_active) {
+            $now        = AIPS_DateTime::now()->timestamp();
+            $query_args = array_merge(array($is_active, $now, $now), $ids);
+        }
         $result = $this->wpdb->query(
             $this->wpdb->prepare(
                 "UPDATE {$this->schedule_table} SET is_active = %d{$status_sql} WHERE id IN ($placeholders)",

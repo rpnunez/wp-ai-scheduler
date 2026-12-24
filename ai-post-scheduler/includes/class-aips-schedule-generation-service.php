@@ -527,12 +527,27 @@ class AIPS_Schedule_Generation_Service {
 		if ( $campaign_plan ) {
 			$first_template_id     = AIPS_Campaign_Schedule_Plan::template_id_for_index( $campaign_plan, $start_index );
 			$actual_template_model = isset( $campaign_rows[ $first_template_id ] ) ? $campaign_rows[ $first_template_id ] : null;
+			if ( ! $actual_template_model ) {
+				$actual_template_model = AIPS_Campaign_Schedule_Plan::placeholder_template( $schedule );
+			}
 		} else {
 			$actual_template_model = $this->template_repository->get_by_id( $schedule->template_id );
 		}
 
 		if ( ! $actual_template_model ) {
 			$this->logger->log( 'Batch slice: template not found for schedule ' . $schedule_id . ' — skipping.', 'error' );
+			$this->repository->update_run_state(
+				$schedule_id,
+				array_merge(
+					$current_run_state,
+					array(
+						'status'        => 'failed',
+						'error_code'    => 'template_not_found',
+						'error_message' => __( 'Template not found.', 'ai-post-scheduler' ),
+						'timestamp'     => AIPS_DateTime::now()->toIso8601(),
+					)
+				)
+			);
 			return new WP_Error( 'template_not_found', __( 'Template not found.', 'ai-post-scheduler' ) );
 		}
 
@@ -816,6 +831,9 @@ class AIPS_Schedule_Generation_Service {
 
 			// A manual run leaves the schedule itself alone, as it does for small batches.
 			if ( $is_manual_batch ) {
+				if ( empty( $current_run_state['keep_schedule'] ) && ! empty( $current_run_state['restore_next_run'] ) && 'once' !== $schedule_obj->frequency ) {
+					$this->repository->update( $schedule_id, array( 'next_run' => (int) $current_run_state['restore_next_run'] ) );
+				}
 				$this->result_handler->handle_execution_failure( $schedule_obj, $errors[0], $history, true );
 				return $errors[0];
 			}
@@ -891,6 +909,9 @@ class AIPS_Schedule_Generation_Service {
 				$this->template_type_selector->invalidate_count_cache( $schedule_id );
 				if ( empty( $current_run_state['keep_schedule'] ) && ! is_wp_error( $cleanup_result ) ) {
 					$this->mark_manual_run_done( $schedule_id, (string) $schedule_obj->frequency );
+				}
+				if ( ! is_wp_error( $cleanup_result ) ) {
+					$this->result_handler->handle_execution_success( $schedule_obj, $cleanup_result, $history, true );
 				}
 			}
 			if ( ! is_wp_error( $cleanup_result ) ) {
@@ -1325,6 +1346,7 @@ class AIPS_Schedule_Generation_Service {
 		AIPS_Correlation_ID::generate();
 
 		try {
+			$schedule_with_template->restore_next_run = $original_next_run;
 			$result = $this->execute_schedule_logic( $schedule_with_template, true, $quantity_override, $advance_schedule, $original_next_run );
 		} finally {
 			AIPS_Correlation_ID::reset();
@@ -1465,6 +1487,12 @@ class AIPS_Schedule_Generation_Service {
 					'error_message' => $run_result->get_error_message(),
 					'timestamp'     => AIPS_DateTime::now()->toIso8601(),
 				), $this->get_decoded_run_state( $schedule ) ) );
+				$this->result_handler->handle_execution_failure(
+					$schedule,
+					$run_result,
+					$this->result_handler->get_or_create_schedule_history( (int) $schedule->schedule_id ),
+					false
+				);
 				$this->result_handler->handle_post_execution_cleanup( $schedule, $run_result );
 			}
 		}
@@ -1715,7 +1743,7 @@ class AIPS_Schedule_Generation_Service {
 			return $this->terminate_run_by_setting(
 				$schedule,
 				$is_manual,
-				$this->resolve_post_quantity( $schedule, $quantity_override ),
+				$this->resolve_run_quantity( $schedule, $quantity_override ),
 				$restore_next_run,
 				$config
 			);
@@ -1970,12 +1998,13 @@ class AIPS_Schedule_Generation_Service {
 	/**
 	 * Number of posts one full run creates, across all campaign templates or post type rules.
 	 *
-	 * @param object $schedule Schedule row.
+	 * @param object   $schedule          Schedule row.
+	 * @param int|null $quantity_override Optional manual override.
 	 * @return int
 	 */
-	private function resolve_run_quantity( $schedule ): int {
-		$quantity = $this->resolve_post_quantity( $schedule );
-		$plan     = $this->get_campaign_plan()->build( $schedule, $quantity );
+	private function resolve_run_quantity( $schedule, $quantity_override = null ): int {
+		$quantity = $this->resolve_post_quantity( $schedule, $quantity_override );
+		$plan     = $this->get_campaign_plan()->build( $schedule, $quantity, $quantity_override );
 
 		return is_array( $plan ) ? (int) $plan['total'] : $quantity;
 	}
@@ -2042,6 +2071,8 @@ class AIPS_Schedule_Generation_Service {
 			$batch_meta['is_manual'] = true;
 			if ( ! $advance_schedule ) {
 				$batch_meta['keep_schedule'] = true;
+			} elseif ( ! empty( $schedule->restore_next_run ) ) {
+				$batch_meta['restore_next_run'] = (int) $schedule->restore_next_run;
 			}
 		}
 		if ( is_array( $campaign_plan ) ) {

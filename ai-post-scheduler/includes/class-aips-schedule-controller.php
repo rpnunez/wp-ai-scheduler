@@ -1174,6 +1174,7 @@ class AIPS_Schedule_Controller {
 
         $service  = new AIPS_Unified_Schedule_Service();
         $success  = 0;
+        $queued   = 0;
         $errors   = array();
 
         $slice_size  = isset($slice_plan['slice_size']) ? max(1, (int) $slice_plan['slice_size']) : count($items);
@@ -1196,13 +1197,15 @@ class AIPS_Schedule_Controller {
                         $type,
                         $result->get_error_message()
                     );
+                } elseif (is_array($result) && isset($result['num_batches'])) {
+                    $queued++;
                 } else {
                     $success++;
                 }
             }
         }
 
-        if ($success === 0 && !empty($errors)) {
+        if ($success === 0 && $queued === 0 && !empty($errors)) {
             AIPS_Ajax_Response::error(array(
                 'message' => __('All scheduled runs failed.', 'ai-post-scheduler'),
                 'errors'  => $errors,
@@ -1213,6 +1216,13 @@ class AIPS_Schedule_Controller {
             _n('%d schedule ran successfully!', '%d schedules ran successfully!', $success, 'ai-post-scheduler'),
             $success
         );
+        if ($queued > 0) {
+            $queued_msg = sprintf(
+                _n('%d large batch queued in the background.', '%d large batches queued in the background.', $queued, 'ai-post-scheduler'),
+                $queued
+            );
+            $message = $success ? $message . ' ' . $queued_msg : $queued_msg;
+        }
         if (!empty($errors)) {
             $message .= ' ' . sprintf(
                 _n('(%d failed)', '(%d failed)', count($errors), 'ai-post-scheduler'),
@@ -1223,6 +1233,7 @@ class AIPS_Schedule_Controller {
         AIPS_Ajax_Response::success(array(
             'message' => $message,
             'success' => $success,
+            'queued'  => $queued,
             'errors'  => $errors,
         ));
     }

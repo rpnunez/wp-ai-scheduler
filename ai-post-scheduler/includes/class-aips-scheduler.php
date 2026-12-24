@@ -268,9 +268,14 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             $schedule_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
         }
 
+        $existing = !empty($data['id']) ? $this->repository->get_by_id(absint($data['id'])) : null;
+
         // Start on a day and time the schedule's timing rules allow.
         $rule_keys = array('blackout_dates', 'time_window_start', 'time_window_end', 'day_preferences', 'season_end_date');
         $rules     = array_intersect_key($schedule_data, array_flip($rule_keys));
+        if ($existing) {
+            $rules = array_merge(array_intersect_key((array) $existing, array_flip($rule_keys)), $rules);
+        }
         if (is_numeric($next_run) && array_filter($rules)) {
             $rules['frequency']        = $frequency;
             $schedule_data['next_run'] = AIPS_Schedule_Rules::next_allowed((object) $rules, (int) $next_run);
@@ -278,7 +283,6 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
 
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
-            $existing = $this->repository->get_by_id($schedule_id);
             if (
                 $existing
                 && ((string) $existing->next_run !== (string) $schedule_data['next_run'] || $existing->frequency !== $frequency)
