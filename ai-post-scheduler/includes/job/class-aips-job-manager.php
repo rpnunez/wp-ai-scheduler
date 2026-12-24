@@ -86,6 +86,7 @@ class AIPS_Job_Manager {
 	 * @param array  $options  Scheduling options (delay, group, total, correlation_id).
 	 * @return string Unique job ID (UUID).
 	 * @throws InvalidArgumentException When job type is unknown.
+	 * @throws RuntimeException When the job could not be saved.
 	 */
 	public function dispatch( string $job_type, array $payload = array(), array $options = array() ): string {
 		$type_spec = $this->registry->get( $job_type );
@@ -100,7 +101,7 @@ class AIPS_Job_Manager {
 		$total       = isset( $options['total'] ) ? max( 0, (int) $options['total'] ) : 0;
 		$max_retries = isset( $options['max_retries'] ) ? max( 0, (int) $options['max_retries'] ) : $type_spec->get_max_retries();
 
-		$this->repository->insert(
+		$inserted = $this->repository->insert(
 			array(
 				'job_id'      => $job_id,
 				'job_type'    => $job_type,
@@ -112,9 +113,15 @@ class AIPS_Job_Manager {
 				'next_run_at' => $next_run_at,
 			)
 		);
+		if ( ! $inserted ) {
+			throw new RuntimeException( __( 'The background job could not be saved.', 'ai-post-scheduler' ) );
+		}
 
 		$hook = $type_spec->get_hook();
-		$this->cron_backend->schedule_single( $next_run_at, $hook, array( $job_id ), $group_name );
+		if ( ! $this->cron_backend->schedule_single( $next_run_at, $hook, array( $job_id ), $group_name ) ) {
+			// The row stays pending; recover_stalled_jobs() schedules it again.
+			$this->logger->log( sprintf( 'Job %s was saved but its tick could not be scheduled.', $job_id ), 'error' );
+		}
 
 		$this->logger->log( sprintf( 'Dispatched job %s (%s) with run at %d', $job_id, $job_type, $next_run_at ), 'info' );
 
@@ -519,6 +526,8 @@ class AIPS_Job_Manager {
 				array(
 					'status'      => AIPS_Job_Record::STATUS_PENDING,
 					'next_run_at' => $next_tick,
+					// The slice worked, so earlier transient failures no longer count.
+					'attempts'    => 0,
 				)
 			);
 			if ( false === $written ) {
@@ -543,6 +552,62 @@ class AIPS_Job_Manager {
 		} catch ( Throwable $exception ) {
 			$this->handle_tick_failure( $job_id, $record, $type_spec, $exception );
 		}
+	}
+
+	/**
+	 * Restart or fail open jobs that no tick will ever pick up again.
+	 *
+	 * A worker killed by a fatal error or timeout leaves its job `running`, and a
+	 * lost cron event leaves it `pending`. Either would stay open forever and block
+	 * new work of the same kind.
+	 *
+	 * @return int Number of jobs restarted or failed.
+	 */
+	public function recover_stalled_jobs(): int {
+		$now       = AIPS_DateTime::now()->timestamp();
+		$silence   = max( $this->claim_stale_seconds(), (int) apply_filters( 'aips_job_stalled_seconds', 15 * MINUTE_IN_SECONDS ) );
+		$recovered = 0;
+
+		foreach ( $this->repository->get_stalled_jobs( $now - $silence ) as $record ) {
+			$job_id    = $record->get_job_id();
+			$type_spec = $this->registry->get( $record->get_job_type() );
+			$hook      = $type_spec ? $type_spec->get_hook() : AIPS_Job_Registry::DEFAULT_TICK_HOOK;
+			$running   = AIPS_Job_Record::STATUS_RUNNING === $record->get_status();
+
+			// Cron is only behind; its tick will still come.
+			if ( ! $running && false !== $this->cron_backend->next_scheduled( $hook, array( $job_id ) ) ) {
+				continue;
+			}
+
+			$attempts = $record->get_attempts() + ( $running ? 1 : 0 );
+			$is_dead  = ! $type_spec || ( $running && $attempts >= $record->get_max_retries() );
+			$fields   = $is_dead
+				? array(
+					'status'        => AIPS_Job_Record::STATUS_FAILED,
+					'attempts'      => $attempts,
+					'error_message' => __( 'The background worker stopped before finishing this job.', 'ai-post-scheduler' ),
+					'finished_at'   => $now,
+				)
+				: array(
+					'status'      => AIPS_Job_Record::STATUS_PENDING,
+					'attempts'    => $attempts,
+					'next_run_at' => $now,
+				);
+
+			if ( ! $this->repository->update_if_status( $job_id, $record->get_status(), $fields ) ) {
+				continue;
+			}
+
+			if ( ! $is_dead ) {
+				$this->cron_backend->unschedule( $hook, array( $job_id ) );
+				$this->cron_backend->schedule_single( $now, $hook, array( $job_id ), $type_spec->get_group() );
+			}
+
+			$this->logger->log( sprintf( 'Stalled job %s (%s) was %s.', $job_id, $record->get_job_type(), $is_dead ? 'marked failed' : 'restarted' ), 'warning' );
+			++$recovered;
+		}
+
+		return $recovered;
 	}
 
 	/**

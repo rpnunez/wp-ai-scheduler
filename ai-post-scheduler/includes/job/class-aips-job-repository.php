@@ -230,6 +230,36 @@ class AIPS_Job_Repository {
 	}
 
 	/**
+	 * Jobs that should have ticked before a cutoff but did not.
+	 *
+	 * @param int $cutoff UTC Unix timestamp.
+	 * @return AIPS_Job_Record[]
+	 */
+	public function get_stalled_jobs( int $cutoff ): array {
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->table_name}
+				WHERE (status = %s AND next_run_at < %d)
+					OR (status = %s AND GREATEST(last_tick_at, started_at, updated_at) < %d)
+				ORDER BY created_at ASC
+				LIMIT 100",
+				AIPS_Job_Record::STATUS_PENDING,
+				$cutoff,
+				AIPS_Job_Record::STATUS_RUNNING,
+				$cutoff
+			),
+			ARRAY_A
+		);
+
+		return array_map(
+			static function ( $row ) {
+				return new AIPS_Job_Record( $row );
+			},
+			is_array( $rows ) ? $rows : array()
+		);
+	}
+
+	/**
 	 * Delete a job record.
 	 *
 	 * @param string $job_id

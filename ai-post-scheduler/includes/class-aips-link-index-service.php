@@ -405,20 +405,24 @@ class AIPS_Link_Index_Service {
 			return new WP_Error('aips_link_index_nothing_to_index', $message);
 		}
 
-		$job_id = $this->get_job_manager()->dispatch(
-			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
-			array(
-				'items'   => array_values( $post_ids ),
-				'options' => array(
-					'mode' => $mode,
-					'days' => $days,
+		try {
+			$job_id = $this->get_job_manager()->dispatch(
+				AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+				array(
+					'items'   => array_values( $post_ids ),
+					'options' => array(
+						'mode' => $mode,
+						'days' => $days,
+					),
 				),
-			),
-			array(
-				'total' => count( $post_ids ),
-				'group' => AIPS_Job_Registry::GROUP_INDEXER,
-			)
-		);
+				array(
+					'total' => count( $post_ids ),
+					'group' => AIPS_Job_Registry::GROUP_INDEXER,
+				)
+			);
+		} catch (RuntimeException $e) {
+			return new WP_Error('aips_link_index_dispatch_failed', $e->getMessage());
+		}
 
 		$this->config->set_option(self::BACKFILL_JOB_OPTION, $job_id);
 
