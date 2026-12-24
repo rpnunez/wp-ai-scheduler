@@ -8,6 +8,23 @@
 - Test Generation uses the source groups selected in the form.
 - **Behavior change:** existing schedules whose template has a voice start using it on their next run. "Generate slug" was never saved from the form, so tick it again on templates that need it.
 
+### Fixed - Schedule timing and campaign rules
+- The schedule form keeps the cadence you pick, and editing a schedule no longer resets it.
+- Campaign schedules follow the wizard's timing and post type rules, and a post moved off a blocked date keeps its time of day.
+
+### Fixed - Failed, stuck and partial runs
+- A run that fails is reported as failed instead of completed, and a provider outage postpones a schedule instead of switching it off. Reactivating a schedule clears its failed status.
+- Background jobs whose worker died or whose cron event was lost are restarted every hour, then marked failed once their retries run out. A job that cannot be saved reports an error.
+- Large batches finish when every post exists, whatever order their slices run in. Resume generates only the missing posts, and slices of an older run are ignored.
+- **Behavior change:** Run Now works on a paused schedule and no longer deletes a one-time schedule. Resume Batch queues the remaining posts instead of generating them in the request.
+
+### Fixed - Lost content and safety limits
+- Regenerating a post from the review queue creates the new version first and deletes the old draft only when that worked. It also keeps the campaign's settings.
+- **Behavior change:** drafts and pending posts count toward the generation limits. They were never counted, so sites that generate drafts can now reach a limit.
+- Backslashes in generated content (code samples, Windows paths, regular expressions) are kept.
+- Titles are checked for duplicates within the post's own type, and the partial status is updated for custom post types too.
+- Retrying a failed author topic from History marks the topic as generated, so the next scheduled run does not write it again.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

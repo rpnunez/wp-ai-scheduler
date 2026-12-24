@@ -138,7 +138,7 @@ class AIPS_History_Retry_Service {
 				$trigger = method_exists($context, 'get_trigger_context') ? (array) $context->get_trigger_context() : array();
 				$context->set_trigger_context(array_merge($trigger, array('detail' => $detail, 'retry_history_id' => $history_id)));
 			}
-			$result = $this->generator()->generate_post($rebuilt['generation_context']);
+			$result = $this->generate_from_context($rebuilt['generation_context'], $history_item);
 		} elseif (!empty($history_item->template_id)) {
 			$template = $this->templates()->get($history_item->template_id);
 			if (!$template) {
@@ -160,6 +160,51 @@ class AIPS_History_Retry_Service {
 			'message' => __('Post regenerated successfully!', 'ai-post-scheduler'),
 			'post_id' => $result,
 		);
+	}
+
+	/**
+	 * Generate from a rebuilt context, keeping an author topic's records in step.
+	 *
+	 * An author topic is claimed first and marked as generated afterwards.
+	 * Otherwise the author's next scheduled run writes the same topic again.
+	 *
+	 * @param AIPS_Generation_Context $context      Rebuilt context.
+	 * @param object                  $history_item History row.
+	 * @return int|WP_Error New post ID, or an error.
+	 */
+	private function generate_from_context($context, $history_item) {
+		$topic_id  = absint($history_item->topic_id ?? 0);
+		$author_id = absint($history_item->author_id ?? 0);
+
+		if (!empty($history_item->template_id) || !$topic_id || !$author_id) {
+			return $this->generator()->generate_post($context);
+		}
+
+		$topics  = new AIPS_Author_Topics_Repository();
+		$claimed = $topics->claim_topic_for_generation($topic_id);
+		if (!$claimed) {
+			$topic = $topics->get_by_id($topic_id);
+			// Scheduled runs never pick up a topic that is not approved, so it needs no claim.
+			if ($topic && 'approved' === $topic->status) {
+				return new WP_Error('topic_already_claimed', __('This topic already has a post, or one is being generated now.', 'ai-post-scheduler'));
+			}
+		}
+
+		$result = null;
+		try {
+			$result = $this->generator()->generate_post($context);
+		} finally {
+			if ($claimed && (null === $result || is_wp_error($result))) {
+				$topics->release_topic_claim($topic_id);
+			}
+		}
+
+		if (!is_wp_error($result)) {
+			(new AIPS_Author_Topic_Logs_Repository())->log_post_generation($topic_id, $result, wp_json_encode(array('author_id' => $author_id)));
+			$topics->invalidate_topic_cache($topic_id, $author_id);
+		}
+
+		return $result;
 	}
 
 	/**
