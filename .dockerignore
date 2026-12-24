@@ -55,17 +55,11 @@ data/
 # CI/CD files
 .github/
 
-# Docker volumes
-db_data_v2/
-wordpress_data_v2/
-
 # Scripts (not needed in image)
 scripts/
-collect_changelogs.py
 
 # Development start scripts (not needed in image)
 start-dev.sh
-start-dev.bat
 start-dev.ps1
 
 # Note: The following files are required and NOT ignored:
