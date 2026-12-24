@@ -218,18 +218,44 @@ class Test_AIPS_Schedule_Run_Preview extends WP_UnitTestCase {
 		$this->assertSame(array('Output' => 'Up to 7 topics'), $fields);
 	}
 
-	/** Persona schedulers keep a slot that is still in the future. */
-	public function test_persona_advance_text_matches_what_the_scheduler_stores() {
-		$next_run  = time() + HOUR_IN_SECONDS;
-		$author_id = $this->create_author(array('post_generation_next_run' => $next_run));
-		$run       = $this->preview($author_id, AIPS_Unified_Schedule_Service::TYPE_AUTHOR_POST);
+	/**
+	 * Slot offsets from now, and the next run a daily post stage has afterwards.
+	 *
+	 * @return array
+	 */
+	public function persona_slots() {
+		return array(
+			'future slot moves one interval' => array(HOUR_IN_SECONDS, HOUR_IN_SECONDS + DAY_IN_SECONDS),
+			'overdue slot catches up'        => array(-DAY_IN_SECONDS - HOUR_IN_SECONDS, DAY_IN_SECONDS - HOUR_IN_SECONDS),
+		);
+	}
 
-		// No approved topics, so this only advances the schedule.
-		$result = (new AIPS_Unified_Schedule_Service())->run_now($author_id, AIPS_Unified_Schedule_Service::TYPE_AUTHOR_POST);
-		$this->assertWPError($result);
-		$this->assertSame('no_topics', $result->get_error_code());
+	/**
+	 * @dataProvider persona_slots
+	 */
+	public function test_persona_advance_text_matches_what_the_scheduler_stores($slot_offset, $expected_offset) {
+		$now       = time();
+		$author_id = $this->create_author(array('post_generation_next_run' => $now + $slot_offset));
+		(new AIPS_Author_Topics_Repository())->create(array(
+			'author_id'   => $author_id,
+			'topic_title' => 'Approved topic',
+			'status'      => 'approved',
+		));
+		$run       = $this->preview($author_id, AIPS_Unified_Schedule_Service::TYPE_AUTHOR_POST);
+		$blueprint = $this->preview($author_id, AIPS_Unified_Schedule_Service::TYPE_BLUEPRINT);
+
+		$generator = new AIPS_Author_Post_Generator();
+		$property  = new ReflectionProperty($generator, 'generator');
+		$property->setAccessible(true);
+		$property->setValue($generator, new class {
+			public function generate_post($context) { return 123; }
+		});
+		$author = (new AIPS_Authors_Repository())->get_by_id($author_id);
+		$this->assertSame(array(123), $generator->generate_posts_for_author($author, null, 'manual', true));
 
 		$stored = (int) (new AIPS_Authors_Repository())->get_by_id($author_id)->post_generation_next_run;
+		$this->assertSame($now + $expected_offset, $stored);
 		$this->assertStringContainsString($this->display($stored), $run['modes']['advance']);
+		$this->assertStringContainsString($this->display($stored), $blueprint['modes']['advance']);
 	}
 }

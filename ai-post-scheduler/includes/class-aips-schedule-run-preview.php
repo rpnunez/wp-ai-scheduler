@@ -411,7 +411,7 @@ class AIPS_Schedule_Run_Preview {
 	private function persona_next_run(array $stage) {
 		$base = !empty($stage['next_run']) ? (int) $stage['next_run'] : AIPS_DateTime::now()->timestamp();
 
-		return (int) $this->intervals->calculate_next_run($stage['frequency'], $base);
+		return (int) $this->intervals->calculate_next_run_after_using_slot($stage['frequency'], $base);
 	}
 
 	/**
