@@ -96,9 +96,14 @@ class Test_AIPS_Schedule_Rules extends WP_UnitTestCase {
 	}
 
 	public function test_blackout_postpones_a_due_run() {
-		$row = $this->run_schedule( $this->create_schedule( array( 'blackout_dates' => wp_date( 'Y-m-d' ) ) ) );
+		$due = time() - 5 * MINUTE_IN_SECONDS;
+		$row = $this->run_schedule( $this->create_schedule( array(
+			'next_run'       => $due,
+			'blackout_dates' => wp_date( 'Y-m-d' ),
+		) ) );
 
 		$this->assertSame( array(), $this->generated );
+		$this->assertSame( wp_date( 'H:i:s', $due ), wp_date( 'H:i:s', (int) $row->next_run ) );
 		$this->assertGreaterThan( time(), (int) $row->next_run );
 		$this->assertSame( 1, (int) $row->is_active );
 	}

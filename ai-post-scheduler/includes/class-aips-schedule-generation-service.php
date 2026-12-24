@@ -416,6 +416,15 @@ class AIPS_Schedule_Generation_Service {
 			return AIPS_Job_Slice_Result::failure( array( $result->get_error_message() ) );
 		}
 
+		if ( null === $result ) {
+			// Nothing ran inline: another worker claimed the run, its timing rules
+			// postponed it, or its posts were handed to background batches.
+			return AIPS_Job_Slice_Result::complete( 0, 0, array( 'already_handled' => true ) );
+		}
+		if ( is_array( $result ) && isset( $result['num_batches'] ) ) {
+			return AIPS_Job_Slice_Result::complete( 0, 0, array( 'queued' => true ) );
+		}
+
 		$count = is_array( $result ) ? count( $result ) : 1;
 		return AIPS_Job_Slice_Result::success( $count );
 	}
@@ -1124,7 +1133,7 @@ class AIPS_Schedule_Generation_Service {
 	public function execute_schedule_with_lock( $schedule ) {
 		$execution_result = null;
 
-		$this->runner->run(
+		$run_result = $this->runner->run(
 			function() use ( $schedule, &$execution_result ) {
 				$resilience = $this->get_resilience_service();
 				if ( $resilience->is_blocking() ) {
@@ -1226,6 +1235,21 @@ class AIPS_Schedule_Generation_Service {
 			}
 		);
 
+		// The runner turns an exception into a WP_Error. The slot is already claimed,
+		// so record the failure or it would be lost without a trace.
+		if ( null === $execution_result && is_wp_error( $run_result ) ) {
+			$execution_result = $run_result;
+			if ( isset( $schedule->claimed_next_run ) ) {
+				$this->repository->update_run_state( (int) $schedule->schedule_id, $this->with_preserved_systemic_attempts( array(
+					'status'        => 'failed',
+					'error_code'    => $run_result->get_error_code(),
+					'error_message' => $run_result->get_error_message(),
+					'timestamp'     => AIPS_DateTime::now()->toIso8601(),
+				), $this->get_decoded_run_state( $schedule ) ) );
+				$this->result_handler->handle_post_execution_cleanup( $schedule, $run_result );
+			}
+		}
+
 		return $execution_result;
 	}
 
@@ -1281,7 +1305,16 @@ class AIPS_Schedule_Generation_Service {
 			return true;
 		}
 
-		$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, $now );
+		$base = $now;
+		if (
+			! AIPS_Schedule_Rules::is_date_allowed( $schedule, $now )
+			&& 'once' !== $schedule->frequency
+			&& $this->interval_calculator->get_interval_duration( $schedule->frequency ) >= DAY_IN_SECONDS
+		) {
+			// Step from the planned time, not from now, so late cron does not shift the time of day.
+			$base = (int) $this->interval_calculator->calculate_next_occurrence_after( $schedule->frequency, (int) $schedule->next_run, $now );
+		}
+		$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, $base );
 		$this->repository->claim_due_schedule( $schedule_id, (int) $schedule->next_run, $next_run );
 		$this->logger->log(
 			sprintf( 'Schedule %d is outside its allowed days or hours; moved to %s UTC.', $schedule_id, gmdate( 'Y-m-d H:i', $next_run ) ),

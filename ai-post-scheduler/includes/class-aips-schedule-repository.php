@@ -406,6 +406,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         if (isset($data['is_active'])) {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
             $format[] = '%d';
+
+            // Turning a schedule back on clears its old "failed" or "completed" status.
+            if ($data['is_active'] && !isset($data['status'])) {
+                $data['status'] = 'active';
+            }
         }
         
 		if (isset($data['schedule_subject_policy'])) {
@@ -912,9 +917,10 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $is_active = $is_active ? 1 : 0;
         $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
         $query_args = array_merge(array($is_active), $ids);
+        $status_sql = $is_active ? ", status = 'active'" : '';
         $result = $this->wpdb->query(
             $this->wpdb->prepare(
-                "UPDATE {$this->schedule_table} SET is_active = %d WHERE id IN ($placeholders)",
+                "UPDATE {$this->schedule_table} SET is_active = %d{$status_sql} WHERE id IN ($placeholders)",
                 $query_args
             )
         );

@@ -74,23 +74,18 @@ class AIPS_Schedule_Result_Handler {
     /**
      * Determine whether a WP_Error represents a systemic/infrastructure failure.
      *
-     * Unwraps `cause_code` from error data (e.g. `aips_generation_missing_required_content`).
+     * Shares AIPS_AI_Error_Classifier with the other generation flows, so provider
+     * outages, timeouts and auth failures are deferred here too.
      *
      * @param WP_Error $error Error instance.
      * @return bool
      */
     public function is_systemic_error(WP_Error $error) {
-        $code = (string) $error->get_error_code();
-        if (in_array($code, self::SYSTEMIC_ERROR_CODES, true)) {
+        if (in_array((string) $error->get_error_code(), self::SYSTEMIC_ERROR_CODES, true)) {
             return true;
         }
 
-        $data = $error->get_error_data();
-        if (is_array($data) && !empty($data['cause_code'])) {
-            return in_array((string) $data['cause_code'], self::SYSTEMIC_ERROR_CODES, true);
-        }
-
-        return false;
+        return AIPS_AI_Error_Classifier::is_systemic_generation_error($error, self::SYSTEMIC_ERROR_CODES);
     }
 
     /**

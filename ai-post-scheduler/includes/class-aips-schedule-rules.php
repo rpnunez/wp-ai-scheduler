@@ -89,7 +89,7 @@ class AIPS_Schedule_Rules {
 	 * @param int    $timestamp UTC Unix timestamp.
 	 * @return bool
 	 */
-	private static function is_date_allowed($schedule, int $timestamp): bool {
+	public static function is_date_allowed($schedule, int $timestamp): bool {
 		$local = self::local($timestamp);
 		$days  = isset($schedule->day_preferences) ? array_filter(array_map('absint', explode(',', (string) $schedule->day_preferences))) : array();
 
