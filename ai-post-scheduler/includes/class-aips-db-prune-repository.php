@@ -13,10 +13,15 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
+if (!trait_exists('AIPS_History_Cacheable_Repository')) {
+	require_once __DIR__ . '/trait-aips-history-cacheable-repository.php';
+}
+
 /**
  * Class AIPS_DB_Prune_Repository
  */
 class AIPS_DB_Prune_Repository {
+	use AIPS_History_Cacheable_Repository;
 
 	/**
 	 * @var AIPS_DB_Prune_Repository|null Singleton instance.
@@ -294,6 +299,9 @@ class AIPS_DB_Prune_Repository {
 		}
 
 		self::invalidate_tables_status_cache();
+		if (false !== $result) {
+			AIPS_DB_Manager::notify_data_replaced();
+		}
 
 		return false !== $result;
 	}
@@ -389,8 +397,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
-			AIPS_Cache_Factory::invalidate_tag('history');
-			AIPS_Repository_Cache_Config::bump_slow_epoch();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -441,8 +448,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
-			AIPS_Cache_Factory::invalidate_tag('history');
-			AIPS_Repository_Cache_Config::bump_slow_epoch();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -489,8 +495,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
-			AIPS_Cache_Factory::invalidate_tag('history');
-			AIPS_Repository_Cache_Config::bump_slow_epoch();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -540,8 +545,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
-			AIPS_Cache_Factory::invalidate_tag('history');
-			AIPS_Repository_Cache_Config::bump_slow_epoch();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -643,7 +647,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
-			AIPS_Cache_Factory::invalidate_tag('history');
+			AIPS_Embeddings_Repository::flush_stats_cache();
 			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
@@ -720,7 +724,6 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
-			AIPS_Cache_Factory::invalidate_tag('history');
 			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 

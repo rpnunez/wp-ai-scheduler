@@ -444,6 +444,13 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             // Entry-based pagination: a page is `per_page` display entries (collapsed groups or single rows),
             // so the rows to hydrate are picked by the planner rather than by LIMIT/OFFSET.
             $collapse_plan = $this->plan_collapsed_page($where_sql, $where_args, $orderby, $order, $args);
+            // The scan reached the end, so the total is exact: show the last real page
+            // when the requested one is past it.
+            $last_page = max(1, (int) ceil($collapse_plan['total_entries'] / $args['per_page']));
+            if (empty($collapse_plan['estimated']) && $args['page'] > $last_page) {
+                $args['page']  = $last_page;
+                $collapse_plan = $this->plan_collapsed_page($where_sql, $where_args, $orderby, $order, $args);
+            }
             $page_ids = $collapse_plan['ids'];
 			if ($lazy) {
 				$results = $this->get_page_summaries($page_ids, $args['group_max_rows']);

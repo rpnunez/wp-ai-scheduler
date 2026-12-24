@@ -594,8 +594,6 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false Number of affected rows or false on failure.
 	 */
 	public function upsert($object_type, $object_id, array $embedding, $model = '', $dimensions = 0, $content_hash = '', $object_post_type = '') {
-		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
-		AIPS_Repository_Cache_Config::bump_slow_epoch();
 		$object_type      = sanitize_key($object_type);
 		$object_id        = absint($object_id);
 		$dimensions       = $dimensions > 0 ? absint($dimensions) : count($embedding);
@@ -631,6 +629,7 @@ class AIPS_Embeddings_Repository {
 				array('%s', '%s', '%d', '%s', '%s', '%d'),
 				array('%s', '%d')
 			);
+			$this->flush_aggregates();
 			if (false !== $res) {
 				$this->invalidate_cached_vector($object_type, $object_id);
 			}
@@ -645,6 +644,7 @@ class AIPS_Embeddings_Repository {
 			$data,
 			array('%s', '%s', '%d', '%s', '%s', '%d', '%s', '%d')
 		);
+		$this->flush_aggregates();
 		if (false !== $res) {
 			$this->invalidate_cached_vector($object_type, $object_id);
 		}
@@ -659,8 +659,6 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete($object_type, $object_id) {
-		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
-		AIPS_Repository_Cache_Config::bump_slow_epoch();
 		$res = $this->wpdb->delete(
 			$this->table,
 			array(
@@ -669,6 +667,7 @@ class AIPS_Embeddings_Repository {
 			),
 			array('%s', '%d')
 		);
+		$this->flush_aggregates();
 		if (false !== $res) {
 			$this->invalidate_cached_vector($object_type, $object_id);
 		}
@@ -682,7 +681,6 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete_by_post_id($post_id) {
-		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		return $this->delete('post', $post_id);
 	}
 
@@ -693,7 +691,6 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete_by_topic_id($topic_id) {
-		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		return $this->delete('topic', $topic_id);
 	}
 
@@ -704,7 +701,6 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function delete_by_author_id($author_id) {
-		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
 		return $this->delete('author', $author_id);
 	}
 
@@ -715,19 +711,42 @@ class AIPS_Embeddings_Repository {
 	 * @return int|false
 	 */
 	public function clear_all($object_type = '') {
-		wp_cache_delete($this->table, self::STATS_CACHE_GROUP);
-		AIPS_Repository_Cache_Config::bump_slow_epoch();
 		$this->flush_embeddings_cache();
 
 		if (!empty($object_type)) {
-			return $this->wpdb->delete(
+			$res = $this->wpdb->delete(
 				$this->table,
 				array('object_type' => sanitize_key($object_type)),
 				array('%s')
 			);
+		} else {
+			$res = $this->wpdb->query("TRUNCATE TABLE {$this->table}");
 		}
+		$this->flush_aggregates();
 
-		return $this->wpdb->query("TRUNCATE TABLE {$this->table}");
+		return $res;
+	}
+
+	/**
+	 * Drop cached totals. Call after a write: clearing before it lets a concurrent
+	 * read store the old totals again.
+	 *
+	 * @return void
+	 */
+	private function flush_aggregates(): void {
+		self::flush_stats_cache();
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+	}
+
+	/**
+	 * Forget the memoized get_stats() result, for code that changes the
+	 * embeddings table without going through this repository.
+	 *
+	 * @return void
+	 */
+	public static function flush_stats_cache(): void {
+		global $wpdb;
+		wp_cache_delete($wpdb->prefix . 'aips_embeddings', self::STATS_CACHE_GROUP);
 	}
 
 	/**
@@ -1132,7 +1151,7 @@ class AIPS_Embeddings_Repository {
 			'by_post_type' => $post_type_map,
 			'models'       => $models,
 		);
-		wp_cache_set($this->table, $stats, self::STATS_CACHE_GROUP);
+		wp_cache_set($this->table, $stats, self::STATS_CACHE_GROUP, 5 * MINUTE_IN_SECONDS);
 
 		return $stats;
 	}

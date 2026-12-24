@@ -18,6 +18,9 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 	const PER_PAGE_OPTION = 'aips_monetized_posts_per_page';
 	const PER_PAGE_DEFAULT = 20;
 
+	/** Offer URL bytes per regex, well below PCRE's 64 KB compiled limit (about 2 bytes per character). */
+	const MAX_PATTERN_BYTES = 10000;
+
 	/**
 	 * @var wpdb
 	 */
@@ -341,16 +344,15 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			return array();
 		}
 
-		$cache_key = 'aips_monetized_' . md5(wp_json_encode(array($where_sql, $base_args, $needles, $orderby_col, $order_dir)))
-			. '_' . wp_cache_get_last_changed('posts');
-		$cached = get_transient($cache_key);
-		if (is_array($cached)) {
-			return array_map('intval', $cached);
+		// The version is read before the scan, so a post saved meanwhile retires the result.
+		$version   = AIPS_Repository_Cache_Config::posts_version();
+		$cache_key = 'aips_monetized_' . md5(wp_json_encode(array($where_sql, $base_args, $needles, $orderby_col, $order_dir)));
+		$cached    = get_transient($cache_key);
+		if (is_array($cached) && isset($cached['version'], $cached['ids']) && $version === $cached['version']) {
+			return array_map('intval', $cached['ids']);
 		}
 
-		$pattern = '/' . implode('|', array_map(static function ($needle) {
-			return preg_quote($needle, '/');
-		}, $needles)) . '/i'; // Case-insensitive, like the LIKE it replaces.
+		$matchers = $this->build_needle_matchers($needles);
 
 		$matches = array();
 		$last_id = 0;
@@ -363,7 +365,7 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 
 			foreach ($rows as $row) {
 				$last_id = (int) $row->ID;
-				if (preg_match($pattern, (string) $row->post_content)) {
+				if ($this->content_has_needle((string) $row->post_content, $matchers)) {
 					$matches[] = array(
 						'id'    => (int) $row->ID,
 						'title' => (string) $row->post_title,
@@ -383,8 +385,72 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		});
 
 		$ids = array_column($matches, 'id');
-		set_transient($cache_key, $ids, 10 * MINUTE_IN_SECONDS);
+		set_transient($cache_key, array('version' => $version, 'ids' => $ids), 10 * MINUTE_IN_SECONDS);
 
 		return $ids;
+	}
+
+	/**
+	 * Split the needles into regexes that stay below PCRE's compiled-size limit.
+	 *
+	 * One regex over a few hundred offer URLs is "too large" and matches nothing.
+	 *
+	 * @param string[] $needles Offer URLs.
+	 * @return array<int, array{pattern:string, needles:string[]}>
+	 */
+	private function build_needle_matchers(array $needles): array {
+		$groups = array();
+		$group  = array();
+		$length = 0;
+
+		foreach ($needles as $needle) {
+			if ($group && $length + strlen($needle) > self::MAX_PATTERN_BYTES) {
+				$groups[] = $group;
+				$group    = array();
+				$length   = 0;
+			}
+			$group[] = $needle;
+			$length += strlen($needle);
+		}
+		if ($group) {
+			$groups[] = $group;
+		}
+
+		return array_map(static function ($group) {
+			$quoted = array_map(static function ($needle) {
+				return preg_quote($needle, '/');
+			}, $group);
+
+			return array(
+				'pattern' => '/' . implode('|', $quoted) . '/i', // Case-insensitive, like the LIKE it replaces.
+				'needles' => $group,
+			);
+		}, $groups);
+	}
+
+	/**
+	 * Whether the content contains any needle.
+	 *
+	 * @param string $content  Post content.
+	 * @param array  $matchers From build_needle_matchers().
+	 * @return bool
+	 */
+	private function content_has_needle(string $content, array $matchers): bool {
+		foreach ($matchers as $matcher) {
+			$result = @preg_match($matcher['pattern'], $content); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if (1 === $result) {
+				return true;
+			}
+			if (false === $result) {
+				// A regex error is not "no match": check the URLs one by one.
+				foreach ($matcher['needles'] as $needle) {
+					if (false !== stripos($content, $needle)) {
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
 	}
 }

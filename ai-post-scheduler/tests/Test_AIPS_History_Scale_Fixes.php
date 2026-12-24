@@ -197,4 +197,22 @@ class Test_AIPS_History_Scale_Fixes extends WP_UnitTestCase {
 		$this->assertGreaterThanOrEqual(1, $stats['stalled']);
 		$this->assertGreaterThanOrEqual(1, $stats['jobs']['stalled']);
 	}
+
+	public function test_a_page_past_the_end_returns_the_last_real_page() {
+		for ($i = 0; $i < 5; $i++) {
+			$this->insert_row(array('creation_method' => 'clamp_' . $i, 'correlation_id' => 'clamp-test', 'created_at' => time() - 100 - $i));
+		}
+		$args = array('collapse' => true, 'per_page' => 2, 'correlation_id' => 'clamp-test');
+		$repo = new AIPS_History_Repository();
+
+		$last   = $repo->get_history($args + array('page' => 3));
+		$beyond = $repo->get_history($args + array('page' => 9999));
+
+		$this->assertCount(1, $last['items']);
+		$this->assertSame(3, $beyond['current_page']);
+		$this->assertEquals(wp_list_pluck($last['items'], 'id'), wp_list_pluck($beyond['items'], 'id'));
+
+		$none = $repo->get_history(array('collapse' => true, 'page' => 7, 'correlation_id' => 'no-such-run'));
+		$this->assertSame(1, $none['current_page']);
+	}
 }

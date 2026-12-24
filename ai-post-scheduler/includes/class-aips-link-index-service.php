@@ -186,6 +186,41 @@ class AIPS_Link_Index_Service {
 	}
 
 	/**
+	 * Whether every published in-scope post has been scanned.
+	 *
+	 * Only then does a missing inbound link mean the post really has none. False
+	 * while a first scan is pending, running or paused, and after one that was
+	 * cancelled or failed part-way.
+	 *
+	 * @return bool
+	 */
+	public function is_complete(): bool {
+		if (!$this->is_built()) {
+			return false;
+		}
+
+		$unscanned = get_posts(array(
+			'post_type'              => $this->get_post_types(),
+			'post_status'            => 'publish',
+			'posts_per_page'         => 1,
+			'fields'                 => 'ids',
+			'orderby'                => 'none',
+			'meta_query'             => array(
+				array(
+					'key'     => self::HASH_META_KEY,
+					'compare' => 'NOT EXISTS',
+				),
+			),
+			'no_found_rows'          => true,
+			'suppress_filters'       => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		));
+
+		return empty($unscanned);
+	}
+
+	/**
 	 * Whether a post's links belong in the index (published, indexed type).
 	 *
 	 * @param WP_Post $post Post.

@@ -1570,10 +1570,11 @@ class AIPS_Similarity_Evaluator {
 		}
 
 		// Prefer the link index (real <a href> links, one batched query); fall back
-		// to the content LIKE scan only while the index has not been built.
+		// to the content LIKE scan while the index is missing or incomplete: a source
+		// that is not scanned yet would read as "no inbound links".
 		$link_index      = new AIPS_Link_Index_Repository();
 		$link_service    = new AIPS_Link_Index_Service($link_index);
-		$use_link_index  = $link_service->is_built();
+		$use_link_index  = $link_service->is_complete();
 		$allow_autostart = (bool) apply_filters('aips_link_index_autostart_enabled', !defined('WP_TESTS_DOMAIN'));
 		if ($allow_autostart && !$use_link_index && $link_service->is_enabled() && false === get_transient('aips_link_index_autostart')) {
 			// The content-scan fallback is slow and inexact. Build the index in the
@@ -2001,10 +2002,12 @@ class AIPS_Similarity_Evaluator {
 	 * @return int|null Null when the per-request scan budget is spent (unknown).
 	 */
 	private function count_incoming_internal_links(int $post_id): ?int {
-		$cache_key = 'aips_inlinks_' . $post_id . '_' . md5((string) wp_cache_get_last_changed('posts'));
+		// Read the version before scanning, so a post saved meanwhile retires the result.
+		$version   = AIPS_Repository_Cache_Config::posts_version();
+		$cache_key = 'aips_inlinks_' . $post_id;
 		$cached    = get_transient($cache_key);
-		if (false !== $cached && is_numeric($cached)) {
-			return (int) $cached;
+		if (is_array($cached) && isset($cached['version'], $cached['count']) && $version === $cached['version']) {
+			return (int) $cached['count'];
 		}
 
 		// Each uncached lookup is a full wp_posts content scan. Bound them per
@@ -2023,7 +2026,7 @@ class AIPS_Similarity_Evaluator {
 
 		self::$fallback_scans++;
 		$count = $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
-		set_transient($cache_key, $count, HOUR_IN_SECONDS);
+		set_transient($cache_key, array('version' => $version, 'count' => (int) $count), HOUR_IN_SECONDS);
 
 		return $count;
 	}

@@ -919,6 +919,7 @@ final class AI_Post_Scheduler {
         }, 20);
 
         AIPS_Post_Review_Repository::register_cache_hooks();
+        AIPS_Repository_Cache_Config::register_posts_version_hook();
 
         add_action('aips_migrate_history_has_context', function () {
             (new AIPS_DB_Migrations())->migrate_to_3_11_3();

@@ -3387,6 +3387,40 @@ class AIPS_DB_Migrations {
 	const HISTORY_CONTEXT_OPTION = 'aips_history_has_context';
 
 	/**
+	 * Drop the "column is ready" record when the history table no longer has the column.
+	 *
+	 * Call after anything that may have recreated the table (install, reinstall,
+	 * SQL import). While the record is wrong, every default History query names a
+	 * missing column. Clearing it restores the plain expression at once, and the
+	 * scheduled migration adds the column again.
+	 *
+	 * @return void
+	 */
+	public static function sync_history_context_state(): void {
+		global $wpdb;
+
+		if ( '1' !== (string) get_option( self::HISTORY_CONTEXT_OPTION, '0' ) ) {
+			return;
+		}
+
+		$table    = $wpdb->prefix . 'aips_history';
+		$suppress = $wpdb->suppress_errors( true ); // A missing table counts as a missing column.
+		$column   = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->suppress_errors( $suppress );
+		if ( $column ) {
+			return;
+		}
+
+		delete_option( self::HISTORY_CONTEXT_OPTION );
+		delete_option( self::HAS_CONTEXT_LOCK_OPTION );
+		delete_option( self::HAS_CONTEXT_ATTEMPTS_OPTION );
+
+		if ( ! wp_next_scheduled( 'aips_migrate_history_has_context' ) ) {
+			wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
+		}
+	}
+
+	/**
 	 * History "has context" flag (3.11.3).
 	 *
 	 * The default History list hides rows with no linkage by testing five nullable

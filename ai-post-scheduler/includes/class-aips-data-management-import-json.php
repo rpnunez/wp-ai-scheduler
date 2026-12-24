@@ -135,6 +135,7 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 			}
 		} finally {
 			$this->repository->enable_foreign_key_checks();
+			AIPS_DB_Manager::notify_data_replaced();
 		}
 		
 		if ($error_count > 0) {

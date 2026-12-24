@@ -13,4 +13,4 @@ cd scripts/perf-audit && npm install && npx playwright install chromium
 node run-audit.mjs pages
 ```
 
-Env/flags: `WP_USER`, `WP_PASS`, `--base=`, `--container=`. Never install the recorder on production. Output goes to the git-ignored `.artifacts/audit/`.
+Env/flags: `WP_USER`, `WP_PASS`, `--base=`, `--container=`. Never install the recorder on production. It writes an Apache deny rule next to its log; on nginx, block `/wp-content/aips-perf/` yourself, because the log holds full URLs and SQL. Output goes to the git-ignored `.artifacts/audit/`.

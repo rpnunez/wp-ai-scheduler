@@ -25,6 +25,17 @@
 - Schema 3.11.3: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
 - Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.11.3. Large sites should expect the upgrade request to build these indexes.
 
+### Fixed - review of the performance audit (#2576)
+- Pruning no longer ends in a fatal error after deleting rows.
+- Reinstalling or importing tables resets the `aips_history_has_context` record and re-adds the column; generated columns are left out of backups, exports and inserts, so history rows are restored. Reinstall DB reports rows it could not restore.
+- Monetized Posts works with hundreds of offers (the URL regex is split below PCRE's size limit).
+- The Monetized Posts list and inbound-link counts stay cached between requests on sites without a persistent object cache (`aips_posts_version`).
+- Orphan analysis uses the link index only once every published post has been scanned.
+- Sources added by an import, restore or reinstall are scheduled for fetching.
+- The slow-result cache is always retired after the last write of a burst, and by relationship and link index writes. Embedding totals are cleared after each write and expire after 5 minutes.
+- Object-cache group deletes and flushes persist when the backend returns integers as strings.
+- A History page number past the end shows the last page.
+
 ### Changed - JS templates (PR #2283)
 - `AIPS.Templates` now runs on WordPress core's `wp.template` (Underscore, via `wp-util`). Existing `{{key}}` templates work unchanged; new templates can use `{{ data.x }}`, `{{{ data.x }}}`, `<# if #>` and `<# _.each #>`. See `docs/JS_TEMPLATES.md`.
 - templates.js is registered in one place, `AIPS_Admin_Assets::register_templates_script()`, which always adds the `wp-util` dependency.

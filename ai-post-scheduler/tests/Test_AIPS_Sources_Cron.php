@@ -162,4 +162,20 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		new AIPS_Sources_Cron( $this->repo );
 		$this->assertNotFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ), 'A vanished event must be restored.' );
 	}
+
+	public function test_bulk_data_replacement_lets_the_next_request_schedule_imported_sources() {
+		global $wpdb;
+		$cron = new AIPS_Sources_Cron( $this->repo );
+		$cron->schedule();
+		$this->assertSame( AIPS_VERSION . ':idle', get_option( AIPS_Sources_Cron::STATE_OPTION ) );
+
+		// An import writes rows directly, without the repository's change action.
+		$id  = $this->source();
+		update_option( AIPS_Sources_Cron::STATE_OPTION, AIPS_VERSION . ':idle' );
+		AIPS_DB_Manager::notify_data_replaced();
+
+		new AIPS_Sources_Cron( $this->repo );
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
+		$this->repo->delete( $id );
+	}
 }

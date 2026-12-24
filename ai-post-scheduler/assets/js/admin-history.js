@@ -1708,7 +1708,8 @@
 						}
 					}
 
-					// Keep the URL in sync.
+					// Keep the URL in sync. The server returns the last page when the requested one is past it.
+					paged = parseInt(response.data.paged, 10) || paged;
 					var url = new URL(window.location.href);
 					if (paged > 1) {
 						url.searchParams.set('paged', paged);

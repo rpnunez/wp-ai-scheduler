@@ -66,4 +66,36 @@ class Test_AIPS_Monetized_Posts_List_Table extends WP_UnitTestCase {
 		$second = self::factory()->post->create( array( 'post_content' => 'https://cache.example/offer', 'post_date' => '2099-01-01 00:00:00' ) );
 		$this->assertContains( $second, $this->matching_ids( $table, array( 'https://cache.example/offer' ) ), 'Creating a post must invalidate the cached list.' );
 	}
+
+	public function test_many_offers_do_not_exceed_the_regex_size_limit() {
+		$needles = array();
+		for ( $i = 0; $i < 600; $i++ ) {
+			$needles[] = 'https://partner.example/track/' . $i . '/aff-site/campaign-spring-sale/' . md5( (string) $i ) . md5( 'x' . $i );
+		}
+		$first = self::factory()->post->create( array( 'post_content' => 'x ' . $needles[0], 'post_date' => '2026-01-01 00:00:00' ) );
+		$last  = self::factory()->post->create( array( 'post_content' => 'x ' . strtoupper( $needles[599] ), 'post_date' => '2026-01-02 00:00:00' ) );
+		self::factory()->post->create( array( 'post_content' => 'https://partner.example/track/none' ) );
+
+		$this->assertSame( array( $last, $first ), $this->matching_ids( $this->table(), $needles ) );
+	}
+
+	public function test_cached_result_survives_a_new_request_without_object_cache() {
+		$id    = self::factory()->post->create( array( 'post_content' => 'https://persist.example/offer' ) );
+		$table = $this->table();
+		$this->matching_ids( $table, array( 'https://persist.example/offer' ) );
+
+		// What a fresh request sees: core's last_changed value is gone.
+		wp_cache_delete( 'last_changed', 'posts' );
+		$scans         = 0;
+		$count_scans   = static function ( $sql ) use ( &$scans ) {
+			$scans += false !== strpos( $sql, 'p.post_content FROM' ) ? 1 : 0;
+			return $sql;
+		};
+		add_filter( 'query', $count_scans );
+		$ids = $this->matching_ids( $table, array( 'https://persist.example/offer' ) );
+		remove_filter( 'query', $count_scans );
+
+		$this->assertSame( array( $id ), $ids );
+		$this->assertSame( 0, $scans, 'The cached list must be reused in the next request.' );
+	}
 }

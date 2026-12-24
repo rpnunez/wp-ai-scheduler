@@ -157,8 +157,7 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 	public function flush() {
 		// Re-read before bumping so a flush by a sibling instance (or another
 		// request) is never overwritten with a lower number.
-		$stored = wp_cache_get( $this->base_group, $this->meta_group );
-		$stored = ( false !== $stored && is_int( $stored ) ) ? $stored : 0;
+		$stored = self::read_generation( $this->base_group, $this->meta_group );
 		$next   = max( $this->generation, self::$generations[ $this->base_group ] ?? 0, $stored ) + 1;
 
 		$this->generation                        = $next;
@@ -219,8 +218,7 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 		}
 
 		$key     = $this->base_group . ':' . $group;
-		$stored  = wp_cache_get( $key, $this->meta_group );
-		$stored  = ( false !== $stored && is_int( $stored ) ) ? $stored : 0;
+		$stored  = self::read_generation( $key, $this->meta_group );
 		$current = $this->get_group_generation( $group );
 		$next    = max( $current, $stored ) + 1;
 
@@ -240,11 +238,26 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 
 		$key = $this->base_group . ':' . $group;
 		if ( ! isset( self::$group_generations[ $key ] ) ) {
-			$stored                          = wp_cache_get( $key, $this->meta_group );
-			self::$group_generations[ $key ] = ( false !== $stored && is_int( $stored ) ) ? $stored : 0;
+			self::$group_generations[ $key ] = self::read_generation( $key, $this->meta_group );
 		}
 
 		return self::$group_generations[ $key ];
+	}
+
+	/**
+	 * Read a persisted generation counter.
+	 *
+	 * Some persistent drop-ins (Redis stores integers unserialized) return the
+	 * number as a string, so any numeric value counts.
+	 *
+	 * @param string $key        Counter key.
+	 * @param string $meta_group Meta group.
+	 * @return int
+	 */
+	private static function read_generation( string $key, string $meta_group ): int {
+		$stored = wp_cache_get( $key, $meta_group );
+
+		return is_numeric( $stored ) ? max( 0, (int) $stored ) : 0;
 	}
 
 	/**
@@ -256,8 +269,7 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 	 */
 	private static function load_generation( string $base_group, string $meta_group ): int {
 		if ( ! isset( self::$generations[ $base_group ] ) ) {
-			$stored                          = wp_cache_get( $base_group, $meta_group );
-			self::$generations[ $base_group ] = ( false !== $stored && is_int( $stored ) ) ? $stored : 0;
+			self::$generations[ $base_group ] = self::read_generation( $base_group, $meta_group );
 		}
 
 		return self::$generations[ $base_group ];

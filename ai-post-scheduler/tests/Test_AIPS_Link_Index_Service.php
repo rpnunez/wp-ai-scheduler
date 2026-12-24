@@ -223,4 +223,16 @@ class Test_AIPS_Link_Index_Service extends WP_UnitTestCase {
 		$this->assertContains( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $cron_registry->get_legacy_hooks() );
 		$this->assertArrayNotHasKey( AIPS_Link_Index_Service::SCAN_TICK_HOOK, $cron_registry->get_single_event_hooks() );
 	}
+
+	public function test_index_is_complete_only_when_every_published_post_was_scanned() {
+		$first  = self::factory()->post->create();
+		$second = self::factory()->post->create();
+		$this->service->index_post( $first, true );
+		$this->service->index_post( $second, true );
+		$this->assertTrue( $this->service->is_complete() );
+
+		delete_post_meta( $second, AIPS_Link_Index_Service::HASH_META_KEY );
+		$this->assertTrue( $this->service->is_built() );
+		$this->assertFalse( $this->service->is_complete(), 'A half-finished scan must not be trusted for "no inbound links".' );
+	}
 }

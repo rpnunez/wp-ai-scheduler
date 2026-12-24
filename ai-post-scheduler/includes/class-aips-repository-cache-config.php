@@ -47,6 +47,55 @@ class AIPS_Repository_Cache_Config {
 	 */
 	private static $slow_result_accessed_since_bump = false;
 
+	/** @var float Time of the last epoch write in this process. */
+	private static $last_epoch_bump = 0.0;
+
+	/** @var int Epoch writes in this process. */
+	private static $epoch_bump_count = 0;
+
+	/** @var bool Whether a throttled bump still has to be written. */
+	private static $epoch_bump_pending = false;
+
+	/** Option holding a value that changes whenever any post changes. */
+	const POSTS_VERSION_OPTION = 'aips_posts_version';
+
+	/**
+	 * Version of the site's posts, for caches that outlive the request.
+	 *
+	 * wp_cache_get_last_changed('posts') cannot be used for those: without a
+	 * persistent object cache it is a new value in every request.
+	 *
+	 * @return string
+	 */
+	public static function posts_version(): string {
+		return (string) get_option( self::POSTS_VERSION_OPTION, '0' );
+	}
+
+	/**
+	 * Register the hook that keeps posts_version() current.
+	 *
+	 * @return void
+	 */
+	public static function register_posts_version_hook(): void {
+		add_action( 'clean_post_cache', array( __CLASS__, 'on_clean_post_cache' ), 10, 2 );
+	}
+
+	/**
+	 * Change the posts version. Core cleans a post's cache on every insert, update,
+	 * status change and delete.
+	 *
+	 * @param int          $post_id Post ID.
+	 * @param WP_Post|null $post    Post object.
+	 * @return void
+	 */
+	public static function on_clean_post_cache( $post_id, $post = null ): void {
+		if ( $post instanceof WP_Post && ( 'revision' === $post->post_type || 'auto-draft' === $post->post_status ) ) {
+			return;
+		}
+
+		update_option( self::POSTS_VERSION_OPTION, uniqid( '', true ), false );
+	}
+
 	/**
 	 * Current invalidation epoch for slow-result transients.
 	 *
@@ -65,23 +114,47 @@ class AIPS_Repository_Cache_Config {
 	 *
 	 * Writes are throttled to one per second during write bursts (e.g. a generation
 	 * run writing dozens of history rows), unless a slow result was read/stored
-	 * since the last bump so same-request read-after-write is never stale.
+	 * since the last bump so same-request read-after-write is never stale. A
+	 * throttled bump is written on shutdown, so the last write of a burst always
+	 * retires what another request cached in the meantime.
 	 *
 	 * @return void
 	 */
 	public static function bump_slow_epoch(): void {
-		static $last = 0.0;
-		static $seq  = 0;
-
-		$now = microtime( true );
-		if ( ! self::$slow_result_accessed_since_bump && ( $now - $last ) < 1.0 ) {
+		if ( ! self::$slow_result_accessed_since_bump && ( microtime( true ) - self::$last_epoch_bump ) < 1.0 ) {
+			self::$epoch_bump_pending = true;
+			if ( false === has_action( 'shutdown', array( __CLASS__, 'flush_pending_epoch_bump' ) ) ) {
+				add_action( 'shutdown', array( __CLASS__, 'flush_pending_epoch_bump' ), PHP_INT_MAX );
+			}
 			return;
 		}
-		$last                                  = $now;
-		$seq++;
-		self::$slow_result_accessed_since_bump = false;
 
-		update_option( self::SLOW_EPOCH_OPTION, sprintf( '%.6f:%d', $now, $seq ), false );
+		self::write_slow_epoch();
+	}
+
+	/**
+	 * Write the bump that throttling skipped, if there is one.
+	 *
+	 * @return void
+	 */
+	public static function flush_pending_epoch_bump(): void {
+		if ( self::$epoch_bump_pending ) {
+			self::write_slow_epoch();
+		}
+	}
+
+	/**
+	 * Store a new epoch.
+	 *
+	 * @return void
+	 */
+	private static function write_slow_epoch(): void {
+		self::$last_epoch_bump                 = microtime( true );
+		self::$epoch_bump_pending              = false;
+		self::$slow_result_accessed_since_bump = false;
+		self::$epoch_bump_count++;
+
+		update_option( self::SLOW_EPOCH_OPTION, sprintf( '%.6f:%d', self::$last_epoch_bump, self::$epoch_bump_count ), false );
 	}
 
 	/**

@@ -154,6 +154,7 @@ class AIPS_Link_Index_Repository {
 				$written += (int) $result;
 			}
 		}
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 
 		return $written;
 	}
@@ -169,11 +170,14 @@ class AIPS_Link_Index_Repository {
 			return false;
 		}
 
-		return $this->wpdb->delete(
+		$result = $this->wpdb->delete(
 			$this->table,
 			array('source_post_id' => absint($source_post_id)),
 			array('%d')
 		);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -190,13 +194,16 @@ class AIPS_Link_Index_Repository {
 			return false;
 		}
 
-		return $this->wpdb->update(
+		$result = $this->wpdb->update(
 			$this->table,
 			array('target_post_id' => 0),
 			array('target_post_id' => $target_post_id),
 			array('%d'),
 			array('%d')
 		);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -209,7 +216,10 @@ class AIPS_Link_Index_Repository {
 			return false;
 		}
 
-		return $this->wpdb->query("DELETE FROM {$this->table}");
+		$result = $this->wpdb->query("DELETE FROM {$this->table}");
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**

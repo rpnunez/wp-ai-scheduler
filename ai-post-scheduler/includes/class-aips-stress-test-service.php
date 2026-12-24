@@ -2325,31 +2325,11 @@ class AIPS_Stress_Test_Service {
      * @return array{posts: int, attachments: int}
      */
     public function count_test_data() {
-        global $wpdb;
-
-        $posts = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(DISTINCT p.ID)
-             FROM {$wpdb->posts} p
-             INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
-             WHERE pm.meta_key = %s
-               AND p.post_type NOT IN ('revision', 'attachment')
-               AND p.post_status NOT IN ('trash', 'auto-draft')",
-            self::TEST_POST_META
-        ));
-
-        $attachments = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(DISTINCT p.ID)
-             FROM {$wpdb->posts} p
-             INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
-             WHERE p.post_type = 'attachment'
-               AND p.post_status != 'trash'
-               AND pm.meta_key = %s",
-            self::TEST_ATTACHMENT_META
-        ));
+        $repository = new AIPS_Stress_Test_Repository();
 
         return array(
-            'posts'       => $posts,
-            'attachments' => $attachments,
+            'posts'       => $repository->count_posts_with_meta(self::TEST_POST_META),
+            'attachments' => $repository->count_attachments_with_meta(self::TEST_ATTACHMENT_META),
         );
     }
 

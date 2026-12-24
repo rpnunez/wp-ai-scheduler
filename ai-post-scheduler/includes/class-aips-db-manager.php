@@ -1047,6 +1047,9 @@ class AIPS_DB_Manager {
             }
         }
 
+        // The tables may have just been recreated without the generated history column.
+        AIPS_DB_Migrations::sync_history_context_state();
+
         // Seed default data for new installations or upgrades
         self::seed_default_data();
 
@@ -1297,27 +1300,42 @@ class AIPS_DB_Manager {
         }
     }
 
-    public function backup_data() {
-        global $wpdb;
-        $data = array();
-        $tables = self::get_full_table_names();
+    /**
+     * Forget cached state after plugin rows were replaced without going through
+     * their repositories (wipe, reinstall, restore or import).
+     *
+     * @return void
+     */
+    public static function notify_data_replaced() {
+        AIPS_Embeddings_Repository::flush_stats_cache();
+        AIPS_Repository_Cache_Config::bump_slow_epoch();
 
-        foreach ($tables as $key => $table_name) {
-            if ($wpdb->get_var($wpdb->prepare("SHOW TABLES LIKE %s", $table_name)) === $table_name) {
-                $table_escaped = '`' . esc_sql($table_name) . '`';
-                $data[$key] = $wpdb->get_results("SELECT * FROM {$table_escaped}", ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            } else {
-                $data[$key] = array();
-            }
+        // Lets AIPS_Sources_Cron schedule fetching for sources that were just added.
+        do_action('aips_sources_changed');
+    }
+
+    public function backup_data() {
+        $data = array();
+        $repository = new AIPS_Data_Management_Repository();
+
+        foreach (self::get_full_table_names() as $key => $table_name) {
+            $data[$key] = $repository->table_exists($table_name) ? $repository->get_table_rows($table_name) : array();
         }
 
         return $data;
     }
 
+    /**
+     * Insert backed-up rows.
+     *
+     * @param array $data Rows keyed by table slug, from backup_data().
+     * @return int Number of rows that could not be inserted.
+     */
     public function restore_data($data) {
-        global $wpdb;
-        if (empty($data)) return;
+        if (empty($data)) return 0;
 
+        $failed = 0;
+        $repository = new AIPS_Data_Management_Repository();
         $tables = self::get_full_table_names();
 
         foreach ($data as $key => $rows) {
@@ -1327,9 +1345,13 @@ class AIPS_DB_Manager {
             $table_name = $tables[$key];
 
             foreach ($rows as $row) {
-                $wpdb->insert($table_name, $row);
+                if (!$repository->insert_row($table_name, $row)) {
+                    $failed++;
+                }
             }
         }
+
+        return $failed;
     }
 
     public function ajax_repair_db() {
@@ -1385,8 +1407,20 @@ class AIPS_DB_Manager {
         $this->drop_tables();
         self::install_tables();
 
-        if ($backup && $data) {
-            $this->restore_data($data);
+        $failed = ($backup && $data) ? $this->restore_data($data) : 0;
+        self::notify_data_replaced();
+
+        if ($failed > 0) {
+            AIPS_Ajax_Response::error(sprintf(
+                /* translators: %d: number of rows */
+                _n(
+                    'Database tables were reinstalled, but %d row could not be restored.',
+                    'Database tables were reinstalled, but %d rows could not be restored.',
+                    $failed,
+                    'ai-post-scheduler'
+                ),
+                $failed
+            ));
         }
 
         AIPS_Ajax_Response::success(array('message' => 'Database tables reinstalled successfully.'));
@@ -1401,6 +1435,7 @@ class AIPS_DB_Manager {
         }
 
         $this->truncate_tables();
+        self::notify_data_replaced();
         AIPS_Ajax_Response::success(array('message' => 'Plugin data wiped successfully.'));
     }
 

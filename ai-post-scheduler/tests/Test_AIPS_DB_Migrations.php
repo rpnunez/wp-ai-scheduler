@@ -1652,7 +1652,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$expected = array(
 			'aips_history'    => array(
 				'kind_created_status'  => array( 'record_kind', 'created_at', 'status' ),
-				'kind_method'          => array( 'record_kind', 'creation_method' ),
+				'kind_method_created'  => array( 'record_kind', 'creation_method', 'created_at' ),
 				'kind_status_template' => array( 'record_kind', 'status', 'template_id' ),
 				'method_created'       => array( 'creation_method', 'created_at' ),
 				'campaign_cover'       => array( 'campaign_id', 'record_kind', 'status', 'post_id' ),
@@ -1725,5 +1725,53 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$keys = $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 );
 		$this->assertContains( 'kind_context_created', $keys );
 		$this->assertSame( '1', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION ) );
+	}
+
+	/**
+	 * A recreated history table has no has_context column, so the "ready" record must go.
+	 */
+	public function test_recreated_history_table_resets_has_context_and_reschedules() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+
+		AIPS_DB_Manager::install_tables();
+		$this->assertSame( '1', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION ), 'An intact column keeps the record.' );
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `has_context`" );
+		wp_clear_scheduled_hook( 'aips_migrate_history_has_context' );
+		update_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION, 3 );
+		AIPS_DB_Manager::install_tables();
+
+		$this->assertSame( '0', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION, '0' ) );
+		$this->assertStringContainsString( 'IS NULL', AIPS_History_Sql::has_context_condition( 'h' ) );
+		$this->assertNotFalse( wp_next_scheduled( 'aips_migrate_history_has_context' ) );
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+	}
+
+	/**
+	 * Generated columns stay out of backups and are ignored on insert.
+	 */
+	public function test_history_rows_survive_backup_and_restore_with_the_generated_column() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+
+		$wpdb->insert( $table, array( 'uuid' => 'backup-roundtrip', 'status' => 'completed', 'creation_method' => 'manual', 'created_at' => 1700000000 ) );
+		$manager = new AIPS_DB_Manager();
+		$rows    = array_values( array_filter( $manager->backup_data()['aips_history'], static function ( $row ) {
+			return 'backup-roundtrip' === $row['uuid'];
+		} ) );
+		$this->assertCount( 1, $rows );
+		$this->assertArrayNotHasKey( 'has_context', $rows[0] );
+
+		$wpdb->delete( $table, array( 'uuid' => 'backup-roundtrip' ) );
+		$rows[0]['has_context'] = '1'; // As in an export made before the fix.
+		$this->assertSame( 0, $manager->restore_data( array( 'aips_history' => $rows ) ) );
+		$this->assertSame( '1', (string) $wpdb->get_var( "SELECT has_context FROM `{$table}` WHERE uuid = 'backup-roundtrip'" ) );
+		$wpdb->delete( $table, array( 'uuid' => 'backup-roundtrip' ) );
 	}
 }

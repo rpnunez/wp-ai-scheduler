@@ -137,5 +137,12 @@ add_action('shutdown', static function () use ($aips_perf_start) {
 	if (!is_dir($dir)) {
 		wp_mkdir_p($dir);
 	}
+	// The log holds full request URIs and SQL text: never serve it over HTTP.
+	if (!is_file($dir . '/.htaccess')) {
+		@file_put_contents($dir . '/.htaccess', "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n");
+	}
+	if (!is_file($dir . '/index.php')) {
+		@file_put_contents($dir . '/index.php', "<?php\n// Silence is golden.\n");
+	}
 	@file_put_contents($dir . '/requests.jsonl', wp_json_encode($record) . "\n", FILE_APPEND | LOCK_EX);
 }, PHP_INT_MAX);

@@ -182,4 +182,74 @@ class Test_AIPS_Cache_Improvements extends WP_UnitTestCase {
 			AIPS_History_Sql::has_context_condition('h')
 		);
 	}
+
+	public function test_throttled_epoch_bump_is_written_on_shutdown() {
+		AIPS_Repository_Cache_Config::flush_pending_epoch_bump();
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+		$first = get_option(AIPS_Repository_Cache_Config::SLOW_EPOCH_OPTION);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+		$this->assertNotFalse(has_action('shutdown', array('AIPS_Repository_Cache_Config', 'flush_pending_epoch_bump')));
+
+		AIPS_Repository_Cache_Config::flush_pending_epoch_bump();
+		$second = get_option(AIPS_Repository_Cache_Config::SLOW_EPOCH_OPTION);
+		$this->assertNotSame($first, $second, 'The last write of a burst must retire slow results.');
+
+		AIPS_Repository_Cache_Config::flush_pending_epoch_bump();
+		$this->assertSame($second, get_option(AIPS_Repository_Cache_Config::SLOW_EPOCH_OPTION), 'Nothing pending, nothing written.');
+	}
+
+	public function test_generations_returned_as_strings_are_honoured() {
+		$driver = new AIPS_Cache_Wp_Object_Cache_Driver('aips_strings');
+		$driver->set('k', 'old', 0, 'g');
+		$driver->delete_group('g');
+
+		// Redis drop-ins may return a stored integer as a string in the next request.
+		wp_cache_set('aips_strings:g', '1', 'aips__flush_meta');
+		AIPS_Cache_Wp_Object_Cache_Driver::reset_generation_cache();
+		$next = new AIPS_Cache_Wp_Object_Cache_Driver('aips_strings');
+		$this->assertNull($next->get('k', 'g'), 'A deleted group must stay deleted.');
+
+		$next->set('k', 'new', 0, 'g');
+		$next->flush();
+		wp_cache_set('aips_strings', '1', 'aips__flush_meta');
+		AIPS_Cache_Wp_Object_Cache_Driver::reset_generation_cache();
+		$this->assertNull((new AIPS_Cache_Wp_Object_Cache_Driver('aips_strings'))->get('k', 'g'), 'A flush must persist.');
+	}
+
+	public function test_relationship_and_link_index_writes_retire_slow_results() {
+		$relationships = new AIPS_Relationships_Repository();
+		$link_index    = new AIPS_Link_Index_Repository();
+		$writes        = array(
+			'relationship upsert'     => function () use ($relationships) { $relationships->upsert('post', 901, 'post', 902, 0.9); },
+			'relationship sync'       => function () use ($relationships) { $relationships->sync_for_source('post', 901, array(array('target_type' => 'post', 'target_id' => 903, 'similarity' => 0.8))); },
+			'relationship delete'     => function () use ($relationships) { $relationships->delete_for_object('post', 901); },
+			'relationship clear'      => function () use ($relationships) { $relationships->clear_all('related_post'); },
+			'link index sync'         => function () use ($link_index) { $link_index->sync_for_source(901, array()); },
+			'link index clear target' => function () use ($link_index) { $link_index->clear_target(901); },
+			'link index delete all'   => function () use ($link_index) { $link_index->delete_all(); },
+		);
+
+		foreach ($writes as $name => $write) {
+			// Reading a slow result lifts the one-second throttle for the next bump.
+			AIPS_Repository_Cache_Config::remember_if_slow('aips_write_test', 60, function () { usleep(3000); return 1; }, 1);
+			$before = get_option(AIPS_Repository_Cache_Config::SLOW_EPOCH_OPTION);
+			$write();
+			$this->assertNotSame($before, get_option(AIPS_Repository_Cache_Config::SLOW_EPOCH_OPTION), $name);
+		}
+	}
+
+	public function test_posts_version_changes_with_posts_but_not_with_revisions() {
+		$id     = self::factory()->post->create();
+		$before = AIPS_Repository_Cache_Config::posts_version();
+
+		AIPS_Repository_Cache_Config::on_clean_post_cache(1, new WP_Post((object) array('ID' => 1, 'post_type' => 'revision', 'post_status' => 'inherit')));
+		$this->assertSame($before, AIPS_Repository_Cache_Config::posts_version());
+
+		wp_update_post(array('ID' => $id, 'post_content' => 'changed'));
+		$updated = AIPS_Repository_Cache_Config::posts_version();
+		$this->assertNotSame($before, $updated);
+
+		wp_delete_post($id, true);
+		$this->assertNotSame($updated, AIPS_Repository_Cache_Config::posts_version());
+	}
 }
