@@ -795,6 +795,7 @@ class AIPS_Schedule_Controller {
 
         $post_ids = array();
         $errors = array();
+        $queued = 0;
 
         $slice_size = isset($slice_plan['slice_size']) ? max(1, (int) $slice_plan['slice_size']) : count($ids);
         $id_slices  = array_chunk($ids, $slice_size);
@@ -812,14 +813,16 @@ class AIPS_Schedule_Controller {
                         $schedule_id,
                         $result->get_error_message()
                     );
+                } elseif (is_array($result) && isset($result['num_batches'])) {
+                    $queued++; // Large batch: its posts are generated in the background.
                 } else {
-                    $schedule_post_ids = is_array($result) ? $result : array($result);
+                    $schedule_post_ids = array_filter(is_array($result) ? $result : array($result));
                     $post_ids = array_merge($post_ids, $schedule_post_ids);
                 }
             }
         }
 
-        if (empty($post_ids) && !empty($errors)) {
+        if (empty($post_ids) && !$queued && !empty($errors)) {
             AIPS_Ajax_Response::error(array(
                 'message' => __('All schedule runs failed.', 'ai-post-scheduler'),
                 'errors'  => $errors,
@@ -831,6 +834,15 @@ class AIPS_Schedule_Controller {
             count($post_ids)
         );
 
+        if ($queued) {
+            $queued_message = sprintf(
+                /* translators: %d: number of schedules */
+                _n('%d large batch queued in the background.', '%d large batches queued in the background.', $queued, 'ai-post-scheduler'),
+                $queued
+            );
+            $message = $post_ids ? $message . ' ' . $queued_message : $queued_message;
+        }
+
         if (!empty($errors)) {
             $message .= ' ' . sprintf(
                 _n('(%d failed)', '(%d failed)', count($errors), 'ai-post-scheduler'),
@@ -841,6 +853,7 @@ class AIPS_Schedule_Controller {
         AIPS_Ajax_Response::success(array(
             'message'  => $message,
             'post_ids' => $post_ids,
+            'queued'   => $queued,
             'errors'   => $errors,
         ));
     }
@@ -1483,45 +1496,24 @@ class AIPS_Schedule_Controller {
             AIPS_Ajax_Response::error(__('Schedule not found.', 'ai-post-scheduler'));
         }
 
-        // Check if there's an incomplete batch
-        if (empty($schedule->batch_progress)) {
-            AIPS_Ajax_Response::error(__('No incomplete batch found for this schedule.', 'ai-post-scheduler'));
-        }
-
-        $batch_progress = json_decode($schedule->batch_progress, true);
-        if (!is_array($batch_progress) || !isset($batch_progress['completed'], $batch_progress['total'])) {
-            AIPS_Ajax_Response::error(__('Invalid batch progress data.', 'ai-post-scheduler'));
-        }
-
-        if ($batch_progress['completed'] >= $batch_progress['total']) {
-            AIPS_Ajax_Response::error(__('Batch is already complete.', 'ai-post-scheduler'));
-        }
-
-        // Run the schedule now to resume the batch
-        $result = $this->scheduler->run_schedule_now($id);
-
-        if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
-            AIPS_Ajax_Response::success(array(
-                'message'  => $result->get_error_message(),
-                'post_ids' => array(),
-                'edit_url' => '',
-            ));
-            return;
-        }
+        $result = $this->scheduler->resume_batch($id);
 
         if (is_wp_error($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+            return;
         }
 
-        $post_ids = is_array($result) ? $result : array($result);
-        $msg = sprintf(
-            _n('Batch resumed — %d post generated successfully!', 'Batch resumed — %d posts generated successfully!', count($post_ids), 'ai-post-scheduler'),
-            count($post_ids)
-        );
+        $remaining = (int) $result['remaining'];
 
         AIPS_Ajax_Response::success(array(
-            'message' => $msg,
-            'post_ids' => $post_ids,
+            'message'      => sprintf(
+                /* translators: %d: number of posts left in the batch */
+                _n('Batch resumed: %d remaining post queued.', 'Batch resumed: %d remaining posts queued.', $remaining, 'ai-post-scheduler'),
+                $remaining
+            ),
+            'batch_queued' => true,
+            'remaining'    => $remaining,
+            'post_ids'     => array(),
         ));
     }
 }

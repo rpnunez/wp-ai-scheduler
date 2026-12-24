@@ -739,7 +739,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      * @param int   $id        Schedule ID.
      * @param int   $completed Number of posts successfully generated so far.
      * @param int   $total     Total posts expected for this batch.
-     * @param int   $last_index Zero-based index of the last successfully generated post.
+     * @param int   $last_index Zero-based index of the last post before the first missing one, or -1.
      * @param array $post_ids  IDs of all posts generated so far (prior runs + current session).
      * @return bool True on success, false on failure.
      */
@@ -747,7 +747,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $progress = wp_json_encode(array(
             'completed'  => absint($completed),
             'total'      => absint($total),
-            'last_index' => absint($last_index),
+            'last_index' => max(-1, (int) $last_index),
             'post_ids'   => array_values(array_map('absint', $post_ids)),
         ));
         $result = $this->wpdb->update(

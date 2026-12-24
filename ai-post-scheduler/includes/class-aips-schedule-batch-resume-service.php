@@ -166,6 +166,35 @@ class AIPS_Schedule_Batch_Resume_Service {
         // so they must go before the replacement slices are dispatched.
         $this->batch_service->clear_pending_slices($schedule_id);
 
+        $done = isset($run_state['done']) && is_array($run_state['done'])
+            ? array_values(array_map('intval', $run_state['done']))
+            : ($completed > 0 ? range(0, $completed - 1) : array());
+
+        // Clear the terminal status before queuing: the first slice is due at once and
+        // skips itself while the run still looks stopped.
+        $new_run_state = array(
+            'status'         => 'batch_processing',
+            'completed'      => count($done),
+            'total'          => $total,
+            'done'           => $done,
+            'dispatched_at'  => AIPS_DateTime::now()->timestamp(),
+            'correlation_id' => $correlation_id,
+            'timestamp'      => AIPS_DateTime::now()->toIso8601(),
+        );
+        if (isset($run_state['slot_time']) && (int) $run_state['slot_time'] > 0) {
+            $new_run_state['slot_time'] = (int) $run_state['slot_time'];
+        }
+        foreach (array('is_manual', 'keep_schedule', 'campaign_plan') as $key) {
+            if (!empty($run_state[$key])) {
+                $new_run_state[$key] = $run_state[$key];
+            }
+        }
+        if (isset($run_state['systemic_attempts'])) {
+            $new_run_state['systemic_attempts'] = (int) $run_state['systemic_attempts'];
+        }
+
+        $this->repository->update_run_state($schedule_id, $new_run_state);
+
         $dispatch_summary = $this->batch_service->dispatch(
             $schedule_id,
             $remaining,
@@ -183,30 +212,10 @@ class AIPS_Schedule_Batch_Resume_Service {
                 'error',
                 array('schedule_id' => $schedule_id)
             );
+            $this->repository->update_run_state($schedule_id, $run_state);
 
             return 'failed';
         }
-
-        // Clear the terminal status so the newly queued slices are allowed to run.
-        $new_run_state = array(
-            'status'         => 'batch_processing',
-            'completed'      => $completed,
-            'total'          => $total,
-            'dispatched_at'  => AIPS_DateTime::now()->timestamp(),
-            'correlation_id' => $correlation_id,
-            'timestamp'      => AIPS_DateTime::now()->toIso8601(),
-        );
-        if (isset($run_state['slot_time']) && (int) $run_state['slot_time'] > 0) {
-            $new_run_state['slot_time'] = (int) $run_state['slot_time'];
-        }
-        if (!empty($run_state['is_manual'])) {
-            $new_run_state['is_manual'] = true;
-        }
-        if (isset($run_state['systemic_attempts'])) {
-            $new_run_state['systemic_attempts'] = (int) $run_state['systemic_attempts'];
-        }
-
-        $this->repository->update_run_state($schedule_id, $new_run_state);
 
         $message = sprintf(
             /* translators: 1: number of posts remaining, 2: total posts in the batch. */

@@ -504,6 +504,16 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
     }
 
     /**
+     * Continue an unfinished batch in the background.
+     *
+     * @param int $schedule_id Schedule ID.
+     * @return array|WP_Error Dispatch summary with a `remaining` count.
+     */
+    public function resume_batch($schedule_id) {
+        return $this->processor->resume_batch((int) $schedule_id);
+    }
+
+    /**
      * Run one due schedule queued as a single cron event.
      *
      * Called by WordPress cron on the aips_process_single_due_schedule hook.

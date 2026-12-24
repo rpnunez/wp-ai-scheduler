@@ -330,11 +330,11 @@ class Test_AIPS_Subject_Entry_Points extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Resuming an unfinished batch reports a skip as a success.
+	 * Resuming an unfinished batch queues its remaining posts.
 	 *
 	 * @return void
 	 */
-	public function test_resume_reports_a_skip_as_success() {
+	public function test_resume_queues_the_remaining_posts() {
 		$id = (new AIPS_Schedule_Repository())->create(array(
 			'template_id'    => $this->template()->id,
 			'frequency'      => 'daily',
@@ -343,12 +343,12 @@ class Test_AIPS_Subject_Entry_Points extends WP_UnitTestCase {
 		));
 
 		$response = $this->ajax(
-			array($this->controller(array($this->skip())), 'ajax_resume_schedule_batch'),
+			array($this->controller(array()), 'ajax_resume_schedule_batch'),
 			array('id' => $id, 'type' => AIPS_Unified_Schedule_Service::TYPE_TEMPLATE)
 		);
 
 		$this->assertTrue($response['success']);
-		$this->assertSame('All posts skipped.', $response['data']['message']);
+		$this->assertSame(2, $response['data']['remaining']);
 	}
 
 	/**

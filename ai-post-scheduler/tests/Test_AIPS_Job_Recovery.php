@@ -112,7 +112,8 @@ class Test_AIPS_Job_Recovery extends WP_UnitTestCase {
 		$id        = $this->create_schedule();
 		$generator = $this->createMock( AIPS_Generator::class );
 		$generator->method( 'generate_post' )->willThrowException( new RuntimeException( 'Boom' ) );
-		$service = new AIPS_Schedule_Generation_Service();
+		$repository = new AIPS_Schedule_Repository();
+		$service    = new AIPS_Schedule_Generation_Service( $repository );
 		$service->set_generator( $generator );
 
 		$context = new AIPS_Job_Context(
@@ -125,7 +126,7 @@ class Test_AIPS_Job_Recovery extends WP_UnitTestCase {
 		);
 
 		$this->assertTrue( $service->handle_job_slice( $context )->is_failed() );
-		$state = json_decode( ( new AIPS_Schedule_Repository() )->get_by_id( $id )->run_state, true );
+		$state = json_decode( $repository->get_by_id( $id )->run_state, true );
 		$this->assertSame( 'failed', $state['status'] );
 		$this->assertSame( 'Boom', $state['error_message'] );
 

@@ -136,14 +136,16 @@ class AIPS_Schedule_Result_Handler {
                             'status'    => 'active',
                             'next_run'  => $next_run,
                         ));
-                        $this->repository->update_run_state($schedule->schedule_id, array(
+                        // Keep the batch progress so the retry only generates the missing posts.
+                        $progress = array_intersect_key($run_state, array_flip(array('completed', 'total', 'done', 'slot_time', 'campaign_plan')));
+                        $this->repository->update_run_state($schedule->schedule_id, array_merge($progress, array(
                             'status'            => 'deferred',
                             'error_code'        => $result->get_error_code(),
                             'error_message'     => $result->get_error_message(),
                             'systemic_attempts' => $attempts,
                             'next_run'          => $next_run,
                             'timestamp'         => AIPS_DateTime::now()->toIso8601(),
-                        ));
+                        )));
 
                         $this->logger->log('One-time schedule deferred after systemic error', 'warning', array(
                             'schedule_id'       => $schedule->schedule_id,
