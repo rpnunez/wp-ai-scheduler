@@ -74,7 +74,7 @@ final class AIPS_Subject_Repository {
 		}
 		// A previous request may have stopped between a row write and invalidation.
 		// Due schedule queries cache joined template prompts separately.
-		(new self())->invalidate_cache_tags(array('templates', 'voices', 'schedules', 'unified_schedule'), 'subject_upgrade');
+		self::invalidate_prompt_caches();
 		update_option('aips_312_subject_migration', $report, false);
 		if (get_option('aips_312_subject_migration', array()) !== $report) {
 			return false;
@@ -96,13 +96,47 @@ final class AIPS_Subject_Repository {
 		));
 		if ($changed) {
 			$domain = AIPS_DB_Manager::get_full_table_names()['aips_templates'] === $table ? 'template' : 'voice';
-			$repository = new self();
-			$repository->invalidate_cache_domain($domain, array($domain . '_id' => $id), 'subject_prompt_migration');
-			if ('template' === $domain) {
-				$repository->invalidate_cache_domain('schedule', array(), 'subject_prompt_migration');
-			}
+			self::invalidate_prompt_caches($domain, $id);
 		}
 		return $changed && $after === $wpdb->get_var($wpdb->prepare("SELECT title_prompt FROM $table WHERE id = %d", $id));
+	}
+
+	/**
+	 * Bump tag versions on the actual repository cache groups and tiers used by
+	 * templates, voices, schedules, and dashboard unified-schedule queries.
+	 */
+	private static function invalidate_prompt_caches(string $domain = '', int $id = 0): void {
+		$targets = array(
+			'aips_templates' => array('tiers' => array(AIPS_Repository_Cache_Config::TIER_LONG), 'tags' => array('templates')),
+			'aips_voices'    => array('tiers' => array(AIPS_Repository_Cache_Config::TIER_LONG), 'tags' => array('voices')),
+			'aips_schedules' => array(
+				'tiers' => array(AIPS_Repository_Cache_Config::TIER_REQUEST, AIPS_Repository_Cache_Config::TIER_MEDIUM, AIPS_Repository_Cache_Config::TIER_LONG),
+				'tags'  => array('schedules'),
+			),
+			'aips_dashboard' => array('tiers' => array(AIPS_Repository_Cache_Config::TIER_SHORT), 'tags' => array('unified_schedule')),
+		);
+		if ('template' === $domain) {
+			unset($targets['aips_voices']);
+			if ($id > 0) {
+				$targets['aips_templates']['tags'][] = 'template:' . $id;
+			}
+		} elseif ('voice' === $domain) {
+			$targets = array('aips_voices' => $targets['aips_voices']);
+			if ($id > 0) {
+				$targets['aips_voices']['tags'][] = 'voice:' . $id;
+			}
+		}
+		foreach ($targets as $group => $spec) {
+			foreach ($spec['tiers'] as $tier) {
+				$cache = AIPS_Repository_Cache_Config::resolve_cache_instance($group, array(
+					'tier'           => $tier,
+					'bypass_on_cron' => false,
+				));
+				if ($cache) {
+					$cache->bump_tag_versions($spec['tags'], $group);
+				}
+			}
+		}
 	}
 
 	/** Operator recovery only. Never overwrite later edits. */

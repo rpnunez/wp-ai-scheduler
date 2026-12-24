@@ -810,7 +810,16 @@ class AIPS_Generator {
         // title instructions are substituted before the prompt is sent to the AI.
         // Without this step, raw placeholder syntax reaches the model and causes it to
         // respond with only the variable value (e.g. a single word) instead of a full title.
-        if (!empty($ai_variables)) {
+        if ($run = AIPS_Subject_Run::current()) {
+            $prompt = $this->prepare_content_ai_variables($prompt, $context);
+            if (!empty($ai_variables)) {
+                $prompt = $this->template_processor->process_with_ai_variables(
+                    $prompt,
+                    $run->subject,
+                    $ai_variables
+                );
+            }
+        } elseif (!empty($ai_variables)) {
             $prompt = $this->template_processor->process_with_ai_variables(
                 $prompt,
                 $context->get_topic(),

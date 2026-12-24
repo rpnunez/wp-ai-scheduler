@@ -450,8 +450,9 @@ class AIPS_Component_Regeneration_Service {
 		$saved = AIPS_Subject_Repository::load($history_id, $post_id);
 		$run = new AIPS_Subject_Run();
 		$run->subject = $saved['subject'] ?? (string) $generation_context->get_topic();
-		$run->title = (string) ($context['current_title'] ?? get_post_field('post_title', $post_id));
-		$run->subject = $run->subject ?: $run->title;
+		$title = (string) ($context['current_title'] ?? get_post_field('post_title', $post_id));
+		$run->subject = $run->subject ?: $title;
+		$run->title = '' !== trim($title) ? $title : ($saved['title'] ?? $run->subject);
 		$run->variables = !empty($context['refresh_variables']) ? array() : ($saved['variables'] ?? array());
 		$run->enter();
 		try {

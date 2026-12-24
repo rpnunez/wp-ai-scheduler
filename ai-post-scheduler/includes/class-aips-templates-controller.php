@@ -551,7 +551,9 @@ class AIPS_Templates_Controller {
 		$run->enter();
 		try {
 			$content_prompt = $prompt_builder->get_post_content_builder()->build($preview_context);
-			$title_prompt = (new AIPS_Prompt_Builder_Post_Metadata(new AIPS_Template_Processor()))->resolve_title_instructions($preview_context, $sample_topic);
+			$title_processor = new AIPS_Template_Processor();
+			$title_prompt = (new AIPS_Prompt_Builder_Post_Metadata($title_processor))->resolve_title_instructions($preview_context, $sample_topic);
+			$title_prompt = $title_processor->process(AIPS_Subject_Run::migrate_title($title_prompt), $sample_topic);
 			$sample_content = '[Generated article content would appear here]';
 			$excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($run->title, $sample_content, $voice, $sample_topic);
 			$image_prompt_processed = $prompt_builder->get_post_featured_image_builder()->build($template_data, $sample_topic);

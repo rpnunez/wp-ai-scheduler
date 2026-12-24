@@ -805,9 +805,14 @@ class AIPS_Schedule_Generation_Service {
 				);
 			}
 
-			$this->result_handler->handle_post_execution_cleanup( $schedule_obj, 1 );
-			$all_post_ids = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
-			do_action( 'aips_schedule_execution_completed', $schedule_id, $all_post_ids, $schedule_obj );
+			$all_post_ids   = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
+			$cleanup_result = ! empty( $all_post_ids )
+				? $all_post_ids
+				: new WP_Error( 'aips_duplicate_subject', __( 'All posts skipped due to repeated subjects.', 'ai-post-scheduler' ) );
+			$this->result_handler->handle_post_execution_cleanup( $schedule_obj, $cleanup_result );
+			if ( ! is_wp_error( $cleanup_result ) ) {
+				do_action( 'aips_schedule_execution_completed', $schedule_id, $all_post_ids, $schedule_obj );
+			}
 		}
 		return count( $successful_post_ids );
 	}
@@ -1863,8 +1868,10 @@ class AIPS_Schedule_Generation_Service {
 					$previous_ids   = isset( $current_progress['post_ids'] ) && is_array( $current_progress['post_ids'] )
 						? array_map( 'absint', $current_progress['post_ids'] )
 						: array();
-					$start_index    = ! empty( $previous_ids ) ? count( $previous_ids ) : ( $last_index + 1 );
-					$previous_posts = ! empty( $previous_ids ) ? count( $previous_ids ) : ( isset( $current_progress['completed'] ) ? (int) $current_progress['completed'] : $start_index );
+					$start_index    = $last_index + 1;
+					$previous_posts = isset( $current_progress['completed'] )
+						? max( count( $previous_ids ), (int) $current_progress['completed'] )
+						: $start_index;
 				}
 			} elseif ( $current_progress ) {
 				// Quantity changed since the cursor was written: discard the stale progress.
@@ -1970,7 +1977,7 @@ class AIPS_Schedule_Generation_Service {
 				) );
 			}
 			$overall_result = count( $all_post_ids ) > 1 ? $all_post_ids : ( $all_post_ids[0] ?? null );
-			if ($is_manual && $subject_skips && !$all_post_ids) {
+			if ($subject_skips && !$all_post_ids) {
 				$overall_result = new WP_Error('aips_duplicate_subject', __('All posts skipped due to repeated subjects.', 'ai-post-scheduler'));
 			}
 		} elseif ( ! empty( $errors ) ) {

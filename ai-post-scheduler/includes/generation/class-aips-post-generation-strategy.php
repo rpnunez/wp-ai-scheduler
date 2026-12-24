@@ -423,7 +423,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			'excerpt'                => $excerpt,
 			'context'                => $context,
 			'post_status'            => $initial_post_status,
-			'focus_keyword'          => $context->get_topic() ? $context->get_topic() : $title,
+			'focus_keyword'          => $context->get_topic() ? $context->get_topic() : ( $run->subject ? $run->subject : $title ),
 			'meta_description'       => $excerpt,
 			'seo_title'              => $title,
 			'generation_incomplete'  => $generation_incomplete,
