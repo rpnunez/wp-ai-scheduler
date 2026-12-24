@@ -50,10 +50,12 @@ class Test_AIPS_Generation_Pipeline_Fixes extends WP_UnitTestCase {
 			->onlyMethods(array(
 				'set_history_container',
 				'open_conversation_session',
+				'generate_subject_title',
 				'run_content_stage',
 				'close_conversation_session',
 			))
 			->getMock();
+		$generator->method('generate_subject_title')->willReturn('Generated Title');
 		$generator->method('run_content_stage')->willReturn(new WP_Error('content_failed', 'boom'));
 
 		// The guard under test: the session opened before the content stage must be closed
