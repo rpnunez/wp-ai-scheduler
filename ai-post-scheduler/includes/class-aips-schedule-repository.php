@@ -423,12 +423,13 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             $format[] = '%d';
         }
         
-        if (isset($data['article_structure_id'])) {
+        // Null clears the saved value; an omitted key leaves it alone.
+        if (array_key_exists('article_structure_id', $data)) {
             $update_data['article_structure_id'] = !empty($data['article_structure_id']) ? absint($data['article_structure_id']) : null;
             $format[] = '%d';
         }
         
-        if (isset($data['rotation_pattern'])) {
+        if (array_key_exists('rotation_pattern', $data)) {
             $update_data['rotation_pattern'] = !empty($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null;
             $format[] = '%s';
         }

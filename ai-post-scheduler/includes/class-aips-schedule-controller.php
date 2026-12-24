@@ -370,9 +370,15 @@ class AIPS_Schedule_Controller {
             'start_time' => isset($_POST['start_time']) ? sanitize_text_field(wp_unslash($_POST['start_time'])) : null,
             'is_active' => isset($_POST['is_active']) && 1 === absint($_POST['is_active']) ? 1 : 0,
             'topic' => isset($_POST['topic']) ? sanitize_text_field(wp_unslash($_POST['topic'])) : '',
-            'article_structure_id' => isset($_POST['article_structure_id']) && $_POST['article_structure_id'] !== '' ? absint($_POST['article_structure_id']) : null,
-            'rotation_pattern' => isset($_POST['rotation_pattern']) && $_POST['rotation_pattern'] !== '' ? sanitize_text_field(wp_unslash($_POST['rotation_pattern'])) : null,
         );
+
+        // Blank means "use the default"; omitted means "leave the saved value alone".
+        if (isset($_POST['article_structure_id'])) {
+            $data['article_structure_id'] = '' !== $_POST['article_structure_id'] ? absint($_POST['article_structure_id']) : null;
+        }
+        if (isset($_POST['rotation_pattern'])) {
+            $data['rotation_pattern'] = '' !== $_POST['rotation_pattern'] ? sanitize_text_field(wp_unslash($_POST['rotation_pattern'])) : null;
+        }
 
 		if (isset($_POST['schedule_subject_policy'])) {
 			$data['schedule_subject_policy'] = AIPS_Subject_Run::clean(wp_unslash($_POST['schedule_subject_policy']));
@@ -387,7 +393,7 @@ class AIPS_Schedule_Controller {
             $data['campaign_id'] = absint($_POST['campaign_id']);
         }
 
-        if (empty($data['template_id']) && !AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'])) {
+        if (empty($data['template_id']) && !AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'] ?? null)) {
             AIPS_Ajax_Response::error(__('Please select a template.', 'ai-post-scheduler'));
         }
 
@@ -395,7 +401,7 @@ class AIPS_Schedule_Controller {
             AIPS_Ajax_Response::error(__('The selected campaign no longer exists.', 'ai-post-scheduler'), 'campaign_not_found', 404);
         }
 
-        if (AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'])) {
+        if (AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'] ?? null)) {
             $campaign_id = isset($data['campaign_id']) ? $data['campaign_id'] : 0;
             if (!$campaign_id && !empty($data['id'])) {
                 $existing = $this->schedule_repository->get_by_id($data['id']);

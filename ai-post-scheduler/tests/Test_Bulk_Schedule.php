@@ -178,7 +178,7 @@ class Test_Bulk_Schedule extends WP_UnitTestCase {
 
 		// Topics with 'once' frequency should be staggered by 10 minutes (600 seconds)
 		foreach ($schedules as $i => $schedule) {
-            $expected_date = date('Y-m-d H:i:s', strtotime($start_date) + ($i * 600));
+            $expected_date = strtotime($start_date . ' UTC') + ($i * 600);
 			$this->assertEquals(
 				$expected_date,
 				$schedule['next_run'],
@@ -213,7 +213,7 @@ class Test_Bulk_Schedule extends WP_UnitTestCase {
 
 		foreach ($schedules as $i => $schedule) {
 			$this->assertEquals(
-				$start_date,
+				strtotime($start_date . ' UTC'),
 				$schedule['next_run'],
 				sprintf('Topic at index %d must have next_run = %s, got %s', $i, $start_date, $schedule['next_run'])
 			);
@@ -241,7 +241,7 @@ class Test_Bulk_Schedule extends WP_UnitTestCase {
 
 		$schedules = $this->mock_scheduler->last_schedules;
 		$this->assertCount(1, $schedules);
-		$this->assertEquals($start_date, $schedules[0]['next_run']);
+		$this->assertEquals(strtotime($start_date . ' UTC'), $schedules[0]['next_run']);
 	}
 }
 

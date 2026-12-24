@@ -7035,15 +7035,6 @@ li.toplevel_page_ai-post-scheduler li:has(> a[href*="aips-author-topics"]) {
 	font-weight: 600 !important;
 }
 
-/* Custom Interval Stepper */
-.aips-custom-interval-stepper {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	font-size: 13px;
-	color: #334155;
-}
-
 /* Time Picker & Timezone */
 .aips-builder-time-row {
 	margin-top: 14px;

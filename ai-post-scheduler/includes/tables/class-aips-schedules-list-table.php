@@ -389,6 +389,7 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-campaign-id'          => $item['campaign_id'] ?? 0,
 			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
+			'data-next-run-local'       => !empty($item['next_run']) ? AIPS_DateTime::fromTimestamp((int) $item['next_run'])->toDisplay('Y-m-d\TH:i') : '',
 		);
 
 		echo '<tr';
@@ -699,6 +700,7 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-campaign-id'          => $item['campaign_id'] ?? 0,
 			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
+			'data-next-run-local'       => !empty($item['next_run']) ? AIPS_DateTime::fromTimestamp((int) $item['next_run'])->toDisplay('Y-m-d\TH:i') : '',
 			'data-is-active'            => !empty($item['is_active']) ? '1' : '0',
 		);
 

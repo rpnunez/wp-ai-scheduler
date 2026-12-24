@@ -94,24 +94,44 @@ class AIPS_Interval_Calculator {
         $intervals['daily'] = array(
             'interval' => 86400,
             'display' => __('Daily', 'ai-post-scheduler'),
-            'type' => 'fixed'
+            'type' => 'calendar'
         );
 
         $intervals['weekly'] = array(
             'interval' => 604800,
             'display' => __('Once Weekly', 'ai-post-scheduler'),
-            'type' => 'fixed'
+            'type' => 'calendar'
         );
 
         $intervals['bi_weekly'] = array(
             'interval' => 1209600,
             'display' => __('Every 2 Weeks', 'ai-post-scheduler'),
-            'type' => 'fixed'
+            'type' => 'calendar'
         );
 
         $intervals['monthly'] = array(
             'interval' => 2592000,
             'display' => __('Monthly', 'ai-post-scheduler'),
+            'type' => 'calendar'
+        );
+
+        // Day-of-month anchors. The day lives in the key because the previous run's
+        // date cannot tell "the 28th" from "the 31st, shortened for February".
+        $intervals['monthly_29'] = array(
+            'interval' => 2592000,
+            'display' => __('Monthly (29th, or last day)', 'ai-post-scheduler'),
+            'type' => 'calendar'
+        );
+
+        $intervals['monthly_30'] = array(
+            'interval' => 2592000,
+            'display' => __('Monthly (30th, or last day)', 'ai-post-scheduler'),
+            'type' => 'calendar'
+        );
+
+        $intervals['monthly_last'] = array(
+            'interval' => 2592000,
+            'display' => __('Monthly (last day)', 'ai-post-scheduler'),
             'type' => 'calendar'
         );
 
@@ -259,35 +279,38 @@ class AIPS_Interval_Calculator {
     /**
      * Calculate the next run timestamp for a given frequency.
      *
-     * Performs single-step timestamp calculation from a base timestamp.
+     * Performs single-step timestamp calculation from a base timestamp. Days,
+     * weeks, weekdays and months are counted in the site timezone, so a run keeps
+     * its local weekday and time of day across UTC midnight and DST changes.
      *
      * @param string $frequency The frequency identifier.
      * @param int    $base_time The base timestamp to calculate from.
      * @return int The next run timestamp.
      */
     public function calculate_next_timestamp($frequency, $base_time) {
-        $dt = AIPS_DateTime::fromTimestamp($base_time);
+        $utc = AIPS_DateTime::fromTimestamp($base_time);
+        $dt  = $utc->setTimezone(wp_timezone());
         switch ($frequency) {
             case 'fifteen_minutes':
-                return (int) $dt->modify('+15 minutes')->timestamp();
+                return (int) $utc->modify('+15 minutes')->timestamp();
 
             case 'hourly':
-                return (int) $dt->modify('+1 hour')->timestamp();
+                return (int) $utc->modify('+1 hour')->timestamp();
 
             case 'every_2_hours':
-                return (int) $dt->modify('+2 hours')->timestamp();
+                return (int) $utc->modify('+2 hours')->timestamp();
                 
             case 'every_4_hours':
-                return (int) $dt->modify('+4 hours')->timestamp();
+                return (int) $utc->modify('+4 hours')->timestamp();
                 
             case 'every_6_hours':
-                return (int) $dt->modify('+6 hours')->timestamp();
+                return (int) $utc->modify('+6 hours')->timestamp();
 
             case 'every_8_hours':
-                return (int) $dt->modify('+8 hours')->timestamp();
+                return (int) $utc->modify('+8 hours')->timestamp();
                 
             case 'every_12_hours':
-                return (int) $dt->modify('+12 hours')->timestamp();
+                return (int) $utc->modify('+12 hours')->timestamp();
                 
             case 'daily':
                 return (int) $dt->modify('+1 day')->timestamp();
@@ -299,21 +322,61 @@ class AIPS_Interval_Calculator {
                 return (int) $dt->modify('+2 weeks')->timestamp();
                 
             case 'monthly':
-                // Clamp to the last day of the next month instead of overflowing
-                // (e.g. Jan 31 -> Feb 28/29, not Mar 3).
-                $day        = (int) $dt->format('j');
-                $time_str   = $dt->format('H:i:s');
-                $next_month = $dt->modify('first day of next month');
-                $last_day   = (int) $next_month->format('t');
-                $target_day = min($day, $last_day);
-                $target_dt  = $next_month->setDate((int) $next_month->format('Y'), (int) $next_month->format('m'), $target_day);
-                return (int) $target_dt->modify($time_str)->getTimestamp();
+                return $this->next_month_on_day($dt, (int) $dt->format('j'));
+
+            case 'monthly_29':
+                return $this->next_month_on_day($dt, 29);
+
+            case 'monthly_30':
+                return $this->next_month_on_day($dt, 30);
+
+            case 'monthly_last':
+                return $this->next_month_on_day($dt, 31);
 
             default:
                 return $this->calculate_day_specific_interval($frequency, $base_time);
         }
     }
     
+    /**
+     * Same time of day on a given day of the next month, clamped to its last day.
+     *
+     * @param AIPS_DateTime $dt  Base time in the site timezone.
+     * @param int           $day Day of month, 1-31.
+     * @return int
+     */
+    private function next_month_on_day($dt, $day) {
+        $next_month = $dt->modify('first day of next month');
+        $target_day = min($day, (int) $next_month->format('t'));
+
+        return (int) $next_month
+            ->setDate((int) $next_month->format('Y'), (int) $next_month->format('n'), $target_day)
+            ->getTimestamp();
+    }
+
+    /**
+     * Frequency key that keeps a monthly schedule on its chosen day.
+     *
+     * Days 29-31 do not exist in every month, so plain "monthly" would settle on
+     * the shortest month's last day after its first February.
+     *
+     * @param string $frequency Frequency identifier.
+     * @param int    $timestamp First run, UTC Unix timestamp.
+     * @return string
+     */
+    public function anchor_monthly_frequency($frequency, $timestamp) {
+        if ('monthly' !== $frequency) {
+            return $frequency;
+        }
+
+        $day = (int) AIPS_DateTime::fromTimestamp((int) $timestamp)->setTimezone(wp_timezone())->format('j');
+        if ($day < 29) {
+            return $frequency;
+        }
+
+        return 31 === $day ? 'monthly_last' : 'monthly_' . $day;
+    }
+
     /**
      * Calculate next run time for day-specific intervals (e.g., "every_monday").
      *
@@ -326,20 +389,20 @@ class AIPS_Interval_Calculator {
      */
     private function calculate_day_specific_interval($frequency, $base_time) {
         if (strpos($frequency, 'every_') !== 0) {
-            return (int) AIPS_DateTime::fromTimestamp($base_time)->modify('+1 day')->timestamp();
+            return (int) AIPS_DateTime::fromTimestamp($base_time)->setTimezone(wp_timezone())->modify('+1 day')->timestamp();
         }
         
         $day = ucfirst(str_replace('every_', '', $frequency));
         $valid_days = array('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday');
 
         if (!in_array($day, $valid_days, true)) {
-            return (int) AIPS_DateTime::fromTimestamp($base_time)->modify('+1 day')->timestamp();
+            return (int) AIPS_DateTime::fromTimestamp($base_time)->setTimezone(wp_timezone())->modify('+1 day')->timestamp();
         }
         
         // Calculate next occurrence of the day while preserving time. A bare
         // "next Monday" resets the time to midnight, so a weekday schedule
         // would lose its time of day after its first run.
-        $dt = AIPS_DateTime::fromTimestamp($base_time);
+        $dt = AIPS_DateTime::fromTimestamp($base_time)->setTimezone(wp_timezone());
         $next_dt = $dt->modify("next $day " . $dt->format('H:i:s'));
         
         return (int) $next_dt->timestamp();

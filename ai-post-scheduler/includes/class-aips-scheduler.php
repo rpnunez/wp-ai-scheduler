@@ -208,6 +208,10 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             }
         }
 
+        if (is_numeric($next_run)) {
+            $frequency = $this->interval_calculator->anchor_monthly_frequency($frequency, (int) $next_run);
+        }
+
         $schedule_data = array(
             'template_id' => absint($data['template_id']),
             'title' => isset($data['title']) ? sanitize_text_field($data['title']) : '',
@@ -215,10 +219,16 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             'next_run' => $next_run,
             'is_active' => isset($data['is_active']) && 1 === absint($data['is_active']) ? 1 : 0,
             'topic' => isset($data['topic']) ? sanitize_text_field($data['topic']) : '',
-            'article_structure_id' => isset($data['article_structure_id']) ? absint($data['article_structure_id']) : null,
-            'rotation_pattern' => isset($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null,
             'author_id' => isset($data['author_id']) ? absint($data['author_id']) : null,
         );
+
+        // Null clears a saved structure or pattern; an omitted key keeps it.
+        if (array_key_exists('article_structure_id', $data) || empty($data['id'])) {
+            $schedule_data['article_structure_id'] = !empty($data['article_structure_id']) ? absint($data['article_structure_id']) : null;
+        }
+        if (array_key_exists('rotation_pattern', $data) || empty($data['id'])) {
+            $schedule_data['rotation_pattern'] = !empty($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null;
+        }
 
 		if (isset($data['schedule_subject_policy'])) {
 			$schedule_data['schedule_subject_policy'] = $data['schedule_subject_policy'];
