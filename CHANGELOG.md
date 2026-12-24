@@ -21,7 +21,7 @@
 - Partial-generation reconciliation runs once per post state instead of twice per `wp_update_post()` (`save_post` and `wp_after_insert_post`).
 - Orphan analysis starts the link index backfill in the background (at most once an hour) when the index is unbuilt, so the slow content-scan fallback goes away on its own.
 - Cache system: new default driver `auto` (WP object cache when a persistent backend is installed, otherwise request-scoped; saved choices are kept); slow-result transients are retired by a global epoch bumped on any repository mutation; expired rows in the DB cache table are pruned by the automated prune; the WP object-cache driver shares flush generations between instances and `delete_group()` now works.
-- History: virtual indexed `aips_history.has_context` column (migration 3.12.1, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
+- History: generated, indexed `aips_history.has_context` column (migration 3.12.1, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
 - Schema 3.12.1: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
 - Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.12.1. Large sites should expect the upgrade request to build these indexes.
 
@@ -33,6 +33,8 @@
 - Orphan analysis uses the link index only once every published post has been scanned.
 - Sources added by an import, restore or reinstall are scheduled for fetching.
 - The slow-result cache is always retired after the last write of a burst, and by relationship and link index writes. Embedding totals are cleared after each write and expire after 5 minutes.
+- The `has_context` migration holds its lock until the index is built, and failed index builds count toward its three attempts.
+- Slow-result transients keep one key per query, so old rows no longer pile up in `wp_options`.
 - Object-cache group deletes and flushes persist when the backend returns integers as strings.
 - A History page number past the end shows the last page.
 

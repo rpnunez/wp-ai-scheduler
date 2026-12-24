@@ -77,7 +77,7 @@ trait AIPS_Cacheable_Repository {
 			$inner = $callback;
 			$ttl   = min( 120, max( 30, (int) ( $policy['ttl'] ?? 120 ) ) );
 			$group = $this->repository_cache_group();
-			$key   = 'aips_rc_' . md5( $group . '|' . $operation_id . '|' . wp_json_encode( $args ) . '|' . AIPS_Repository_Cache_Config::slow_epoch() );
+			$key   = 'aips_rc_' . md5( $group . '|' . $operation_id . '|' . wp_json_encode( $args ) );
 
 			$callback = static function () use ( $inner, $ttl, $key ) {
 				return AIPS_Repository_Cache_Config::remember_if_slow( $key, $ttl, $inner, 150 );

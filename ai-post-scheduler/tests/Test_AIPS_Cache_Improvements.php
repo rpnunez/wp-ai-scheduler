@@ -252,4 +252,33 @@ class Test_AIPS_Cache_Improvements extends WP_UnitTestCase {
 		wp_delete_post($id, true);
 		$this->assertNotSame($updated, AIPS_Repository_Cache_Config::posts_version());
 	}
+
+	public function test_slow_result_key_does_not_change_with_the_epoch() {
+		update_option('aips_cache_driver', 'array');
+		AIPS_Repository_Cache_Config::reset_driver_name_cache();
+		$keys = array();
+		add_action('set_transient', static function ($key) use (&$keys) {
+			if (0 === strpos($key, 'aips_rc_')) {
+				$keys[] = $key;
+			}
+		});
+		$read = static function ($value) {
+			$repository = new class {
+				use AIPS_Cacheable_Repository;
+				protected function repository_cache_group(): string { return 'aips_slow_key_test'; }
+				protected function repository_cache_policies(): array { return array('slow' => array('tier' => 'medium', 'ttl' => 60)); }
+				public function read($value) {
+					return $this->cache_read('slow', array(1), static function () use ($value) { usleep(160000); return $value; });
+				}
+			};
+			return $repository->read($value);
+		};
+
+		$this->assertSame('first', $read('first'));
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+		AIPS_Cache_Factory::reset(); // As in a new request.
+		$this->assertSame('second', $read('second'));
+		$this->assertCount(2, $keys);
+		$this->assertCount(1, array_unique($keys));
+	}
 }

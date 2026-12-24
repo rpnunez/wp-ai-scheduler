@@ -35,7 +35,7 @@ class AIPS_Repository_Cache_Config {
 		self::$driver_name_cache = null;
 	}
 
-	/** Autoloaded option holding the last repository mutation time (one global epoch). */
+	/** Non-autoloaded option holding the last repository mutation time (one global epoch). */
 	const SLOW_EPOCH_OPTION = 'aips_rc_epoch';
 
 	/**
@@ -99,9 +99,11 @@ class AIPS_Repository_Cache_Config {
 	/**
 	 * Current invalidation epoch for slow-result transients.
 	 *
-	 * Folded into their keys, so bumping it orphans every entry at once. It is
+	 * Stored inside each entry and compared on read, so bumping it retires every
+	 * entry at once while keys stay fixed and rows are overwritten. It is
 	 * global rather than per repository because aggregates (Dashboard, Diagnostics)
-	 * read tables other repositories write. Reading it costs no query (autoloaded).
+	 * read tables other repositories write. It is not autoloaded, so writes leave
+	 * alloptions alone.
 	 *
 	 * @return string
 	 */

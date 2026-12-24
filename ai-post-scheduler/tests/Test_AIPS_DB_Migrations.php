@@ -16,6 +16,11 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 		AIPS_Config::get_instance()->set_option('aips_db_version', null);
 		delete_option('aips_db_version');
+
+		// ALTER TABLE commits the test transaction, so the lock and attempt rows can
+		// outlive a test while their deletion is rolled back.
+		delete_option(AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION);
+		delete_option(AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION);
 	}
 
 	public function tearDown(): void {
@@ -1767,6 +1772,42 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$this->assertSame( '0', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION, '0' ) );
 		$this->assertStringContainsString( 'IS NULL', AIPS_History_Sql::has_context_condition( 'h' ) );
 		$this->assertNotFalse( wp_next_scheduled( 'aips_migrate_history_has_context' ) );
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+	}
+
+	/**
+	 * The lock covers the index build, and failed index builds use up the attempts.
+	 */
+	public function test_has_context_index_failures_are_locked_and_capped() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION ), 'Success clears the attempts.' );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" );
+
+		$locked = array();
+		$break  = static function ( $sql ) use ( &$locked ) {
+			if ( false === strpos( $sql, 'ADD KEY `kind_context_created`' ) ) {
+				return $sql;
+			}
+			$locked[] = false !== get_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION );
+			return 'ALTER TABLE broken';
+		};
+		add_filter( 'query', $break );
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->assertFalse( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+		}
+		remove_filter( 'query', $break );
+
+		$this->assertSame( array( true, true, true ), $locked );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION ), 'The lock is released.' );
+
+		delete_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION );
+		add_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION, (string) ( time() + 60 ), '', false );
+		$this->assertFalse( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3(), 'A held lock blocks a second run.' );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION ), 'A blocked run is not an attempt.' );
+		delete_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION );
 		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
 	}
 

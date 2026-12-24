@@ -480,7 +480,7 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
-		// migrate_to_3_11_3() (gated at 3.12.1, above main's 3.12.0) adds the virtual aips_history.has_context column and its
+		// migrate_to_3_11_3() (gated at 3.12.1, above main's 3.12.0) adds the generated aips_history.has_context column and its
 		// index. It is an optimisation only (queries fall back to the long expression),
 		// so a database that cannot create it never blocks the upgrade.
 		if ( version_compare( $from_version, '3.12.1', '<' ) ) {
@@ -3461,24 +3461,46 @@ class AIPS_DB_Migrations {
 	 * get_schema(): dbDelta cannot parse generated columns, and older databases
 	 * that lack support keep the plain expression (see AIPS_History_Sql::has_context_condition()).
 	 *
+	 * Runs from the aips_migrate_history_has_context cron event. One lock covers both
+	 * ALTERs, and every started run counts as an attempt until one succeeds, so a
+	 * failed or timed-out rebuild is tried at most HAS_CONTEXT_MAX_ATTEMPTS times.
+	 *
 	 * @return bool True when the column and index are ready.
 	 */
 	public function migrate_to_3_11_3(): bool {
-		global $wpdb;
 		$attempts = (int) get_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, 0 );
 		if ( $attempts >= self::HAS_CONTEXT_MAX_ATTEMPTS ) {
 			return false;
 		}
 
 		$now = time();
-		if ( ! add_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + 300 ), '', false ) ) {
+		if ( ! add_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + HOUR_IN_SECONDS ), '', false ) ) {
 			$expires = (int) get_option( self::HAS_CONTEXT_LOCK_OPTION, 0 );
 			if ( $expires > $now ) {
 				return false;
 			}
-			update_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + 300 ), false );
+			update_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + HOUR_IN_SECONDS ), false );
 		}
 
+		try {
+			update_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, $attempts + 1, false );
+			$ready = $this->build_history_context_column();
+			if ( $ready ) {
+				delete_option( self::HAS_CONTEXT_ATTEMPTS_OPTION );
+			}
+			return $ready;
+		} finally {
+			delete_option( self::HAS_CONTEXT_LOCK_OPTION );
+		}
+	}
+
+	/**
+	 * Add the has_context column and its index. The caller holds the lock.
+	 *
+	 * @return bool True when both are ready, or when there is no history table.
+	 */
+	private function build_history_context_column(): bool {
+		global $wpdb;
 		$table = $wpdb->prefix . 'aips_history';
 
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
@@ -3504,13 +3526,10 @@ class AIPS_DB_Migrations {
 			// A concurrent request may have added it first; only a column that still
 			// does not exist means the database cannot create one.
 			if ( false === $added && ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				update_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, $attempts + 1, false );
-				delete_option( self::HAS_CONTEXT_LOCK_OPTION );
 				$this->logger->log( 'migrate_to_3_11_3: generated column unsupported; History list keeps the expression fallback.', 'warning' );
 				return false;
 			}
 		}
-		delete_option( self::HAS_CONTEXT_LOCK_OPTION );
 
 		$has_index = $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( ! $has_index ) {
