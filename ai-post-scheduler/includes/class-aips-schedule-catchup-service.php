@@ -384,6 +384,16 @@ class AIPS_Schedule_Catchup_Service {
 		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
 		$context = new AIPS_Template_Context( $template_entry, null, $topic, 'catchup' );
 
+		$campaign_id = ! empty( $schedule->campaign_id ) ? absint( $schedule->campaign_id ) : 0;
+		if ( $campaign_id > 0 && class_exists( 'AIPS_Campaigns_Repository' ) ) {
+			$campaigns = AIPS_Campaigns_Repository::instance();
+			$campaign  = $campaigns->get_campaign_by_id( $campaign_id );
+			if ( $campaign ) {
+				$overrides = (array) $campaigns->get_template_overrides( $campaign_id, (int) $schedule->template_id );
+				$context   = new AIPS_Campaign_Context( $context, $campaign, $overrides );
+			}
+		}
+
 		$config            = AIPS_Config::get_instance();
 		$created_this_tick = 0;
 		$time_exhausted    = false;

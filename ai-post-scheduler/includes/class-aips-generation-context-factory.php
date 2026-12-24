@@ -135,6 +135,7 @@ class AIPS_Generation_Context_Factory {
 				$template_obj = (object) array(
 					'id'             => 0,
 					'name'           => $post->post_title ? $post->post_title : __('Standard Post', 'ai-post-scheduler'),
+					'post_type'      => (string) $post->post_type,
 					'article_prompt' => '',
 					'title_prompt'   => '',
 					'excerpt_prompt' => '',

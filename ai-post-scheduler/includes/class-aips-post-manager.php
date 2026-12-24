@@ -100,9 +100,6 @@ class AIPS_Post_Manager {
             }
         }
 
-        // Apply a final exact-title dedupe guard before insertion.
-        $title = $this->ensure_unique_post_title($title, 'post');
-
         // Support both legacy template and new context approaches
         $context = isset($data['context']) ? $data['context'] : null;
         $template = isset($data['template']) ? $data['template'] : null;
@@ -139,6 +136,10 @@ class AIPS_Post_Manager {
 
         // Normalise post_category to an array of int IDs regardless of source format.
         $post_category = $this->normalise_post_categories( $raw_category );
+        $resolved_post_type = post_type_exists($post_type) ? $post_type : 'post';
+
+        // Apply a final exact-title dedupe guard against the target post type before insertion.
+        $title = $this->ensure_unique_post_title($title, $resolved_post_type);
 
         $post_data = array(
             'post_title' => $title,
@@ -146,7 +147,7 @@ class AIPS_Post_Manager {
             'post_excerpt' => $excerpt,
             'post_status' => $post_status,
             'post_author' => $post_author,
-            'post_type' => post_type_exists($post_type) ? $post_type : 'post',
+            'post_type' => $resolved_post_type,
         );
 
         if (!empty($post_category)) {

@@ -348,7 +348,10 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	 */
 	public function get_post_type() {
 		if (!empty($this->overrides['post_type'])) {
-			return sanitize_key($this->overrides['post_type']);
+			$post_type = sanitize_key($this->overrides['post_type']);
+			if ('' !== $post_type) {
+				return post_type_exists($post_type) ? $post_type : 'post';
+			}
 		}
 
 		return $this->inner_context->get_post_type();
@@ -661,6 +664,7 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 		$data['campaign_name']       = $this->get_campaign_name();
 		$data['campaign_goal']       = $this->get_campaign_goal();
 		$data['campaign_directives'] = $this->get_campaign_directives();
+		$data['post_type']           = $this->get_post_type();
 		$data['post_status']         = $this->get_post_status();
 		$data['post_category']       = $this->get_post_category();
 		$data['post_tags']           = $this->get_post_tags();
