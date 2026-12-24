@@ -69,6 +69,9 @@ class AIPS_DB_Migrations {
 	 * Option holding "<AIPS_VERSION>|<unix time>" of the last successful critical-table check.
 	 */
 	const TABLES_VERIFIED_OPTION = 'aips_critical_tables_verified';
+	const HAS_CONTEXT_LOCK_OPTION = 'aips_history_has_context_lock';
+	const HAS_CONTEXT_ATTEMPTS_OPTION = 'aips_history_has_context_attempts';
+	const HAS_CONTEXT_MAX_ATTEMPTS = 3;
 
 	/**
 	 * Re-verify critical tables at most once a day per plugin version.
@@ -96,8 +99,12 @@ class AIPS_DB_Migrations {
 
 		// Optimisation columns are created by migrations that run once per version. If
 		// one lost a race or hit a lock timeout, retry it on the daily verification.
-		if ( '1' !== (string) get_option( self::HISTORY_CONTEXT_OPTION, '0' ) ) {
-			( new self() )->migrate_to_3_11_3();
+		if (
+			'1' !== (string) get_option( self::HISTORY_CONTEXT_OPTION, '0' )
+			&& (int) get_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, 0 ) < self::HAS_CONTEXT_MAX_ATTEMPTS
+			&& ! wp_next_scheduled( 'aips_migrate_history_has_context' )
+		) {
+			wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
 		}
 
 		update_option( self::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . time(), true );
@@ -442,7 +449,9 @@ class AIPS_DB_Migrations {
 		// index. It is an optimisation only (queries fall back to the long expression),
 		// so a database that cannot create it never blocks the upgrade.
 		if ( version_compare( $from_version, '3.11.3', '<' ) ) {
-			$this->migrate_to_3_11_3();
+			if ( ! wp_next_scheduled( 'aips_migrate_history_has_context' ) ) {
+				wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
+			}
 		}
 
 		// Use AIPS_Config::set_option() so the per-request option cache is
@@ -3277,7 +3286,6 @@ class AIPS_DB_Migrations {
 		$existing = array_flip( (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wanted   = array(
 			'kind_created_status'  => 'ADD KEY `kind_created_status` (`record_kind`, `created_at`, `status`)',
-			'kind_method'          => 'ADD KEY `kind_method` (`record_kind`, `creation_method`)',
 			'kind_status_template' => 'ADD KEY `kind_status_template` (`record_kind`, `status`, `template_id`)',
 			'method_created'       => 'ADD KEY `method_created` (`creation_method`, `created_at`)',
 			'campaign_cover'       => 'ADD KEY `campaign_cover` (`campaign_id`, `record_kind`, `status`, `post_id`)',
@@ -3333,6 +3341,20 @@ class AIPS_DB_Migrations {
 	 */
 	public function migrate_to_3_11_3(): bool {
 		global $wpdb;
+		$attempts = (int) get_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, 0 );
+		if ( $attempts >= self::HAS_CONTEXT_MAX_ATTEMPTS ) {
+			return false;
+		}
+
+		$now = time();
+		if ( ! add_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + 300 ), '', false ) ) {
+			$expires = (int) get_option( self::HAS_CONTEXT_LOCK_OPTION, 0 );
+			if ( $expires > $now ) {
+				return false;
+			}
+			update_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + 300 ), false );
+		}
+
 		$table = $wpdb->prefix . 'aips_history';
 
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
@@ -3358,10 +3380,13 @@ class AIPS_DB_Migrations {
 			// A concurrent request may have added it first; only a column that still
 			// does not exist means the database cannot create one.
 			if ( false === $added && ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				update_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, $attempts + 1, false );
+				delete_option( self::HAS_CONTEXT_LOCK_OPTION );
 				$this->logger->log( 'migrate_to_3_11_3: generated column unsupported; History list keeps the expression fallback.', 'warning' );
 				return false;
 			}
 		}
+		delete_option( self::HAS_CONTEXT_LOCK_OPTION );
 
 		$has_index = $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( ! $has_index ) {

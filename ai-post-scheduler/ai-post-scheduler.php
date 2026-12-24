@@ -915,6 +915,12 @@ final class AI_Post_Scheduler {
             AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_generated($post_id);
         }, 20);
 
+        AIPS_Post_Review_Repository::register_cache_hooks();
+
+        add_action('aips_migrate_history_has_context', function () {
+            (new AIPS_DB_Migrations())->migrate_to_3_11_3();
+        });
+
         // Re-qualify a post for generation-time linking on its next save, once
         // an earlier pass's "already linked" flag is cleared (see on_run_undone()
         // below) — a plain save doesn't fire transition_post_status when the

@@ -81,7 +81,7 @@ class AIPS_Repository_Cache_Config {
 		$seq++;
 		self::$slow_result_accessed_since_bump = false;
 
-		update_option( self::SLOW_EPOCH_OPTION, sprintf( '%.6f:%d', $now, $seq ), true );
+		update_option( self::SLOW_EPOCH_OPTION, sprintf( '%.6f:%d', $now, $seq ), false );
 	}
 
 	/**
@@ -100,9 +100,10 @@ class AIPS_Repository_Cache_Config {
 	 */
 	public static function remember_if_slow( string $key, int $ttl, callable $callback, int $threshold = 150 ) {
 		// Any repository mutation bumps the epoch, which retires every stored result.
-		$key    = substr( $key, 0, 150 ) . '_' . substr( md5( self::slow_epoch() ), 0, 8 );
+		$epoch  = self::slow_epoch();
+		$key    = substr( $key, 0, 150 );
 		$cached = get_transient( $key );
-		if (is_array( $cached ) && array_key_exists( 'v', $cached )) {
+		if (is_array( $cached ) && array_key_exists( 'v', $cached ) && ( $cached['e'] ?? null ) === $epoch) {
 			self::$slow_result_accessed_since_bump = true;
 			return $cached['v'];
 		}
@@ -110,7 +111,7 @@ class AIPS_Repository_Cache_Config {
 		$start = microtime( true );
 		$value = $callback();
 		if (( microtime( true ) - $start ) * 1000 >= $threshold) {
-			set_transient( $key, array( 'v' => $value ), $ttl );
+			set_transient( $key, array( 'e' => $epoch, 'v' => $value ), $ttl );
 			self::$slow_result_accessed_since_bump = true;
 		}
 

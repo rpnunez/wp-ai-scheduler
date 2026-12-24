@@ -160,7 +160,6 @@ class AIPS_DB_Manager {
             KEY post_status (post_id, status),
             KEY record_kind_status_post (record_kind, status, post_id),
             KEY kind_created_status (record_kind, created_at, status),
-            KEY kind_method (record_kind, creation_method),
             KEY kind_status_template (record_kind, status, template_id),
             KEY method_created (creation_method, created_at),
             KEY campaign_cover (campaign_id, record_kind, status, post_id),

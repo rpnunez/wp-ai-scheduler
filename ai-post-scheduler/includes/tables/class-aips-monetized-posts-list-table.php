@@ -375,7 +375,7 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 
 		$key = 'post_title' === $orderby_col ? 'title' : 'date';
 		usort($matches, static function ($a, $b) use ($key, $order_dir) {
-			$cmp = strcmp($a[$key], $b[$key]);
+			$cmp = strcasecmp($a[$key], $b[$key]);
 			if (0 === $cmp) {
 				$cmp = $a['id'] <=> $b['id'];
 			}

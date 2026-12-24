@@ -282,7 +282,7 @@ class AIPS_Post_Review_Repository {
 	 *
 	 * @return void
 	 */
-	private static function register_cache_hooks() {
+	public static function register_cache_hooks() {
 		$callback = array(__CLASS__, 'flush_draft_count_cache');
 
 		if (!has_action('transition_post_status', $callback)) {
