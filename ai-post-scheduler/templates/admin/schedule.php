@@ -266,7 +266,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 								data-post-quantity="<?php echo esc_attr($tpl_post_qty); ?>"
 								data-voice-name="<?php echo esc_attr($tpl_voice_name); ?>"
 								data-warnings="<?php echo esc_attr(wp_json_encode($tpl_warnings)); ?>"
-								data-edit-url="<?php echo esc_url($aips_templates_page_url); ?>"
+								data-edit-url="<?php echo esc_url(add_query_arg(array('action' => 'edit', 'template_id' => absint($template->id)), $aips_templates_page_url)); ?>"
 								value="<?php echo esc_attr($template->id); ?>"><?php echo esc_html($template->name); ?></option>
 							<?php endforeach; ?>
 						</select>

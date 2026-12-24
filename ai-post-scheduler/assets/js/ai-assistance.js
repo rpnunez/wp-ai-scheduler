@@ -369,7 +369,7 @@
 				var btnHtml = AIPS.Templates.renderRaw('aips-tmpl-ai-assist-btn', { fieldId: fieldId });
 				var $label = $formGroup.length
 					? $formGroup.find('label[for="' + fieldId + '"]').first()
-					: $('label[for="' + fieldId + '"]').first();
+					: $();
 
 				if ($label.length && !$label.parent().hasClass('aips-label-row')) {
 					var $labelRow = $('<div class="aips-label-row"></div>');

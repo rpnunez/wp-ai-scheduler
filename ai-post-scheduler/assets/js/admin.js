@@ -170,7 +170,11 @@
 			} else if (freq === 'daily') {
 				d.setDate(d.getDate() + i);
 			} else if (freq === 'monthly') {
+				const origDay = base.getDate();
+				d.setDate(1);
 				d.setMonth(d.getMonth() + i);
+				const lastDayOfTarget = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+				d.setDate(Math.min(origDay, lastDayOfTarget));
 			} else {
 				const match = freq.match(/^every_(\d+)_(hours|days|weeks)$/);
 				if (match) {
@@ -2781,6 +2785,12 @@
                         AIPS.Utilities.showToast(response.data.message || 'Schedule saved successfully', 'success');
                         $modal.hide();
 
+                        var refreshSchedules = function() {
+                            AIPS.refreshContentPanel('.aips-schedule-table', '.aips-content-panel:has(.aips-empty-state)', function() {
+                                AIPS.updateScheduleBulkActions();
+                            });
+                        };
+
                         if (runNowAfterSave && savedId) {
                             $.ajax({
                                 url: aipsAjax.ajaxUrl,
@@ -2792,25 +2802,23 @@
                                 },
                                 success: function(runResp) {
                                     if (runResp && runResp.success) {
-                                        AIPS.Utilities.showToast((runResp.data && runResp.data.message) || 'Schedule run started.', 'success');
+                                        AIPS.Utilities.showToast((runResp.data && runResp.data.message) || aipsScheduleL10n.scheduleRunStarted || 'Schedule run started.', 'success');
                                     } else {
-                                        var errMsg = (runResp && runResp.data && runResp.data.message) || 'Schedule saved, but Run Now failed to start.';
+                                        var errMsg = (runResp && runResp.data && runResp.data.message) || aipsScheduleL10n.scheduleRunFailedAfterSave || 'Schedule saved, but Run Now failed to start.';
                                         AIPS.Utilities.showToast(errMsg, 'warning');
                                     }
-                                    AIPS.refreshContentPanel('.aips-schedule-table', '.aips-content-panel:has(.aips-empty-state)', function() {
-                                        AIPS.updateScheduleBulkActions();
-                                    });
                                 },
                                 error: function() {
-                                    AIPS.Utilities.showToast('Schedule saved, but Run Now failed to start.', 'warning');
+                                    AIPS.Utilities.showToast(aipsScheduleL10n.scheduleRunFailedAfterSave || 'Schedule saved, but Run Now failed to start.', 'warning');
+                                },
+                                complete: function() {
+                                    refreshSchedules();
                                 }
                             });
+                        } else {
+                            // Dynamically update the schedules table
+                            refreshSchedules();
                         }
-
-                        // Dynamically update the schedules table
-                        AIPS.refreshContentPanel('.aips-schedule-table', '.aips-content-panel:has(.aips-empty-state)', function() {
-                            AIPS.updateScheduleBulkActions();
-                        });
                     } else {
                         AIPS.Utilities.showToast(response.data.message, 'error');
                     }
@@ -5659,11 +5667,14 @@
                 if (!$legacyForm.length) return;
 
                 $legacyForm[0].reset();
+                subjectPolicy('#schedule_subject_policy', {});
                 $('#schedule_id').val('');
+                $('#schedule_run_now_after_save').prop('checked', false);
+                AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', 0);
+                AIPS.initScheduleBuilder('weekly', null);
 
                 if (preselectIdNum > 0) {
                     $('#schedule_template').val(preselectIdNum);
-					subjectPolicy('#schedule_subject_policy');
                 }
                 if (preselectStructureIdNum > 0) {
                     $('#article_structure_id').val(preselectStructureIdNum);
@@ -5672,7 +5683,13 @@
                     $('#schedule_campaign').val(String(preselectCampaignIdNum));
                 }
 
+                subjectPolicy('#schedule_subject_policy');
+                updateScheduleCampaignRotationGuard();
+                updateScheduleTemplateSnapshot();
+                updateScheduleSubjectSummary();
+                $legacyModal.data('wizard-mode', 'add');
                 $('#aips-schedule-modal').find('.aips-modal-title').text(aipsScheduleL10n.addNewSchedule || 'Add New Schedule');
+                AIPS.wizardGoToStep(1, $legacyModal);
                 $legacyModal.show();
             }
 
@@ -5871,7 +5888,11 @@
 
             for (var i = 0; i < rules.length; i++) {
                 var rule = rules[i];
-                if (!$(rule.selector).val().trim()) {
+                if (modalId === 'aips-schedule-modal' && rule.selector === '#schedule_template' && $('#schedule_campaign').val() && ($('#rotation_pattern').val() === 'campaign_all' || $('#rotation_pattern').val() === 'campaign_rotate')) {
+                    continue;
+                }
+                var val = $(rule.selector).val();
+                if (!String(val === null || val === undefined ? '' : val).trim()) {
                     return { step: rule.step, selector: rule.selector, message: L10n[rule.messageKey] };
                 }
             }
@@ -5901,7 +5922,11 @@
 
             for (var i = 0; i < rules.length; i++) {
                 var rule = rules[i];
-                if (rule.step === step && !$(rule.selector).val().trim()) {
+                if (modalId === 'aips-schedule-modal' && rule.selector === '#schedule_template' && $('#schedule_campaign').val() && ($('#rotation_pattern').val() === 'campaign_all' || $('#rotation_pattern').val() === 'campaign_rotate')) {
+                    continue;
+                }
+                var val = $(rule.selector).val();
+                if (rule.step === step && !String(val === null || val === undefined ? '' : val).trim()) {
                     AIPS.Utilities.showToast(L10n[rule.messageKey], 'error');
                     $(rule.selector).focus();
                     return false;
