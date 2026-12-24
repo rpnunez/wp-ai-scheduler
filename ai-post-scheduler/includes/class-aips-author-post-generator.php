@@ -436,7 +436,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			}
 
 			if ($advance_schedule) {
-				$this->update_author_schedule($author);
+				// Cron slices never move a future slot: a late duplicate slice must not skip one.
+				$this->update_author_schedule($author, 'manual' === $creation_method && !empty($post_ids));
 			}
 
 			if (!empty($post_ids)) {
@@ -751,13 +752,17 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	/**
 	 * Update the author's post generation schedule.
 	 *
-	 * @param object $author Author object from database.
+	 * @param object $author          Author object from database.
+	 * @param bool   $use_future_slot Whether this run uses up a slot that is not due yet. Only
+	 *                                successful manual runs do; otherwise a future slot stays put.
 	 */
-	private function update_author_schedule($author) {
+	private function update_author_schedule($author, $use_future_slot = false) {
 		$base_run = !empty($author->post_generation_next_run) ? (int) $author->post_generation_next_run : AIPS_DateTime::now()->timestamp();
 
 		// Advance from the scheduled slot to preserve phase and time-of-day.
-		$next_run = $this->interval_calculator->calculate_next_run($author->post_generation_frequency, $base_run);
+		$next_run = $use_future_slot
+			? $this->interval_calculator->calculate_next_run_after_using_slot($author->post_generation_frequency, $base_run)
+			: $this->interval_calculator->calculate_next_run($author->post_generation_frequency, $base_run);
 		
 		$this->authors_repository->update_post_generation_schedule($author->id, $next_run);
 		

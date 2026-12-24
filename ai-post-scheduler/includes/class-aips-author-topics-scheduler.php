@@ -481,13 +481,17 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	/**
 	 * Update the author's topic generation schedule.
 	 *
-	 * @param object $author Author object from database.
+	 * @param object $author          Author object from database.
+	 * @param bool   $use_future_slot Whether this run uses up a slot that is not due yet. Only
+	 *                                successful manual runs do; otherwise a future slot stays put.
 	 */
-	private function update_author_schedule($author) {
+	private function update_author_schedule($author, $use_future_slot = false) {
 		$base_run = !empty($author->topic_generation_next_run) ? (int) $author->topic_generation_next_run : AIPS_DateTime::now()->timestamp();
 
 		// Advance from the scheduled slot to preserve phase and time-of-day.
-		$next_run = $this->interval_calculator->calculate_next_run($author->topic_generation_frequency, $base_run);
+		$next_run = $use_future_slot
+			? $this->interval_calculator->calculate_next_run_after_using_slot($author->topic_generation_frequency, $base_run)
+			: $this->interval_calculator->calculate_next_run($author->topic_generation_frequency, $base_run);
 		
 		$this->authors_repository->update_topic_generation_schedule($author->id, $next_run);
 		
@@ -500,9 +504,11 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 	 * @param int  $author_id           Author ID.
 	 * @param bool $advance_schedule    Whether to update the author's next run.
 	 * @param bool $apply_auto_approval Whether to apply author auto-approval rules. Default true.
+	 * @param bool $use_future_slot     Whether a successful advancing run also uses up a slot that is
+	 *                                  not due yet. Default true.
 	 * @return array|WP_Error Array of generated topics or WP_Error on failure.
 	 */
-	public function generate_now($author_id, $advance_schedule = true, $apply_auto_approval = true) {
+	public function generate_now($author_id, $advance_schedule = true, $apply_auto_approval = true, $use_future_slot = true) {
 		$author = $this->authors_repository->get_by_id($author_id);
 		
 		if (!$author) {
@@ -518,7 +524,8 @@ class AIPS_Author_Topics_Scheduler extends AIPS_Author_Slice_Scheduler_Base {
 		// scheduled slot on system-wide provider errors, while still advancing on
 		// success or author-specific errors.
 		if ($advance_schedule && (!is_wp_error($result) || !AIPS_AI_Error_Classifier::is_systemic_generation_error($result))) {
-			$this->update_author_schedule($author);
+			// A failed run leaves a future slot in place, as template schedules do.
+			$this->update_author_schedule($author, $use_future_slot && !is_wp_error($result));
 		}
 
 		return $result;
