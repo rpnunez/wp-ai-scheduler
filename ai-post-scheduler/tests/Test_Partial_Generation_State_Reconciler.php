@@ -89,30 +89,57 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	 * @param string $post_type Post type.
 	 */
 	public function test_editing_incomplete_generated_content_updates_status($post_type) {
-		$post_id = $this->factory->post->create(array(
-			'post_type'    => $post_type,
-			'post_title'   => 'Reconciled Content',
-			'post_name'    => 'reconciled-content',
-			'post_excerpt' => 'A short summary of the generated content.',
-			'post_content' => '',
-		));
-		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode(array(
-			'post_title'     => true,
-			'post_excerpt'   => true,
-			'post_content'   => false,
-			'featured_image' => true,
-			'post_slug'      => true,
-		)));
-		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+		global $wpdb;
 
-		wp_update_post(array(
-			'ID'           => $post_id,
-			'post_content' => '<p>The missing body has now been written by an editor.</p>',
-		));
+		$is_custom_type = ('post' !== $post_type && 'page' !== $post_type);
+		if ($is_custom_type) {
+			register_post_type($post_type, array('public' => true));
+		}
 
-		$statuses = json_decode((string) get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, true), true);
-		$this->assertTrue($statuses['post_content']);
-		$this->assertSame('false', get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true));
+		try {
+			$post_id = $this->factory->post->create(array(
+				'post_type'    => $post_type,
+				'post_title'   => 'Reconciled Content',
+				'post_name'    => 'reconciled-content',
+				'post_excerpt' => 'A short summary of the generated content.',
+				'post_content' => '',
+			));
+			update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode(array(
+				'post_title'     => true,
+				'post_excerpt'   => true,
+				'post_content'   => false,
+				'featured_image' => true,
+				'post_slug'      => true,
+			)));
+			update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+
+			$wpdb->insert($wpdb->prefix . 'aips_history', array(
+				'status'          => 'partial',
+				'record_kind'     => 'generation',
+				'creation_method' => 'manual',
+				'post_id'         => $post_id,
+				'created_at'      => time(),
+				'completed_at'    => time(),
+			));
+			$history_id = (int) $wpdb->insert_id;
+
+			wp_update_post(array(
+				'ID'           => $post_id,
+				'post_content' => '<p>The missing body has now been written by an editor.</p>',
+			));
+
+			$statuses = json_decode((string) get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, true), true);
+			$this->assertTrue($statuses['post_content']);
+			$this->assertSame('false', get_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, true));
+			$this->assertSame(
+				'completed',
+				$wpdb->get_var($wpdb->prepare("SELECT status FROM {$wpdb->prefix}aips_history WHERE id = %d", $history_id))
+			);
+		} finally {
+			if ($is_custom_type) {
+				unregister_post_type($post_type);
+			}
+		}
 	}
 
 	/**
@@ -120,8 +147,9 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 	 */
 	public function provide_generated_post_types() {
 		return array(
-			'post' => array('post'),
-			'page' => array('page'),
+			'post'              => array('post'),
+			'page'              => array('page'),
+			'custom post type'  => array('aips_book'),
 		);
 	}
 

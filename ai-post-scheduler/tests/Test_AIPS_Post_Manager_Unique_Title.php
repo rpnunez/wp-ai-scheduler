@@ -86,4 +86,18 @@ class Test_AIPS_Post_Manager_Unique_Title extends WP_UnitTestCase {
 		$this->assertSame('post', $created->post_type);
 		$this->assertSame('Shared Headline (2)', $created->post_title);
 	}
+
+	public function test_duplicate_title_of_registered_custom_post_type_gets_suffix() {
+		register_post_type('aips_book', array('public' => true));
+		try {
+			$this->factory->post->create(array('post_type' => 'aips_book', 'post_title' => 'Shared Headline'));
+
+			$created = $this->create_generated('aips_book', true);
+
+			$this->assertSame('aips_book', $created->post_type);
+			$this->assertSame('Shared Headline (2)', $created->post_title);
+		} finally {
+			unregister_post_type('aips_book');
+		}
+	}
 }
