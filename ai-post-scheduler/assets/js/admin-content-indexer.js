@@ -1860,7 +1860,7 @@
 					var groups = sortedGroups.map(function (sg) {
 						groupIndex++;
 						var groupId = 'aips-sg-' + groupIndex;
-						var isTopic = (sg.source_type || 'post') === 'topic';
+						var isTopic = (sg.source_type || sg.source_post_type || sg.post_type || 'post') === 'topic';
 
 						var tiers = riskOrder.filter(function (riskDef) {
 							return sg.risk_groups[riskDef.key].length > 0;
