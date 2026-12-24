@@ -46,6 +46,7 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertSame('Write about {{ topic }}', $repo->get_by_id($id)->title_prompt);
 		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
 		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
+		wp_cache_flush();
 		AIPS_Cache::reset_request_cache();
 		$row = $repo->get_by_id($id);
 		$this->assertSame('Write about {{subject}}', $row->title_prompt);
