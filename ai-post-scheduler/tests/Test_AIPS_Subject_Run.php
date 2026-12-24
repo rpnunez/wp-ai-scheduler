@@ -238,4 +238,31 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		$this->assertStringNotContainsString('"headline":', $custom);
 		$this->assertStringContainsString('Pick a tool', $custom);
 	}
+
+	public function test_save_preserves_existing_post_id_and_created_at() {
+		global $wpdb;
+		$run = new AIPS_Subject_Run();
+		$run->history_id = 99501;
+		$run->template_id = 99502;
+		$run->subject = 'Initial Subject';
+		$this->assertTrue(AIPS_Subject_Repository::save($run, 555));
+		$table = $wpdb->prefix . 'aips_subject_runs';
+		$first = $wpdb->get_row($wpdb->prepare("SELECT post_id, created_at FROM $table WHERE history_id = %d", 99501));
+		$run->title = 'Updated Title';
+		$this->assertTrue(AIPS_Subject_Repository::save($run, 0));
+		$second = $wpdb->get_row($wpdb->prepare("SELECT post_id, created_at FROM $table WHERE history_id = %d", 99501));
+		$this->assertSame('555', (string) $second->post_id);
+		$this->assertSame((string) $first->created_at, (string) $second->created_at);
+	}
+
+	public function test_is_ready_reflects_db_version() {
+		$previous = get_option('aips_db_version');
+		update_option('aips_db_version', '3.11.0');
+		$this->assertFalse(AIPS_Subject_Repository::is_ready());
+		update_option('aips_db_version', '3.12.0');
+		$this->assertTrue(AIPS_Subject_Repository::is_ready());
+		if (false !== $previous) {
+			update_option('aips_db_version', $previous);
+		}
+	}
 }
