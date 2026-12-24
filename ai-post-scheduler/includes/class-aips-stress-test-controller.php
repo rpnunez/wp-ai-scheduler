@@ -99,6 +99,9 @@ class AIPS_Stress_Test_Controller {
         $case_ids = array();
         if (is_array($raw_cases)) {
             foreach ($raw_cases as $raw_case) {
+                if (!is_scalar($raw_case)) {
+                    continue;
+                }
                 $sanitized = sanitize_key((string) $raw_case);
                 if ($sanitized !== '' && $this->service->has_case($sanitized)) {
                     $case_ids[] = $sanitized;
@@ -181,7 +184,7 @@ class AIPS_Stress_Test_Controller {
         if ($history_id > 0) {
             $saved_id = $this->service->complete_run($history_id, $run_data, $aborted);
         } else {
-            $saved_id = $this->service->save_run_to_history($run_data);
+            $saved_id = $this->service->save_run_to_history($run_data, $aborted);
         }
 
         if (!$saved_id) {

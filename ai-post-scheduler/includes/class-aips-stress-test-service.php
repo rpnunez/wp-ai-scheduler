@@ -537,6 +537,7 @@ class AIPS_Stress_Test_Service {
                 $msg = is_array($details) && isset($details['message']) ? (string) $details['message'] : '';
                 if (stripos($msg, 'AI generation failed') !== false) {
                     $child_ai_error_history_ids[] = (int) $logged_history_id;
+                    $child_ai_error_history_ids['messages'][] = $msg;
                 }
             };
             add_action('aips_history_log_added', $log_listener, 10, 3);
@@ -639,6 +640,9 @@ class AIPS_Stress_Test_Service {
                 ),
             );
         } finally {
+            if ($this->generator !== null) {
+                $this->generator->set_history_container(null);
+            }
             if ($log_listener !== null) {
                 remove_action('aips_history_log_added', $log_listener, 10);
             }
@@ -2619,6 +2623,9 @@ class AIPS_Stress_Test_Service {
             'generate_excerpt'        => 'excerpt',
             'regen_components'        => 'excerpt',
             'generate_featured_image' => 'featured_image',
+            'post_images_1'           => 'post_images',
+            'post_images_2'           => 'post_images',
+            'post_images_3'           => 'post_images',
             'author_topics'           => 'topics',
             'post_with_taxonomies'    => 'taxonomy',
             'generate_json'           => 'json',
@@ -2728,7 +2735,18 @@ class AIPS_Stress_Test_Service {
                     'error' => $call_error,
                 ));
 
-                if (empty($child_ai_error_history_ids)) {
+                $child_messages = isset($child_ai_error_history_ids['messages']) && is_array($child_ai_error_history_ids['messages'])
+                    ? $child_ai_error_history_ids['messages']
+                    : array();
+                $matched_child_idx = null;
+                foreach ($child_messages as $idx => $child_msg) {
+                    if ($call_error !== '' && stripos((string) $child_msg, $call_error) !== false) {
+                        $matched_child_idx = $idx;
+                        break;
+                    }
+                }
+
+                if ($matched_child_idx === null) {
                     $container->record(
                         'error',
                         "AI generation failed for {$component}: {$call_error}",
@@ -2741,7 +2759,8 @@ class AIPS_Stress_Test_Service {
                     );
                     $logged_ai_error = true;
                 } else {
-                    $error_context['child_history_ids'] = $child_ai_error_history_ids;
+                    unset($child_ai_error_history_ids['messages'][$matched_child_idx]);
+                    $error_context['child_history_ids'] = array_values(array_filter($child_ai_error_history_ids, 'is_int'));
                     $container->record(
                         'warning',
                         sprintf(
@@ -2941,7 +2960,7 @@ class AIPS_Stress_Test_Service {
             'timestamp'   => AIPS_DateTime::now()->timestamp(),
         );
 
-        $container->record('session_metadata', 'Stress Test Suite Execution Results', null, $details_payload, $details_payload);
+        $container->record('session_metadata', 'Stress Test Suite Execution Results', null, $details_payload);
 
         if ($status === 'terminated') {
             $container->complete_terminated($summary);

@@ -46,6 +46,9 @@
 		/** @type {boolean} Set by Stop/Reset to immediately abort runs. */
 		aborted: false,
 
+		/** @type {number} Monotonic run sequence to prevent stale startHistoryXhr continuations from racing. */
+		runSeq: 0,
+
 		/** @type {jqXHR|null} In-flight start-run request; never aborted, so its container can be finalized. */
 		startHistoryXhr: null,
 
@@ -182,7 +185,10 @@
 				return;
 			}
 
-			var caseId = $(e.currentTarget).closest('.aips-stress-row').data('case');
+			var $row = $(e.currentTarget).closest('.aips-stress-row');
+			var caseId = $row.data('case');
+
+			$row.removeData('result').find('.aips-stress-details').attr('hidden', true).empty();
 
 			this.running = true;
 			this.aborted = false;
@@ -191,12 +197,15 @@
 			this.setRunningUi(true);
 
 			var self = this;
+			var seq = ++this.runSeq;
 
 			this.startRunHistory([caseId]).always(function () {
-				if (self.aborted) {
-					self.running = false;
-					self.activeXhr = null;
-					self.setRunningUi(false);
+				if (self.aborted || seq !== self.runSeq) {
+					if (seq === self.runSeq) {
+						self.running = false;
+						self.activeXhr = null;
+						self.setRunningUi(false);
+					}
 					return;
 				}
 
@@ -333,9 +342,12 @@
 				// Stop arrived while the server was still creating the History
 				// container. Let that request finish, then mark the container
 				// terminated so it is not left "in progress".
-				pendingStart.always(function () {
-					if (self.currentHistoryId) {
-						self.saveRunToHistory(runCaseIds, true);
+				pendingStart.done(function (res) {
+					var startedId = (res && res.success && res.data && res.data.history_id)
+						? (parseInt(res.data.history_id, 10) || 0)
+						: 0;
+					if (startedId > 0) {
+						self.saveRunToHistory(runCaseIds, true, startedId);
 					}
 				});
 			}
@@ -1220,11 +1232,12 @@
 		 */
 		startRunHistory: function (caseIds) {
 			var self = this;
+			var seq = this.runSeq;
 			this.currentHistoryId = null;
 
 			// Not stored in activeXhr: Stop must not abort this request, or the
 			// server-created container would never learn its ID and stay open.
-			this.startHistoryXhr = $.ajax({
+			var xhr = $.ajax({
 				url: self.getAjaxUrl(),
 				type: 'POST',
 				data: {
@@ -1233,30 +1246,36 @@
 					cases: JSON.stringify(caseIds || [])
 				}
 			}).done(function (res) {
-				if (res && res.success && res.data && res.data.history_id) {
+				if (seq === self.runSeq && !self.aborted && res && res.success && res.data && res.data.history_id) {
 					self.currentHistoryId = parseInt(res.data.history_id, 10) || null;
 				}
 			}).always(function () {
-				self.startHistoryXhr = null;
+				if (self.startHistoryXhr === xhr) {
+					self.startHistoryXhr = null;
+				}
 			});
 
-			return this.startHistoryXhr;
+			this.startHistoryXhr = xhr;
+			return xhr;
 		},
 
 		/**
 		 * Auto-save or finalize the current stress test run into the History API.
 		 *
-		 * @param {string[]} [caseIds] Optional list of case IDs belonging to this run.
-		 * @param {boolean}  [aborted] Whether the run was stopped early.
+		 * @param {string[]} [caseIds]           Optional list of case IDs belonging to this run.
+		 * @param {boolean}  [aborted]           Whether the run was stopped early.
+		 * @param {number}   [overrideHistoryId] Explicit container ID (used when finalizing an aborted start).
 		 */
-		saveRunToHistory: function (caseIds, aborted) {
+		saveRunToHistory: function (caseIds, aborted, overrideHistoryId) {
 			var self = this;
-			var historyId = this.currentHistoryId || 0;
+			var historyId = overrideHistoryId || this.currentHistoryId || 0;
 			var hasFilter = Array.isArray(caseIds) && caseIds.length > 0;
 			var results = [];
 
-			this.currentHistoryId = null;
-			this.currentRunCaseIds = [];
+			if (!overrideHistoryId) {
+				this.currentHistoryId = null;
+				this.currentRunCaseIds = [];
+			}
 
 			$('.aips-stress-row').each(function () {
 				var $row = $(this);
