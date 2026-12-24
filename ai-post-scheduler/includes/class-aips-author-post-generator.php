@@ -379,7 +379,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		}
 
 		try {
-			$post_count = $this->resolve_post_generation_quantity($author, $creation_method, $count);
+			$post_count = self::get_run_quantity($author, $creation_method, $count);
 
 			// Get the next approved topics for this author.
 			$topics = $this->topics_repository->get_approved_for_generation($author->id, $post_count);
@@ -460,7 +460,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	 * @param int|null $count           Optional explicit override.
 	 * @return int
 	 */
-	private function resolve_post_generation_quantity($author, string $creation_method, ?int $count = null): int {
+	public static function get_run_quantity($author, string $creation_method, ?int $count = null): int {
 		if (null !== $count) {
 			$resolved_count = $count;
 		} elseif ('manual' === $creation_method) {
