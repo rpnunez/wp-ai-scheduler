@@ -9,6 +9,15 @@ if (!trait_exists('AIPS_Cacheable_Repository')) {
 final class AIPS_Subject_Repository {
 	use AIPS_Cacheable_Repository;
 
+	/** Rows whose title prompt could not be upgraded, as table key => row IDs. */
+	const FAILED_PROMPTS_OPTION = 'aips_312_failed_prompts';
+
+	/**
+	 * Replace old aliases in stored title prompts.
+	 *
+	 * A row that cannot be changed is recorded and skipped, so only that prompt
+	 * needs attention. Returns false only when the upgrade itself must retry.
+	 */
 	public static function migrate_prompts(): bool {
 		global $wpdb;
 		$tables = AIPS_DB_Manager::get_full_table_names();
@@ -28,6 +37,7 @@ final class AIPS_Subject_Repository {
 			return false;
 		}
 		$report = (array) get_option('aips_312_subject_migration', array());
+		$failed = array();
 		foreach (array('aips_templates', 'aips_voices') as $key) {
 			$table = $tables[$key];
 			$body = 'aips_templates' === $key ? 'prompt_template' : 'content_instructions';
@@ -62,11 +72,11 @@ final class AIPS_Subject_Repository {
 						continue; // Preserve edits after an earlier successful upgrade.
 					}
 					$backup = 'aips_312_original_' . $key . '_' . $row->id;
-					if (!add_option($backup, $row->title_prompt, '', false) && get_option($backup) !== $row->title_prompt) {
-						return false;
-					}
-					if (!self::replace_prompt($table, (int) $row->id, $row->title_prompt, $title)) {
-						return false;
+					$saved = add_option($backup, $row->title_prompt, '', false) || get_option($backup) === $row->title_prompt;
+					if (!$saved || !self::replace_prompt($table, (int) $row->id, $row->title_prompt, $title)) {
+						$failed[$key][] = (int) $row->id;
+						(new AIPS_Logger())->log('Title prompt could not be upgraded.', 'error', array('table' => $key, 'id' => (int) $row->id));
+						continue;
 					}
 					$report[$key][$row->id]['migrated'] = true;
 				}
@@ -79,8 +89,38 @@ final class AIPS_Subject_Repository {
 		if (get_option('aips_312_subject_migration', array()) !== $report) {
 			return false;
 		}
+		if ($failed) {
+			update_option(self::FAILED_PROMPTS_OPTION, $failed, false);
+		} else {
+			delete_option(self::FAILED_PROMPTS_OPTION);
+		}
 		delete_option('aips_subject_upgrade_failed');
 		return true;
+	}
+
+	/**
+	 * Upgrade prompts again after an import replaced whole tables.
+	 *
+	 * The report and the originals describe the rows that the import removed, so
+	 * they must not stop or block the upgrade of the imported rows.
+	 *
+	 * @param string[] $keys Imported plugin table keys.
+	 */
+	public static function migrate_imported_prompts(array $keys): bool {
+		global $wpdb;
+		$report = (array) get_option('aips_312_subject_migration', array());
+		foreach (array_intersect(array('aips_templates', 'aips_voices'), $keys) as $key) {
+			unset($report[$key]);
+			$names = $wpdb->get_col($wpdb->prepare(
+				"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s",
+				$wpdb->esc_like('aips_312_original_' . $key . '_') . '%'
+			));
+			foreach ($names as $name) {
+				delete_option($name);
+			}
+		}
+		update_option('aips_312_subject_migration', $report, false);
+		return self::migrate_prompts();
 	}
 
 	private static function replace_prompt(string $table, int $id, string $before, string $after): bool {
@@ -231,7 +271,8 @@ final class AIPS_Subject_Repository {
 
 	public static function lock(int $id, bool $release = false): bool {
 		global $wpdb;
-		$key = 'aips-subject-' . get_current_blog_id() . '-' . $id;
-		return (bool) $wpdb->get_var($wpdb->prepare($release ? 'SELECT RELEASE_LOCK(%s)' : 'SELECT GET_LOCK(%s, 5)', $key));
+		// Connection locks are server-wide, so other sites on the server need another name.
+		$key = 'aips-subject-' . md5(DB_NAME . ':' . $wpdb->prefix) . '-' . $id;
+		return $release ? AIPS_Lock::release_connection($key) : AIPS_Lock::acquire_connection($key);
 	}
 }

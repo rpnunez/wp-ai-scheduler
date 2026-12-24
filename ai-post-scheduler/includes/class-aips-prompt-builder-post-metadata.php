@@ -241,13 +241,13 @@ class AIPS_Prompt_Builder_Post_Metadata {
 			$voice_obj = $context->get_voice();
 
 			if ($voice_obj && !empty($voice_obj->title_prompt)) {
-				$instructions = $this->template_processor->process($voice_obj->title_prompt, $topic_str);
+				$instructions = $this->template_processor->process(AIPS_Subject_Run::migrate_title((string) $voice_obj->title_prompt), $topic_str);
 			}
 		}
 
 		if ($instructions === '') {
 			$title_prompt = $context->get_title_prompt();
-			$instructions = !empty($title_prompt) ? $this->template_processor->process($title_prompt, $topic_str) : '';
+			$instructions = !empty($title_prompt) ? $this->template_processor->process(AIPS_Subject_Run::migrate_title((string) $title_prompt), $topic_str) : '';
 		}
 
 		// Campaign runs carry their goal and directives into the combined turn too.

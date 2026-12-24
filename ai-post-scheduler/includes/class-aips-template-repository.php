@@ -175,7 +175,7 @@ class AIPS_Template_Repository {
             'name' => sanitize_text_field($data['name']),
             'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'prompt_template' => wp_kses_post($data['prompt_template']),
-            'title_prompt' => isset($data['title_prompt']) ? sanitize_text_field($data['title_prompt']) : '',
+            'title_prompt' => isset($data['title_prompt']) ? AIPS_Subject_Run::migrate_title(sanitize_text_field($data['title_prompt'])) : '',
             'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
@@ -253,7 +253,7 @@ class AIPS_Template_Repository {
         }
 
         if (isset($data['title_prompt'])) {
-            $update_data['title_prompt'] = sanitize_text_field($data['title_prompt']);
+            $update_data['title_prompt'] = AIPS_Subject_Run::migrate_title(sanitize_text_field($data['title_prompt']));
             $format[] = '%s';
         }
 

@@ -12,6 +12,23 @@ if (!defined('ABSPATH')) {
 <?php if (get_option('aips_subject_upgrade_failed')) : ?>
 	<div class="notice notice-error inline"><p><?php esc_html_e('The subject upgrade could not finish. Check the database upgrade log. WordPress will retry the upgrade.', 'ai-post-scheduler'); ?></p></div>
 <?php endif; ?>
+<?php
+$failed_prompts = (array) get_option(AIPS_Subject_Repository::FAILED_PROMPTS_OPTION, array());
+$blocked_names  = array();
+foreach ((array) $templates as $failed_candidate) {
+	// The notice clears itself once the title prompt has been corrected.
+	if (in_array((int) $failed_candidate->id, $failed_prompts['aips_templates'] ?? array(), true)
+		&& AIPS_Subject_Run::circular('', (string) $failed_candidate->title_prompt)) {
+		$blocked_names[] = $failed_candidate->name;
+	}
+}
+?>
+<?php if ($blocked_names) : ?>
+	<div class="notice notice-error inline"><p><?php
+		/* translators: 1: list of template names, 2: old variable, 3: new variable */
+		echo esc_html(sprintf(__('These templates cannot generate posts until you replace %2$s with %3$s in their title prompt: %1$s', 'ai-post-scheduler'), implode(', ', $blocked_names), '{{topic}}', '{{subject}}'));
+	?></p></div>
+<?php endif; ?>
         <?php if (!empty($templates)):
             $templates_class = new AIPS_Templates();
             $campaigns_repo = AIPS_Campaigns_Repository::instance();

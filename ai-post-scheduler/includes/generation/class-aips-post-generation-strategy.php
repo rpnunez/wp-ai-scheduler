@@ -239,12 +239,13 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		$topic_validation = $run->prepare($context, $this->generator, $history);
 		if (is_wp_error($topic_validation)) {
+			// Legacy callers read the error code from here, including deliberate skips.
+			$this->last_error = $topic_validation;
 			if ('aips_duplicate_subject' === $topic_validation->get_error_code()) {
 				$history->record('info', $topic_validation->get_error_message());
 				$history->complete_terminated($topic_validation->get_error_message());
 				return AIPS_Generation_Result::from_wp_error($topic_validation, microtime(true) - $generation_start, (int) $history->get_id());
 			}
-			$this->last_error = $topic_validation;
 			$error_data       = is_array($topic_validation->get_error_data()) ? $topic_validation->get_error_data() : array();
 
 			$history->record_error(
@@ -318,7 +319,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$applied_offer_ids = array();
 		if ($context instanceof AIPS_Generation_Context && $context->get_affiliate_links_enabled() && !empty($content)) {
 			$aff_service = new AIPS_Affiliate_Links_Service();
-			$offers      = $aff_service->resolve_offers_for_context($context);
+			$offers      = $aff_service->resolve_offers_for_context($context, $run->subject);
 			if (!empty($offers)) {
 				$inserter           = new AIPS_Affiliate_Link_Inserter_Service();
 				$enforce_sponsored  = (bool) AIPS_Config::get_instance()->get_option('aips_affiliate_enforce_sponsored_rel', true);
@@ -759,7 +760,7 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 					? $resolved_image_prompt
 					: $this->generator->process_featured_image_prompt($context, $content, $title);
 			} elseif ($context->get_featured_image_source() === 'unsplash') {
-				$keywords               = $context->get_unsplash_keywords();
+				$keywords               = AIPS_Subject_Run::migrate_title((string) $context->get_unsplash_keywords());
 				$topic_str              = $context->get_topic();
 				$result['image_prompt'] = $this->template_processor->process($keywords, $topic_str);
 			}

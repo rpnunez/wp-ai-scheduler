@@ -114,7 +114,7 @@ class AIPS_Voices_Repository {
 
         $insert_data = array(
             'name' => isset($data['name']) ? sanitize_text_field($data['name']) : '',
-            'title_prompt' => isset($data['title_prompt']) ? wp_kses_post($data['title_prompt']) : '',
+            'title_prompt' => isset($data['title_prompt']) ? AIPS_Subject_Run::migrate_title(wp_kses_post($data['title_prompt'])) : '',
             'content_instructions' => isset($data['content_instructions']) ? wp_kses_post($data['content_instructions']) : '',
             'excerpt_instructions' => isset($data['excerpt_instructions']) ? wp_kses_post($data['excerpt_instructions']) : '',
             'is_active' => !empty($data['is_active']) ? 1 : 0,
@@ -152,7 +152,7 @@ class AIPS_Voices_Repository {
         }
 
         if (isset($data['title_prompt'])) {
-            $update_data['title_prompt'] = wp_kses_post($data['title_prompt']);
+            $update_data['title_prompt'] = AIPS_Subject_Run::migrate_title(wp_kses_post($data['title_prompt']));
             $format[] = '%s';
         }
 

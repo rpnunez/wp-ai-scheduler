@@ -34,6 +34,14 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 		}
 	}
 
+	/** Repositories convert old variables, so write the pre-3.12 value directly. */
+	private function store_old_title($id, $prompt) {
+		global $wpdb;
+		$wpdb->update($wpdb->prefix . 'aips_templates', array('title_prompt' => $prompt), array('id' => $id));
+		wp_cache_flush();
+		AIPS_Cache::reset_request_cache();
+	}
+
 	public function test_storage_upgrade_and_retry_snapshot() {
 		$this->assertNotWPError(AIPS_DB_Manager::install_tables());
 		$repo = new AIPS_Template_Repository();
@@ -43,7 +51,7 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 			'subject_policy' => array('enabled' => 0, 'attempts' => 4),
 		));
 		$this->assertGreaterThan(0, $id);
-		$this->assertSame('Write about {{ topic }}', $repo->get_by_id($id)->title_prompt);
+		$this->store_old_title($id, 'Write about {{ topic }}');
 		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
 		$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
 		wp_cache_flush();
@@ -104,6 +112,7 @@ class Test_AIPS_Subject_Run extends WP_UnitTestCase {
 			$this->assertGreaterThan(0, $schedule_id);
 		}
 		if ($legacy) {
+			$this->store_old_title($id, 'Write about {{ topic }} for {{audience}}');
 			$this->assertTrue(AIPS_Subject_Repository::migrate_prompts());
 			$template = $templates->get_by_id($id);
 			$this->assertSame('Write about {{subject}} for {{audience}}', $template->title_prompt);

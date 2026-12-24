@@ -405,6 +405,9 @@ class AIPS_Schedule_Generation_Service {
 			// A yielded (timeout) or cleanly-terminated (AI generation disabled) run is not a
 			// failure: mark the slice successful so the job is not flagged failed in wp_aips_jobs.
 			$error_code = $result->get_error_code();
+			if ( AIPS_Schedule_Result_Handler::is_duplicate_skip( $result ) ) {
+				return AIPS_Job_Slice_Result::success( 0, array( 'skipped' => true ) );
+			}
 			if ( in_array( $error_code, array( 'batch_interrupted_timeout', 'ai_calls_disabled' ), true ) ) {
 				$data = (array) $result->get_error_data();
 				$flag = ( 'batch_interrupted_timeout' === $error_code ) ? 'yielded' : 'terminated';
@@ -784,7 +787,14 @@ class AIPS_Schedule_Generation_Service {
 				'timestamp'      => AIPS_DateTime::now()->toIso8601(),
 			), $batch_meta ) );
 
-			if ( $history ) {
+			$all_post_ids   = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
+			$cleanup_result = ! empty( $all_post_ids )
+				? $all_post_ids
+				: new WP_Error( 'aips_duplicate_subject', __( 'All posts skipped due to repeated subjects.', 'ai-post-scheduler' ) );
+
+			if ( is_wp_error( $cleanup_result ) ) {
+				$this->result_handler->handle_execution_skipped( $schedule_obj, $cleanup_result, $history, $is_manual_batch );
+			} elseif ( $history ) {
 				$history->record(
 					'activity',
 					sprintf(
@@ -805,10 +815,6 @@ class AIPS_Schedule_Generation_Service {
 				);
 			}
 
-			$all_post_ids   = array_values( array_unique( array_merge( $prior_post_ids, $successful_post_ids ) ) );
-			$cleanup_result = ! empty( $all_post_ids )
-				? $all_post_ids
-				: new WP_Error( 'aips_duplicate_subject', __( 'All posts skipped due to repeated subjects.', 'ai-post-scheduler' ) );
 			$this->result_handler->handle_post_execution_cleanup( $schedule_obj, $cleanup_result );
 			if ( ! is_wp_error( $cleanup_result ) ) {
 				do_action( 'aips_schedule_execution_completed', $schedule_id, $all_post_ids, $schedule_obj );
@@ -1508,7 +1514,8 @@ class AIPS_Schedule_Generation_Service {
 				return $overall_result;
 			}
 
-			if ( is_array( $campaign_plan ) && ! is_wp_error( $overall_result ) ) {
+			// A skipped run is finished too; otherwise campaign_rotate would stay on this template.
+			if ( is_array( $campaign_plan ) && ( ! is_wp_error( $overall_result ) || AIPS_Schedule_Result_Handler::is_duplicate_skip( $overall_result ) ) ) {
 				$this->advance_campaign_cursor( (int) $schedule->schedule_id, $campaign_plan );
 			}
 		}
@@ -1542,7 +1549,9 @@ class AIPS_Schedule_Generation_Service {
 			}
 		}
 
-		if ( is_wp_error( $overall_result ) ) {
+		if ( AIPS_Schedule_Result_Handler::is_duplicate_skip( $overall_result ) ) {
+			$this->result_handler->handle_execution_skipped( $schedule, $overall_result, $history, $is_manual );
+		} elseif ( is_wp_error( $overall_result ) ) {
 			$this->result_handler->handle_execution_failure( $schedule, $overall_result, $history, $is_manual );
 		} else {
 			$this->result_handler->handle_execution_success( $schedule, $overall_result, $history, $is_manual );

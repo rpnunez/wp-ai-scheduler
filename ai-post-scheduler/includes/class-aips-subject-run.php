@@ -3,6 +3,7 @@ if (!defined('ABSPATH')) { exit; }
 
 /** One post's resolved values. Nested generation restores the outer scope. */
 final class AIPS_Subject_Run {
+	private const SEMANTIC_LIMIT = 25;
 	private static array $stack = array();
 	public string $subject = '';
 	public string $title = '';
@@ -94,6 +95,10 @@ final class AIPS_Subject_Run {
 				return $best;
 			}
 			$evaluator = AIPS_Container::get_instance()->make(AIPS_Similarity_Evaluator::class);
+			// Each uncached subject costs one provider request. The local check above
+			// covers the whole window; compare meaning only with the newest subjects.
+			$limit = max(1, (int) apply_filters('aips_subject_semantic_limit', self::SEMANTIC_LIMIT, $this->template_id));
+			$recent = array_slice($recent, 0, $limit);
 			foreach (array_merge($recent, array($candidate)) as $text) {
 				$vectors[$text] ??= $service->generate_embedding($text);
 				if (!is_array($vectors[$text]) || !$vectors[$text]) {
@@ -138,6 +143,9 @@ final class AIPS_Subject_Run {
 			$this->draft = $snapshot['draft'] ?? false;
 			$this->origin = 'retry';
 		}
+		if (!empty($trigger['hold_draft'])) {
+			$this->draft = true; // Regenerating a held duplicate keeps the hold.
+		}
 		$prompt = trim((string) ($template->subject_prompt ?? ''));
 		$title = (string) $context->get_title_prompt();
 		if (self::circular('' === $this->subject ? $prompt : '', $title)) {
@@ -179,6 +187,9 @@ final class AIPS_Subject_Run {
 		$vectors = $rejected = array();
 		for ($attempt = 1; $attempt <= $policy['attempts']; ++$attempt) {
 			$recent = $check ? AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key) : array();
+			if (is_wp_error($recent)) {
+				return $recent;
+			}
 			$avoid = array_merge($recent, $rejected);
 			$result = $generator->generate_content($instructions . ($avoid ? "\nAvoid these prior subjects: " . wp_json_encode($avoid) : ''), array('conversation_turn' => false), 'subject');
 			if (is_wp_error($result)) {
@@ -209,6 +220,9 @@ final class AIPS_Subject_Run {
 				try {
 					if ($check) {
 						$current = AIPS_Subject_Repository::recent($this->template_id, $policy['window'], $this->batch_key);
+						if (is_wp_error($current)) {
+							return $current;
+						}
 						if ($recent !== $current) {
 							$recent = $current;
 							continue;

@@ -363,7 +363,8 @@ class AIPS_Schedule_Catchup_Service {
 		}
 
 		$remaining_qty = max( 1, (int) $slot->remaining_quantity );
-		$total_qty     = max( (int) ( $schedule->post_quantity ?? 1 ), count( $existing_post_ids ) + $remaining_qty );
+		// Quantity lives on the template; schedule rows have no such column.
+		$total_qty     = max( (int) ( $template->post_quantity ?? 1 ), count( $existing_post_ids ) + $remaining_qty );
 		$start_index   = max( count( $existing_post_ids ), $total_qty - $remaining_qty );
 
 		$schedule_obj              = AIPS_Template_Entry::merge_schedule( $template, $schedule );
@@ -388,7 +389,9 @@ class AIPS_Schedule_Catchup_Service {
 		$time_exhausted    = false;
 		$now               = AIPS_DateTime::now()->timestamp();
 
-		for ( $i = $start_index; $i < $total_qty; $i++ ) {
+		// The slot may have been recorded with a larger quantity than the template has
+		// now, so an index whose post is already counted never uses up the remainder.
+		for ( $i = $start_index; $remaining_qty > 0; $i++ ) {
 			if ( $created_this_tick >= $max_to_create ) {
 				break;
 			}
@@ -404,8 +407,8 @@ class AIPS_Schedule_Catchup_Service {
 			if ( $found_post_id > 0 ) {
 				if ( ! in_array( $found_post_id, $existing_post_ids, true ) ) {
 					$existing_post_ids[] = $found_post_id;
+					$remaining_qty       = max( 0, $remaining_qty - 1 );
 				}
-				$remaining_qty = max( 0, $remaining_qty - 1 );
 				continue;
 			}
 

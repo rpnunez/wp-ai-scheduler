@@ -490,6 +490,14 @@ class AIPS_Schedule_Controller {
         $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
         if ($schedule_id) {
             $result = $this->scheduler->run_schedule_now($schedule_id);
+            if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+                AIPS_Ajax_Response::success(array(
+                    'message'  => $result->get_error_message(),
+                    'post_ids' => array(),
+                    'edit_url' => '',
+                ));
+                return;
+            }
             if (is_wp_error($result)) {
                 AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
             } elseif (is_array($result) && isset($result['num_batches'])) {
@@ -788,6 +796,9 @@ class AIPS_Schedule_Controller {
         foreach ($id_slices as $id_slice) {
             foreach ($id_slice as $schedule_id) {
                 $result = $this->scheduler->run_schedule_now($schedule_id);
+                if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+                    continue; // Finished without posts; not a failure.
+                }
                 if (is_wp_error($result)) {
                     $errors[] = sprintf(
                         /* translators: 1: schedule ID, 2: error message */
@@ -916,6 +927,15 @@ class AIPS_Schedule_Controller {
 
         $service = new AIPS_Unified_Schedule_Service();
         $result  = $service->run_now($id, $type, $quantity, $advance_schedule);
+
+        if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+            AIPS_Ajax_Response::success(array(
+                'message'  => $result->get_error_message(),
+                'post_ids' => array(),
+                'edit_url' => '',
+            ));
+            return;
+        }
 
         if (is_wp_error($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
@@ -1149,7 +1169,7 @@ class AIPS_Schedule_Controller {
                 }
 
                 $result = $service->run_now($id, $type);
-                if (is_wp_error($result)) {
+                if (is_wp_error($result) && !AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
                     $errors[] = sprintf(
                         /* translators: 1: ID, 2: error */
                         __('ID %1$d (%2$s): %3$s', 'ai-post-scheduler'),
@@ -1473,6 +1493,15 @@ class AIPS_Schedule_Controller {
 
         // Run the schedule now to resume the batch
         $result = $this->scheduler->run_schedule_now($id);
+
+        if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+            AIPS_Ajax_Response::success(array(
+                'message'  => $result->get_error_message(),
+                'post_ids' => array(),
+                'edit_url' => '',
+            ));
+            return;
+        }
 
         if (is_wp_error($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));

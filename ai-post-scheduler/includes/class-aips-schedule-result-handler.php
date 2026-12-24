@@ -66,6 +66,9 @@ class AIPS_Schedule_Result_Handler {
         'no_connector',
         'aips_generation_rate_limit_exceeded',
         'aips_generation_reservation_busy',
+        'aips_subject_upgrade_pending',
+        'aips_subject_busy',
+        'aips_subject_history_unavailable',
     );
 
     /**
@@ -91,13 +94,23 @@ class AIPS_Schedule_Result_Handler {
     }
 
     /**
+     * Determine whether a result means every post was deliberately skipped as a duplicate.
+     *
+     * @param mixed $result Post ID, array of post IDs, or WP_Error.
+     * @return bool
+     */
+    public static function is_duplicate_skip($result): bool {
+        return is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code();
+    }
+
+    /**
      * Handle cleanup after automated execution (delete one-time, update recurring).
      *
      * @param object $schedule
      * @param mixed  $result Array of post IDs on success, WP_Error on failure.
      */
     public function handle_post_execution_cleanup($schedule, $result) {
-        $is_skipped = is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code();
+        $is_skipped = self::is_duplicate_skip($result);
         $is_success = !is_wp_error($result);
         $now        = AIPS_DateTime::now()->timestamp();
 
@@ -187,7 +200,12 @@ class AIPS_Schedule_Result_Handler {
 					? (int) $schedule->slot_time
 					: $now;
 				$this->repository->update_last_success_run($schedule->schedule_id, $success_ts);
-			} elseif (!$is_success && !$is_skipped && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+			} elseif ($is_skipped) {
+				// The slot was handled. Without a ledger row the missed-run sweep would queue it again.
+				if (!empty($schedule->slot_time) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+					(new AIPS_Schedule_Missed_Runs_Repository())->record_skipped_slot((int) $schedule->schedule_id, (int) $schedule->slot_time);
+				}
+			} elseif (!$is_success && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
 				$slot_time = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
 					? (int) $schedule->slot_time
 					: $now;
@@ -265,6 +283,49 @@ class AIPS_Schedule_Result_Handler {
             // Dispatch schedule execution failed event
             do_action('aips_schedule_execution_failed', $schedule->schedule_id, $error_msg);
         }
+    }
+
+    /**
+     * Record a run where every post was skipped as a duplicate.
+     *
+     * A skip is a configured outcome, so it raises no error notification and
+     * dispatches neither the failed nor the completed event.
+     *
+     * @param object      $schedule  Schedule object.
+     * @param WP_Error    $result    Skip result.
+     * @param object|null $history   Schedule history container.
+     * @param bool        $is_manual Whether the run was started by hand.
+     * @return void
+     */
+    public function handle_execution_skipped($schedule, WP_Error $result, $history, $is_manual) {
+        $this->logger->log('Schedule skipped: ' . $result->get_error_message(), 'info', array(
+            'schedule_id' => $schedule->schedule_id
+        ));
+
+        if (!$history) {
+            return;
+        }
+
+        $history->record(
+            'activity',
+            sprintf(
+                /* translators: 1: schedule name, 2: reason the run was skipped */
+                __('Schedule "%1$s" created no posts: %2$s', 'ai-post-scheduler'),
+                $schedule->name,
+                $result->get_error_message()
+            ),
+            array(
+                'event_type'   => AIPS_History_Event_Type::SCHEDULE_SKIPPED,
+                'event_status' => AIPS_History_Event_Status::SKIPPED,
+            ),
+            null,
+            array(
+                'schedule_id' => $schedule->schedule_id,
+                'template_id' => isset($schedule->template_id) ? $schedule->template_id : 0,
+                'frequency'   => isset($schedule->frequency) ? $schedule->frequency : '',
+                'is_manual'   => (bool) $is_manual,
+            )
+        );
     }
 
     /**

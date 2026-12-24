@@ -64,8 +64,7 @@ class AIPS_DB_Migrations {
 			// Admin and cron requests may see the old version at the same time.
 			// Use a connection lock so an interrupted migration can retry.
 			$key = 'aips-upgrade-' . md5(DB_NAME . ':' . $wpdb->prefix);
-			$locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $key));
-			if (1 !== (int) $locked) {
+			if (!AIPS_Lock::acquire_connection($key, 5, 15 * MINUTE_IN_SECONDS)) {
 				(new AIPS_Logger())->log('Database upgrade lock unavailable. Upgrade will retry.', 'warning');
 				return;
 			}
@@ -84,7 +83,7 @@ class AIPS_DB_Migrations {
 					$instance->run_upgrade((string) $stored);
 				}
 			} finally {
-				$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $key));
+				AIPS_Lock::release_connection($key);
 			}
 		}
 	}

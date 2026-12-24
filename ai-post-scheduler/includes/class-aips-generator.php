@@ -395,9 +395,7 @@ class AIPS_Generator {
 
 	public function generate_subject_title($context, AIPS_Subject_Run $run) {
 		$instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $run->subject);
-		$instructions = $this->template_processor->process(AIPS_Subject_Run::migrate_title($instructions), $run->subject);
-		$prompt = "Write one specific blog headline about the following subject. Return only the headline.\nSubject: " . $run->subject . "\n" . $instructions;
-		$prompt = apply_filters('aips_title_prompt', $prompt, $context, $run->subject, null, '');
+		$prompt = $this->post_title_prompt_builder->build_for_subject($context, $run->subject, $instructions);
 		$prompt = $this->prepare_content_ai_variables($prompt, $context);
 		if (preg_match('/\{\{[^}]+\}\}/', $prompt)) {
 			return new WP_Error('aips_title_variable', __('Unresolved variable in title instructions.', 'ai-post-scheduler'));
@@ -1553,6 +1551,11 @@ class AIPS_Generator {
      * @return void
      */
     private function emit_generation_failure_notification($context, WP_Error $error) {
+        // A duplicate skip is a configured outcome, not a failure.
+        if (AIPS_Schedule_Result_Handler::is_duplicate_skip($error)) {
+            return;
+        }
+
         $resource_label = __('Manual generation', 'ai-post-scheduler');
         $dedupe_parts = array('generation_failed', $context->get_type(), $context->get_id(), $error->get_error_code());
 
@@ -1656,7 +1659,8 @@ class AIPS_Generator {
                 return null;
             }
 
-            $keywords = $context->get_unsplash_keywords();
+            // Search by the short subject; {{topic}} now holds the full headline.
+            $keywords = AIPS_Subject_Run::migrate_title((string) $context->get_unsplash_keywords());
             $topic_str = $context->get_topic();
 
             $processed_keywords = $this->template_processor->process($keywords, $topic_str);
@@ -1848,7 +1852,7 @@ class AIPS_Generator {
                 return $resolved;
             }
 
-            $keywords = !empty($image->unsplash_keywords) ? $image->unsplash_keywords : '';
+            $keywords = AIPS_Subject_Run::migrate_title(!empty($image->unsplash_keywords) ? (string) $image->unsplash_keywords : '');
             $resolved['prompt'] = $this->template_processor->process($keywords, $topic);
             $result = $this->image_service->fetch_and_upload_unsplash_image($resolved['prompt'], $title);
         } elseif ($source === 'media_library') {
