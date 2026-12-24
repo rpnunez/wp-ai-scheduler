@@ -363,8 +363,8 @@ class AIPS_Schedule_Catchup_Service {
 		}
 
 		$remaining_qty = max( 1, (int) $slot->remaining_quantity );
-		$total_qty     = count( $existing_post_ids ) + $remaining_qty;
-		$start_index   = count( $existing_post_ids );
+		$total_qty     = max( (int) ( $schedule->post_quantity ?? 1 ), count( $existing_post_ids ) + $remaining_qty );
+		$start_index   = max( count( $existing_post_ids ), $total_qty - $remaining_qty );
 
 		$schedule_obj              = AIPS_Template_Entry::merge_schedule( $template, $schedule );
 		$schedule_obj->schedule_id = $schedule_id;
