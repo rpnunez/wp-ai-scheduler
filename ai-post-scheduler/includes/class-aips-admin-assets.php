@@ -1506,7 +1506,7 @@ class AIPS_Admin_Assets {
                 'draftSaved'              => __('Draft saved successfully.', 'ai-post-scheduler'),
                 'saveDraft'               => __('Save Draft', 'ai-post-scheduler'),
                 // Template wizard summary panel
-                'autoGenerateFromContent' => __('Auto-generate from content', 'ai-post-scheduler'),
+                'autoGenerateFromContent' => __('Auto-generate from the subject', 'ai-post-scheduler'),
                 /* translators: No is displayed when featured image generation is disabled */
                 'featuredImageNo'         => __('No', 'ai-post-scheduler'),
                 /* translators: %s: featured image source name */
@@ -1579,6 +1579,8 @@ class AIPS_Admin_Assets {
                 'scheduleNotFound'               => __('That schedule is not in this list. Clear the filters and try again.', 'ai-post-scheduler'),
                 'saveSchedule'                   => __('Save Schedule', 'ai-post-scheduler'),
                 'scheduleSavedSuccess'           => __('Schedule saved successfully.', 'ai-post-scheduler'),
+                'scheduleRunStarted'             => __('Schedule run started.', 'ai-post-scheduler'),
+                'scheduleRunFailedAfterSave'     => __('Schedule saved, but Run Now failed to start.', 'ai-post-scheduler'),
                 // Schedule wizard summary display
                 'startNow'                       => __('Now', 'ai-post-scheduler'),
                 'useDefault'                     => __('Use Default', 'ai-post-scheduler'),

@@ -74,3 +74,33 @@ test('advanced sends the selected frequency', function () {
 	b.AIPS.onScheduleCadenceChanged();
 	assert.equal(b.saved().frequency, 'every_8_hours');
 });
+
+// The wizard's "Next Scheduled Runs" preview, with dates kept as YYYY-MM-DD HH:MM.
+function nextRuns(frequency, start) {
+	const from = source.indexOf('	function computeNextScheduleRuns(');
+	assert.notEqual(from, -1, 'computeNextScheduleRuns exists');
+	const body = source.slice(from, source.indexOf('\n	}\n', from) + 3);
+	const values = { '#schedule_start_time': start, '#schedule_frequency': frequency };
+	const pad = (n) => String(n).padStart(2, '0');
+	class LocalDate extends Date {
+		toLocaleString() {
+			return this.getFullYear() + '-' + pad(this.getMonth() + 1) + '-' + pad(this.getDate()) + ' ' + pad(this.getHours()) + ':' + pad(this.getMinutes());
+		}
+	}
+	const $ = (selector) => ({ val: () => values[selector] });
+	return new Function('$', 'Date', body + '\nreturn computeNextScheduleRuns;')($, LocalDate)(3);
+}
+
+[
+	['weekly', '2030-01-07T09:00', ['2030-01-07 09:00', '2030-01-14 09:00', '2030-01-21 09:00']],
+	['bi_weekly', '2030-01-07T09:00', ['2030-01-07 09:00', '2030-01-21 09:00', '2030-02-04 09:00']],
+	['every_8_hours', '2030-01-07T09:00', ['2030-01-07 09:00', '2030-01-07 17:00', '2030-01-08 01:00']],
+	['fifteen_minutes', '2030-01-07T09:00', ['2030-01-07 09:00', '2030-01-07 09:15', '2030-01-07 09:30']],
+	['monthly', '2030-01-15T09:00', ['2030-01-15 09:00', '2030-02-15 09:00', '2030-03-15 09:00']],
+	['monthly_30', '2030-02-28T09:00', ['2030-02-28 09:00', '2030-03-30 09:00', '2030-04-30 09:00']],
+	['monthly_last', '2030-02-28T09:00', ['2030-02-28 09:00', '2030-03-31 09:00', '2030-04-30 09:00']]
+].forEach(function (c) {
+	test('next runs preview follows the ' + c[0] + ' cadence', function () {
+		assert.deepEqual(nextRuns(c[0], c[1]), c[2]);
+	});
+});
