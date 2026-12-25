@@ -44,13 +44,25 @@ class AIPS_Schedule_Run_Preview {
 
 	/**
 	 * Initialise the repositories the preview reads from.
+	 *
+	 * @param AIPS_Schedule_Repository|null  $schedules Optional schedule repository.
+	 * @param AIPS_Template_Repository|null  $templates Optional template repository.
+	 * @param AIPS_Authors_Repository|null   $authors   Optional authors repository.
+	 * @param AIPS_Campaigns_Repository|null $campaigns Optional campaigns repository.
+	 * @param AIPS_Interval_Calculator|null  $intervals Optional interval calculator.
 	 */
-	public function __construct() {
-		$this->schedules = new AIPS_Schedule_Repository();
-		$this->templates = new AIPS_Template_Repository();
-		$this->authors   = new AIPS_Authors_Repository();
-		$this->campaigns = AIPS_Campaigns_Repository::instance();
-		$this->intervals = new AIPS_Interval_Calculator();
+	public function __construct(
+		$schedules = null,
+		$templates = null,
+		$authors = null,
+		$campaigns = null,
+		$intervals = null
+	) {
+		$this->schedules = $schedules ?: new AIPS_Schedule_Repository();
+		$this->templates = $templates ?: new AIPS_Template_Repository();
+		$this->authors   = $authors ?: new AIPS_Authors_Repository();
+		$this->campaigns = $campaigns ?: AIPS_Campaigns_Repository::instance();
+		$this->intervals = $intervals ?: new AIPS_Interval_Calculator();
 	}
 
 	/**

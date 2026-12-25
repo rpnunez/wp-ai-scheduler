@@ -118,8 +118,9 @@
 
 			$modal.find('#aips-run-now-summary').html(AIPS.Templates.render('aips-tmpl-run-now-summary', run));
 			$modal.find('#aips-run-now-sources').html($.trim(AIPS.Templates.render('aips-tmpl-run-now-sources', run)));
+			var modes = run && typeof run.modes === 'object' && run.modes ? run.modes : {};
 			$modal.find('.aips-run-now-mode-text').each(function() {
-				var text = run.modes && run.modes[$(this).attr('data-mode')];
+				var text = modes[$(this).attr('data-mode')];
 				if (text) {
 					$(this).text(text);
 				}
@@ -170,11 +171,18 @@
 			}
 
 			// Only the checked radio of a group is a Tab stop.
-			var $stops = $(MODAL).find('a[href], button, input').filter(':visible').not('input[type="radio"]:not(:checked)');
+			var $modal = $(MODAL);
+			var $stops = $modal.find('a[href], button, input').filter(':visible').not('input[type="radio"]:not(:checked)');
 			var first  = $stops.get(0);
 			var last   = $stops.get($stops.length - 1);
+			if (!first || !last) {
+				return;
+			}
 
-			if (e.shiftKey && document.activeElement === first) {
+			if (!$modal.get(0).contains(document.activeElement)) {
+				e.preventDefault();
+				(e.shiftKey ? last : first).focus();
+			} else if (e.shiftKey && document.activeElement === first) {
 				e.preventDefault();
 				last.focus();
 			} else if (!e.shiftKey && document.activeElement === last) {

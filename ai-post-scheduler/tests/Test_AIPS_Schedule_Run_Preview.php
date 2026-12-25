@@ -258,4 +258,42 @@ class Test_AIPS_Schedule_Run_Preview extends WP_UnitTestCase {
 		$this->assertStringContainsString($this->display($stored), $run['modes']['advance']);
 		$this->assertStringContainsString($this->display($stored), $blueprint['modes']['advance']);
 	}
+
+	public function test_blueprint_with_one_paused_stage_shows_notice() {
+		$author_id = $this->create_author(array(
+			'topic_generation_is_active' => 1,
+			'post_generation_is_active'  => 0,
+		));
+		$run = $this->preview($author_id, AIPS_Unified_Schedule_Service::TYPE_BLUEPRINT);
+
+		$this->assertContains(
+			'The posts stage is paused, but Run Now will still run it without turning it back on.',
+			$run['notices']
+		);
+	}
+
+	public function test_notices_cover_half_open_and_error_states() {
+		$author_id = $this->create_author();
+		$preview   = new AIPS_Schedule_Run_Preview();
+		$row       = array(
+			'id'            => $author_id,
+			'author_id'     => $author_id,
+			'type'          => AIPS_Unified_Schedule_Service::TYPE_AUTHOR_POST,
+			'is_active'     => 1,
+			'frequency'     => 'daily',
+			'next_run'      => time() + HOUR_IN_SECONDS,
+			'last_run'      => 0,
+			'circuit_state' => 'half_open',
+		);
+
+		$half_open = $preview->build($row, array());
+		$this->assertContains('This schedule is recovering from recent failures.', $half_open['notices']);
+
+		$row['circuit_state'] = 'closed';
+		$error_with_msg       = $preview->build($row, array('state' => 'error', 'last_error' => array('message' => 'Timeout')));
+		$this->assertContains('The last run failed: Timeout', $error_with_msg['notices']);
+
+		$error_no_msg = $preview->build($row, array('state' => 'error'));
+		$this->assertContains('The last run failed.', $error_no_msg['notices']);
+	}
 }
