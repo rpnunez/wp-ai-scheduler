@@ -464,6 +464,8 @@ class AIPS_Cron_Registry {
 		return array(
 			'aips_generate_scheduled_posts' => array(
 				'callback'      => static function () {
+					// First, so a dead job does not keep its schedule out of this run.
+					AIPS_Container::get_instance()->get_job_manager()->recover_stalled_jobs();
 					AIPS_Scheduler::instance()->process();
 				},
 				'accepted_args' => 1,

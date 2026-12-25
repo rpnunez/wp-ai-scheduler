@@ -147,6 +147,10 @@ class AIPS_Schedule_Run_Preview {
 		$result   = array('label' => __('Template', 'ai-post-scheduler'), 'sources' => array(), 'notices' => array());
 		$schedule = $this->schedules->get_by_id($schedule_id);
 		$template = $schedule ? $this->templates->get_by_id((int) $schedule->template_id) : null;
+		if (!$template && $schedule && AIPS_Campaign_Schedule_Plan::runs_campaign_templates($schedule)) {
+			// The campaign supplies the templates, so the schedule's own one may be gone.
+			$template = AIPS_Campaign_Schedule_Plan::placeholder_template($schedule);
+		}
 
 		if (!$template) {
 			$result['notices'][] = __('This schedule\'s Template no longer exists, so a run will fail.', 'ai-post-scheduler');
@@ -168,6 +172,17 @@ class AIPS_Schedule_Run_Preview {
 		}
 
 		$rows = $planner->load_template_rows($plan);
+		if (AIPS_Campaign_Schedule_Plan::POST_TYPES === $plan['mode']) {
+			// One entry per rule: they differ in post type and quantity.
+			$row   = $rows[$plan['template_ids'][0]] ?? $template;
+			$index = 0;
+			foreach ($plan['rules'] as $rule) {
+				$result['sources'][] = $this->describe_template(AIPS_Campaign_Schedule_Plan::row_for_index($plan, $row, $index), $schedule, $rule['quantity']);
+				$index              += $rule['quantity'];
+			}
+			return $result;
+		}
+
 		foreach ($plan['template_ids'] as $template_id) {
 			if (isset($rows[$template_id])) {
 				$result['sources'][] = $this->describe_template($rows[$template_id], $schedule, $quantity);
@@ -367,8 +382,8 @@ class AIPS_Schedule_Run_Preview {
 
 		$now      = AIPS_DateTime::now()->timestamp();
 		$current  = (int) $row['next_run'];
-		$base     = $current > 0 ? $current : $now;
-		$next     = $this->intervals->calculate_next_occurrence_after($row['frequency'], $base, max($now, $base) + 1);
+		$schedule = $this->schedules->get_by_id((int) $row['id']);
+		$next     = AIPS_Schedule_Rules::next_run_after_manual_run($schedule ?: (object) $row);
 		$next_str = $this->format_time($next, '');
 
 		if (empty($row['is_active'])) {

@@ -290,15 +290,11 @@ $preselect_structure_id = isset($_GET['schedule_structure']) ? absint($_GET['sch
 						<!-- ADVANCED PANE -->
 						<div class="aips-cadence-pane" id="aips-pane-advanced">
 							<div class="aips-pane-field-label"><?php esc_html_e('Custom Recurrence', 'ai-post-scheduler'); ?></div>
-							<div class="aips-custom-interval-stepper">
-								<span><?php esc_html_e('Every', 'ai-post-scheduler'); ?></span>
-								<input type="number" id="schedule_builder_interval_val" class="aips-cadence-interval-val" min="1" max="90" value="2">
-								<select id="schedule_builder_interval_unit" class="aips-cadence-interval-unit">
-									<option value="days" selected><?php esc_html_e('Days', 'ai-post-scheduler'); ?></option>
-									<option value="weeks"><?php esc_html_e('Weeks', 'ai-post-scheduler'); ?></option>
-									<option value="hours"><?php esc_html_e('Hours', 'ai-post-scheduler'); ?></option>
-								</select>
-							</div>
+							<select id="schedule_builder_advanced_frequency">
+								<?php foreach ((new AIPS_Interval_Calculator())->get_all_interval_displays(array('fifteen_minutes', 'every_8_hours', 'bi_weekly')) as $advanced_key => $advanced_label): ?>
+								<option value="<?php echo esc_attr($advanced_key); ?>" <?php selected('bi_weekly', $advanced_key); ?>><?php echo esc_html($advanced_label); ?></option>
+								<?php endforeach; ?>
+							</select>
 						</div>
 					</div>
 

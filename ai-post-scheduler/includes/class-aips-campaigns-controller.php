@@ -663,25 +663,7 @@ class AIPS_Campaigns_Controller {
 		}
 
 		if (!empty($raw['post_category'])) {
-			if (is_array($raw['post_category'])) {
-				$clean['post_category'] = array_values(array_filter(array_map('absint', $raw['post_category'])));
-			} elseif (is_numeric($raw['post_category'])) {
-				$clean['post_category'] = array(absint($raw['post_category']));
-			} else {
-				$cats    = array_map('trim', explode(',', (string) $raw['post_category']));
-				$cat_ids = array();
-				foreach ($cats as $cat) {
-					if (is_numeric($cat)) {
-						$cat_ids[] = absint($cat);
-					} else {
-						$term = get_term_by('name', $cat, 'category');
-						if ($term && !is_wp_error($term)) {
-							$cat_ids[] = (int) $term->term_id;
-						}
-					}
-				}
-				$clean['post_category'] = array_values(array_unique(array_filter($cat_ids)));
-			}
+			$clean['post_category'] = AIPS_Template_Data::resolve_category_list($raw['post_category']);
 		}
 
 		if (!empty($raw['post_tags'])) {
@@ -812,6 +794,14 @@ class AIPS_Campaigns_Controller {
 
 		if (is_wp_error($overrides)) {
 			AIPS_Ajax_Response::error($overrides->get_error_message(), $overrides->get_error_code(), 400);
+		}
+
+		// The form does not show the post type override, so keep the saved one.
+		if (!isset($_POST['overrides']['post_type'])) {
+			$saved = $this->campaigns_repository->get_template_overrides($campaign_id, $template_id);
+			if (!empty($saved['post_type'])) {
+				$overrides['post_type'] = $saved['post_type'];
+			}
 		}
 
 		$result = $this->campaigns_repository->update_template_overrides($campaign_id, $template_id, $overrides);

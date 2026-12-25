@@ -296,4 +296,50 @@ class Test_AIPS_Schedule_Run_Preview extends WP_UnitTestCase {
 		$error_no_msg = $preview->build($row, array('state' => 'error'));
 		$this->assertContains('The last run failed.', $error_no_msg['notices']);
 	}
+
+	public function test_preview_names_the_date_run_now_sets_under_timing_rules() {
+		$next_run = time() + DAY_IN_SECONDS;
+		$blocked  = wp_date('Y-m-d', $next_run + DAY_IN_SECONDS);
+		$id       = $this->create_schedule($this->create_template(), array(
+			'frequency'      => 'daily',
+			'next_run'       => $next_run,
+			'blackout_dates' => $blocked,
+		));
+		$advance  = $this->preview($id)['modes']['advance'];
+
+		$generator = $this->createMock(AIPS_Generator::class);
+		$generator->method('generate_post')->willReturnCallback(function() {
+			return self::factory()->post->create();
+		});
+		$service = new AIPS_Schedule_Generation_Service(new AIPS_Schedule_Repository());
+		$service->set_generator($generator);
+		$service->process_single_schedule($id);
+		$moved = (int) (new AIPS_Schedule_Repository())->get_by_id($id)->next_run;
+
+		$this->assertGreaterThan($blocked, wp_date('Y-m-d', $moved));
+		$this->assertStringContainsString('moves to ' . $this->display($moved), $advance);
+	}
+
+	public function test_post_type_rules_are_listed_separately() {
+		$id = $this->create_campaign_schedule('');
+		(new AIPS_Schedule_Repository())->update($id, array('post_type_rules' => wp_json_encode(array(
+			array('post_type' => 'post', 'quantity' => 2),
+			array('post_type' => 'page', 'quantity' => 1),
+		))));
+
+		$fields = array_map(array($this, 'fields'), $this->preview($id)['sources']);
+
+		$this->assertSame(array('2 posts', '1 post'), wp_list_pluck($fields, 'Output'));
+		$this->assertSame(array('Post', 'Page'), wp_list_pluck($fields, 'Post type'));
+	}
+
+	public function test_campaign_schedule_without_its_own_template_still_lists_what_runs() {
+		$id = $this->create_campaign_schedule(AIPS_Campaign_Schedule_Plan::ALL);
+		(new AIPS_Schedule_Repository())->update($id, array('template_id' => 999999));
+
+		$run = $this->preview($id);
+
+		$this->assertSame(array(), $run['notices']);
+		$this->assertSame(array('First', 'Second'), wp_list_pluck($run['sources'], 'name'));
+	}
 }

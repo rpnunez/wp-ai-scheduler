@@ -420,6 +420,13 @@ class AIPS_Unified_Schedule_Service {
 	public function delete($id, $type) {
 		switch ($type) {
 			case self::TYPE_TEMPLATE:
+				if ($this->schedule_repository->get_campaign_owned_ids(array($id))) {
+					return new WP_Error(
+						'campaign_owned',
+						__('This schedule cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler')
+					);
+				}
+
 				if ($this->schedule_repository->delete($id)) {
 					return true;
 				}

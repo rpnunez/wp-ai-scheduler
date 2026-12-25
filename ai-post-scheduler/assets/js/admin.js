@@ -81,40 +81,40 @@
         /**
          * Refresh a specific content panel dynamically to avoid a full page reload.
          *
+         * Before the first item exists, or after the last one is removed, the page
+         * shows an empty-state panel in place of the list; that panel is used then.
+         *
          * @param {string} contentSelector - Selector for the main content to find and replace.
          * @param {string} emptyStateSelector - Optional. Fallback selector for the empty state container if the content doesn't exist yet.
          * @param {function} callback - Optional callback after successful replacement.
          */
         refreshContentPanel: function(contentSelector, emptyStateSelector, callback) {
-            $.get(location.href, function(html) {
-                var $newDoc = $('<div>').append($.parseHTML(html));
-                var $newContent = $newDoc.find(contentSelector).closest('.aips-content-panel');
-                var $existingPanel = $(contentSelector).closest('.aips-content-panel');
+            var showError = function() {
+                AIPS.Utilities.showToast(aipsAdminL10n.listRefreshFailed, 'warning');
+            };
 
-                if ($newContent.length) {
-                    if ($existingPanel.length) {
-                        $existingPanel.replaceWith($newContent);
-                    } else if (emptyStateSelector) {
-                        var $emptyStatePanel = $(emptyStateSelector).closest('.aips-content-panel');
-                        if ($emptyStatePanel.length) {
-                            $emptyStatePanel.replaceWith($newContent);
-                        } else {
-                            location.reload();
-                            return;
-                        }
-                    } else {
-                        location.reload();
-                        return;
-                    }
-                    if (typeof callback === 'function') {
-                        callback();
-                    }
-                } else {
-                    location.reload();
+            var findPanel = function($root) {
+                var $panel = $root.find(contentSelector).closest('.aips-content-panel');
+                if (!$panel.length && emptyStateSelector) {
+                    $panel = $root.find(emptyStateSelector).closest('.aips-content-panel');
                 }
-            }).fail(function() {
-                location.reload();
-            });
+                return $panel.length ? $panel : $root.find('.aips-content-panel').has('.aips-empty-state').first();
+            };
+
+            $.get(location.href, function(html) {
+                var $new = findPanel($('<div>').append($.parseHTML(html)));
+                var $old = findPanel($(document));
+
+                if (!$new.length || !$old.length) {
+                    showError();
+                    return;
+                }
+
+                $old.replaceWith($new);
+                if (typeof callback === 'function') {
+                    callback();
+                }
+            }).fail(showError);
         },
 
         /**
@@ -546,7 +546,7 @@
             $(document).on('click', '.aips-hourly-step-btn', this.onScheduleHourlyStepPick);
             $(document).on('click', '.aips-monthly-day-btn', this.onScheduleMonthlyDayPick);
             $(document).on('click', '.aips-time-chip', this.onScheduleTimeChipPick);
-            $(document).on('change input', '#schedule_builder_time, #schedule_builder_date, #schedule_builder_interval_val, #schedule_builder_interval_unit', this.onScheduleBuilderInputChange);
+            $(document).on('change input', '#schedule_builder_time, #schedule_builder_date, #schedule_builder_advanced_frequency', this.onScheduleBuilderInputChange);
             $(document).on('click', '.aips-delete-schedule', this.deleteSchedule);
             $(document).on('change', '.aips-toggle-schedule', this.toggleSchedule);
             $(document).on('click', '.aips-view-schedule-history', this.viewScheduleHistory);
@@ -1374,6 +1374,9 @@
                         },
                         success: function(response) {
                             if (response.success) {
+                                if (response.data.paused_schedules) {
+                                    AIPS.Utilities.showToast(response.data.message, 'warning');
+                                }
                                 $row.fadeOut(function() {
                                     $(this).remove();
                                 });
@@ -1435,6 +1438,8 @@
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
+                    generate_slug: $('#generate_slug').is(':checked') ? 1 : 0,
+                    slug_prompt: $('#slug_prompt').val() || '',
                     image_prompt: $('#image_prompt').val(),
                     featured_image_source: $('#featured_image_source').val(),
                     featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
@@ -1449,11 +1454,7 @@
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
                     ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
-                    source_group_ids: (function() {
-                        var ids = [];
-                        $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
-                        return ids;
-                    }()),
+                    source_group_ids: AIPS.getTemplateSourceGroupIds(),
                     is_active: $('#is_active').is(':checked') ? 1 : 0
                 },
                 success: function(response) {
@@ -1461,6 +1462,9 @@
                         var savedId = response.data.template_id;
                         if (response.data && response.data.slicing_notice && response.data.slicing_notice.message) {
                             AIPS.Utilities.showToast(response.data.slicing_notice.message, 'warning');
+                        }
+                        if (response.data.schedule_notice) {
+                            AIPS.Utilities.showToast(response.data.schedule_notice, 'warning');
                         }
                         AIPS.lastSavedTemplateId = savedId;
                         AIPS.showPostSaveActions(savedId);
@@ -1514,6 +1518,8 @@
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
+                    generate_slug: $('#generate_slug').is(':checked') ? 1 : 0,
+                    slug_prompt: $('#slug_prompt').val() || '',
                     image_prompt: $('#image_prompt').val(),
                     featured_image_source: $('#featured_image_source').val(),
                     featured_image_unsplash_keywords: $('#featured_image_unsplash_keywords').val(),
@@ -1528,11 +1534,7 @@
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
                     ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
-                    source_group_ids: (function() {
-                        var ids = [];
-                        $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
-                        return ids;
-                    }()),
+                    source_group_ids: AIPS.getTemplateSourceGroupIds(),
                     is_active: 0 // Save as inactive draft
                 },
                 success: function(response) {
@@ -1569,6 +1571,17 @@
                 isHtml: true,
                 timeout: 30000
             });
+        },
+
+        /**
+         * Collect the source group IDs ticked in the template form.
+         *
+         * @return {string[]} Checked source group term IDs.
+         */
+        getTemplateSourceGroupIds: function() {
+            return $('.aips-template-source-group-cb:checked').map(function() {
+                return $(this).val();
+            }).get();
         },
 
         /**
@@ -1622,6 +1635,8 @@
                 post_category: $('#post_category').val(),
                 post_tags: $('#post_tags').val(),
                 post_author: $('#post_author').val(),
+                include_sources: $('#include_sources').is(':checked') ? 1 : 0,
+                source_group_ids: AIPS.getTemplateSourceGroupIds()
             };
 
             var req = $.ajax({
@@ -2044,18 +2059,32 @@
          *
          * @param {string} frequency
          * @param {string|number|null} nextRun
+         * @param {string} [nextRunLocal]
          */
-        applyScheduleFrequencyToForm: function(frequency, nextRun) {
-            AIPS.initScheduleBuilder(frequency, nextRun);
+        applyScheduleFrequencyToForm: function(frequency, nextRun, nextRunLocal) {
+            AIPS.initScheduleBuilder(frequency, nextRun, nextRunLocal);
         },
+
+        /**
+         * Saved cadence of the schedule being edited, or null once the user
+         * changes the cadence. While set, saving sends it back unchanged.
+         */
+        scheduleBuilderStored: null,
+
+        /**
+         * Day of month for the monthly cadence: 1-31, or 'last'.
+         */
+        scheduleBuilderMonthDay: 1,
 
         /**
          * Initialize the Schedule & Cadence Builder with data.
          *
          * @param {string} frequency
          * @param {string|number|null} nextRun
+         * @param {string} [nextRunLocal] Next run in the site timezone (YYYY-MM-DDTHH:MM). Preferred over
+         *                                nextRun, whose conversion uses today's UTC offset.
          */
-        initScheduleBuilder: function(frequency, nextRun) {
+        initScheduleBuilder: function(frequency, nextRun, nextRunLocal) {
             frequency = frequency || 'weekly';
             var cadence = 'weekly';
             var repeatDay = 'monday';
@@ -2074,7 +2103,7 @@
                 cadence = 'daily';
             } else if (frequency === 'hourly' || frequency === 'every_2_hours' || frequency === 'every_4_hours' || frequency === 'every_6_hours' || frequency === 'every_12_hours') {
                 cadence = 'hourly';
-            } else if (frequency === 'monthly') {
+            } else if (/^monthly(_29|_30|_last)?$/.test(frequency)) {
                 cadence = 'monthly';
             } else if (frequency === 'once') {
                 cadence = 'once';
@@ -2082,29 +2111,56 @@
                 cadence = 'advanced';
             }
 
+            var dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+            var pad = function(n) { return n < 10 ? '0' + n : n; };
+            var localMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(nextRunLocal || '');
+
             // Parse time from nextRun if available
-            if (nextRun) {
+            if (localMatch) {
+                timeValue = localMatch[4];
+                targetDate = localMatch[1] + '-' + localMatch[2] + '-' + localMatch[3];
+                if (!dayMatch && cadence === 'weekly') {
+                    repeatDay = dayNames[new Date(Date.UTC(+localMatch[1], +localMatch[2] - 1, +localMatch[3])).getUTCDay()];
+                }
+            } else if (nextRun) {
                 var offsetSeconds = (typeof aipsScheduleL10n !== 'undefined' && aipsScheduleL10n.gmtOffsetSeconds) ? aipsScheduleL10n.gmtOffsetSeconds : 0;
                 var dt = AIPS.DateTime ? AIPS.DateTime.parse(nextRun) : new Date(nextRun);
                 if (dt) {
                     var localTs = dt.getTime() + (offsetSeconds * 1000);
                     var siteDate = new Date(localTs);
-                    var pad = function(n) { return n < 10 ? '0' + n : n; };
                     timeValue = pad(siteDate.getUTCHours()) + ':' + pad(siteDate.getUTCMinutes());
                     targetDate = siteDate.getUTCFullYear() + '-' + pad(siteDate.getUTCMonth() + 1) + '-' + pad(siteDate.getUTCDate());
 
                     if (!dayMatch && cadence === 'weekly') {
-                        var dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
                         repeatDay = dayNames[siteDate.getUTCDay()];
                     }
                 }
             } else {
                 var now = new Date();
-                var dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-                repeatDay = dayNames[now.getDay()];
-                var pad = function(n) { return n < 10 ? '0' + n : n; };
+                if (!dayMatch) {
+                    repeatDay = dayNames[now.getDay()];
+                }
                 targetDate = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
             }
+
+            // Set the day of month
+            if (frequency === 'monthly_last') {
+                AIPS.scheduleBuilderMonthDay = 'last';
+            } else if (frequency === 'monthly_29' || frequency === 'monthly_30') {
+                AIPS.scheduleBuilderMonthDay = parseInt(frequency.slice(-2), 10);
+            } else {
+                AIPS.scheduleBuilderMonthDay = (cadence === 'monthly' && nextRun && targetDate) ? parseInt(targetDate.slice(-2), 10) : 1;
+            }
+            $('.aips-monthly-day-btn').removeClass('active');
+            $('.aips-monthly-day-btn[data-month-day="' + AIPS.scheduleBuilderMonthDay + '"]').addClass('active');
+
+            if (cadence === 'advanced') {
+                $('#schedule_builder_advanced_frequency').val(frequency);
+            }
+
+            AIPS.scheduleBuilderStored = nextRun && targetDate
+                ? { frequency: frequency, startTime: targetDate + 'T' + timeValue }
+                : null;
 
             // Set active cadence tab
             $('.aips-cadence-tab').removeClass('active').attr('aria-selected', 'false');
@@ -2153,6 +2209,14 @@
 
             $('#aips-builder-time-row').toggle(cadence !== 'hourly');
 
+            AIPS.onScheduleCadenceChanged();
+        },
+
+        /**
+         * Stop preserving the saved cadence once the user picks a new one.
+         */
+        onScheduleCadenceChanged: function() {
+            AIPS.scheduleBuilderStored = null;
             AIPS.updateScheduleBuilderSummary();
         },
 
@@ -2162,7 +2226,7 @@
             $('.aips-schedule-day-btn').removeClass('active');
             $btn.addClass('active');
             $('#schedule_repeat_day').val($btn.data('day'));
-            AIPS.updateScheduleBuilderSummary();
+            AIPS.onScheduleCadenceChanged();
         },
 
         onScheduleHourlyStepPick: function(e) {
@@ -2170,7 +2234,7 @@
             var $btn = $(this);
             $('.aips-hourly-step-btn').removeClass('active');
             $btn.addClass('active');
-            AIPS.updateScheduleBuilderSummary();
+            AIPS.onScheduleCadenceChanged();
         },
 
         onScheduleMonthlyDayPick: function(e) {
@@ -2178,7 +2242,9 @@
             var $btn = $(this);
             $('.aips-monthly-day-btn').removeClass('active');
             $btn.addClass('active');
-            AIPS.updateScheduleBuilderSummary();
+            // .data() turns "15" into a number but leaves "last" a string.
+            AIPS.scheduleBuilderMonthDay = $btn.data('month-day');
+            AIPS.onScheduleCadenceChanged();
         },
 
         onScheduleTimeChipPick: function(e) {
@@ -2188,14 +2254,14 @@
             $('.aips-time-chip').removeClass('active');
             $chip.addClass('active');
             $('#schedule_builder_time').val(timeVal);
-            AIPS.updateScheduleBuilderSummary();
+            AIPS.onScheduleCadenceChanged();
         },
 
         onScheduleBuilderInputChange: function(e) {
             var timeVal = $('#schedule_builder_time').val();
             $('.aips-time-chip').removeClass('active');
             $('.aips-time-chip[data-time="' + timeVal + '"]').addClass('active');
-            AIPS.updateScheduleBuilderSummary();
+            AIPS.onScheduleCadenceChanged();
         },
 
         /**
@@ -2285,16 +2351,17 @@
                 startTimeFormatted = '';
 
             } else if (cadence === 'monthly') {
-                var monthDayType = $('.aips-monthly-day-btn.active').data('month-day') || '1';
-                var targetDayNum = 1;
-                var typeLabel = '1st of the month';
+                var isLastDay = AIPS.scheduleBuilderMonthDay === 'last' || Number(AIPS.scheduleBuilderMonthDay) === 31;
+                var chosenDay = isLastDay ? 31 : (parseInt(AIPS.scheduleBuilderMonthDay, 10) || 1);
+                var dayInMonth = function(monthIndex) {
+                    return Math.min(chosenDay, new Date(siteNow.getFullYear(), monthIndex + 1, 0).getDate());
+                };
+                var targetDayNum = dayInMonth(siteNow.getMonth());
+                var typeLabel = 'last day of the month';
 
-                if (monthDayType === '15') {
-                    targetDayNum = 15;
-                    typeLabel = '15th of the month';
-                } else if (monthDayType === 'last') {
-                    targetDayNum = new Date(siteNow.getFullYear(), siteNow.getMonth() + 1, 0).getDate();
-                    typeLabel = 'last day of the month';
+                if (!isLastDay) {
+                    var suffix = { 1: 'st', 2: 'nd', 3: 'rd', 21: 'st', 22: 'nd', 23: 'rd' }[chosenDay] || 'th';
+                    typeLabel = chosenDay + suffix + ' of the month';
                 }
 
                 heading = 'Monthly on the ' + typeLabel + ' at ' + formattedTime;
@@ -2302,11 +2369,11 @@
                 if (siteNow.getDate() > targetDayNum || (siteNow.getDate() === targetDayNum && (siteNow.getHours() * 60 + siteNow.getMinutes()) >= (hours * 60 + minutes))) {
                     nextMonth++;
                 }
-                var nextExecDate = new Date(siteNow.getFullYear(), nextMonth, targetDayNum);
+                var nextExecDate = new Date(siteNow.getFullYear(), nextMonth, dayInMonth(nextMonth));
                 var dateStr = monthNames[nextExecDate.getMonth()] + ' ' + nextExecDate.getDate() + ', ' + nextExecDate.getFullYear();
                 subtext = 'First run: ' + dateStr + ' at ' + formattedTime;
 
-                finalFrequency = 'monthly';
+                finalFrequency = isLastDay ? 'monthly_last' : (chosenDay > 28 ? 'monthly_' + chosenDay : 'monthly');
                 startTimeFormatted = nextExecDate.getFullYear() + '-' + pad(nextExecDate.getMonth() + 1) + '-' + pad(nextExecDate.getDate()) + 'T' + pad(hours) + ':' + pad(minutes);
 
             } else if (cadence === 'once') {
@@ -2322,12 +2389,21 @@
                 startTimeFormatted = inputDate + 'T' + pad(hours) + ':' + pad(minutes);
 
             } else if (cadence === 'advanced') {
-                var intervalVal = parseInt($('#schedule_builder_interval_val').val(), 10) || 1;
-                var intervalUnit = $('#schedule_builder_interval_unit').val() || 'days';
-                heading = 'Custom: Every ' + intervalVal + ' ' + intervalUnit + ' at ' + formattedTime;
-                subtext = 'Runs repeatedly every ' + intervalVal + ' ' + intervalUnit + '.';
-                finalFrequency = (intervalUnit === 'weeks' && intervalVal === 1) ? 'weekly' : (intervalUnit === 'days' && intervalVal === 1 ? 'daily' : 'daily');
-                startTimeFormatted = siteNow.getFullYear() + '-' + pad(siteNow.getMonth() + 1) + '-' + pad(siteNow.getDate()) + 'T' + pad(hours) + ':' + pad(minutes);
+                var $advanced = $('#schedule_builder_advanced_frequency');
+                finalFrequency = $advanced.val() || 'bi_weekly';
+                var passedToday = (siteNow.getHours() * 60 + siteNow.getMinutes()) >= (hours * 60 + minutes);
+                var nextExecDate = new Date(siteNow.getTime() + (passedToday ? 86400000 : 0));
+                var dateStr = monthNames[nextExecDate.getMonth()] + ' ' + nextExecDate.getDate() + ', ' + nextExecDate.getFullYear();
+                heading = $advanced.find('option:selected').text() || finalFrequency;
+                subtext = 'First run: ' + dateStr + ' at ' + formattedTime;
+                startTimeFormatted = nextExecDate.getFullYear() + '-' + pad(nextExecDate.getMonth() + 1) + '-' + pad(nextExecDate.getDate()) + 'T' + pad(hours) + ':' + pad(minutes);
+            }
+
+            // Editing other fields must not move the schedule or change its cadence.
+            if (AIPS.scheduleBuilderStored) {
+                finalFrequency = AIPS.scheduleBuilderStored.frequency;
+                startTimeFormatted = AIPS.scheduleBuilderStored.startTime;
+                subtext = 'Next run: ' + startTimeFormatted.replace('T', ' ');
             }
 
             $('#aips-summary-card-title').text(heading);
@@ -2384,6 +2460,7 @@
             var campaignId = $row.data('campaign-id');
             var adSlotProfileId = $row.data('ad-slot-profile-id');
             var nextRun = $row.data('next-run');
+            var nextRunLocal = $row.attr('data-next-run-local');
             var isActive = $row.data('is-active');
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
@@ -2393,7 +2470,7 @@
                 $('#schedule_title').val(scheduleTitle || '');
                 $('#schedule_template').val(templateId);
 				subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
-                AIPS.initScheduleBuilder(frequency, nextRun);
+                AIPS.initScheduleBuilder(frequency, nextRun, nextRunLocal);
                 $('#schedule_topic').val(topic || '');
                 $('#article_structure_id').val(articleStructureId || '');
                 $('#rotation_pattern').val(rotationPattern || '');
@@ -5827,11 +5904,7 @@
                 generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
                 featured_image_source: $('#featured_image_source').val(),
                 include_sources: $('#include_sources').is(':checked') ? 1 : 0,
-                source_group_ids: (function() {
-                    var ids = [];
-                    $('.aips-template-source-group-cb:checked').each(function() { ids.push($(this).val()); });
-                    return ids;
-                }())
+                source_group_ids: AIPS.getTemplateSourceGroupIds()
             };
 
             $.ajax({

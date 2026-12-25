@@ -239,7 +239,9 @@ class AIPS_Topic_Context implements AIPS_Generation_Context {
 	 * @return string Post type from author settings or 'post'.
 	 */
 	public function get_post_type() {
-		return isset($this->author->post_type) ? sanitize_key($this->author->post_type) : 'post';
+		$post_type = isset($this->author->post_type) ? sanitize_key($this->author->post_type) : '';
+
+		return post_type_exists($post_type) ? $post_type : 'post';
 	}
 
 	/**

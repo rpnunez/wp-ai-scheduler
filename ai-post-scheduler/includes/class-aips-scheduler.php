@@ -208,6 +208,10 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             }
         }
 
+        if (is_numeric($next_run)) {
+            $frequency = $this->interval_calculator->anchor_monthly_frequency($frequency, (int) $next_run);
+        }
+
         $schedule_data = array(
             'template_id' => absint($data['template_id']),
             'title' => isset($data['title']) ? sanitize_text_field($data['title']) : '',
@@ -215,10 +219,16 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             'next_run' => $next_run,
             'is_active' => isset($data['is_active']) && 1 === absint($data['is_active']) ? 1 : 0,
             'topic' => isset($data['topic']) ? sanitize_text_field($data['topic']) : '',
-            'article_structure_id' => isset($data['article_structure_id']) ? absint($data['article_structure_id']) : null,
-            'rotation_pattern' => isset($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null,
             'author_id' => isset($data['author_id']) ? absint($data['author_id']) : null,
         );
+
+        // Null clears a saved structure or pattern; an omitted key keeps it.
+        if (array_key_exists('article_structure_id', $data) || empty($data['id'])) {
+            $schedule_data['article_structure_id'] = !empty($data['article_structure_id']) ? absint($data['article_structure_id']) : null;
+        }
+        if (array_key_exists('rotation_pattern', $data) || empty($data['id'])) {
+            $schedule_data['rotation_pattern'] = !empty($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null;
+        }
 
 		if (isset($data['schedule_subject_policy'])) {
 			$schedule_data['schedule_subject_policy'] = $data['schedule_subject_policy'];
@@ -233,6 +243,9 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             $schedule_data['campaign_mode'] = sanitize_key($data['campaign_mode']);
         } elseif (empty($data['id'])) {
             $schedule_data['campaign_mode'] = 'template';
+        }
+        if (array_key_exists('post_type_rules', $data)) {
+            $schedule_data['post_type_rules'] = $data['post_type_rules'];
         }
         if (array_key_exists('blackout_dates', $data)) {
             $schedule_data['blackout_dates'] = $data['blackout_dates'];
@@ -255,9 +268,46 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             $schedule_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
         }
 
+        $existing = !empty($data['id']) ? $this->repository->get_by_id(absint($data['id'])) : null;
+
+        // The edit form sends dates without seconds; the same minute means the date did not change.
+        if (
+            $existing
+            && is_numeric($next_run)
+            && intdiv((int) $next_run, MINUTE_IN_SECONDS) === intdiv((int) $existing->next_run, MINUTE_IN_SECONDS)
+        ) {
+            $next_run                  = (int) $existing->next_run;
+            $schedule_data['next_run'] = $next_run;
+        }
+
+        // Start on a day and time the schedule's timing rules allow.
+        $rule_keys = array('blackout_dates', 'time_window_start', 'time_window_end', 'day_preferences', 'season_end_date');
+        $rules     = array_intersect_key($schedule_data, array_flip($rule_keys));
+        if ($existing) {
+            $rules = array_merge(array_intersect_key((array) $existing, array_flip($rule_keys)), $rules);
+        }
+        if (is_numeric($next_run) && array_filter($rules)) {
+            $rules['frequency']        = $frequency;
+            $schedule_data['next_run'] = AIPS_Schedule_Rules::next_allowed((object) $rules, (int) $next_run);
+        }
+
+        // Saving a paused schedule as active turns it back on, as the on/off switch does.
+        if ($existing && !empty($schedule_data['is_active']) && is_numeric($next_run)) {
+            $schedule_data = array_merge(
+                $schedule_data,
+                $this->repository->get_reactivation_data($existing, array_merge($schedule_data, array('next_run' => $next_run)))
+            );
+        }
+
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
-            $existing = $this->repository->get_by_id($schedule_id);
+            if (
+                $existing
+                && ((string) $existing->next_run !== (string) $schedule_data['next_run'] || $existing->frequency !== $frequency)
+            ) {
+                // Slots of the old timetable must not be counted as missed.
+                $schedule_data['last_success_run'] = 0;
+            }
             $this->repository->update($schedule_id, $schedule_data);
 
             // Record update event in the schedule's persistent history container
@@ -480,6 +530,16 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
      */
     public function run_schedule_now($schedule_id, $quantity_override = null, $advance_schedule = true) {
         return $this->processor->process_single_schedule($schedule_id, $quantity_override, $advance_schedule);
+    }
+
+    /**
+     * Continue an unfinished batch in the background.
+     *
+     * @param int $schedule_id Schedule ID.
+     * @return array|WP_Error Dispatch summary with a `remaining` count.
+     */
+    public function resume_batch($schedule_id) {
+        return $this->processor->resume_batch((int) $schedule_id);
     }
 
     /**

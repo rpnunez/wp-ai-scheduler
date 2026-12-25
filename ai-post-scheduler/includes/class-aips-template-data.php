@@ -303,6 +303,30 @@ class AIPS_Template_Data {
 	// -----------------------------------------------------------------------
 
 	/**
+	 * Resolve a comma-separated list of category names and IDs to category IDs.
+	 *
+	 * @param mixed $value Names and IDs, or any format parse_post_categories() accepts.
+	 * @return int[] IDs; names that do not exist are left out.
+	 */
+	public static function resolve_category_list( $value ): array {
+		if ( ! is_string( $value ) || is_array( json_decode( $value, true ) ) ) {
+			return self::parse_post_categories( $value );
+		}
+
+		$ids = array();
+		foreach ( array_filter( array_map( 'trim', explode( ',', $value ) ) ) as $item ) {
+			if ( is_numeric( $item ) ) {
+				$ids[] = absint( $item );
+			} else {
+				$term  = get_term_by( 'name', $item, 'category' );
+				$ids[] = $term ? (int) $term->term_id : 0;
+			}
+		}
+
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
 	 * Normalise a raw post_category DB value to an array of integer term IDs.
 	 *
 	 * Handles:
