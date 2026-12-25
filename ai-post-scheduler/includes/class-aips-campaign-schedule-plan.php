@@ -31,6 +31,11 @@ class AIPS_Campaign_Schedule_Plan {
 	const ALL = 'campaign_all';
 
 	/**
+	 * Plan mode: one run of the schedule's own template split over several post types.
+	 */
+	const POST_TYPES = 'post_type_rules';
+
+	/**
 	 * @var AIPS_Campaigns_Repository
 	 */
 	private $campaigns;
@@ -53,19 +58,47 @@ class AIPS_Campaign_Schedule_Plan {
 	}
 
 	/**
+	 * Whether a schedule generates from its campaign's templates instead of its own.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return bool
+	 */
+	public static function runs_campaign_templates($schedule) {
+		return !empty($schedule->campaign_id) && self::is_campaign_pattern($schedule->rotation_pattern ?? '');
+	}
+
+	/**
+	 * Stand-in for the own template of a campaign-driven schedule when that was deleted.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return object
+	 */
+	public static function placeholder_template($schedule) {
+		return (object) array(
+			'id'            => (int) $schedule->template_id,
+			'name'          => !empty($schedule->title) ? (string) $schedule->title : __('Campaign schedule', 'ai-post-scheduler'),
+			'post_quantity' => 1,
+		);
+	}
+
+	/**
 	 * Build the plan for one run of a schedule.
 	 *
 	 * @param object $schedule      Schedule row (raw or merged with its template).
 	 * @param int    $post_quantity Posts per template for this run.
+	 * @param int|null $quantity_override Exact number of posts asked for by a manual run.
 	 * @return array|null|WP_Error Plan array, null when the schedule is not campaign-driven,
 	 *                             or WP_Error when the campaign has no active templates.
 	 */
-	public function build($schedule, $post_quantity) {
+	public function build($schedule, $post_quantity, $quantity_override = null) {
 		$pattern     = isset($schedule->rotation_pattern) ? (string) $schedule->rotation_pattern : '';
 		$campaign_id = !empty($schedule->campaign_id) ? absint($schedule->campaign_id) : 0;
 
-		if (!self::is_campaign_pattern($pattern) || !$campaign_id) {
+		if (!$campaign_id) {
 			return null;
+		}
+		if (!self::is_campaign_pattern($pattern)) {
+			return $this->build_post_type_plan($schedule, $campaign_id, (int) $quantity_override);
 		}
 
 		$template_ids = array();
@@ -105,6 +138,115 @@ class AIPS_Campaign_Schedule_Plan {
 			'total'        => $post_quantity * count($template_ids),
 			'next_cursor'  => null,
 		);
+	}
+
+	/**
+	 * Build the plan for a schedule with post type rules.
+	 *
+	 * @param object $schedule          Schedule row.
+	 * @param int    $campaign_id       Campaign ID.
+	 * @param int    $quantity_override Exact number of posts to generate, or 0 for one full cycle.
+	 * @return array|null Null when the schedule has no usable rules.
+	 */
+	private function build_post_type_plan($schedule, $campaign_id, $quantity_override) {
+		$decoded     = !empty($schedule->post_type_rules) ? json_decode((string) $schedule->post_type_rules, true) : null;
+		$template_id = !empty($schedule->template_id) ? absint($schedule->template_id) : 0;
+		$rules       = array();
+
+		foreach (is_array($decoded) ? $decoded : array() as $rule) {
+			if (is_array($rule) && !empty($rule['post_type']) && post_type_exists($rule['post_type'])) {
+				$rules[] = array(
+					'post_type'       => sanitize_key($rule['post_type']),
+					'quantity'        => max(1, isset($rule['quantity']) ? (int) $rule['quantity'] : 1),
+					'prompt_override' => isset($rule['prompt_override']) ? (string) $rule['prompt_override'] : '',
+				);
+			}
+		}
+
+		if (!$rules || !$template_id) {
+			return null;
+		}
+
+		$linked = array_map('intval', wp_list_pluck($this->get_active_template_rows($campaign_id), 'id'));
+		if (!in_array($template_id, $linked, true)) {
+			return null;
+		}
+
+		$total = $quantity_override > 0 ? $quantity_override : array_sum(wp_list_pluck($rules, 'quantity'));
+
+		return array(
+			'mode'         => self::POST_TYPES,
+			'campaign_id'  => $campaign_id,
+			'template_ids' => array($template_id),
+			'per_template' => $total,
+			'total'        => $total,
+			'next_cursor'  => null,
+			'rules'        => $rules,
+		);
+	}
+
+	/**
+	 * Post type rule that applies to a zero-based index of the run.
+	 *
+	 * @param array $plan  Plan array.
+	 * @param int   $index Zero-based post index.
+	 * @return int|null Index into the plan's rules, or null when it has none.
+	 */
+	private static function rule_position(array $plan, $index) {
+		if (empty($plan['rules']) || !is_array($plan['rules'])) {
+			return null;
+		}
+
+		$offset = max(0, (int) $index) % array_sum(array_column($plan['rules'], 'quantity'));
+		foreach ($plan['rules'] as $position => $rule) {
+			$offset -= (int) $rule['quantity'];
+			if ($offset < 0) {
+				return $position;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Key of the generation context shared by posts with the same template and rule.
+	 *
+	 * @param array $plan  Plan array.
+	 * @param int   $index Zero-based post index.
+	 * @return string
+	 */
+	public static function context_key_for_index(array $plan, $index) {
+		return self::template_id_for_index($plan, $index) . ':' . self::rule_position($plan, $index);
+	}
+
+	/**
+	 * Template row for a post, with its post type rule applied.
+	 *
+	 * @param array  $plan  Plan array.
+	 * @param object $row   Campaign template row.
+	 * @param int    $index Zero-based post index.
+	 * @return object
+	 */
+	public static function row_for_index(array $plan, $row, $index) {
+		$position = self::rule_position($plan, $index);
+		if (null === $position) {
+			return $row;
+		}
+
+		$rule      = $plan['rules'][$position];
+		$row       = clone $row;
+		$overrides = !empty($row->campaign_overrides) ? json_decode((string) $row->campaign_overrides, true) : array();
+		$overrides = is_array($overrides) ? $overrides : array();
+
+		// The campaign context applies these, so the rule also beats a linked template's override.
+		$overrides['post_type']  = $rule['post_type'];
+		$row->campaign_overrides = wp_json_encode($overrides);
+		$row->post_type          = $rule['post_type'];
+		if ('' !== $rule['prompt_override']) {
+			$row->prompt_template = $rule['prompt_override'];
+		}
+
+		return $row;
 	}
 
 	/**

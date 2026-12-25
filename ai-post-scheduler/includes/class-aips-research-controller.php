@@ -376,9 +376,12 @@ class AIPS_Research_Controller {
         $schedule_repository = new AIPS_Schedule_Repository();
         $interval_calculator = new AIPS_Interval_Calculator();
         
-        $base_time = strtotime($start_date);
-        if ($base_time === false) {
-             AIPS_Ajax_Response::error(__('Invalid start date provided.', 'ai-post-scheduler'));
+        // The form submits site-local time.
+        try {
+            $next_run = AIPS_DateTime::fromSiteLocal($start_date)->toUtc()->timestamp();
+        } catch (\InvalidArgumentException $e) {
+            AIPS_Ajax_Response::error(__('Invalid start date provided.', 'ai-post-scheduler'));
+            return;
         }
         
         // Get interval duration and validate frequency
@@ -387,8 +390,8 @@ class AIPS_Research_Controller {
              AIPS_Ajax_Response::error(__('Invalid frequency provided.', 'ai-post-scheduler'));
         }
 
+        $frequency = $interval_calculator->anchor_monthly_frequency($frequency, $next_run);
         $count = 0;
-        $next_run = date('Y-m-d H:i:s', $base_time);
 
         $schedules_to_create = array();
 

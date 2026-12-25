@@ -204,10 +204,17 @@ class Test_AIPS_Schedule_Batch_Resume_Service extends WP_UnitTestCase {
 			->willReturn(new WP_Error('dispatch_failed', 'nope'));
 
 		// run_state must stay terminal so the sweep can retry later.
-		$this->repository->expects($this->never())->method('update_run_state');
+		$states = array();
+		$this->repository->method('update_run_state')->willReturnCallback(function ($id, $state) use (&$states) {
+			$states[] = $state;
+			return true;
+		});
 
 		$summary = $this->make_service()->resume_all();
 
+		$last = end($states);
+		$this->assertSame(AIPS_History_Event_Status::TERMINATED, $last['status']);
+		$this->assertTrue($last['resumable']);
 		$this->assertSame(1, $summary['failed']);
 		$this->assertSame(0, $summary['resumed']);
 	}

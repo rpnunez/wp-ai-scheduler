@@ -383,15 +383,11 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							<!-- ADVANCED PANE -->
 							<div class="aips-cadence-pane" id="aips-pane-advanced">
 								<div class="aips-pane-field-label"><?php esc_html_e('Custom Recurrence', 'ai-post-scheduler'); ?></div>
-								<div class="aips-custom-interval-stepper">
-									<span><?php esc_html_e('Every', 'ai-post-scheduler'); ?></span>
-									<input type="number" id="schedule_builder_interval_val" class="aips-cadence-interval-val" min="1" max="90" value="2">
-									<select id="schedule_builder_interval_unit" class="aips-cadence-interval-unit">
-										<option value="days" selected><?php esc_html_e('Days', 'ai-post-scheduler'); ?></option>
-										<option value="weeks"><?php esc_html_e('Weeks', 'ai-post-scheduler'); ?></option>
-										<option value="hours"><?php esc_html_e('Hours', 'ai-post-scheduler'); ?></option>
-									</select>
-								</div>
+								<select id="schedule_builder_advanced_frequency">
+									<?php foreach ((new AIPS_Interval_Calculator())->get_all_interval_displays(array('fifteen_minutes', 'every_8_hours', 'bi_weekly')) as $advanced_key => $advanced_label): ?>
+									<option value="<?php echo esc_attr($advanced_key); ?>" <?php selected('bi_weekly', $advanced_key); ?>><?php echo esc_html($advanced_label); ?></option>
+									<?php endforeach; ?>
+								</select>
 							</div>
 						</div>
 
@@ -607,3 +603,81 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 		</div>
 	</div>
 </div>
+
+<!-- ============================================================ -->
+<!-- Run Now Modal (AIPS.ScheduleRunNow)                          -->
+<!-- ============================================================ -->
+<div id="aips-run-now-modal" class="aips-modal aips-run-now-modal" style="display:none;"
+	role="dialog" aria-modal="true" aria-labelledby="aips-run-now-title aips-run-now-name">
+	<div class="aips-modal-content">
+		<div class="aips-modal-header">
+			<h2 class="aips-modal-title" id="aips-run-now-title"><?php esc_html_e('Run Schedule Now', 'ai-post-scheduler'); ?></h2>
+			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
+		</div>
+		<div class="aips-modal-body">
+			<div class="aips-run-now-heading">
+				<h3 id="aips-run-now-name" class="aips-run-now-name"></h3>
+				<span id="aips-run-now-type"></span>
+			</div>
+			<div id="aips-run-now-summary"></div>
+			<div id="aips-run-now-sources" class="aips-run-now-section" aria-live="polite"></div>
+			<form id="aips-run-now-form" class="aips-run-now-section">
+				<fieldset class="aips-run-now-modes">
+					<legend><?php esc_html_e('How should this run affect the schedule?', 'ai-post-scheduler'); ?></legend>
+					<label class="aips-run-now-mode">
+						<input type="radio" name="aips_run_now_mode" value="advance" checked>
+						<span>
+							<strong><?php esc_html_e('Use the next scheduled run', 'ai-post-scheduler'); ?></strong>
+							<span class="aips-run-now-mode-text" data-mode="advance" data-default="<?php esc_attr_e('Runs now and counts as the next scheduled run.', 'ai-post-scheduler'); ?>"></span>
+						</span>
+					</label>
+					<label class="aips-run-now-mode">
+						<input type="radio" name="aips_run_now_mode" value="independent">
+						<span>
+							<strong><?php esc_html_e('Run as an extra', 'ai-post-scheduler'); ?></strong>
+							<span class="aips-run-now-mode-text" data-mode="independent" data-default="<?php esc_attr_e('Runs now without changing the schedule.', 'ai-post-scheduler'); ?>"></span>
+						</span>
+					</label>
+				</fieldset>
+			</form>
+		</div>
+		<div class="aips-modal-footer">
+			<button type="button" class="aips-btn aips-btn-secondary aips-modal-close"><?php esc_html_e('Cancel', 'ai-post-scheduler'); ?></button>
+			<button type="submit" form="aips-run-now-form" class="aips-btn aips-btn-primary"><span class="dashicons dashicons-controls-play" aria-hidden="true"></span> <?php esc_html_e('Run Now', 'ai-post-scheduler'); ?></button>
+		</div>
+	</div>
+</div>
+<script type="text/html" id="aips-tmpl-run-now-loading">
+	<p class="aips-run-now-status"><span class="dashicons dashicons-update aips-spin" aria-hidden="true"></span> <?php esc_html_e('Loading details…', 'ai-post-scheduler'); ?></p>
+</script>
+<script type="text/html" id="aips-tmpl-run-now-error">
+	<p class="aips-run-now-status"><span class="dashicons dashicons-warning" aria-hidden="true"></span> <?php esc_html_e('Could not load schedule details. You can still run this schedule.', 'ai-post-scheduler'); ?></p>
+</script>
+<script type="text/html" id="aips-tmpl-run-now-summary">
+	<ul class="aips-run-now-timing">
+		<li><span class="dashicons dashicons-update" aria-hidden="true"></span> {{ data.frequency }}</li>
+		<li><?php esc_html_e('Next:', 'ai-post-scheduler'); ?> {{ data.next_run }}</li>
+		<li><?php esc_html_e('Last:', 'ai-post-scheduler'); ?> {{ data.last_run }}</li>
+	</ul>
+	<# _.each( data.notices, function( notice ) { #>
+		<p class="aips-run-now-notice"><span class="dashicons dashicons-warning" aria-hidden="true"></span><span>{{ notice }}</span></p>
+	<# } ); #>
+</script>
+<script type="text/html" id="aips-tmpl-run-now-sources">
+	<# if ( data.sources.length ) { #>
+		<h4 class="aips-run-now-label">{{ data.source_label }}</h4>
+	<# } #>
+	<# _.each( data.sources, function( source ) { #>
+		<div class="aips-run-now-source">
+			<div class="aips-run-now-source-head">
+				<strong>{{ source.name }}</strong>
+				<a href="{{ source.edit_url }}" target="_blank" rel="noopener noreferrer">{{ source.edit_label }}<span class="screen-reader-text"> <?php esc_html_e('(opens in a new tab)', 'ai-post-scheduler'); ?></span></a>
+			</div>
+			<dl class="aips-run-now-fields">
+				<# _.each( source.fields, function( field ) { #>
+					<div><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+				<# } ); #>
+			</dl>
+		</div>
+	<# } ); #>
+</script>

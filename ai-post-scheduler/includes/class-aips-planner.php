@@ -89,7 +89,16 @@ class AIPS_Planner {
 
         $scheduler = $this->make_scheduler();
         $count = 0;
-        $base_time = strtotime($start_date);
+
+        // The form shows and submits site-local time.
+        try {
+            $base_time = AIPS_DateTime::fromSiteLocal($start_date)->toUtc()->timestamp();
+        } catch (\InvalidArgumentException $e) {
+            AIPS_Ajax_Response::error(__('Invalid start date provided.', 'ai-post-scheduler'));
+            return;
+        }
+
+        $frequency = AIPS_Interval_Calculator::instance()->anchor_monthly_frequency($frequency, $base_time);
 
         // Optimization: Use single bulk INSERT query instead of loop
         // This reduces N database calls to 1, significantly improving performance for large batches
@@ -98,10 +107,10 @@ class AIPS_Planner {
         foreach ($topics as $index => $topic) {
             if ($frequency === 'once') {
                 // Stagger one-off topics by 10 minutes (600 seconds)
-                $topic_next_run = date('Y-m-d H:i:s', $base_time + ($index * 600));
+                $topic_next_run = $base_time + ($index * 600);
             } else {
                 // Recurring frequencies must share the exact same initial next_run
-                $topic_next_run = date('Y-m-d H:i:s', $base_time);
+                $topic_next_run = $base_time;
             }
 
             $schedules[] = array(

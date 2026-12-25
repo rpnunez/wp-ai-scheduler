@@ -209,6 +209,38 @@ class Test_AIPS_Templates_Controller_Save extends WP_UnitTestCase {
 		$this->assertSame('', $this->templates_stub->saved_data['slug_prompt']);
 	}
 
+	public function test_ajax_update_without_slug_fields_keeps_the_saved_values() {
+		$repository  = new AIPS_Template_Repository();
+		$template_id = (int) $repository->create(array(
+			'name'            => 'Slugged',
+			'prompt_template' => 'Write about {{topic}}',
+			'post_status'     => 'draft',
+			'generate_slug'   => 1,
+			'slug_prompt'     => 'Short slug',
+		));
+		$this->controller = new AIPS_Templates_Controller(new AIPS_Templates());
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_POST['template_id'] = (string) $template_id;
+		$_POST['name'] = 'Slugged, renamed';
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_REQUEST = $_POST;
+
+		$this->assertTrue($this->run_save()['success']);
+		$row = $repository->get_by_id($template_id);
+		$this->assertSame('Slugged, renamed', $row->name);
+		$this->assertSame(1, (int) $row->generate_slug);
+		$this->assertSame('Short slug', $row->slug_prompt);
+
+		$_POST['generate_slug'] = '0';
+		$_POST['slug_prompt'] = '';
+		$_REQUEST = $_POST;
+
+		$this->assertTrue($this->run_save()['success']);
+		$row = $repository->get_by_id($template_id);
+		$this->assertSame(0, (int) $row->generate_slug);
+		$this->assertSame('', $row->slug_prompt);
+	}
+
 	public function test_ajax_save_template_syncs_post_images_when_submitted_as_array() {
 		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
 		$_POST['name'] = 'Template with array images';

@@ -1401,7 +1401,7 @@ class AIPS_Campaigns_Repository {
 	 */
 	private function wizard_post_overrides($payload) {
 		$overrides = array();
-		foreach (array('post_status', 'post_type', 'post_category', 'post_tags', 'post_author') as $key) {
+		foreach (array('post_status', 'post_type', 'post_category', 'post_tags', 'post_author', 'voice_id') as $key) {
 			if (!empty($payload[$key])) {
 				$overrides[$key] = $payload[$key];
 			}
