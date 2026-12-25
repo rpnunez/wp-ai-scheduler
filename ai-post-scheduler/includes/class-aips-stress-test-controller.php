@@ -48,6 +48,7 @@ class AIPS_Stress_Test_Controller {
     public function __construct($service = null) {
         $this->service = $service ?: new AIPS_Stress_Test_Service();
 
+        add_action('wp_ajax_aips_stress_test_start_run', array($this, 'ajax_start_run'));
         add_action('wp_ajax_aips_stress_test_run', array($this, 'ajax_run'));
         add_action('wp_ajax_aips_stress_test_status', array($this, 'ajax_status'));
         add_action('wp_ajax_aips_stress_test_save_run', array($this, 'ajax_save_run'));
@@ -82,6 +83,48 @@ class AIPS_Stress_Test_Controller {
     // -----------------------------------------------------------------------
 
     /**
+     * Start a new stress test run and create its History container.
+     *
+     * @return void
+     */
+    public function ajax_start_run() {
+        $this->verify_request();
+
+        $raw_cases = isset($_POST['cases']) ? wp_unslash($_POST['cases']) : array();
+        if (is_string($raw_cases)) {
+            $decoded   = json_decode($raw_cases, true);
+            $raw_cases = is_array($decoded) ? $decoded : array($raw_cases);
+        }
+
+        $case_ids = array();
+        if (is_array($raw_cases)) {
+            foreach ($raw_cases as $raw_case) {
+                if (!is_scalar($raw_case)) {
+                    continue;
+                }
+                $sanitized = sanitize_key((string) $raw_case);
+                if ($sanitized !== '' && $this->service->has_case($sanitized)) {
+                    $case_ids[] = $sanitized;
+                }
+            }
+        }
+
+        $case_ids = array_values(array_unique($case_ids));
+
+        if (empty($case_ids)) {
+            AIPS_Ajax_Response::error(__('At least one valid test case is required.', 'ai-post-scheduler'), 'invalid_cases');
+        }
+
+        $run = $this->service->start_run($case_ids);
+
+        if (!$run || empty($run['history_id'])) {
+            AIPS_Ajax_Response::error(__('Failed to initialize stress test history container.', 'ai-post-scheduler'), 'start_failed');
+        }
+
+        AIPS_Ajax_Response::success($run);
+    }
+
+    /**
      * Run a single test case.
      *
      * @return void
@@ -89,7 +132,8 @@ class AIPS_Stress_Test_Controller {
     public function ajax_run() {
         $this->verify_request();
 
-        $case_id = isset($_POST['case']) ? sanitize_key(wp_unslash($_POST['case'])) : '';
+        $case_id    = isset($_POST['case']) ? sanitize_key(wp_unslash($_POST['case'])) : '';
+        $history_id = isset($_POST['history_id']) ? absint($_POST['history_id']) : 0;
 
         if ($case_id === '' || !$this->service->has_case($case_id)) {
             AIPS_Ajax_Response::error(__('Unknown test case.', 'ai-post-scheduler'), 'unknown_case');
@@ -103,7 +147,7 @@ class AIPS_Stress_Test_Controller {
             @set_time_limit(300); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- disabled by some hosts.
         }
 
-        AIPS_Ajax_Response::success(array('result' => $this->service->run($case_id)));
+        AIPS_Ajax_Response::success(array('result' => $this->service->run($case_id, $history_id)));
     }
 
     /**
@@ -121,28 +165,34 @@ class AIPS_Stress_Test_Controller {
     }
 
     /**
-     * Save a completed stress test suite run into History.
+     * Save or finalize a stress test suite run into History.
      *
      * @return void
      */
     public function ajax_save_run() {
         $this->verify_request();
 
+        $history_id   = isset($_POST['history_id']) ? absint($_POST['history_id']) : 0;
+        $aborted      = isset($_POST['aborted']) ? filter_var(wp_unslash($_POST['aborted']), FILTER_VALIDATE_BOOLEAN) : false;
         $run_data_raw = isset($_POST['run_data']) ? wp_unslash($_POST['run_data']) : '';
         $run_data     = is_string($run_data_raw) ? json_decode($run_data_raw, true) : (is_array($run_data_raw) ? $run_data_raw : null);
 
-        if (!is_array($run_data) || empty($run_data['results'])) {
+        if (!is_array($run_data) || (empty($run_data['results']) && !$aborted)) {
             AIPS_Ajax_Response::error(__('Invalid run data payload.', 'ai-post-scheduler'), 'invalid_payload');
         }
 
-        $history_id = $this->service->save_run_to_history($run_data);
+        if ($history_id > 0) {
+            $saved_id = $this->service->complete_run($history_id, $run_data, $aborted);
+        } else {
+            $saved_id = $this->service->save_run_to_history($run_data, $aborted);
+        }
 
-        if (!$history_id) {
+        if (!$saved_id) {
             AIPS_Ajax_Response::error(__('Failed to save stress test run to history.', 'ai-post-scheduler'), 'save_failed');
         }
 
         AIPS_Ajax_Response::success(
-            array('history_id' => (int) $history_id),
+            array('history_id' => (int) $saved_id),
             __('Stress test run saved to history.', 'ai-post-scheduler')
         );
     }

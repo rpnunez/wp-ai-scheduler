@@ -34,7 +34,7 @@ class AIPS_History_Modal_Overview_Builder {
 			: (isset($history_item->status) ? (string) $history_item->status : '');
 		$actor_type = isset($history_item->actor_type) ? (string) $history_item->actor_type : '';
 		if ($actor_type === '') {
-			$actor_type = strpos($creation_method, 'manual') !== false || strpos($creation_method, 'admin') !== false ? 'admin' : 'system';
+			$actor_type = ($creation_method === 'stress_test' || strpos($creation_method, 'manual') !== false || strpos($creation_method, 'admin') !== false) ? 'admin' : 'system';
 		}
 
 		return array(

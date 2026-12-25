@@ -406,6 +406,7 @@ class AIPS_Ajax_Registry {
 		'aips_clear_field_assist_history' => 'AIPS_AI_Assistance_Controller',
 
 		// Stress Test Controller
+		'aips_stress_test_start_run'           => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_run'                 => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_status'              => 'AIPS_Stress_Test_Controller',
 		'aips_stress_test_save_run'            => 'AIPS_Stress_Test_Controller',

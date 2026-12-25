@@ -134,6 +134,10 @@ $retention_days    = (int) AIPS_Config::get_instance()->get_option('aips_ai_erro
 					<option value="topics" <?php selected($initial_component, 'topics'); ?>><?php esc_html_e('Topics', 'ai-post-scheduler'); ?></option>
 					<option value="research" <?php selected($initial_component, 'research'); ?>><?php esc_html_e('Research', 'ai-post-scheduler'); ?></option>
 					<option value="taxonomy" <?php selected($initial_component, 'taxonomy'); ?>><?php esc_html_e('Taxonomy', 'ai-post-scheduler'); ?></option>
+					<option value="json" <?php selected($initial_component, 'json'); ?>><?php esc_html_e('JSON', 'ai-post-scheduler'); ?></option>
+					<option value="embedding" <?php selected($initial_component, 'embedding'); ?>><?php esc_html_e('Embeddings', 'ai-post-scheduler'); ?></option>
+					<option value="meta_fields" <?php selected($initial_component, 'meta_fields'); ?>><?php esc_html_e('Meta Fields', 'ai-post-scheduler'); ?></option>
+					<option value="stress_test" <?php selected($initial_component, 'stress_test'); ?>><?php esc_html_e('Stress Test', 'ai-post-scheduler'); ?></option>
 				</select>
 			</div>
 

@@ -162,13 +162,27 @@ class AIPS_Stress_Test_Service {
      */
     private $history_analytics;
 
-    public function __construct($ai_service = null, $logger = null) {
+    /**
+     * @var AIPS_History_Repository_Interface
+     */
+    private $history_repository;
+
+    /**
+     * @var AIPS_History_Service_Interface
+     */
+    private $history_service;
+
+    public function __construct($ai_service = null, $logger = null, $history_service = null, $history_repository = null) {
         $container = AIPS_Container::get_instance();
 
         $this->logger = $logger ?: ($container->has(AIPS_Logger_Interface::class) ? $container->make(AIPS_Logger_Interface::class) : new AIPS_Logger());
+        $this->history_repository = $history_repository ?: $container->makeIfExists(AIPS_History_Repository_Interface::class, function() {
+            return new AIPS_History_Repository();
+        });
         $this->history_analytics = $container->makeIfExists(AIPS_History_Analytics_Repository::class, function() {
             return AIPS_History_Analytics_Repository::instance();
         });
+        $this->history_service = $history_service ?: ($container->has(AIPS_History_Service_Interface::class) ? $container->make(AIPS_History_Service_Interface::class) : AIPS_History_Service::instance());
 
         if ($ai_service) {
             $this->ai_service = $ai_service;
@@ -471,22 +485,63 @@ class AIPS_Stress_Test_Service {
      * Never throws: an unexpected exception anywhere in the stack is reported as
      * a failed case so one broken provider cannot take down the whole page.
      *
-     * @param string $case_id Case identifier.
+     * When a valid stress-test $history_id is provided, all AI requests,
+     * responses, errors, and case outcomes are recorded onto that History
+     * container, and its correlation ID is propagated to any child containers.
+     *
+     * @param string $case_id    Case identifier.
+     * @param int    $history_id Optional stress-test History container ID.
      * @return array<string, mixed>
      */
-    public function run($case_id) {
+    public function run($case_id, $history_id = 0) {
+        $history_container = $history_id > 0 ? $this->load_stress_test_container($history_id) : null;
         $case = $this->get_case($case_id);
 
         if ($case === null) {
-            return $this->fail($case_id, __('Unknown test case.', 'ai-post-scheduler'), 0.0);
+            $failed = $this->fail($case_id, __('Unknown test case.', 'ai-post-scheduler'), 0.0);
+            if ($history_container) {
+                $this->record_case_to_history($history_container, $failed);
+            }
+            return $failed;
         }
 
         if (!$this->ai_service->is_available()) {
-            return $this->fail($case_id, __('No AI provider is available. Check the provider settings.', 'ai-post-scheduler'), 0.0);
+            $failed = $this->fail($case_id, __('No AI provider is available. Check the provider settings.', 'ai-post-scheduler'), 0.0);
+            if ($history_container) {
+                $this->record_case_to_history($history_container, $failed);
+            }
+            return $failed;
         }
 
         // Isolate the call log so the expanded view shows only this case's traffic.
         $this->ai_service->clear_call_log();
+
+        $prev_correlation_id        = null;
+        $correlation_overridden     = false;
+        $child_ai_error_history_ids = array();
+        $log_listener               = null;
+
+        if ($history_container) {
+            $prev_correlation_id = AIPS_Correlation_ID::get();
+            $container_corr_id   = $history_container->get_correlation_id();
+            if (!empty($container_corr_id)) {
+                AIPS_Correlation_ID::set($container_corr_id);
+                $correlation_overridden = true;
+            }
+
+            $parent_id    = (int) $history_container->get_id();
+            $log_listener = function ($logged_history_id, $log_type, $details) use ($parent_id, &$child_ai_error_history_ids) {
+                if ((int) $logged_history_id === $parent_id || $log_type !== 'error') {
+                    return;
+                }
+                $msg = is_array($details) && isset($details['message']) ? (string) $details['message'] : '';
+                if (stripos($msg, 'AI generation failed') !== false) {
+                    $child_ai_error_history_ids[] = (int) $logged_history_id;
+                    $child_ai_error_history_ids['messages'][] = $msg;
+                }
+            };
+            add_action('aips_history_log_added', $log_listener, 10, 3);
+        }
 
         $started = microtime(true);
 
@@ -584,11 +639,25 @@ class AIPS_Stress_Test_Service {
                     $e->getMessage()
                 ),
             );
+        } finally {
+            if ($this->generator !== null) {
+                $this->generator->set_history_container(null);
+            }
+            if ($log_listener !== null) {
+                remove_action('aips_history_log_added', $log_listener, 10);
+            }
+            if ($correlation_overridden) {
+                if ($prev_correlation_id !== null && $prev_correlation_id !== '') {
+                    AIPS_Correlation_ID::set($prev_correlation_id);
+                } else {
+                    AIPS_Correlation_ID::reset();
+                }
+            }
         }
 
         $duration_ms = (microtime(true) - $started) * 1000;
 
-        return array_merge(
+        $normalized = array_merge(
             array(
                 'case'         => $case_id,
                 'label'        => $case['label'],
@@ -608,6 +677,16 @@ class AIPS_Stress_Test_Service {
                 'ai_calls'           => $this->collect_ai_calls(),
             )
         );
+
+        if ($history_container) {
+            $this->record_case_to_history(
+                $history_container,
+                $normalized,
+                array_values(array_unique($child_ai_error_history_ids))
+            );
+        }
+
+        return $normalized;
     }
 
     /**
@@ -2443,6 +2522,364 @@ class AIPS_Stress_Test_Service {
     // -----------------------------------------------------------------------
 
     /**
+     * Start a new stress test run and create its History container upfront.
+     *
+     * @param array<int, string> $case_ids Selected test case identifiers.
+     * @return array<string, mixed>|false Run handle (history_id, uuid, correlation_id) or false on failure.
+     */
+    public function start_run(array $case_ids = array()) {
+        $environment    = $this->get_environment();
+        $correlation_id = AIPS_Utilities::generate_uuid();
+        $count          = count($case_ids);
+
+        if ($count === 1) {
+            $case  = $this->get_case($case_ids[0]);
+            $label = $case ? $case['label'] : $case_ids[0];
+            $title = sprintf(
+                /* translators: %s: test case label */
+                __('Stress Test: %s', 'ai-post-scheduler'),
+                $label
+            );
+        } elseif ($count > 1) {
+            $title = sprintf(
+                /* translators: %d: number of selected test cases */
+                _n('Stress Test Run (%d case)', 'Stress Test Run (%d cases)', $count, 'ai-post-scheduler'),
+                $count
+            );
+        } else {
+            $title = __('Stress Test Run', 'ai-post-scheduler');
+        }
+
+        $container = $this->history_service->create('stress_test', array(
+            'creation_method' => 'stress_test',
+            'record_kind'     => AIPS_History_Record_Kind::EVENT,
+            'generated_title' => $title,
+            'correlation_id'  => $correlation_id,
+            'source'          => 'diagnostics_stress_test',
+            'environment'     => $environment,
+        ));
+
+        if (!$container || !$container->get_id()) {
+            return false;
+        }
+
+        $container->record(
+            'activity',
+            sprintf(
+                /* translators: %d: number of selected test cases */
+                _n('Stress Test started (%d test case)', 'Stress Test started (%d test cases)', $count, 'ai-post-scheduler'),
+                $count
+            ),
+            array('cases' => $case_ids),
+            null,
+            array(
+                'source'      => 'diagnostics_stress_test',
+                'case_count'  => $count,
+                'cases'       => $case_ids,
+                'environment' => $environment,
+                'user_id'     => function_exists('get_current_user_id') ? get_current_user_id() : 0,
+            )
+        );
+
+        return array(
+            'history_id'     => (int) $container->get_id(),
+            'uuid'           => $container->get_uuid(),
+            'correlation_id' => $container->get_correlation_id(),
+        );
+    }
+
+    /**
+     * Load an existing stress_test History container by ID.
+     *
+     * @param int $history_id History container ID.
+     * @return AIPS_History_Container|null
+     */
+    private function load_stress_test_container($history_id) {
+        $history_id = absint($history_id);
+        if ($history_id <= 0) {
+            return null;
+        }
+
+        $record = $this->history_repository->get_by_id($history_id);
+        if (!$record || !isset($record->creation_method) || $record->creation_method !== 'stress_test') {
+            return null;
+        }
+
+        return AIPS_History_Container::load_existing($this->history_repository, $history_id);
+    }
+
+    /**
+     * Map a stress test case ID to its semantic AI Errors component slug.
+     *
+     * @param string $case_id Case identifier.
+     * @return string
+     */
+    public static function map_case_to_component($case_id) {
+        $map = array(
+            'generate_title'          => 'title',
+            'generate_slug'           => 'slug',
+            'generate_content'        => 'content',
+            'regen_content'           => 'content',
+            'generate_excerpt'        => 'excerpt',
+            'regen_components'        => 'excerpt',
+            'generate_featured_image' => 'featured_image',
+            'post_images_1'           => 'post_images',
+            'post_images_2'           => 'post_images',
+            'post_images_3'           => 'post_images',
+            'author_topics'           => 'topics',
+            'post_with_taxonomies'    => 'taxonomy',
+            'generate_json'           => 'json',
+            'generate_embedding'      => 'embedding',
+            'meta_fields_single'      => 'meta_fields',
+            'meta_fields_multi'       => 'meta_fields',
+            'meta_fields_post_3'      => 'meta_fields',
+            'meta_fields_page_4'      => 'meta_fields',
+            'meta_fields_cpt'         => 'meta_fields',
+            'cpt_complex_meta'        => 'meta_fields',
+            'meta_fields_acf'         => 'meta_fields',
+        );
+
+        return isset($map[$case_id]) ? $map[$case_id] : 'stress_test';
+    }
+
+    /**
+     * Record per-case AI requests, responses, errors, and outcome logs onto a History container.
+     *
+     * Error entries use the "AI generation failed for {component}: {error}" format
+     * so they surface in the Diagnostics > AI Errors console and classify properly,
+     * while skipping duplicate AI-error rows when a child post_generation container
+     * already logged the underlying AI failure.
+     *
+     * @param AIPS_History_Container $container                  Stress-test History container.
+     * @param array<string, mixed>   $result                     Normalized case result.
+     * @param array<int, int>        $child_ai_error_history_ids Child containers that already logged AI errors.
+     * @return void
+     */
+    private function record_case_to_history(AIPS_History_Container $container, array $result, array $child_ai_error_history_ids = array()) {
+        $case_id            = isset($result['case']) ? (string) $result['case'] : '';
+        $label              = !empty($result['label']) ? (string) $result['label'] : $case_id;
+        $group              = isset($result['group']) ? (string) $result['group'] : '';
+        $status             = isset($result['status']) ? strtolower((string) $result['status']) : 'failed';
+        $summary            = isset($result['summary']) ? (string) $result['summary'] : '';
+        $duration_ms        = isset($result['duration_ms']) ? (int) $result['duration_ms'] : 0;
+        $duration_formatted = isset($result['duration_formatted']) ? (string) $result['duration_formatted'] : self::format_duration_ms($duration_ms);
+        $ai_calls           = isset($result['ai_calls']) && is_array($result['ai_calls']) ? $result['ai_calls'] : array();
+        $component          = self::map_case_to_component($case_id);
+        $env                = $this->get_environment();
+        $logged_ai_error    = false;
+        $last_prompt        = '';
+        $last_options       = array(
+            'provider' => isset($env['provider']) ? $env['provider'] : '',
+            'model'    => isset($env['model']) ? $env['model'] : '',
+        );
+
+        foreach ($ai_calls as $call) {
+            $call_type = !empty($call['type']) ? (string) $call['type'] : 'text';
+            $prompt    = isset($call['request']['prompt']) ? (string) $call['request']['prompt'] : '';
+            $options   = isset($call['request']['options']) && is_array($call['request']['options']) ? $call['request']['options'] : array();
+            if (!isset($options['provider']) && !empty($env['provider'])) {
+                $options['provider'] = $env['provider'];
+            }
+            if (!isset($options['model']) && !empty($env['model'])) {
+                $options['model'] = $env['model'];
+            }
+
+            $last_prompt  = $prompt;
+            $last_options = $options;
+
+            $call_context = array(
+                'case'       => $case_id,
+                'case_label' => $label,
+                'group'      => $group,
+                'component'  => $component,
+                'call_type'  => $call_type,
+                'source'     => 'stress_test',
+            );
+
+            $container->record(
+                'ai_request',
+                sprintf(
+                    /* translators: 1: test case label, 2: call type */
+                    __('Stress Test [%1$s]: AI %2$s request', 'ai-post-scheduler'),
+                    $label,
+                    $call_type
+                ),
+                array(
+                    'prompt'  => $prompt,
+                    'options' => $options,
+                ),
+                null,
+                $call_context
+            );
+
+            $call_success = !empty($call['response']['success']);
+            if ($call_success) {
+                $container->record(
+                    'ai_response',
+                    sprintf(
+                        /* translators: 1: test case label, 2: call type */
+                        __('Stress Test [%1$s]: AI %2$s response', 'ai-post-scheduler'),
+                        $label,
+                        $call_type
+                    ),
+                    null,
+                    isset($call['response']['content']) ? $call['response']['content'] : '',
+                    $call_context
+                );
+            } else {
+                $call_error = !empty($call['response']['error'])
+                    ? (string) $call['response']['error']
+                    : __('AI call failed.', 'ai-post-scheduler');
+
+                $error_context = array_merge($call_context, array(
+                    'error' => $call_error,
+                ));
+
+                $child_messages = isset($child_ai_error_history_ids['messages']) && is_array($child_ai_error_history_ids['messages'])
+                    ? $child_ai_error_history_ids['messages']
+                    : array();
+                $matched_child_idx = null;
+                foreach ($child_messages as $idx => $child_msg) {
+                    if ($call_error !== '' && stripos((string) $child_msg, $call_error) !== false) {
+                        $matched_child_idx = $idx;
+                        break;
+                    }
+                }
+
+                if ($matched_child_idx === null) {
+                    $container->record(
+                        'error',
+                        "AI generation failed for {$component}: {$call_error}",
+                        array(
+                            'prompt'  => $prompt,
+                            'options' => $options,
+                        ),
+                        null,
+                        $error_context
+                    );
+                    $logged_ai_error = true;
+                } else {
+                    unset($child_ai_error_history_ids['messages'][$matched_child_idx]);
+                    $error_context['child_history_ids'] = array_values(array_filter($child_ai_error_history_ids, 'is_int'));
+                    $container->record(
+                        'warning',
+                        sprintf(
+                            /* translators: 1: test case label, 2: error message */
+                            __('Stress Test [%1$s] AI call failed (logged in child generation run): %2$s', 'ai-post-scheduler'),
+                            $label,
+                            $call_error
+                        ),
+                        array(
+                            'prompt'  => $prompt,
+                            'options' => $options,
+                        ),
+                        null,
+                        $error_context
+                    );
+                }
+            }
+        }
+
+        $outcome_context = array(
+            'case'           => $case_id,
+            'case_label'     => $label,
+            'case_outcome'   => $status === 'passed' ? 'passed' : 'failed',
+            'group'          => $group,
+            'component'      => $component,
+            'duration_ms'    => $duration_ms,
+            'ai_calls_count' => count($ai_calls),
+            'artifacts'      => isset($result['artifacts']) && is_array($result['artifacts']) ? $result['artifacts'] : array(),
+            'source'         => 'stress_test',
+        );
+
+        if ($status === 'passed') {
+            $container->record(
+                'info',
+                sprintf(
+                    /* translators: 1: test case label, 2: duration, 3: summary */
+                    __('Test case passed: %1$s (%2$s) — %3$s', 'ai-post-scheduler'),
+                    $label,
+                    $duration_formatted,
+                    $summary
+                ),
+                null,
+                null,
+                $outcome_context
+            );
+            return;
+        }
+
+        $case_error = !empty($result['error'])
+            ? (string) $result['error']
+            : ($summary !== '' ? $summary : __('Test case failed.', 'ai-post-scheduler'));
+
+        $outcome_context['error']   = $case_error;
+        $outcome_context['summary'] = $summary;
+
+        if (!$logged_ai_error && empty($child_ai_error_history_ids)) {
+            $container->record(
+                'error',
+                "AI generation failed for {$component}: {$case_error}",
+                array(
+                    'prompt'  => $last_prompt,
+                    'options' => $last_options,
+                ),
+                null,
+                $outcome_context
+            );
+        } else {
+            if (!empty($child_ai_error_history_ids)) {
+                $outcome_context['child_history_ids'] = $child_ai_error_history_ids;
+            }
+            $container->record(
+                'warning',
+                sprintf(
+                    /* translators: 1: test case label, 2: duration, 3: error */
+                    __('Test case failed: %1$s (%2$s) — %3$s', 'ai-post-scheduler'),
+                    $label,
+                    $duration_formatted,
+                    $case_error
+                ),
+                null,
+                null,
+                $outcome_context
+            );
+        }
+    }
+
+    /**
+     * Finalize an existing stress test run container with summary metadata and terminal status.
+     *
+     * @param int   $history_id Existing stress_test History container ID.
+     * @param array $run_data   Run totals, environment, and results payload.
+     * @param bool  $aborted    Whether the run was stopped early by the user.
+     * @return int|false History record ID or false on failure.
+     */
+    public function complete_run($history_id, array $run_data, $aborted = false) {
+        $container = $this->load_stress_test_container($history_id);
+        if (!$container) {
+            return $this->save_run_to_history($run_data, $aborted);
+        }
+
+        // A run is finalized once. A repeated save (double click, retried request)
+        // must not append a second summary or overwrite the terminal status.
+        $record = $this->history_repository->get_by_id(absint($history_id));
+        if ($record && isset($record->status) && $record->status !== 'processing') {
+            return absint($history_id);
+        }
+
+        // Record any client-side transport/timeout failures that never reached run().
+        $results = isset($run_data['results']) && is_array($run_data['results']) ? $run_data['results'] : array();
+        foreach ($results as $item) {
+            if (is_array($item) && !empty($item['client_error'])) {
+                $this->record_case_to_history($container, $item);
+            }
+        }
+
+        return $this->finalize_history_container($container, $run_data, $aborted);
+    }
+
+    /**
      * Persist a full suite run into the unified History API.
      *
      * @param array $run_data {
@@ -2450,43 +2887,84 @@ class AIPS_Stress_Test_Service {
      *     @type array $totals      Totals (cases, passed, failed, duration_ms)
      *     @type array $results     Array of case result objects
      * }
+     * @param bool  $aborted Whether the run was stopped early.
      * @return int|false History record ID or false on failure.
      */
-    public function save_run_to_history(array $run_data) {
-        $history_service = AIPS_History_Service::instance();
-        $container       = $history_service->create('stress_test', array(
-            'source'      => 'diagnostics_stress_test',
-            'environment' => isset($run_data['environment']) ? $run_data['environment'] : array(),
+    public function save_run_to_history(array $run_data, $aborted = false) {
+        $results = isset($run_data['results']) && is_array($run_data['results']) ? $run_data['results'] : array();
+        $count   = count($results);
+        $title   = $count > 0
+            ? sprintf(
+                /* translators: %d: number of test cases in the run */
+                _n('Stress Test Run (%d case)', 'Stress Test Run (%d cases)', $count, 'ai-post-scheduler'),
+                $count
+            )
+            : __('Stress Test Run', 'ai-post-scheduler');
+
+        $container = $this->history_service->create('stress_test', array(
+            'creation_method' => 'stress_test',
+            'record_kind'     => AIPS_History_Record_Kind::EVENT,
+            'generated_title' => $title,
+            'source'          => 'diagnostics_stress_test',
+            'environment'     => isset($run_data['environment']) ? $run_data['environment'] : array(),
         ));
 
-        $totals  = isset($run_data['totals']) ? $run_data['totals'] : array();
-        $results = isset($run_data['results']) ? $run_data['results'] : array();
-        $passed  = isset($totals['passed']) ? (int) $totals['passed'] : 0;
-        $total   = isset($totals['cases']) ? (int) $totals['cases'] : count($results);
-        $status  = ($passed === $total && $total > 0) ? 'completed' : ($passed > 0 ? 'partial' : 'failed');
+        if (!$container || !$container->get_id()) {
+            return false;
+        }
+
+        return $this->finalize_history_container($container, $run_data, $aborted);
+    }
+
+    /**
+     * Write final session metadata, closing activity entry, and terminal status.
+     *
+     * @param AIPS_History_Container $container History container.
+     * @param array                  $run_data  Run totals, environment, and results.
+     * @param bool                   $aborted   Whether the run was aborted early.
+     * @return int|false
+     */
+    private function finalize_history_container(AIPS_History_Container $container, array $run_data, $aborted = false) {
+        $totals      = isset($run_data['totals']) && is_array($run_data['totals']) ? $run_data['totals'] : array();
+        $results     = isset($run_data['results']) && is_array($run_data['results']) ? $run_data['results'] : array();
+        $environment = isset($run_data['environment']) && is_array($run_data['environment']) ? $run_data['environment'] : $this->get_environment();
+        $passed      = isset($totals['passed']) ? (int) $totals['passed'] : 0;
+        $total       = isset($totals['cases']) ? (int) $totals['cases'] : count($results);
+        $status      = $aborted
+            ? 'terminated'
+            : (($passed === $total && $total > 0) ? 'completed' : ($passed > 0 ? 'partial' : 'failed'));
+
+        $summary = $aborted
+            /* translators: 1: number of passed test cases, 2: total number of test cases */
+            ? sprintf(__('Stress Test Run stopped: %1$d/%2$d Passed', 'ai-post-scheduler'), $passed, $total)
+            /* translators: 1: number of passed test cases, 2: total number of test cases */
+            : sprintf(__('Stress Test Run: %1$d/%2$d Passed', 'ai-post-scheduler'), $passed, $total);
 
         $container->record(
             'activity',
-            sprintf(__('Stress Test Run: %1$d/%2$d Passed', 'ai-post-scheduler'), $passed, $total),
+            $summary,
             null,
             null,
             array(
                 'totals'      => $totals,
-                'environment' => isset($run_data['environment']) ? $run_data['environment'] : array(),
+                'environment' => $environment,
+                'aborted'     => (bool) $aborted,
             )
         );
 
         $details_payload = array(
             'totals'      => $totals,
-            'environment' => isset($run_data['environment']) ? $run_data['environment'] : array(),
+            'environment' => $environment,
             'results'     => $results,
+            'aborted'     => (bool) $aborted,
             'timestamp'   => AIPS_DateTime::now()->timestamp(),
         );
 
-        $container->record('session_metadata', 'Stress Test Suite Execution Results', null, $details_payload, $details_payload);
+        $container->record('session_metadata', 'Stress Test Suite Execution Results', null, $details_payload);
 
-        $summary = sprintf(__('Stress Test Run: %1$d/%2$d Passed', 'ai-post-scheduler'), $passed, $total);
-        if ($status === 'completed') {
+        if ($status === 'terminated') {
+            $container->complete_terminated($summary);
+        } elseif ($status === 'completed') {
             $container->complete_success();
         } elseif ($status === 'partial') {
             $container->complete_partial($summary);
@@ -2494,7 +2972,7 @@ class AIPS_Stress_Test_Service {
             $container->complete_failure($summary);
         }
 
-        return $container->get_id();
+        return $container->get_id() ? (int) $container->get_id() : false;
     }
 
     /**
