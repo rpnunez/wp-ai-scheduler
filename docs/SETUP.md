@@ -2,6 +2,9 @@
 
 Local development environment reference for the AI Post Scheduler plugin.
 
+For managed Codex Cloud installation, startup, private previews, and Gemini HTTP
+secrets, see [CODEX_ENVIRONMENT.md](CODEX_ENVIRONMENT.md).
+
 ---
 
 ## Prerequisites

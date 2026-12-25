@@ -1,8 +1,8 @@
 ARG WP_IMAGE_TAG=7.1-php8.3-apache
 FROM wordpress:${WP_IMAGE_TAG}
 
-# Xdebug version to install via PECL. Leave empty to install the latest
-# release compatible with the base image's PHP version.
+# Pinned Xdebug release. Download via verified HTTPS because the PECL client
+# does not discover releases through the managed cloud proxy.
 ARG XDEBUG_VERSION=3.4.0
 ARG WP_CLI_VERSION=2.12.0
 
@@ -18,7 +18,9 @@ RUN apt-get update \
      git \
      unzip \
      zip \
-  && pecl install "xdebug${XDEBUG_VERSION:+-${XDEBUG_VERSION}}" \
+  && curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+     -o /tmp/xdebug.tgz "https://pecl.php.net/get/xdebug-${XDEBUG_VERSION}.tgz" \
+  && pecl install /tmp/xdebug.tgz \
   && docker-php-ext-enable xdebug \
   && rm -rf /var/lib/apt/lists/* /tmp/pear
 
