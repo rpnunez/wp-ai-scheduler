@@ -1801,7 +1801,8 @@
 						if (!sourceGroups[c.source_id]) {
 							sourceGroups[c.source_id] = {
 								source_id: c.source_id,
-								source_type: c.source_type || 'post',
+								// The audit returns the entity in source_post_type ('topic' for author topics).
+								source_type: (c.source_type || c.source_post_type) === 'topic' ? 'topic' : 'post',
 								title: c.source_title,
 								post_type: c.source_post_type,
 								date: c.source_date,
@@ -1842,28 +1843,66 @@
 						sg.risk_groups[riskKey].push(c);
 					});
 
-					var html = '';
 					var groupIndex = 0;
+					var l10n = aipsContentIndexerL10n || {};
+					var riskOrder = [
+						{ key: 'high', label: 'High Cannibalization', class: 'aips-risk-high' },
+						{ key: 'medium', label: 'Moderate Risk', class: 'aips-risk-medium' },
+						{ key: 'low', label: 'Low Risk', class: 'aips-risk-low' }
+					];
 
 					var sortedGroups = Object.values(sourceGroups).sort(function (a, b) {
 						return b.max_similarity - a.max_similarity;
 					});
 
-					// 4. Render HTML templates for each group, risk tier, and candidate row
-					sortedGroups.forEach(function (sg) {
+					// 4. Build the group → risk tier → candidate view model. The
+					// aips-tmpl-indexer-audit-groups template loops over it and escapes every value.
+					var groups = sortedGroups.map(function (sg) {
 						groupIndex++;
 						var groupId = 'aips-sg-' + groupIndex;
+						var isTopic = (sg.source_type || sg.source_post_type || sg.post_type || 'post') === 'topic';
 
-						var sgSourceType = sg.source_type || 'post';
-						var entityBadgeType = sgSourceType === 'topic' ? 'topic' : 'post';
-						var entityBadgeLabel = sgSourceType === 'topic' ? (aipsContentIndexerL10n.authorTopic || 'Author Topic') : (aipsContentIndexerL10n.post || 'Post');
-						var entityBadge = AIPS.Templates.render('aips-tmpl-indexer-entity-badge', {
-							type: entityBadgeType,
-							label: entityBadgeLabel
+						var tiers = riskOrder.filter(function (riskDef) {
+							return sg.risk_groups[riskDef.key].length > 0;
+						}).map(function (riskDef, tierIndex) {
+							var candidates = sg.risk_groups[riskDef.key];
+							var expanded = tierIndex === 0;
+
+							return {
+								riskGroupId: groupId + '-risk-' + riskDef.key,
+								iconClass: expanded ? 'dashicons-arrow-down-alt2' : 'dashicons-arrow-right-alt2',
+								riskClass: riskDef.class,
+								riskLabel: riskDef.label,
+								count: candidates.length,
+								candidateLabel: candidates.length === 1 ? 'candidate' : 'candidates',
+								expanded: expanded,
+								rows: candidates.map(function (c) {
+									var badge = { type: 'post', label: l10n.post || 'Post' };
+									if (c.audit_type === 'cannibalization') {
+										badge = { type: 'cannibalization', label: l10n.cannibalizationRisk || 'Cannibalization Risk' };
+									} else if ((c.target_type || c.target_post_type) === 'topic') {
+										badge = { type: 'topic', label: l10n.authorTopic || 'Author Topic' };
+									}
+
+									return {
+										title: c.target_title || '',
+										postType: c.target_post_type || 'post',
+										targetId: c.target_id,
+										sourceId: c.source_id,
+										date: c.target_date || '',
+										similarityPct: c.similarity_pct,
+										auditType: c.audit_type || 'post_duplicate',
+										badge: badge,
+										sourceEditUrl: c.source_edit_url || '',
+										targetEditUrl: c.target_edit_url || '',
+										// Post-vs-post pairs can be consolidated (assets/js/admin-consolidation.js).
+										canConsolidate: (c.source_type || c.source_post_type) !== 'topic' && (c.target_type || c.target_post_type) !== 'topic'
+									};
+								})
+							};
 						});
 
-						// Render Post A Parent Group Header
-						html += AIPS.Templates.render('aips-tmpl-indexer-audit-group-header', {
+						return {
 							groupId: groupId,
 							title: sg.title || '',
 							postType: sg.post_type || 'post',
@@ -1871,102 +1910,21 @@
 							riskClass: sg.max_risk_class,
 							riskLabel: sg.max_risk_label,
 							maxSimilarityPct: (sg.max_similarity * 100).toFixed(1),
-							entityBadgeHtml: entityBadge,
-							auditType: sg.audit_type || 'post_duplicate'
-						});
-
-						var riskOrder = [
-							{ key: 'high', label: 'High Cannibalization', class: 'aips-risk-high' },
-							{ key: 'medium', label: 'Moderate Risk', class: 'aips-risk-medium' },
-							{ key: 'low', label: 'Low Risk', class: 'aips-risk-low' }
-						];
-
-						var firstRiskGroup = true;
-
-						// Render each populated risk tier within the group
-						riskOrder.forEach(function (riskDef) {
-							if (sg.risk_groups[riskDef.key].length === 0) return;
-
-							var riskGroupId = groupId + '-risk-' + riskDef.key;
-							var isExpanded = firstRiskGroup;
-							firstRiskGroup = false;
-
-							var iconClass = isExpanded ? 'dashicons-arrow-down-alt2' : 'dashicons-arrow-right-alt2';
-							var count = sg.risk_groups[riskDef.key].length;
-
-							// Render Risk Tier Header
-							html += AIPS.Templates.render('aips-tmpl-indexer-audit-risk-header', {
-								groupId: groupId,
-								riskGroupId: riskGroupId,
-								iconClass: iconClass,
-								riskClass: riskDef.class,
-								riskLabel: riskDef.label,
-								count: count,
-								candidateLabel: count === 1 ? 'candidate' : 'candidates'
-							});
-
-							// Render each duplicate candidate (Entity B)
-							sg.risk_groups[riskDef.key].forEach(function (c) {
-								var actions = '';
-								var editSourceLabel = (aipsContentIndexerL10n && aipsContentIndexerL10n.editSource) ? aipsContentIndexerL10n.editSource : 'Edit Source';
-								var editTargetLabel = (aipsContentIndexerL10n && aipsContentIndexerL10n.editTarget) ? aipsContentIndexerL10n.editTarget : 'Edit Target';
-
-								if (c.source_edit_url) {
-									actions += AIPS.Templates.render('aips-tmpl-indexer-audit-action-btn', {
-										url: c.source_edit_url,
-										label: editSourceLabel
-									});
-								}
-								if (c.target_edit_url) {
-									actions += AIPS.Templates.render('aips-tmpl-indexer-audit-action-btn', {
-										url: c.target_edit_url,
-										label: editTargetLabel
-									});
-								}
-
-								// Post-vs-post pairs can be consolidated (assets/js/admin-consolidation.js).
-								if ((c.source_type || 'post') === 'post' && (c.target_type || 'post') === 'post') {
-									actions += AIPS.Templates.render('aips-tmpl-consolidate-btn', {
-										a: c.source_id,
-										b: c.target_id
-									});
-								}
-
-								var targetBadgeType = 'post';
-								var targetBadgeLabel = aipsContentIndexerL10n.post || 'Post';
-								if (c.audit_type === 'cannibalization') {
-									targetBadgeType = 'cannibalization';
-									targetBadgeLabel = aipsContentIndexerL10n.cannibalizationRisk || 'Cannibalization Risk';
-								} else if (c.target_type === 'topic') {
-									targetBadgeType = 'topic';
-									targetBadgeLabel = aipsContentIndexerL10n.authorTopic || 'Author Topic';
-								}
-
-								var targetBadge = AIPS.Templates.render('aips-tmpl-indexer-entity-badge', {
-									type: targetBadgeType,
-									label: targetBadgeLabel
-								});
-
-								html += AIPS.Templates.renderRaw('aips-tmpl-indexer-audit-row', {
-									groupId: groupId,
-									riskGroupId: riskGroupId,
-									collapseClass: isExpanded ? '' : 'is-collapsed',
-									title: AIPS.Templates.escape(c.target_title || ''),
-									postType: AIPS.Templates.escape(c.target_post_type || 'post'),
-									targetId: c.target_id,
-									date: AIPS.Templates.escape(c.target_date || ''),
-									similarityPct: c.similarity_pct,
-									riskClass: riskDef.class,
-									riskLabel: AIPS.Templates.escape(riskDef.label),
-									actions: actions,
-									entityBadgeHtml: targetBadge,
-									auditType: c.audit_type || 'post_duplicate'
-								});
-							});
-						});
+							auditType: sg.audit_type || 'post_duplicate',
+							badge: isTopic
+								? { type: 'topic', label: l10n.authorTopic || 'Author Topic' }
+								: { type: 'post', label: l10n.post || 'Post' },
+							tiers: tiers
+						};
 					});
 
-					$tbody.html(html);
+					$tbody.html(AIPS.Templates.render('aips-tmpl-indexer-audit-groups', {
+						groups: groups,
+						labels: {
+							editSource: l10n.editSource || 'Edit Source',
+							editTarget: l10n.editTarget || 'Edit Target'
+						}
+					}));
 				},
 				error: function () {
 					$btn.prop('disabled', false);

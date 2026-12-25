@@ -683,6 +683,10 @@
 			// 5. Render list tables using AIPS.Templates. The row templates in
 			// templates/admin/dashboard.php decide links and row actions with
 			// native wp.template conditionals, so no HTML is built here.
+			// These four templates stay one-row-per-render on purpose (the
+			// exception allowed in issue #2284): one loop serves all four tabs,
+			// and each row template is tested on its own in
+			// tests/js/dashboard-row-templates.test.js.
 			if (window.AIPS && AIPS.Templates) {
 				var tabsConfig = [
 					{ panelId: '#tab-posts', dataList: data.recent_posts, templateId: 'aips-tmpl-dashboard-posts-row' },

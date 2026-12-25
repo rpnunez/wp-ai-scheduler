@@ -1551,34 +1551,25 @@
 				return;
 			}
 
-			var html = '';
-
-			$.each(locations, function (i, loc) {
-				var num     = i + 1;
-				var reason  = loc.reason || '';
-				var preview = AIPS.InternalLinks.formatReplacementPreview(loc.replacement_snippet || '');
-
-				var reasonHtml = reason
-					? AIPS.Templates.render('aips-tmpl-il-location-reason', {
-						reasonLabel: aipsInternalLinksL10n.reasonLabel,
-						reason:      reason,
-					})
-					: '';
-
-				html += AIPS.Templates.renderRaw('aips-tmpl-il-location-card', {
-					optionLabel:          AIPS.Templates.escape(aipsInternalLinksL10n.optionLabel),
-					num:                  num,
-					reasonHtml:           reasonHtml,
-					withLinkLabel:        AIPS.Templates.escape(aipsInternalLinksL10n.withLinkLabel),
-					preview:              preview,
-					suggestionId:         parseInt(suggestionId, 10),
-					matchRaw:             AIPS.Templates.escape(loc.match_snippet || ''),
-					replaceRaw:           AIPS.Templates.escape(loc.replacement_snippet || ''),
-					applyBtn:             AIPS.Templates.escape(aipsInternalLinksL10n.applyBtn),
-				});
-			});
-
-			$list.html(html);
+			// The template escapes every value except preview_html, which
+			// formatReplacementPreview() escapes before adding the highlight.
+			$list.html(AIPS.Templates.render('aips-tmpl-il-location-card', {
+				suggestionId: parseInt(suggestionId, 10),
+				labels: {
+					option:   aipsInternalLinksL10n.optionLabel,
+					reason:   aipsInternalLinksL10n.reasonLabel,
+					withLink: aipsInternalLinksL10n.withLinkLabel,
+					apply:    aipsInternalLinksL10n.applyBtn,
+				},
+				locations: locations.map(function (loc) {
+					return {
+						reason:       loc.reason || '',
+						match:        loc.match_snippet || '',
+						replace:      loc.replacement_snippet || '',
+						preview_html: AIPS.InternalLinks.formatReplacementPreview(loc.replacement_snippet || ''),
+					};
+				}),
+			}));
 		},
 
 		/**

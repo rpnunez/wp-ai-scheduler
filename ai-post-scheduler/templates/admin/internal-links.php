@@ -475,28 +475,28 @@ $bg_is_active = !empty($bg_snapshot['is_active']);
 <br><a href="{{url}}" target="_blank" rel="noopener noreferrer" class="aips-il-target-link">{{url}}</a>
 </script>
 
-<!-- Insert location card -->
+<!-- Insert location cards. data.locations: [{ reason, match, replace, preview_html }], data.suggestionId, data.labels: { option, reason, withLink, apply }.
+     preview_html is built by formatReplacementPreview(), which escapes the snippet before adding the <mark>. -->
 <script type="text/html" id="aips-tmpl-il-location-card">
+<# _.each( data.locations, function( loc, index ) { #>
 <div class="aips-insert-location-card">
 	<div class="aips-insert-location-header">
 		<div class="aips-insert-location-info">
-			<p class="aips-insert-location-title">{{optionLabel}} {{num}}</p>
-			{{reasonHtml}}
+			<p class="aips-insert-location-title">{{ data.labels.option }} {{ index + 1 }}</p>
+			<# if ( loc.reason ) { #>
+			<p class="aips-insert-location-reason"><strong>{{ data.labels.reason }}:</strong> {{ loc.reason }}</p>
+			<# } #>
 			<div>
-				<p class="aips-insert-location-label">{{withLinkLabel}}</p>
-				<blockquote class="aips-insert-location-preview">{{preview}}</blockquote>
+				<p class="aips-insert-location-label">{{ data.labels.withLink }}</p>
+				<blockquote class="aips-insert-location-preview">{{{ loc.preview_html }}}</blockquote>
 			</div>
 		</div>
 		<div class="aips-insert-location-action">
-			<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-il-apply-location-btn" data-suggestion-id="{{suggestionId}}" data-match="{{matchRaw}}" data-replace="{{replaceRaw}}">{{applyBtn}}</button>
+			<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-il-apply-location-btn" data-suggestion-id="{{ data.suggestionId }}" data-match="{{ loc.match }}" data-replace="{{ loc.replace }}">{{ data.labels.apply }}</button>
 		</div>
 	</div>
 </div>
-</script>
-
-<!-- Insert location: optional reason line -->
-<script type="text/html" id="aips-tmpl-il-location-reason">
-<p class="aips-insert-location-reason"><strong>{{reasonLabel}}:</strong> {{reason}}</p>
+<# } ); #>
 </script>
 
 <!-- No insertion locations found -->
@@ -508,21 +508,6 @@ $bg_is_active = !empty($bg_snapshot['is_active']);
 <!-- Suggestions list wrapper -->
 <script type="text/html" id="aips-tmpl-il-suggestions-list">
 <ul class="aips-suggestions-list">{{items}}</ul>
-</script>
-
-<!-- Button: Start Indexing (restored after AJAX) -->
-<script type="text/html" id="aips-tmpl-il-btn-start-indexing">
-<span class="dashicons dashicons-database-import" aria-hidden="true"></span> {{label}}
-</script>
-
-<!-- Button: Generate Suggestions (restored after AJAX) -->
-<script type="text/html" id="aips-tmpl-il-btn-generate">
-<span class="dashicons dashicons-search" aria-hidden="true"></span> {{label}}
-</script>
-
-<!-- Button: Re-index Post (restored after AJAX) -->
-<script type="text/html" id="aips-tmpl-il-btn-reindex">
-<span class="dashicons dashicons-update" aria-hidden="true"></span> {{label}}
 </script>
 
 <!-- Preview insertion: green-highlighted link with inline hover actions -->

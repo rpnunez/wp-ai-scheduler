@@ -82,6 +82,13 @@
 - A template that fails to compile or render now logs its ID to the browser console instead of failing silently.
 - JS unit tests run with Node's built-in runner (`make test-js`), with no npm packages.
 
+### Changed - JS template loops (issue #2284)
+- Broken Links, Link Report, the post editor's link panel, Internal Links insert locations, Suggested Authors and the Content Indexer audit table each render a list with one template call; the templates loop with `<# _.each #>` and decide badges, hidden actions and disabled buttons themselves instead of JS passing class strings.
+- Fixed: the Content Indexer audit group header showed the source badge as escaped HTML text instead of the badge.
+- Fixed: Content Indexer audit groups and rows for author topics showed a Post badge and a Consolidate button, because the script read entity keys the audit never returns (`source_type` / `target_type` instead of `source_post_type` / `target_post_type`).
+- Removed 26 JS template IDs: 18 that nothing rendered (old Generation History modal templates, three Internal Links buttons, an audit empty state) and 8 row, badge and button templates now written inline in the loop templates above.
+- The dashboard's four row templates still render one row per call, on purpose: one loop serves all four tabs.
+
 ### Fixed - Duplicated JS templates
 - The Authors tab now shows the same topic actions as the Author Topics tab (the overflow "More actions" menu, edit tooltips and the secondary date column); its older copies of 14 topic templates had drifted. Both tabs now include one partial, `templates/partials/js-templates/author-topics.php`.
 - The Stress Test tab and its History view share one partial for the run modal templates, `templates/partials/js-templates/stress-test-runs.php`; the History view's copies used classes with no CSS.
