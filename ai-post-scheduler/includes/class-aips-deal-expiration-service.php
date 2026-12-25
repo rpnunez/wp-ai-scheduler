@@ -139,20 +139,27 @@ class AIPS_Deal_Expiration_Service {
 	private $job_repo;
 
 	/**
+	 * @var AIPS_Offer_Expiry_Rewriter
+	 */
+	private $rewriter;
+
+	/**
 	 * @param AIPS_Affiliate_Links_Repository|null    $repo          Offer repository.
 	 * @param AIPS_Logger|object|null                 $logger        Logger with a log( $message, $level, $context ) method.
 	 * @param AIPS_Affiliate_Url_Replace_Process|null $url_replacer  Content URL replacer.
 	 * @param AIPS_Affiliate_Links_Service|null       $links_service Offer service (fallback chains).
 	 * @param AIPS_Job_Manager|null                   $job_manager   Job manager (defaults to the container's).
 	 * @param AIPS_Job_Repository|null                $job_repo      Job repository (defaults to the container's).
+	 * @param AIPS_Offer_Expiry_Rewriter|null         $rewriter      Link rewriter / fallback validator collaborator.
 	 */
-	public function __construct( $repo = null, $logger = null, $url_replacer = null, $links_service = null, $job_manager = null, $job_repo = null ) {
+	public function __construct( $repo = null, $logger = null, $url_replacer = null, $links_service = null, $job_manager = null, $job_repo = null, $rewriter = null ) {
 		$this->repo          = $repo ?: new AIPS_Affiliate_Links_Repository();
 		$this->logger        = $logger ?: new AIPS_Logger();
 		$this->url_replacer  = $url_replacer ?: new AIPS_Affiliate_Url_Replace_Process( $this->repo );
 		$this->links_service = $links_service ?: new AIPS_Affiliate_Links_Service( $this->repo, $this->logger );
 		$this->job_manager   = $job_manager;
 		$this->job_repo      = $job_repo;
+		$this->rewriter      = $rewriter ?: new AIPS_Offer_Expiry_Rewriter( $this->repo, $this->url_replacer, $this->logger );
 	}
 
 	// -------------------------------------------------------------------------
@@ -292,101 +299,18 @@ class AIPS_Deal_Expiration_Service {
 
 		while ( $budget > 0 ) {
 			if ( self::PHASE_DEALS === $state['phase'] ) {
-				$limit   = $budget;
-				$rows    = $this->repo->get_offer_expiry_candidates( $state['cursor'], $limit, $now_ts, self::META_EXPIRES, self::META_EXPIRED_AT );
-				// An empty page ends the phase, so it costs nothing.
-				$budget -= count( $rows );
-
-				foreach ( $rows as $row ) {
-					$state['cursor'] = (int) $row['post_id'];
-					$state['summary']['scanned']++;
-
-					$expiry = self::parse_expiry( $row['expires_at'] );
-					if ( null === $expiry ) {
-						$state['summary']['invalid_date']++;
-						continue;
-					}
-					if ( $expiry > $now_ts ) {
-						$state['summary']['not_due']++;
-						continue;
-					}
-
-					$action = $this->process_post_expiration( (int) $row['post_id'], $now_ts );
-					if ( isset( $state['summary'][ $action ] ) ) {
-						$state['summary'][ $action ]++;
-					}
-					if ( 'failed' === $action ) {
-						$failed++;
-					} else {
-						$processed++;
-					}
-				}
-
-				if ( count( $rows ) < $limit ) {
-					$state['phase']  = self::PHASE_OFFERS;
-					$state['cursor'] = 0;
-				}
+				$step       = $this->process_deals_phase( $state, $budget, $now_ts );
+				$budget    -= $step['consumed'];
+				$processed += $step['processed'];
+				$failed    += $step['failed'];
 			} else {
-				$offer = null;
-
-				if ( $state['offer_id'] ) {
-					$offer = $this->repo->get_by_id( $state['offer_id'] );
-					if ( ! $offer || ! AIPS_Affiliate_Links_Service::is_offer_expired( $offer, $now_ts ) ) {
-						// Deleted, or its expiry was moved: nothing left to sweep.
-						$this->finish_offer( $state, false );
-						$offer = null;
-					}
-				}
-
-				if ( ! $offer ) {
-					$offer = $this->next_unswept_offer( $state, $now_ts );
-					if ( ! $offer ) {
-						$complete = true;
-						break;
-					}
-					$state['offer_id']  = (int) $offer->id;
-					$state['cursor']    = 0;
-					$state['retry']     = false;
-					$state['offer_sig'] = '';
-					$state['summary']['offers_scanned']++;
-				}
-
-				$fallback  = $this->resolve_offer_fallback( $offer, $now_ts );
-				$signature = $this->offer_sweep_signature( $offer, $fallback );
-				if ( '' !== $state['offer_sig'] && $state['offer_sig'] !== $signature ) {
-					// The expiry or fallback changed mid-sweep: walk this
-					// offer's posts again so earlier ones get the new outcome.
-					$state['cursor'] = 0;
-					$state['retry']  = false;
-				}
-				$state['offer_sig'] = $signature;
-
-				$limit   = $budget;
-				$page    = $this->repo->get_post_page_by_offer_after( $state['offer_id'], $state['cursor'], $limit );
-				// An offer with no posts still costs one row, so a long list of
-				// such offers is spread over several slices.
-				$budget -= max( 1, $page['rows'] );
-				$errors  = 0;
-
-				foreach ( $page['ids'] as $post_id ) {
-					$action = $this->process_post_offer_expiration( (int) $post_id, $offer, $fallback, $now_ts );
-					if ( isset( $state['summary'][ 'offer_' . $action ] ) ) {
-						$state['summary'][ 'offer_' . $action ]++;
-					}
-					if ( 'failed' === $action ) {
-						$state['retry'] = true;
-						$errors++;
-					}
-				}
-
-				$failed         += $errors;
-				$processed      += max( 0, $page['rows'] - $errors );
-				$state['cursor'] = (int) $page['last_id'];
-
-				if ( $page['rows'] < $limit ) {
-					// Every post recording this offer was visited. A failure
-					// leaves the sweep unfinished, so the next run retries it.
-					$this->finish_offer( $state, ! $state['retry'], $signature );
+				$step       = $this->process_offers_phase( $state, $budget, $now_ts );
+				$budget    -= $step['consumed'];
+				$processed += $step['processed'];
+				$failed    += $step['failed'];
+				if ( $step['complete'] ) {
+					$complete = true;
+					break;
 				}
 			}
 
@@ -403,6 +327,140 @@ class AIPS_Deal_Expiration_Service {
 		}
 
 		return new AIPS_Job_Slice_Result( $processed, $failed, (int) $state['cursor'], false );
+	}
+
+	/**
+	 * Process one bounded batch of the `deals` phase for handle_job_slice().
+	 *
+	 * @param array $state  Run state, updated in place.
+	 * @param int   $budget Remaining row budget for this slice.
+	 * @param int   $now_ts Run timestamp (UTC).
+	 * @return array{consumed:int,processed:int,failed:int}
+	 */
+	private function process_deals_phase( array &$state, int $budget, int $now_ts ): array {
+		$limit     = $budget;
+		$rows      = $this->repo->get_offer_expiry_candidates( $state['cursor'], $limit, $now_ts, self::META_EXPIRES, self::META_EXPIRED_AT );
+		// An empty page ends the phase, so it costs nothing.
+		$consumed  = count( $rows );
+		$processed = 0;
+		$failed    = 0;
+
+		foreach ( $rows as $row ) {
+			$state['cursor'] = (int) $row['post_id'];
+			$state['summary']['scanned']++;
+
+			$expiry = self::parse_expiry( $row['expires_at'] );
+			if ( null === $expiry ) {
+				$state['summary']['invalid_date']++;
+				continue;
+			}
+			if ( $expiry > $now_ts ) {
+				$state['summary']['not_due']++;
+				continue;
+			}
+
+			$action = $this->process_post_expiration( (int) $row['post_id'], $now_ts );
+			if ( isset( $state['summary'][ $action ] ) ) {
+				$state['summary'][ $action ]++;
+			}
+			if ( 'failed' === $action ) {
+				$failed++;
+			} else {
+				$processed++;
+			}
+		}
+
+		if ( count( $rows ) < $limit ) {
+			$state['phase']  = self::PHASE_OFFERS;
+			$state['cursor'] = 0;
+		}
+
+		return array(
+			'consumed'  => $consumed,
+			'processed' => $processed,
+			'failed'    => $failed,
+		);
+	}
+
+	/**
+	 * Process one bounded batch of the `offers` phase for handle_job_slice().
+	 *
+	 * @param array $state  Run state, updated in place.
+	 * @param int   $budget Remaining row budget for this slice.
+	 * @param int   $now_ts Run timestamp (UTC).
+	 * @return array{consumed:int,processed:int,failed:int,complete:bool}
+	 */
+	private function process_offers_phase( array &$state, int $budget, int $now_ts ): array {
+		$offer = null;
+
+		if ( $state['offer_id'] ) {
+			$offer = $this->repo->get_by_id( $state['offer_id'] );
+			if ( ! $offer || ! AIPS_Affiliate_Links_Service::is_offer_expired( $offer, $now_ts ) ) {
+				// Deleted, or its expiry was moved: nothing left to sweep.
+				$this->finish_offer( $state, false );
+				$offer = null;
+			}
+		}
+
+		if ( ! $offer ) {
+			$offer = $this->next_unswept_offer( $state, $now_ts );
+			if ( ! $offer ) {
+				return array(
+					'consumed'  => 0,
+					'processed' => 0,
+					'failed'    => 0,
+					'complete'  => true,
+				);
+			}
+			$state['offer_id']  = (int) $offer->id;
+			$state['cursor']    = 0;
+			$state['retry']     = false;
+			$state['offer_sig'] = '';
+			$state['summary']['offers_scanned']++;
+		}
+
+		$fallback  = $this->resolve_offer_fallback( $offer, $now_ts );
+		$signature = $this->offer_sweep_signature( $offer, $fallback );
+		if ( '' !== $state['offer_sig'] && $state['offer_sig'] !== $signature ) {
+			// The expiry or fallback changed mid-sweep: walk this
+			// offer's posts again so earlier ones get the new outcome.
+			$state['cursor'] = 0;
+			$state['retry']  = false;
+		}
+		$state['offer_sig'] = $signature;
+
+		$limit    = $budget;
+		$page     = $this->repo->get_post_page_by_offer_after( $state['offer_id'], $state['cursor'], $limit );
+		// An offer with no posts still costs one row, so a long list of
+		// such offers is spread over several slices.
+		$consumed = max( 1, $page['rows'] );
+		$errors   = 0;
+
+		foreach ( $page['ids'] as $post_id ) {
+			$action = $this->process_post_offer_expiration( (int) $post_id, $offer, $fallback, $now_ts );
+			if ( isset( $state['summary'][ 'offer_' . $action ] ) ) {
+				$state['summary'][ 'offer_' . $action ]++;
+			}
+			if ( 'failed' === $action ) {
+				$state['retry'] = true;
+				$errors++;
+			}
+		}
+
+		$state['cursor'] = (int) $page['last_id'];
+
+		if ( $page['rows'] < $limit ) {
+			// Every post recording this offer was visited. A failure
+			// leaves the sweep unfinished, so the next run retries it.
+			$this->finish_offer( $state, ! $state['retry'], $signature );
+		}
+
+		return array(
+			'consumed'  => $consumed,
+			'processed' => max( 0, $page['rows'] - $errors ),
+			'failed'    => $errors,
+			'complete'  => false,
+		);
 	}
 
 	/**
@@ -676,7 +734,7 @@ class AIPS_Deal_Expiration_Service {
 			return 'none';
 		}
 
-		$retired_ids = $this->get_injected_ids( $post_id );
+		$retired_ids = $this->rewriter->get_injected_ids( $post_id );
 		$fallback_id = absint( get_post_meta( $post_id, self::META_FALLBACK, true ) );
 
 		// A fallback offer that has itself expired is replaced by the first
@@ -727,33 +785,7 @@ class AIPS_Deal_Expiration_Service {
 	 * @return true|WP_Error
 	 */
 	public function validate_fallback( $fallback_id, array $retired_ids = array(), $now_ts = null ) {
-		$fallback_id = absint( $fallback_id );
-		if ( ! $fallback_id ) {
-			return new WP_Error( 'aips_fallback_missing', __( 'No fallback offer is set.', 'ai-post-scheduler' ) );
-		}
-
-		if ( in_array( $fallback_id, array_map( 'absint', $retired_ids ), true ) ) {
-			return new WP_Error( 'aips_fallback_self', __( 'The fallback offer is one of the offers being retired.', 'ai-post-scheduler' ) );
-		}
-
-		$offer = $this->repo->get_by_id( $fallback_id );
-		if ( ! $offer ) {
-			return new WP_Error( 'aips_fallback_missing', __( 'The fallback offer does not exist.', 'ai-post-scheduler' ) );
-		}
-
-		if ( empty( $offer->enabled ) ) {
-			return new WP_Error( 'aips_fallback_inactive', __( 'The fallback offer is disabled.', 'ai-post-scheduler' ) );
-		}
-
-		if ( AIPS_Affiliate_Links_Service::is_offer_expired( $offer, $now_ts ) ) {
-			return new WP_Error( 'aips_fallback_expired', __( 'The fallback offer has expired.', 'ai-post-scheduler' ) );
-		}
-
-		if ( '' === AIPS_Affiliate_Link_Inserter_Service::public_url_for( $offer ) ) {
-			return new WP_Error( 'aips_fallback_no_url', __( 'The fallback offer has no destination URL.', 'ai-post-scheduler' ) );
-		}
-
-		return true;
+		return $this->rewriter->validate_fallback( $fallback_id, $retired_ids, $now_ts );
 	}
 
 	/**
@@ -781,9 +813,9 @@ class AIPS_Deal_Expiration_Service {
 				$retired_offers[] = $retired;
 			}
 		}
-		$old_urls = $this->collect_old_urls( $retired_offers, $fallback, array( (string) get_post_meta( $post_id, 'affiliate_url', true ) ) );
+		$old_urls = $this->rewriter->collect_old_urls( $retired_offers, $fallback, array( (string) get_post_meta( $post_id, 'affiliate_url', true ) ) );
 
-		if ( ! $this->rewrite_post_links( $post, $old_urls, $fallback ) ) {
+		if ( ! $this->rewriter->rewrite_post_links( $post, $old_urls, $fallback ) ) {
 			$this->logger->log(
 				sprintf( 'Deal post %d expired but its content could not be updated with fallback offer %d; it will be retried.', $post_id, $fallback_id ),
 				'error'
@@ -829,25 +861,14 @@ class AIPS_Deal_Expiration_Service {
 	 * @return string 'expired', 'archived' or 'failed'.
 	 */
 	private function apply_no_fallback_policy( $post, $now_ts ) {
-		$post_id   = (int) $post->ID;
-		$unpublish = (bool) AIPS_Config::get_instance()->get_option( self::OPTION_UNPUBLISH );
-		$action    = 'expired';
+		$post_id = (int) $post->ID;
+		$action  = $this->rewriter->maybe_unpublish_post(
+			$post,
+			sprintf( 'Deal post %d expired but could not be moved to draft; it will be retried.', $post_id )
+		);
 
-		if ( $unpublish && 'publish' === $post->post_status ) {
-			$result = wp_update_post(
-				array(
-					'ID'          => $post_id,
-					'post_status' => 'draft',
-				),
-				true
-			);
-
-			if ( is_wp_error( $result ) || ! $result ) {
-				$this->logger->log( sprintf( 'Deal post %d expired but could not be moved to draft; it will be retried.', $post_id ), 'error' );
-				return 'failed';
-			}
-
-			$action = 'archived';
+		if ( 'failed' === $action ) {
+			return 'failed';
 		}
 
 		$this->mark_processed( $post_id, $action, $now_ts, 0 );
@@ -882,20 +903,6 @@ class AIPS_Deal_Expiration_Service {
 		}
 	}
 
-	/**
-	 * Offer IDs recorded as injected into a post.
-	 *
-	 * @param int $post_id Post ID.
-	 * @return int[]
-	 */
-	private function get_injected_ids( $post_id ) {
-		$ids = get_post_meta( $post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, true );
-		if ( ! is_array( $ids ) ) {
-			return array();
-		}
-		return array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
-	}
-
 	// -------------------------------------------------------------------------
 	// Offer-level expiry (3.10.0)
 	// -------------------------------------------------------------------------
@@ -917,7 +924,7 @@ class AIPS_Deal_Expiration_Service {
 		$post     = $post_id ? get_post( $post_id ) : null;
 		$offer_id = (int) $offer->id;
 
-		if ( ! $post || ! in_array( $offer_id, $this->get_injected_ids( $post_id ), true ) ) {
+		if ( ! $post || ! in_array( $offer_id, $this->rewriter->get_injected_ids( $post_id ), true ) ) {
 			return 'none';
 		}
 
@@ -926,9 +933,9 @@ class AIPS_Deal_Expiration_Service {
 
 		if ( $fallback ) {
 			$fallback_id = (int) $fallback->id;
-			$old_urls    = $this->collect_old_urls( array( $offer ), $fallback );
+			$old_urls    = $this->rewriter->collect_old_urls( array( $offer ), $fallback );
 
-			if ( ! $this->rewrite_post_links( $post, $old_urls, $fallback ) ) {
+			if ( ! $this->rewriter->rewrite_post_links( $post, $old_urls, $fallback ) ) {
 				$this->logger->log(
 					sprintf( 'Post %d: expired offer %d could not be swapped to fallback offer %d; it will be retried.', $post_id, $offer_id, $fallback_id ),
 					'error'
@@ -940,7 +947,7 @@ class AIPS_Deal_Expiration_Service {
 				static function ( $id ) use ( $offer_id, $fallback_id ) {
 					return $id === $offer_id ? $fallback_id : $id;
 				},
-				$this->get_injected_ids( $post_id )
+				$this->rewriter->get_injected_ids( $post_id )
 			);
 			update_post_meta( $post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values( array_unique( $injected ) ) );
 
@@ -974,24 +981,13 @@ class AIPS_Deal_Expiration_Service {
 			return 'none';
 		}
 
-		$action    = 'expired';
-		$unpublish = (bool) AIPS_Config::get_instance()->get_option( self::OPTION_UNPUBLISH );
+		$action = $this->rewriter->maybe_unpublish_post(
+			$post,
+			sprintf( 'Post %d: offer %d expired without a usable fallback and the post could not be moved to draft; it will be retried.', $post_id, $offer_id )
+		);
 
-		if ( $unpublish && 'publish' === $post->post_status ) {
-			$result = wp_update_post(
-				array(
-					'ID'          => $post_id,
-					'post_status' => 'draft',
-				),
-				true
-			);
-
-			if ( is_wp_error( $result ) || ! $result ) {
-				$this->logger->log( sprintf( 'Post %d: offer %d expired without a usable fallback and the post could not be moved to draft; it will be retried.', $post_id, $offer_id ), 'error' );
-				return 'failed';
-			}
-
-			$action = 'archived';
+		if ( 'failed' === $action ) {
+			return 'failed';
 		}
 
 		$markers[ $offer_id ] = array(
@@ -1012,63 +1008,6 @@ class AIPS_Deal_Expiration_Service {
 		do_action( 'aips_affiliate_offer_expired_in_post', $post_id, $offer_id, $action, 0 );
 
 		return $action;
-	}
-
-	/**
-	 * URLs to rewrite when retiring offers: each retired offer's public (/go/)
-	 * and raw URL plus any extra URLs, minus the fallback's own URLs.
-	 *
-	 * @param object[] $retired_offers Offer rows being retired.
-	 * @param object   $fallback       Fallback offer row.
-	 * @param string[] $extra          Additional URLs (e.g. a deal post's affiliate_url).
-	 * @return string[]
-	 */
-	private function collect_old_urls( array $retired_offers, $fallback, array $extra = array() ) {
-		$old_urls = array();
-		foreach ( $retired_offers as $retired ) {
-			$old_urls[] = AIPS_Affiliate_Link_Inserter_Service::public_url_for( $retired );
-			$old_urls[] = isset( $retired->affiliate_url ) ? (string) $retired->affiliate_url : '';
-		}
-		$old_urls = array_merge( $old_urls, $extra );
-
-		$keep = array( AIPS_Affiliate_Link_Inserter_Service::public_url_for( $fallback ), (string) $fallback->affiliate_url );
-
-		return array_values( array_unique( array_filter( $old_urls, static function ( $url ) use ( $keep ) {
-			return '' !== $url && ! in_array( $url, $keep, true );
-		} ) ) );
-	}
-
-	/**
-	 * Rewrite exact links to $old_urls in a post's content to the fallback's
-	 * public URL, using the shared URL replacer. Unrelated links are kept.
-	 *
-	 * @param WP_Post  $post     Post.
-	 * @param string[] $old_urls URLs to replace.
-	 * @param object   $fallback Fallback offer row.
-	 * @return bool False when the post could not be updated.
-	 */
-	private function rewrite_post_links( $post, array $old_urls, $fallback ) {
-		$new_url = AIPS_Affiliate_Link_Inserter_Service::public_url_for( $fallback );
-		$content = (string) $post->post_content;
-		$updated = $content;
-
-		foreach ( $old_urls as $old_url ) {
-			$updated = $this->url_replacer->replace_url_in_content( $updated, $old_url, $new_url );
-		}
-
-		if ( $updated === $content ) {
-			return true;
-		}
-
-		$result = wp_update_post(
-			array(
-				'ID'           => (int) $post->ID,
-				'post_content' => wp_slash( $updated ),
-			),
-			true
-		);
-
-		return ! is_wp_error( $result ) && (bool) $result;
 	}
 
 	// -------------------------------------------------------------------------
