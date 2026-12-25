@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Wider `post_status`, two redundant indexes dropped (3.12.2)
+
+`aips_history.post_status` becomes `(post_id, status, record_kind)`. `dbDelta` cannot change an existing index, so `migrate_performance_audit_indexes()` drops and re-adds it in the same `ALTER TABLE` as the 3.12.1 indexes. `aips_history.campaign_id` and `aips_link_index.link_type` are dropped once `campaign_cover` and `link_summary`, which start with the same column, exist. The gate is 3.12.2 so that sites that ran a pre-release 3.12.1 build also get the change.
+
 ## Performance audit indexes and `has_context` (3.12.1)
 
 For existing sites below 3.12.1, `migrate_performance_audit_indexes()` adds the new `aips_history` indexes in one `ALTER TABLE` before `dbDelta` runs. The `aips_migrate_history_has_context` cron event then adds the generated `aips_history.has_context` column and its index. The column is optional: queries use the longer expression until it exists. The gate is 3.12.1 so that sites already on 3.12.0 still run both steps.

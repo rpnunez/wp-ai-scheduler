@@ -24,6 +24,7 @@
 - History: generated, indexed `aips_history.has_context` column (migration 3.12.1, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
 - Schema 3.12.1: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
 - Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.12.1. Large sites should expect the upgrade request to build these indexes.
+- Schema 3.12.2: history `post_status` also covers `record_kind`, so the draft count in the admin menu reads only the index; dropped history `campaign_id` and link index `link_type`, which `campaign_cover` and `link_summary` cover.
 
 ### Fixed - review of the performance audit (#2576)
 - Pruning no longer ends in a fatal error after deleting rows.
@@ -37,6 +38,7 @@
 - Slow-result transients keep one key per query, so old rows no longer pile up in `wp_options`.
 - Object-cache group deletes and flushes persist when the backend returns integers as strings.
 - A History page number past the end shows the last page.
+- The History button in the Posts list AI Insights popover opens the post's latest generation run again, and no longer logs PHP warnings.
 
 ## 3.12.0
 

@@ -151,14 +151,13 @@ class AIPS_DB_Manager {
             PRIMARY KEY  (id),
             UNIQUE KEY uuid (uuid),
             KEY post_type (post_type),
-            KEY campaign_id (campaign_id),
             KEY author_id (author_id),
             KEY topic_id (topic_id),
             KEY created_at (created_at),
             KEY status_created (status, created_at),
             KEY template_created (template_id, created_at),
             KEY template_status (template_id, status),
-            KEY post_status (post_id, status),
+            KEY post_status (post_id, status, record_kind),
             KEY record_kind_status_post (record_kind, status, post_id),
             KEY kind_created_status (record_kind, created_at, status),
             KEY kind_status_template (record_kind, status, template_id),
@@ -702,7 +701,6 @@ class AIPS_DB_Manager {
             KEY source_post_id (source_post_id),
             KEY target_link (target_post_id, link_type),
             KEY url_hash (url_hash),
-            KEY link_type (link_type),
             KEY link_summary (link_type, source_post_id, target_post_id)
         ) $charset_collate;";
 

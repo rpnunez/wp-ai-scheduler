@@ -186,6 +186,8 @@ class AIPS_DB_Migrations {
 	 * @return void
 	 */
 	private function run_upgrade( $from_version ) {
+		global $wpdb;
+
 		if ( version_compare( $from_version, '2.3.1', '<' ) ) {
 			$this->migrate_to_2_3_1();
 		}
@@ -206,11 +208,11 @@ class AIPS_DB_Migrations {
 			$this->migrate_to_3_4_2();
 		}
 
-		// Batch the 3.12.1 performance-audit indexes into one ALTER TABLE before
-		// dbDelta runs so large existing sites scan aips_history once instead of
-		// up to eight separate times. Fresh installs ($from_version === '') get
-		// every index in CREATE TABLE.
-		if ( '' !== $from_version && version_compare( $from_version, '3.12.1', '<' ) ) {
+		// Batch the performance-audit index changes (3.12.1, 3.12.2) into one ALTER
+		// TABLE before dbDelta runs so large existing sites scan aips_history once.
+		// It must run first: dbDelta cannot change the columns of an existing index.
+		// Fresh installs have no table yet and get every index in CREATE TABLE.
+		if ( version_compare( $from_version, '3.12.2', '<' ) ) {
 			$this->migrate_performance_audit_indexes();
 		}
 
@@ -487,6 +489,14 @@ class AIPS_DB_Migrations {
 			if ( ! wp_next_scheduled( 'aips_migrate_history_has_context' ) ) {
 				wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
 			}
+		}
+
+		// Indexes that the wider 3.12.1 indexes made redundant. Runs after dbDelta,
+		// which adds the covering index where it was missing. An index that cannot be
+		// dropped only costs space, so a failure never blocks the upgrade.
+		if ( version_compare( $from_version, '3.12.2', '<' ) ) {
+			$this->drop_redundant_index( $wpdb->prefix . 'aips_history', 'campaign_id', 'campaign_cover' );
+			$this->drop_redundant_index( $wpdb->prefix . 'aips_link_index', 'link_type', 'link_summary' );
 		}
 
 		// Use AIPS_Config::set_option() so the per-request option cache is
@@ -3351,10 +3361,15 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
-	 * Batch missing 3.11.x performance-audit indexes on aips_history into a single
-	 * ALTER TABLE before dbDelta() runs, avoiding up to 8 separate table scans on
-	 * large sites. Skips gracefully when aips_history lacks the target columns
-	 * (older upgrades where dbDelta() adds the columns first).
+	 * Batch the performance-audit index changes on aips_history into a single
+	 * ALTER TABLE before dbDelta() runs, avoiding up to 9 separate table scans on
+	 * large sites: add the missing indexes, widen post_status with record_kind (the
+	 * draft count reads only the index then) and drop campaign_id, a prefix of
+	 * campaign_cover.
+	 *
+	 * When aips_history lacks a target column (older upgrades), dbDelta() adds the
+	 * columns and indexes instead. The narrow post_status is dropped first in that
+	 * case, because dbDelta() cannot change an existing index.
 	 *
 	 * @return bool True when indexes are ready or skipped cleanly.
 	 */
@@ -3366,14 +3381,18 @@ class AIPS_DB_Migrations {
 			return true;
 		}
 
+		$existing = array_flip( (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		$post_status_columns = (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'post_status'", 4 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$widen_post_status   = $post_status_columns && ! in_array( 'record_kind', $post_status_columns, true );
+
 		$columns = array_flip( (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		foreach ( array( 'record_kind', 'created_at', 'status', 'creation_method', 'template_id', 'campaign_id', 'author_id', 'post_id' ) as $required_col ) {
 			if ( ! isset( $columns[ $required_col ] ) ) {
-				return true;
+				return ! $widen_post_status || false !== $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `post_status`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			}
 		}
 
-		$existing = array_flip( (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wanted   = array(
 			'kind_created_status'  => 'ADD KEY `kind_created_status` (`record_kind`, `created_at`, `status`)',
 			'kind_status_template' => 'ADD KEY `kind_status_template` (`record_kind`, `status`, `template_id`)',
@@ -3391,6 +3410,16 @@ class AIPS_DB_Migrations {
 			}
 		}
 
+		if ( $widen_post_status ) {
+			$clauses[] = 'DROP INDEX `post_status`';
+		}
+		if ( $widen_post_status || ! $post_status_columns ) {
+			$clauses[] = 'ADD KEY `post_status` (`post_id`, `status`, `record_kind`)';
+		}
+		if ( isset( $existing['campaign_id'] ) ) {
+			$clauses[] = 'DROP INDEX `campaign_id`';
+		}
+
 		if ( empty( $clauses ) ) {
 			return true;
 		}
@@ -3404,7 +3433,7 @@ class AIPS_DB_Migrations {
 		$wpdb->suppress_errors( $suppress );
 
 		if ( $ok ) {
-			$this->logger->log( sprintf( 'migrate_performance_audit_indexes: added %d history index(es) in one ALTER TABLE', count( $clauses ) ), 'info' );
+			$this->logger->log( sprintf( 'migrate_performance_audit_indexes: applied %d history index change(s) in one ALTER TABLE', count( $clauses ) ), 'info' );
 		}
 
 		return $ok;

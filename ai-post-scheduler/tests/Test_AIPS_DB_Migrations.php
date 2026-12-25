@@ -1680,6 +1680,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 				'kind_status_template' => array( 'record_kind', 'status', 'template_id' ),
 				'method_created'       => array( 'creation_method', 'created_at' ),
 				'campaign_cover'       => array( 'campaign_id', 'record_kind', 'status', 'post_id' ),
+				'post_status'          => array( 'post_id', 'status', 'record_kind' ),
 			),
 			'aips_link_index' => array(
 				'link_summary' => array( 'link_type', 'source_post_id', 'target_post_id' ),
@@ -1728,6 +1729,62 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$keys = $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 );
 		$this->assertContains( 'status_method', $keys );
 		$this->assertContains( 'kind_method_created', $keys );
+	}
+
+	/**
+	 * Upgrading widens post_status and drops the two indexes that wider ones cover,
+	 * from main's 3.12.0 and from earlier builds of 3.12.1.
+	 *
+	 * @dataProvider provide_versions_before_index_cleanup
+	 */
+	public function test_upgrade_widens_post_status_and_drops_redundant_indexes( $from_version ) {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$history = $wpdb->prefix . 'aips_history';
+		$links   = $wpdb->prefix . 'aips_link_index';
+
+		$wpdb->query( "ALTER TABLE `{$history}` DROP INDEX `post_status`, ADD KEY `post_status` (`post_id`, `status`), ADD KEY `campaign_id` (`campaign_id`)" );
+		$wpdb->query( "ALTER TABLE `{$links}` DROP INDEX `link_summary`, ADD KEY `link_type` (`link_type`)" );
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertSame( array( 'post_id', 'status', 'record_kind' ), $wpdb->get_col( "SHOW INDEX FROM `{$history}` WHERE Key_name = 'post_status'", 4 ) );
+
+		$history_keys = $wpdb->get_col( "SHOW INDEX FROM `{$history}`", 2 );
+		$this->assertContains( 'campaign_cover', $history_keys );
+		$this->assertNotContains( 'campaign_id', $history_keys );
+
+		$link_keys = $wpdb->get_col( "SHOW INDEX FROM `{$links}`", 2 );
+		$this->assertContains( 'link_summary', $link_keys );
+		$this->assertNotContains( 'link_type', $link_keys );
+	}
+
+	public function provide_versions_before_index_cleanup() {
+		return array( array( '3.12.0' ), array( '3.12.1' ) );
+	}
+
+	/**
+	 * A history table older than record_kind gets the wide post_status from dbDelta,
+	 * which cannot change an index that is still there.
+	 */
+	public function test_post_status_is_widened_when_record_kind_is_missing() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `post_status`, DROP INDEX `record_kind_status_post`, DROP INDEX `kind_created_status`, DROP INDEX `kind_status_template`, DROP INDEX `campaign_cover`, DROP INDEX `kind_status_author`, DROP INDEX `kind_method_created`, ADD KEY `post_status` (`post_id`, `status`)" );
+		if ( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'kind_context_created'" ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" );
+		}
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `record_kind`" );
+		$this->assertNull( $wpdb->get_row( "SHOW COLUMNS FROM `{$table}` LIKE 'record_kind'" ) );
+
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes() );
+		AIPS_DB_Manager::install_tables();
+
+		$this->assertSame( array( 'post_id', 'status', 'record_kind' ), $wpdb->get_col( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'post_status'", 4 ) );
 	}
 
 	/**
