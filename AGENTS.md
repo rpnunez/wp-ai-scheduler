@@ -6,7 +6,7 @@
 - Plugin app root: `ai-post-scheduler/`; run Composer, PHPUnit, and plugin scripts from that directory.
 - New agents: start with `.github/prompts/aips-developer-onboarding.prompt.md` and `AIPS_AGENT_CONTEXT.md`.
 - Bootstrap/version source: `ai-post-scheduler/ai-post-scheduler.php`.
-- Current plugin version: **3.11.0** (`Version:` header and `AIPS_VERSION`).
+- Current plugin version: **3.11.1** (`Version:` header and `AIPS_VERSION`).
 - Runtime targets: PHP 8.2+ and WordPress 5.8+.
 
 ## Key paths
@@ -14,7 +14,7 @@
 - Admin templates: `ai-post-scheduler/templates/admin/`.
 - Admin assets: `ai-post-scheduler/assets/`.
 - Tests: `ai-post-scheduler/tests/`.
-- Changelog: `ai-post-scheduler/CHANGELOG.md`.
+- Changelog: `CHANGELOG.md`.
 - Deeper docs: [README.md](README.md), [docs/DEVELOPMENT_GUIDELINES.md](docs/DEVELOPMENT_GUIDELINES.md), [docs/AI_AGENT_REFERENCE.md](docs/AI_AGENT_REFERENCE.md), [docs/FEATURE_LIST.md](docs/FEATURE_LIST.md), [docs/HOOKS.md](docs/HOOKS.md), [docs/MIGRATIONS.md](docs/MIGRATIONS.md), [docs/SETUP.md](docs/SETUP.md), [docs/ATLAS_REFACTOR.md](docs/ATLAS_REFACTOR.md) (Atlas operator handbook; run procedure is `.agents/skills/atlas-refactor/SKILL.md`).
 
 ## Coding conventions

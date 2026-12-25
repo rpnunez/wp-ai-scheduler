@@ -1,5 +1,7 @@
 ## Overview
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical PR consolidation summary for PR #1809 / #1815.
+
 This PR is the combined landing point for the full **AI provider abstraction refactor**. It consolidates work from three development branches:
 
 1. **`claude/romantic-poitras-1b1369`** — the core provider abstraction (originally PR #1809)

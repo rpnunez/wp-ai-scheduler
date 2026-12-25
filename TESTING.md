@@ -6,7 +6,7 @@ The recommended way to run it is **inside the running dev stack**: PHPUnit execu
 
 ## Agent test protocol (mandatory for AI agents and humans alike)
 
-This is the single supported way to run tests. Every other instruction file (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.codex/`, `.jules/`) points here.
+This is the single supported way to run tests. Every other instruction file (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.codex/`) points here.
 
 **Run:**
 

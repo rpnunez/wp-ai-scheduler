@@ -1,5 +1,7 @@
 # AIPS CSS Variables Audit &amp; Consolidation Plan
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical audit from 2026-10-21. Token consolidation subsequently landed in `ai-post-scheduler/assets/css/design-tokens.css`.
+
 **Scope:** `ai-post-scheduler/assets/css/` (19 files, ~17,080 lines total)
 **Status:** Analysis only — no CSS has been changed. This is the plan to review before implementation begins.
 
