@@ -281,6 +281,14 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
             $schedule_data['next_run'] = AIPS_Schedule_Rules::next_allowed((object) $rules, (int) $next_run);
         }
 
+        // Saving a paused schedule as active turns it back on, as the on/off switch does.
+        if ($existing && !empty($schedule_data['is_active']) && is_numeric($next_run)) {
+            $schedule_data = array_merge(
+                $schedule_data,
+                $this->repository->get_reactivation_data($existing, array_merge($schedule_data, array('next_run' => $next_run)))
+            );
+        }
+
         if (!empty($data['id'])) {
             $schedule_id = absint($data['id']);
             if (

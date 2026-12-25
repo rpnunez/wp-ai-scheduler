@@ -731,26 +731,50 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      * Fields to change when a paused schedule is turned back on.
      *
      * A run date that passed while paused moves to the next occurrence the timing
-     * rules allow, so the schedule keeps its weekday and time of day.
+     * rules allow, so the schedule keeps its weekday and time of day. What is left
+     * of the old run is then dropped. A run whose date is still ahead is kept, so
+     * it can finish.
      *
      * @param object $schedule Schedule row before the change.
+     * @param array  $changes  Other fields saved at the same time, such as a new run date.
      * @return array Empty when the schedule is already active, so a due run or a batch in progress is left alone.
      */
-    private function get_reactivation_data($schedule) {
+    public function get_reactivation_data($schedule, array $changes = array()): array {
         if (!empty($schedule->is_active)) {
             return array();
         }
 
-        $data     = array('run_state' => null);
+        // Slots that passed while the schedule was paused are not missed runs.
+        $data     = array('last_success_run' => 0);
         $now      = AIPS_DateTime::now()->timestamp();
-        $next_run = (int) $schedule->next_run;
-        if ('once' !== $schedule->frequency && $next_run <= $now) {
+        $old_run  = (int) $schedule->next_run;
+        $next_run = isset($changes['next_run']) ? (int) $changes['next_run'] : $old_run;
+        // The edit form sends dates without seconds.
+        $new_date = intdiv($next_run, MINUTE_IN_SECONDS) !== intdiv($old_run, MINUTE_IN_SECONDS);
+        $state    = !empty($schedule->run_state) ? json_decode((string) $schedule->run_state, true) : array();
+        $merged   = (object) array_merge((array) $schedule, $changes);
+        $is_past  = $next_run <= ($new_date ? $now - MINUTE_IN_SECONDS : $now);
+
+        if ('once' !== $merged->frequency && $is_past) {
+            // An interrupted run has a short retry date; its regular date is kept in the run state.
+            if (!$new_date && !empty($state['resume_next_run'])) {
+                $next_run = (int) $state['resume_next_run'];
+            }
             $next_run         = (int) AIPS_Interval_Calculator::instance()->calculate_next_occurrence_after(
-                $schedule->frequency,
+                $merged->frequency,
                 $next_run > 0 ? $next_run : $now,
                 $now + 1
             );
-            $data['next_run'] = AIPS_Schedule_Rules::next_allowed($schedule, $next_run);
+            $data['next_run'] = AIPS_Schedule_Rules::next_allowed($merged, $next_run);
+            $new_date         = true;
+        }
+
+        if ($new_date) {
+            // The next run is a different one, so it must not continue the old run's posts.
+            $data['run_state']      = null;
+            $data['batch_progress'] = null;
+        } elseif (!in_array($state['status'] ?? '', array('yielded', 'deferred', 'batch_queued', 'batch_processing'), true)) {
+            $data['run_state'] = null;
         }
 
         return $data;
