@@ -181,59 +181,6 @@ class Test_AIPS_Subject_Entry_Points extends WP_UnitTestCase {
 	}
 
 	// ------------------------------------------------------------------
-	// MySQL import
-	// ------------------------------------------------------------------
-
-	/**
-	 * Importing an old dump restores missing columns and converts its title prompts.
-	 *
-	 * The WordPress test library turns CREATE and DROP into temporary-table
-	 * statements, so the old table only shadows the real one until it is dropped.
-	 *
-	 * @return void
-	 */
-	public function test_mysql_import_repairs_an_old_table_and_its_prompts() {
-		global $wpdb;
-
-		$table   = $wpdb->prefix . 'aips_templates';
-		$current = $wpdb->get_row("SHOW CREATE TABLE $table", ARRAY_N)[1];
-
-		// Remove the 3.12.0 columns from the current table definition.
-		$old     = preg_replace('/^\s*`subject_(?:prompt|policy)`.*\R/m', '', $current);
-
-		$this->assertStringNotContainsString('subject_prompt', $old);
-
-		$file = tempnam(sys_get_temp_dir(), 'aips-sql-');
-		file_put_contents($file, "-- AI Post Scheduler Data Export\n"
-			. "DROP TABLE IF EXISTS `$table`;\n$old;\n"
-			. "INSERT INTO `$table` (`id`, `name`, `prompt_template`, `title_prompt`) VALUES ('991', 'Old', 'Body {{topic}}', 'Title for {{topic}}');\n");
-
-		// Records of an earlier upgrade must not block the imported row.
-		update_option('aips_312_subject_migration', array('aips_templates' => array(991 => array('migrated' => true))));
-		update_option('aips_312_original_aips_templates_991', 'Another {{topic}}');
-
-		try {
-			$result  = (new AIPS_Data_Management_Import_MySQL())->import($file);
-			$columns = $wpdb->get_col("SHOW COLUMNS FROM $table");
-			$row     = $wpdb->get_row("SELECT title_prompt, prompt_template FROM $table WHERE id = 991");
-		} finally {
-			unlink($file);
-			$wpdb->query("DROP TEMPORARY TABLE IF EXISTS $table");
-
-			// ALTER TABLE commits, so the test transaction cannot undo these.
-			delete_option('aips_312_subject_migration');
-			delete_option('aips_312_original_aips_templates_991');
-			wp_cache_flush();
-		}
-
-		$this->assertTrue($result);
-		$this->assertContains('subject_prompt', $columns);
-		$this->assertContains('subject_policy', $columns);
-		$this->assertSame('Title for {{subject}}', $row->title_prompt);
-		$this->assertSame('Body {{topic}}', $row->prompt_template);
-	}
-
-	// ------------------------------------------------------------------
 	// Templates page notice
 	// ------------------------------------------------------------------
 

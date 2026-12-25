@@ -1264,19 +1264,6 @@ class AIPS_AI_Edit_Controller {
 	}
 
 	/**
-	 * Reconcile partial-generation metadata against the post's current persisted state.
-	 *
-	 * This is used after AJAX save/restore requests because the AI Edit
-	 * controller is booted in AJAX mode without the admin save_post reconciler.
-	 *
-	 * @param int $post_id Post ID.
-	 * @return void
-	 */
-	private function reconcile_partial_generation_state($post_id) {
-		$this->post_manager->reconcile_generation_status_meta_from_post($post_id);
-	}
-
-	/**
 	 * Bring generated image rows in line with the post's stored content.
 	 *
 	 * @param int $post_id Post ID.

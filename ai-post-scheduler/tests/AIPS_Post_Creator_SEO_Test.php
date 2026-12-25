@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for AIPS_Post_Creator SEO metadata handling.
+ * Tests for AIPS_Post_Manager SEO metadata handling.
  *
  * @package AI_Post_Scheduler
  */

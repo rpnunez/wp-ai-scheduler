@@ -318,35 +318,6 @@ class Test_AIPS_Subject_Reliability extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Imported prompts are upgraded even if a row with the same ID was upgraded before.
-	 *
-	 * @return void
-	 */
-	public function test_import_upgrades_old_prompts_despite_an_earlier_report() {
-		$id = (int) $this->template()->id;
-		$this->store_old_title('aips_templates', $id, 'Restored {{topic}}');
-		update_option('aips_312_subject_migration', array('aips_templates' => array($id => array('migrated' => true))));
-		update_option('aips_312_original_aips_templates_' . $id, 'Different {{topic}}');
-
-		// Skip the real table writes; only the upgrade after the import matters here.
-		$repository = new class {
-			public function disable_foreign_key_checks() {}
-			public function enable_foreign_key_checks() {}
-			public function truncate_table($table) {}
-			public function insert_row($table, $row) { return true; }
-		};
-
-		$importer = new AIPS_Data_Management_Import_JSON($repository);
-		$file     = tempnam(sys_get_temp_dir(), 'aips-import-');
-		file_put_contents($file, wp_json_encode(array('tables' => array('aips_templates' => array(array('id' => $id))))));
-		$result = $importer->import($file);
-		unlink($file);
-
-		$this->assertTrue($result);
-		$this->assertSame('Restored {{subject}}', $this->stored_title('aips_templates', $id));
-	}
-
-	/**
 	 * A prompt that cannot be upgraded is recorded, and the others still are upgraded.
 	 *
 	 * @return void

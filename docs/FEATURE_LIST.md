@@ -272,7 +272,7 @@ For templates configured to generate draft posts:
 - Old export files auto-deleted via `aips_cleanup_export_files` cron
 
 ### Post Manager (`AIPS_Post_Manager`)
-Abstraction layer for WordPress post CRUD operations used by the generation pipeline. Legacy alias: `AIPS_Post_Creator`.
+Abstraction layer for WordPress post CRUD operations used by the generation pipeline.
 
 ---
 
@@ -342,7 +342,6 @@ Structured lifecycle logging for all meaningful operations:
 - Schema defined in `AIPS_DB_Manager::get_schema()`; applied via `dbDelta`
 - Version-based upgrade runner in `AIPS_Upgrades`
 - Repair and reinstall tools in System Status
-- Data export (MySQL dump) and import via `AIPS_Data_Management`
 
 ### Seeder (`AIPS_Seeder_Admin`)
 - Seed demo data (templates, voices, structures, authors) for quick setup

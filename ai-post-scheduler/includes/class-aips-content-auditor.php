@@ -281,27 +281,6 @@ class AIPS_Content_Auditor {
 	}
 
 	/**
-	 * JSON schema for the gap analysis array returned by the AI.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function get_gap_analysis_json_schema(): array {
-		return array(
-			'type'  => 'array',
-			'items' => array(
-				'type'       => 'object',
-				'properties' => array(
-					'missing_topic' => array('type' => 'string'),
-					'priority'      => array('type' => 'string', 'enum' => array('High', 'Medium')),
-					'reason'        => array('type' => 'string'),
-					'search_intent' => array('type' => 'string'),
-				),
-				'required' => array('missing_topic', 'priority', 'reason', 'search_intent'),
-			),
-		);
-	}
-
-	/**
 	 * Generate the prompt for the AI.
 	 *
 	 * @param string $niche The target niche.

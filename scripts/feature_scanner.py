@@ -31,7 +31,7 @@ class FeatureScanner:
     CONTAINER_EXEMPT_CLASSES = frozenset([
         'AIPS_Container', 'AIPS_Autoloader', 'AIPS_Config',
         'AIPS_Cache_Factory', 'AIPS_Ajax_Registry', 'AIPS_Ajax_Response',
-        'AIPS_Utilities', 'AIPS_Correlation_ID', 'AIPS_Error_Handler',
+        'AIPS_Utilities', 'AIPS_Correlation_ID',
     ])
 
     # Heavy service classes that should be resolved from the container
@@ -254,7 +254,6 @@ class FeatureScanner:
             'uses_logger': 'AIPS_Logger' in content,
             'uses_telemetry': 'AIPS_Telemetry' in content,
             'uses_correlation_id': 'AIPS_Correlation_ID' in content,
-            'uses_error_handler': 'AIPS_Error_Handler' in content,
             'uses_history_service': bool(re.search(r'AIPS_History_Service|history_service', content)),
             'uses_resilience': 'AIPS_Resilience_Service' in content,
             'raw_get_option': bool(re.search(r'\bget_option\s*\(', content)),
@@ -1152,7 +1151,6 @@ class FeatureScanner:
             ('uses_logger', 'AIPS_Logger'),
             ('uses_telemetry', 'AIPS_Telemetry'),
             ('uses_correlation_id', 'AIPS_Correlation_ID'),
-            ('uses_error_handler', 'AIPS_Error_Handler'),
             ('uses_history_service', 'AIPS_History_Service'),
             ('uses_resilience', 'AIPS_Resilience_Service'),
         ]
