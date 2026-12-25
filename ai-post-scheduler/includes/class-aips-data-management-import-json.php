@@ -137,6 +137,8 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 			$this->repository->enable_foreign_key_checks();
 		}
 		
+		$upgraded = $this->upgrade_imported_data(array_keys(array_intersect_key($tables, $data['tables'])));
+
 		if ($error_count > 0) {
 			return new WP_Error(
 				'import_errors',
@@ -148,6 +150,6 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 			);
 		}
 		
-		return true;
+		return $upgraded;
 	}
 }

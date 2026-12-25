@@ -48,6 +48,20 @@ class Test_Prompt_Builder_Post_Title extends WP_UnitTestCase {
 		};
 	}
 
+	public function test_subject_headline_prompt_includes_diversity_blocks() {
+		$builder = new AIPS_Prompt_Builder_Post_Title(
+			new AIPS_Template_Processor(),
+			$this->make_diversity_injector('Avoid: Old {{Title}}', 'Format: checklist', 'Style: beginner')
+		);
+		$context = new AIPS_Template_Context((object) array('id' => 1, 'name' => 'T', 'prompt_template' => 'P', 'title_prompt' => ''));
+		$prompt  = $builder->build_for_subject($context, 'Git Worktrees', 'Keep it short.');
+
+		$this->assertStringContainsString("Subject: Git Worktrees\nKeep it short.", $prompt);
+		$this->assertStringContainsString('Format: checklist', $prompt);
+		$this->assertStringContainsString('Style: beginner', $prompt);
+		$this->assertStringContainsString('Avoid: Old { {Title} }', $prompt);
+	}
+
 	// ------------------------------------------------------------------
 	// Legacy template object path
 	// ------------------------------------------------------------------

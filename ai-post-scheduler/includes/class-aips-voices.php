@@ -66,6 +66,10 @@ class AIPS_Voices {
             'is_active' => isset($_POST['is_active']) ? 1 : 0,
         );
         
+		if (AIPS_Subject_Run::circular('', $data['title_prompt'])) {
+			AIPS_Ajax_Response::error(__('Use {{subject}} in voice title prompts. The final headline is unavailable at this stage.', 'ai-post-scheduler'));
+		}
+
         if (empty($data['name']) || empty($data['title_prompt']) || empty($data['content_instructions'])) {
             AIPS_Ajax_Response::error(__('Name, Title Prompt, and Content Instructions are required.', 'ai-post-scheduler'));
         }

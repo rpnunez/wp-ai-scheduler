@@ -82,6 +82,32 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	}
 
 	/**
+	 * Record a slot that was handled but deliberately produced no posts.
+	 *
+	 * Written as `skipped` in one statement so no catch-up worker can claim it.
+	 * A pending row for the same slot is closed; any other status is kept.
+	 *
+	 * @param int $schedule_id Schedule ID.
+	 * @param int $slot_time   UTC Unix timestamp of the slot.
+	 * @return bool
+	 */
+	public function record_skipped_slot( int $schedule_id, int $slot_time ): bool {
+		if ( $schedule_id <= 0 || $slot_time <= 0 ) {
+			return false;
+		}
+
+		return false !== $this->wpdb->query( $this->wpdb->prepare(
+			"INSERT INTO {$this->table_name}
+			(schedule_id, slot_time, reason, remaining_quantity, status, attempts, next_attempt_at, claimed_at, created_at)
+			VALUES (%d, %d, 'duplicate_subject', 0, 'skipped', 0, 0, 0, %d)
+			ON DUPLICATE KEY UPDATE status = IF(status = 'pending', 'skipped', status)",
+			$schedule_id,
+			$slot_time,
+			AIPS_DateTime::now()->timestamp()
+		) );
+	}
+
+	/**
 	 * Fetch a ledger row by ID.
 	 *
 	 * @param int $id Ledger row ID.

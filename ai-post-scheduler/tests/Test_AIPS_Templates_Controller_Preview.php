@@ -31,6 +31,7 @@ class Test_AIPS_Templates_Controller_Preview extends WP_Ajax_UnitTestCase {
 	private function capture_ajax_callable($callable) {
 		$this->_last_response = '';
 
+		$level = ob_get_level();
 		ob_start();
 		try {
 			call_user_func($callable);
@@ -38,8 +39,10 @@ class Test_AIPS_Templates_Controller_Preview extends WP_Ajax_UnitTestCase {
 			// Expected for wp_send_json_* responses.
 		} catch (WPAjaxDieStopException $e) {
 			// Expected for wp_die()-style exits.
+		} finally {
+			// The WordPress AJAX die handler can already have consumed our buffer.
+			$output = ob_get_level() > $level ? ob_get_clean() : '';
 		}
-		$output = ob_get_clean();
 
 		if ('' !== trim($output) && '' === $this->_last_response) {
 			$this->_last_response = $output;
@@ -123,7 +126,7 @@ class Test_AIPS_Templates_Controller_Preview extends WP_Ajax_UnitTestCase {
 		$this->assertArrayHasKey('image', $prompts);
 
 		// Content prompt should have processed the topic variable
-		$this->assertStringContainsString('Example Topic', $prompts['content']);
+		$this->assertStringContainsString('Write a blog post about Example generated headline', $prompts['content']);
 	}
 
 	/**
@@ -176,7 +179,7 @@ class Test_AIPS_Templates_Controller_Preview extends WP_Ajax_UnitTestCase {
 
 		$this->assertTrue($response['success']);
 		$this->assertNotEmpty($response['data']['prompts']['image']);
-		$this->assertStringContainsString('Example Topic', $response['data']['prompts']['image']);
+		$this->assertStringContainsString('A beautiful landscape with Example generated headline', $response['data']['prompts']['image']);
 	}
 
 	/**

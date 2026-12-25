@@ -248,6 +248,14 @@ class AIPS_Data_Management_Import_MySQL extends AIPS_Data_Management_Import {
 		}
 		
 		$wpdb->query('SET FOREIGN_KEY_CHECKS = 1');
+
+		$imported = array();
+		foreach ($queries as $query) {
+			if (preg_match('/^(?:INSERT(?:\s+INTO)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|CREATE\s+TABLE)\s+[`\'"]?([A-Za-z0-9_]+)/i', trim($query), $matches)) {
+				$imported[] = (string) array_search($matches[1], $plugin_tables, true);
+			}
+		}
+		$upgraded = $this->upgrade_imported_data($imported);
 		
 		if ($error_count > 0) {
 			return new WP_Error(
@@ -261,7 +269,7 @@ class AIPS_Data_Management_Import_MySQL extends AIPS_Data_Management_Import {
 			);
 		}
 		
-		return true;
+		return $upgraded;
 	}
 	
 	/**

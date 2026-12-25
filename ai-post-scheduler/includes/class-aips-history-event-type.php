@@ -53,6 +53,7 @@ final class AIPS_History_Event_Type {
 	const SCHEDULE_DISABLED          = 'schedule_disabled';
 	const SCHEDULE_EXECUTED          = 'schedule_executed';
 	const SCHEDULE_FAILED            = 'schedule_failed';
+	const SCHEDULE_SKIPPED           = 'schedule_skipped';
 	const MANUAL_SCHEDULE_STARTED    = 'manual_schedule_started';
 	const MANUAL_SCHEDULE_COMPLETED  = 'manual_schedule_completed';
 	const MANUAL_SCHEDULE_FAILED     = 'manual_schedule_failed';
@@ -221,6 +222,7 @@ final class AIPS_History_Event_Type {
 			self::SCHEDULE_DISABLED         => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::SUCCESS)),
 			self::SCHEDULE_EXECUTED         => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::SUCCESS)),
 			self::SCHEDULE_FAILED           => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::FAILED)),
+			self::SCHEDULE_SKIPPED          => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::SKIPPED)),
 			self::MANUAL_SCHEDULE_STARTED   => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::SUCCESS, AIPS_History_Event_Status::RUNNING)),
 			self::MANUAL_SCHEDULE_COMPLETED => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::SUCCESS)),
 			self::MANUAL_SCHEDULE_FAILED    => array('aliases' => array(), 'subject' => self::SUBJECT_SCHEDULE, 'statuses' => array(AIPS_History_Event_Status::FAILED)),

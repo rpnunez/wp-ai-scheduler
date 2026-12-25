@@ -5,7 +5,37 @@
     var AIPS = window.AIPS;
 
     // System variables that should not be treated as AI Variables
-    var SYSTEM_VARIABLES = ['date', 'year', 'month', 'day', 'time', 'site_name', 'site_description', 'random_number', 'topic', 'title'];
+    var SYSTEM_VARIABLES = ['date', 'year', 'month', 'day', 'time', 'site_name', 'site_description', 'random_number', 'subject', 'topic', 'title'];
+
+	function subjectPolicy(selector, saved) {
+		const panel = $(selector);
+		const values = {};
+		const defaults = panel.data('defaults') || {};
+		const schedule = selector === '#schedule_subject_policy';
+		const parent = schedule ? $('#schedule_template option:selected').data('subject-policy') || {} : {};
+		if (typeof saved === 'string') {
+			try { saved = JSON.parse(saved); } catch (error) { saved = {}; }
+		}
+		panel.find('[data-policy]').each(function() {
+			const key = this.dataset.policy;
+			if (saved !== undefined) {
+				this.value = (saved || {})[key] ?? '';
+			}
+			values[key] = this.value;
+			const effective = this.value || String(parent[key] ?? defaults[key]);
+			const label = this.options ? Array.from(this.options).find(option => option.value === effective)?.text : effective;
+			const source = this.value !== ''
+				? (schedule ? 'schedule' : 'template')
+				: (parent[key] != null && parent[key] !== '' ? 'template' : 'global');
+			$(this).siblings('small').text(panel.attr('data-' + source + '-label') + ' \u00b7 ' + (label ?? effective));
+		});
+		return values;
+	}
+
+	$(document).on('change', '#schedule_template, [data-policy]', function() {
+		subjectPolicy('#schedule_subject_policy');
+		subjectPolicy('#template_subject_policy');
+	});
 
     // Required-field rules for the template wizard, shared by validateWizardStep and getFirstInvalidStep.
     // Each entry maps a 1-based step number to its required field selector and l10n message key.
@@ -1060,6 +1090,7 @@
             }
             AIPS.bindTemplateEvents();
             $('#aips-template-form')[0].reset();
+			subjectPolicy('#template_subject_policy', {});
             $('#template_id').val('');
             $('#template_affiliate_link_override_id').val('');
             $('#template_ad_slot_profile_id').val('0');
@@ -1192,6 +1223,8 @@
                         $('#template_description').val(t.description || '');
                         $('#prompt_template').val(t.prompt_template);
                         $('#title_prompt').val(t.title_prompt);
+						$('#subject_prompt').val(t.subject_prompt || '');
+						subjectPolicy('#template_subject_policy', t.subject_policy || {});
                         $('#post_quantity').val(t.post_quantity || 1);
 						AIPS.setTemplateVoice(t.voice_id, t.voice_name);
                         $('#generate_featured_image').prop('checked', t.generate_featured_image == 1);
@@ -1398,6 +1431,8 @@
                     description: $('#template_description').val(),
                     prompt_template: $('#prompt_template').val(),
                     title_prompt: $('#title_prompt').val(),
+					subject_prompt: $('#subject_prompt').val(),
+					subject_policy: subjectPolicy('#template_subject_policy'),
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
@@ -1475,6 +1510,8 @@
                     description: $('#template_description').val(),
                     prompt_template: $('#prompt_template').val() || '',
                     title_prompt: $('#title_prompt').val(),
+					subject_prompt: $('#subject_prompt').val(),
+					subject_policy: subjectPolicy('#template_subject_policy'),
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
@@ -1570,6 +1607,8 @@
                 description: $('#template_description').val(),
                 prompt_template: $('#prompt_template').val(),
                 title_prompt: $('#title_prompt').val(),
+					subject_prompt: $('#subject_prompt').val(),
+					subject_policy: subjectPolicy('#template_subject_policy'),
                 voice_id: $('#voice_id').val(),
                 post_quantity: 1, // Force 1 for test
                 generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
@@ -2312,6 +2351,7 @@
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
                 $('#aips-schedule-form')[0].reset();
+			subjectPolicy('#schedule_subject_policy', {});
                 $('#schedule_id').val('');
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', 0);
                 AIPS.initScheduleBuilder('weekly', null);
@@ -2353,6 +2393,7 @@
                 $('#schedule_id').val(scheduleId);
                 $('#schedule_title').val(scheduleTitle || '');
                 $('#schedule_template').val(templateId);
+				subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
                 AIPS.initScheduleBuilder(frequency, nextRun);
                 $('#schedule_topic').val(topic || '');
                 $('#article_structure_id').val(articleStructureId || '');
@@ -2414,6 +2455,7 @@
                 $('#schedule_id').val('');
                 $('#schedule_title').val(scheduleTitle || '');
                 $('#schedule_template').val(templateId);
+				subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
                 AIPS.initScheduleBuilder(frequency, null);
                 $('#schedule_topic').val(topic);
                 $('#article_structure_id').val(articleStructureId);
@@ -2471,6 +2513,7 @@
                     frequency: frequency,
                     start_time: startTime,
                     topic: $('#schedule_topic').val(),
+					schedule_subject_policy: subjectPolicy('#schedule_subject_policy'),
                     article_structure_id: $('#article_structure_id').val(),
                     rotation_pattern: $('#rotation_pattern').val(),
                     campaign_id: $('#schedule_campaign').val() || 0,
@@ -2779,6 +2822,7 @@
                         'manual_schedule_completed': { icon: 'dashicons-yes',           cls: 'aips-timeline-success'  },
                         'manual_schedule_failed':    { icon: 'dashicons-warning',        cls: 'aips-timeline-error'    },
                         'schedule_failed':   { icon: 'dashicons-warning',          cls: 'aips-timeline-error'    },
+                        'schedule_skipped':  { icon: 'dashicons-minus',            cls: 'aips-timeline-disabled' },
                         'post_published':    { icon: 'dashicons-media-document',   cls: 'aips-timeline-success'  },
                         'post_draft':        { icon: 'dashicons-media-document',   cls: 'aips-timeline-draft'    },
                         'post_generated':    { icon: 'dashicons-media-document',   cls: 'aips-timeline-draft'    },
@@ -4069,6 +4113,7 @@
                         'manual_schedule_completed': { icon: 'dashicons-yes',            cls: 'aips-timeline-success'  },
                         'manual_schedule_failed':    { icon: 'dashicons-warning',        cls: 'aips-timeline-error'    },
                         'schedule_failed':           { icon: 'dashicons-warning',        cls: 'aips-timeline-error'    },
+                        'schedule_skipped':          { icon: 'dashicons-minus',          cls: 'aips-timeline-disabled' },
                         'post_published':            { icon: 'dashicons-media-document', cls: 'aips-timeline-success'  },
                         'post_draft':                { icon: 'dashicons-media-document', cls: 'aips-timeline-draft'    },
                         'post_generated':            { icon: 'dashicons-media-document', cls: 'aips-timeline-draft'    },
@@ -5336,6 +5381,7 @@
 
                 if (preselectIdNum > 0) {
                     $('#schedule_template').val(preselectIdNum);
+					subjectPolicy('#schedule_subject_policy');
                 }
                 if (preselectStructureIdNum > 0) {
                     $('#article_structure_id').val(preselectStructureIdNum);
@@ -5805,6 +5851,8 @@
                 nonce: aipsAjax.nonce,
                 prompt_template: $('#prompt_template').val(),
                 title_prompt: $('#title_prompt').val(),
+					subject_prompt: $('#subject_prompt').val(),
+					subject_policy: subjectPolicy('#template_subject_policy'),
                 voice_id: parseInt($('#voice_id').val()) || 0,
                 article_structure_id: parseInt($('#article_structure_id').val()) || 0,
                 image_prompt: $('#image_prompt').val(),
