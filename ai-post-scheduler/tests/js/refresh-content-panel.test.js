@@ -58,3 +58,12 @@ test('says so instead of reloading when the list cannot be refreshed', () => {
 		assert.deepEqual(log.toasts, ['refresh failed']);
 	});
 });
+
+test('the schedules list is refreshed by the class its table really has', () => {
+	const table = fs.readFileSync(path.join(__dirname, '../../includes/tables/class-aips-schedules-list-table.php'), 'utf8');
+	assert.match(table, /'aips-schedules-table'/);
+	assert.match(table, /class="aips-list-table-wrap/);
+	assert.match(code, /\.aips-list-table-wrap/);
+	assert.equal(source.split("refreshContentPanel('.aips-schedules-table'").length - 1, 2);
+	assert.ok(!source.includes("refreshContentPanel('.aips-schedule-table'"));
+});

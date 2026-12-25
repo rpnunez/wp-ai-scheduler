@@ -332,7 +332,7 @@
             };
 
             var findPanel = function($root) {
-                var $panel = $root.find(contentSelector).closest('.aips-content-panel');
+                var $panel = $root.find(contentSelector).closest('.aips-content-panel, .aips-list-table-wrap');
                 if (!$panel.length && emptyStateSelector) {
                     $panel = $root.find(emptyStateSelector).closest('.aips-content-panel');
                 }
@@ -2868,7 +2868,7 @@
                         $modal.hide();
 
                         var refreshSchedules = function() {
-                            AIPS.refreshContentPanel('.aips-schedule-table', '.aips-content-panel:has(.aips-empty-state)', function() {
+                            AIPS.refreshContentPanel('.aips-schedules-table', '', function() {
                                 AIPS.updateScheduleBulkActions();
                             });
                         };
@@ -2962,7 +2962,7 @@
                         $wizardModal.hide();
 
                         // Dynamically update the schedules table
-                        AIPS.refreshContentPanel('.aips-schedule-table', '.aips-content-panel:has(.aips-empty-state)', function() {
+                        AIPS.refreshContentPanel('.aips-schedules-table', '', function() {
                             AIPS.updateScheduleBulkActions();
                         });
                     } else {

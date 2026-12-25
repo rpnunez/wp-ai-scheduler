@@ -457,6 +457,12 @@ body:has(.aips-automations-wrap .aips-modal[style]:not([hidden], .aips-is-hidden
 }
 
 
+/* The wizards are wide enough to reach the admin menu, which would cover them
+   on medium screens. Lift the page above the menu while one is open. */
+.aips-wrap:has(.aips-wizard-modal[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) {
+    z-index: 9991;
+}
+
 /* Compact, troubleshooting-first History page. */
 .aips-history-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); border-bottom:1px solid var(--aips-gray-200); background:#fff; }
 .aips-history-metric { appearance:none; border:0; border-right:1px solid var(--aips-gray-200); background:transparent; padding:14px 18px; text-align:left; }
