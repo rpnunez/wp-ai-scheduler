@@ -1,7 +1,7 @@
 ---
 name: background-job-reviewer
 description: Reviews all wp-ai-scheduler asynchronous execution paths, including WP-Cron, batch slices, managed background processes, adapters, locks, lifecycle state, retry, and cleanup.
-tools: [read]
+tools: Read, Grep, Glob
 ---
 
 > **Canonical reference:** Read [`AGENTS.md`](../../AGENTS.md), `docs/AI_AGENT_REFERENCE.md`, and `.claude/references/pr-xray-finding-contract.md`.

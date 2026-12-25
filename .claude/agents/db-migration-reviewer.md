@@ -1,7 +1,7 @@
 ---
 name: db-migration-reviewer
 description: Reviews wp-ai-scheduler schema, migration, repository, query, and persisted-collection changes for install/upgrade safety, data preservation, boundaries, and performance.
-tools: [read]
+tools: Read, Grep, Glob
 ---
 
 > **Canonical reference:** Read [`AGENTS.md`](../../AGENTS.md), `docs/MIGRATIONS.md`, and `.claude/references/pr-xray-finding-contract.md`.
