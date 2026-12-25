@@ -552,6 +552,65 @@ class AIPS_Post_Review {
 	}
 
 	/**
+	 * Generate a replacement for a reviewed post, then remove the old draft.
+	 *
+	 * The old draft and its history stay as they are until the replacement exists,
+	 * so a provider error or timeout never loses the draft.
+	 *
+	 * @param int            $history_id   History container ID.
+	 * @param object         $history_item History row being regenerated.
+	 * @param object         $template     Template row.
+	 * @param string         $detail       Trigger detail shown in History.
+	 * @param AIPS_Generator $generator    Generator.
+	 * @return int|WP_Error New post ID, or an error.
+	 */
+	public function regenerate_history_post($history_id, $history_item, $template, $detail, $generator) {
+		$history_id = absint($history_id);
+		$post_id    = absint($history_item->post_id);
+
+		$context = new AIPS_Template_Context($template, null, $this->review_subject($history_id, $post_id), 'regenerate');
+		$context = AIPS_Generation_Context_Factory::wrap_in_campaign(
+			$context,
+			(int) ($history_item->campaign_id ?? 0),
+			(int) $template->id
+		);
+		$context->set_trigger_context(array(
+			'detail'           => $detail,
+			'hold_draft'       => $this->review_hold_draft($history_id, $post_id),
+			'replaces_post_id' => $post_id,
+		));
+
+		$new_post_id = $generator->generate_post($context);
+		if (is_wp_error($new_post_id)) {
+			return $new_post_id;
+		}
+
+		if (!$post_id || !get_post($post_id)) {
+			$this->history_service->update_history_record($history_id, array(
+				'status'        => 'pending',
+				'post_id'       => null,
+				'error_message' => null,
+			));
+			return $new_post_id;
+		}
+
+		$deleted = $this->delete_draft_for_regeneration($history_id, $history_item, $post_id);
+		if (is_wp_error($deleted)) {
+			return new WP_Error(
+				'delete_failed',
+				sprintf(
+					/* translators: 1: new post ID, 2: old post ID */
+					__('A new version was created (post ID %1$d), but the old draft (post ID %2$d) could not be deleted.', 'ai-post-scheduler'),
+					$new_post_id,
+					$post_id
+				)
+			);
+		}
+
+		return $new_post_id;
+	}
+
+	/**
 	 * AJAX handler to regenerate a post.
 	 */
 	public function ajax_regenerate_post() {
@@ -584,45 +643,22 @@ class AIPS_Post_Review {
 			AIPS_Ajax_Response::error(__('Template not found.', 'ai-post-scheduler'));
 		}
 		
-		// Detach the history container, then delete the existing draft.
-		// A vetoed or failed deletion restores the previous association.
-		if ($history_item->post_id) {
-			// Verify per-post capability before deleting
-			if (!current_user_can('delete_post', $history_item->post_id)) {
-				AIPS_Ajax_Response::error(__('You do not have permission to regenerate this post.', 'ai-post-scheduler'));
-			}
-
-			$deleted = $this->delete_draft_for_regeneration($history_id, $history_item, $history_item->post_id);
-			if (is_wp_error($deleted)) {
-				$this->log_review_action(
-					$history_item->post_id,
-					sprintf(__('Post regeneration failed: %s', 'ai-post-scheduler'), $deleted->get_error_message()),
-					'post_regenerated',
-					'failed',
-					array('error' => $deleted->get_error_message())
-				);
-				AIPS_Ajax_Response::error(array('message' => $deleted->get_error_message()));
-				return;
-			}
-		} else {
-			// Update history status to pending for regeneration
-			$this->history_service->update_history_record($history_id, array(
-				'status'        => 'pending',
-				'post_id'       => null,
-				'error_message' => null,
-			));
+		// Verify per-post capability before replacing the draft
+		if ($history_item->post_id && !current_user_can('delete_post', $history_item->post_id)) {
+			AIPS_Ajax_Response::error(__('You do not have permission to regenerate this post.', 'ai-post-scheduler'));
 		}
-		
-		// Trigger regeneration using the generator (same API as history retry)
-		$generator = new AIPS_Generator();
-		$result = $generator->generate_post($template, null, null, array(
-			'creation_method' => 'regenerate',
-			'trigger_context' => array('detail' => sprintf(__('Regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id)),
-		));
+
+		$result = $this->regenerate_history_post(
+			$history_id,
+			$history_item,
+			$template,
+			sprintf(__('Regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id),
+			new AIPS_Generator()
+		);
 		
 		if (is_wp_error($result)) {
 			// Log the regeneration failure
-			$this->log_review_action(0, sprintf(__('Post regeneration failed: %s', 'ai-post-scheduler'), $result->get_error_message()), 'post_regenerated', 'failed', array('error' => $result->get_error_message()));
+			$this->log_review_action((int) $history_item->post_id, sprintf(__('Post regeneration failed: %s', 'ai-post-scheduler'), $result->get_error_message()), 'post_regenerated', 'failed', array('error' => $result->get_error_message()));
 			
 			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
 			return;
@@ -782,15 +818,13 @@ class AIPS_Post_Review {
 					);
 				}
 
-				$deleted = $this->delete_draft_for_regeneration($history_id, $history_item, $post_id);
-				if (is_wp_error($deleted)) {
-					return $deleted;
-				}
-
-				$regen_result = $generator->generate_post($template, null, null, array(
-					'creation_method' => 'regenerate',
-					'trigger_context' => array('detail' => sprintf(__('Bulk regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id)),
-				));
+				$regen_result = $this->regenerate_history_post(
+					$history_id,
+					$history_item,
+					$template,
+					sprintf(__('Bulk regeneration of History #%d', 'ai-post-scheduler'), (int) $history_id),
+					$generator
+				);
 
 				if (is_wp_error($regen_result)) {
 					return $regen_result;
@@ -1040,5 +1074,16 @@ class AIPS_Post_Review {
 			'count' => $success_count,
 			'failed' => $failed_count,
 		));
+	}
+
+	/** Whether the reviewed post was held as a draft because its subject repeated another. */
+	private function review_hold_draft(int $history_id, int $post_id): bool {
+		return !empty(AIPS_Subject_Repository::load($history_id, $post_id)['draft']);
+	}
+
+	/** Full review regenerations refresh variables but keep the selected subject. */
+	private function review_subject(int $history_id, int $post_id): string {
+		$snapshot = AIPS_Subject_Repository::load($history_id, $post_id);
+		return $snapshot['subject'] ?? ($post_id ? (string) get_post_field('post_title', $post_id) : '');
 	}
 }

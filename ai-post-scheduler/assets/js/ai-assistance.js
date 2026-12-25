@@ -367,12 +367,24 @@
 				}
 
 				var btnHtml = AIPS.Templates.renderRaw('aips-tmpl-ai-assist-btn', { fieldId: fieldId });
-				var $description = $field.nextAll('.description').first();
+				var $label = $formGroup.length
+					? $formGroup.find('label[for="' + fieldId + '"]').first()
+					: $();
 
-				if ($description.length) {
-					$description.before(btnHtml);
+				if ($label.length && !$label.parent().hasClass('aips-label-row')) {
+					var $labelRow = $('<div class="aips-label-row"></div>');
+					$label.before($labelRow);
+					$labelRow.append($label);
+					$labelRow.append(btnHtml);
+				} else if ($label.length) {
+					$label.parent().append(btnHtml);
 				} else {
-					$field.after(btnHtml);
+					var $description = $field.nextAll('.description').first();
+					if ($description.length) {
+						$description.before(btnHtml);
+					} else {
+						$field.after(btnHtml);
+					}
 				}
 			});
 		},
@@ -571,21 +583,21 @@
 				return;
 			}
 
-			var html = '';
-			$.each(records, function (i, record) {
+			var items = $.map(records, function (record) {
 				// Cache raw response by record ID to avoid embedding unescaped
 				// AI content in DOM attributes.
 				_historyRecordCache[record.id] = record.response;
 
-				html += AIPS.Templates.render('aips-tmpl-ai-assist-history-item', {
+				return {
 					id:         record.id,
 					response:   record.response,
 					created_at: record.created_at,
 					fieldId:    fieldId,
 					context:    self.getHistoryContext(record.context),
-				});
+				};
 			});
-			$container.html(html);
+
+			$container.html(AIPS.Templates.render('aips-tmpl-ai-assist-history-item', { items: items }));
 		},
 
 		/**

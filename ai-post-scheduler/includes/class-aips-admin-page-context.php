@@ -484,6 +484,128 @@ class AIPS_Admin_Page_Context {
 	}
 
 	/**
+	 * Get standalone AIPS admin pages that live outside the 8 canonical hubs.
+	 *
+	 * @return array<string, string> Map of page slug to localized label.
+	 */
+	public static function get_standalone_pages() {
+		return array(
+			'aips-onboarding' => __('Onboarding Wizard', 'ai-post-scheduler'),
+		);
+	}
+
+	/**
+	 * Determine whether a WordPress admin page slug belongs to AI Post Scheduler.
+	 *
+	 * @param string $page Admin page slug (from `$_GET['page']`).
+	 * @return bool
+	 */
+	public static function is_aips_page($page) {
+		$page = sanitize_key((string) $page);
+		if ('' === $page) {
+			return false;
+		}
+
+		$standalone = self::get_standalone_pages();
+		if (array_key_exists($page, $standalone)) {
+			return true;
+		}
+
+		foreach (self::get_canonical_hubs() as $hub_def) {
+			if (!empty($hub_def['slug']) && $hub_def['slug'] === $page) {
+				return true;
+			}
+			if (!empty($hub_def['child_pages']) && array_key_exists($page, $hub_def['child_pages'])) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Normalize legacy or short tab aliases into canonical section keys for a hub.
+	 *
+	 * @param string $hub_key Hub identifier (e.g. self::HUB_SETTINGS).
+	 * @param string $tab_key Raw sanitized tab key.
+	 * @return string Canonical section key.
+	 */
+	public static function normalize_tab_key($hub_key, $tab_key) {
+		$tab_key = sanitize_key((string) $tab_key);
+		if ('' === $tab_key) {
+			return '';
+		}
+
+		$aliases = array(
+			self::HUB_DIAGNOSTICS => array(
+				'operations-insights' => 'insights',
+				'status'              => 'system-info',
+			),
+			self::HUB_AUTOMATIONS => array(
+				'affiliate-links' => 'monetization',
+			),
+			self::HUB_CONTENT => array(
+				'content-indexer'       => 'aips-content-indexer',
+				'content-intelligence'  => 'aips-content-indexer',
+				'indexer'               => 'aips-content-indexer',
+				'embeddings'            => 'aips-content-indexer',
+				'link-report'           => 'aips-link-report',
+				'links'                 => 'aips-link-report',
+				'broken-links'          => 'aips-broken-links',
+				'broken'                => 'aips-broken-links',
+				'link-rules'            => 'aips-link-rules',
+				'rules'                 => 'aips-link-rules',
+				'redirects'             => 'aips-redirects',
+				'monetized-posts'       => 'aips-monetized-posts',
+				'monetized'             => 'aips-monetized-posts',
+				'silos'                 => 'aips-silos',
+				'silo'                  => 'aips-silos',
+				'partial-generations'   => 'aips-partial-generations',
+				'partial'               => 'aips-partial-generations',
+				'pending-review'        => 'aips-pending-review',
+				'pending'               => 'aips-pending-review',
+				'clusters'              => 'aips-content-clusters',
+				'post-clusters'         => 'aips-content-clusters',
+				'content-clusters'      => 'aips-content-clusters',
+				'cannibalization'       => 'aips-content-cannibalization',
+				'content-cannibalization' => 'aips-content-cannibalization',
+			),
+			self::HUB_SETTINGS => array(
+				'general'          => 'settings-general',
+				'engine'           => 'settings-ai',
+				'settings-engine'  => 'settings-ai',
+				'ai'               => 'settings-ai',
+				'ai-assistance'    => 'settings-ai-assistance',
+				'linking'          => 'settings-linking',
+				'internal-linking' => 'settings-linking',
+				'monetization'     => 'settings-monetization',
+				'affiliate'        => 'settings-monetization',
+				'feedback'         => 'settings-feedback',
+				'topics'           => 'settings-feedback',
+				'notifications'    => 'settings-notifications',
+				'resilience'       => 'settings-resilience',
+				'limits'           => 'settings-resilience',
+				'content-strategy' => 'settings-content-strategy',
+				'strategy'         => 'settings-content-strategy',
+				'cache'            => 'settings-cache',
+				'performance'      => 'settings-cache',
+				'api-keys'         => 'settings-api-keys',
+				'api'              => 'settings-api-keys',
+				'keys'             => 'settings-api-keys',
+				'developers'       => 'settings-developers',
+				'dev'              => 'settings-developers',
+				'debug'            => 'settings-developers',
+			),
+		);
+
+		if (isset($aliases[$hub_key][$tab_key])) {
+			return $aliases[$hub_key][$tab_key];
+		}
+
+		return $tab_key;
+	}
+
+	/**
 	 * Resolve current route context into an AIPS_Admin_Page_Context instance.
 	 *
 	 * @param string|null $page_slug  Optional page slug override.
@@ -540,7 +662,8 @@ class AIPS_Admin_Page_Context {
 		$context->subtitle  = $matched_hub_def['description'];
 
 		// Resolve active section
-		$sections = isset($matched_hub_def['sections']) ? $matched_hub_def['sections'] : array();
+		$current_tab = self::normalize_tab_key($matched_hub_key, $current_tab);
+		$sections    = isset($matched_hub_def['sections']) ? $matched_hub_def['sections'] : array();
 		if (!empty($current_tab) && isset($sections[$current_tab])) {
 			$context->section_key   = $current_tab;
 			$context->section_label = $sections[$current_tab]['label'];
@@ -658,6 +781,159 @@ class AIPS_Admin_Page_Context {
 			'breadcrumbs'   => $this->breadcrumbs,
 			'summary_items' => $this->summary_items,
 			'actions'       => $this->actions,
+		);
+	}
+
+	/**
+	 * Build the ordered HTML document title segments from most specific to general.
+	 *
+	 * Examples:
+	 * - Diagnostics -> Stress Test: ['Stress Test', 'Diagnostics', 'AI Post Scheduler']
+	 * - Settings (default tab):     ['Settings', 'AI Post Scheduler']
+	 * - Settings -> Engine:         ['Engine', 'Settings', 'AI Post Scheduler']
+	 * - Campaign Wizard:            ['Campaign Wizard', 'Campaigns', 'Automations', 'AI Post Scheduler']
+	 *
+	 * @return array<int, string>
+	 */
+	public function get_document_title_segments() {
+		$hubs        = self::get_canonical_hubs();
+		$default_tab = isset($hubs[$this->hub_key]['default_tab']) ? $hubs[$this->hub_key]['default_tab'] : '';
+		$segments    = array();
+
+		$has_distinct_view = !empty($this->view_label) && $this->view_key !== $this->section_key;
+		if ($has_distinct_view) {
+			$segments[] = $this->view_label;
+		}
+
+		if (!empty($this->section_label) && ($has_distinct_view || $this->section_key !== $default_tab)) {
+			$segments[] = $this->section_label;
+		}
+
+		if (!empty($this->hub_label)) {
+			$segments[] = $this->hub_label;
+		}
+
+		$segments[] = __('AI Post Scheduler', 'ai-post-scheduler');
+
+		$normalized = array();
+		foreach ($segments as $segment) {
+			$clean = trim(wp_strip_all_tags((string) $segment));
+			if ('' === $clean) {
+				continue;
+			}
+			if (empty($normalized) || end($normalized) !== $clean) {
+				$normalized[] = $clean;
+			}
+		}
+
+		return $normalized;
+	}
+
+	/**
+	 * Resolve the escaped AIPS-specific portion of the HTML `<title>` for a route.
+	 *
+	 * Returns an empty string if the page does not belong to AI Post Scheduler.
+	 *
+	 * @param string|null $page_slug Optional page slug override.
+	 * @param string|null $tab_key   Optional tab/section override.
+	 * @param string|null $view_key  Optional leaf view override.
+	 * @return string Escaped title prefix joined with `&lsaquo;`, or empty string.
+	 */
+	public static function resolve_admin_title($page_slug = null, $tab_key = null, $view_key = null) {
+		$current_page = null !== $page_slug
+			? sanitize_key($page_slug)
+			: (isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '');
+
+		if (!self::is_aips_page($current_page)) {
+			return '';
+		}
+
+		$standalone = self::get_standalone_pages();
+		$context    = null;
+
+		if (array_key_exists($current_page, $standalone)) {
+			$segments = array(
+				$standalone[$current_page],
+				__('AI Post Scheduler', 'ai-post-scheduler'),
+			);
+		} else {
+			$context  = self::resolve($current_page, $tab_key, $view_key);
+			$segments = $context->get_document_title_segments();
+		}
+
+		$escaped_segments = array();
+		foreach ($segments as $segment) {
+			$clean = trim(wp_strip_all_tags((string) $segment));
+			if ('' !== $clean) {
+				$escaped_segments[] = esc_html($clean);
+			}
+		}
+
+		if (empty($escaped_segments)) {
+			return '';
+		}
+
+		$document_title = implode(' &lsaquo; ', $escaped_segments);
+
+		/**
+		 * Filter the AIPS admin document title prefix (before WordPress's site name suffix).
+		 *
+		 * @param string                       $document_title Escaped title segments joined with `&lsaquo;`.
+		 * @param string                       $current_page   Sanitized current admin page slug.
+		 * @param AIPS_Admin_Page_Context|null $context        Resolved page context, or null for standalone pages.
+		 */
+		return (string) apply_filters('aips_admin_document_title', $document_title, $current_page, $context);
+	}
+
+	/**
+	 * Format the full WordPress `admin_title` value by replacing the screen title prefix
+	 * with the resolved AIPS hierarchy while preserving WordPress's `‹ Site Name — WordPress` suffix.
+	 *
+	 * @param string      $admin_title The full admin title produced by WordPress.
+	 * @param string      $title       The screen title before WordPress appended the site name.
+	 * @param string|null $page_slug   Optional page slug override.
+	 * @param string|null $tab_key     Optional tab/section override.
+	 * @param string|null $view_key    Optional leaf view override.
+	 * @return string
+	 */
+	public static function format_admin_title($admin_title, $title = '', $page_slug = null, $tab_key = null, $view_key = null) {
+		$aips_title = self::resolve_admin_title($page_slug, $tab_key, $view_key);
+		if ('' === $aips_title) {
+			return $admin_title;
+		}
+
+		$admin_title = (string) $admin_title;
+		$title       = (string) $title;
+
+		// Preserve WordPress's localized suffix (e.g. ` &lsaquo; Site Name &#8212; WordPress`;
+		// RTL locales translate the separator to `&rsaquo;`).
+		if ('' !== $title && 0 === strpos($admin_title, $title)) {
+			$suffix = substr($admin_title, strlen($title));
+			if ('' !== $suffix && (false !== strpos($suffix, '&lsaquo;') || false !== strpos($suffix, '&rsaquo;'))) {
+				return $aips_title . $suffix;
+			}
+		}
+
+		// Handle hidden null-parent pages where WordPress may pass an empty `$title`.
+		$trimmed = ltrim($admin_title);
+		if (0 === strpos($trimmed, '&lsaquo;') || 0 === strpos($trimmed, '&rsaquo;')) {
+			return $aips_title . ' ' . $trimmed;
+		}
+
+		$site_name = trim(wp_strip_all_tags((string) get_bloginfo('name')));
+		if ('' !== $site_name) {
+			return sprintf(
+				/* translators: 1: AIPS page hierarchy title, 2: Site name. */
+				__('%1$s &lsaquo; %2$s &#8212; WordPress', 'ai-post-scheduler'),
+				$aips_title,
+				esc_html($site_name)
+			);
+		}
+
+		return sprintf(
+			/* translators: %s: AIPS page hierarchy title. */
+			__('%s &#8212; WordPress', 'ai-post-scheduler'),
+			$aips_title
 		);
 	}
 }

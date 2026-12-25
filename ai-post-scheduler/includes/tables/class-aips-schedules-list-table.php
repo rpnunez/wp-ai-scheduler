@@ -382,12 +382,14 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-schedule-id'          => $item['id'],
 			'data-template-id'          => $item['template_id'] ?? '',
 			'data-frequency'            => $item['frequency'] ?? '',
+			'data-subject-policy' => $item['schedule_subject_policy'] ?? '',
 			'data-topic'                => $item['topic'] ?? '',
 			'data-article-structure-id' => $item['article_structure_id'] ?? '',
 			'data-rotation-pattern'     => $item['rotation_pattern'] ?? '',
 			'data-campaign-id'          => $item['campaign_id'] ?? 0,
 			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
+			'data-next-run-local'       => !empty($item['next_run']) ? AIPS_DateTime::fromTimestamp((int) $item['next_run'])->toDisplay('Y-m-d\TH:i') : '',
 		);
 
 		echo '<tr';
@@ -463,9 +465,10 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 		// WordPress native row actions (revealed on hover).
 		$actions = array();
 		$actions['run_now'] = sprintf(
-			'<a href="#" class="aips-unified-run-now" data-id="%s" data-type="%s">%s</a>',
+			'<a href="#" class="aips-unified-run-now" data-id="%s" data-type="%s" data-name="%s">%s</a>',
 			esc_attr($item['id']),
 			esc_attr($item['type']),
+			esc_attr($item['title']),
 			esc_html__('Run Now', 'ai-post-scheduler')
 		);
 
@@ -587,7 +590,7 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 
 		$html  = '<div class="cell-actions aips-sched-actions">';
 		$html .= '<div class="aips-row-action-group aips-sched-actions-group">';
-		$html .= '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-unified-run-now" data-id="' . $id . '" data-type="' . $type . '"><span class="dashicons dashicons-controls-play" aria-hidden="true"></span> ' . esc_html__('Run Now', 'ai-post-scheduler') . '</button>';
+		$html .= '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-unified-run-now" data-id="' . $id . '" data-type="' . $type . '" data-name="' . esc_attr($item['title']) . '"><span class="dashicons dashicons-controls-play" aria-hidden="true"></span> ' . esc_html__('Run Now', 'ai-post-scheduler') . '</button>';
 		$html .= '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-row-action-overflow-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="' . esc_attr($menu_id) . '" title="' . esc_attr__('More actions', 'ai-post-scheduler') . '"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span><span class="screen-reader-text">' . esc_html__('More actions', 'ai-post-scheduler') . '</span></button>';
 		$html .= '<div id="' . esc_attr($menu_id) . '" class="aips-row-action-menu" hidden>';
 
@@ -691,12 +694,14 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			'data-template-id'          => $item['template_id'] ?? '',
 			'data-title'                => $item['title'],
 			'data-frequency'            => $item['frequency'] ?? '',
+			'data-subject-policy' => $item['schedule_subject_policy'] ?? '',
 			'data-topic'                => $item['topic'] ?? '',
 			'data-article-structure-id' => $item['article_structure_id'] ?? '',
 			'data-rotation-pattern'     => $item['rotation_pattern'] ?? '',
 			'data-campaign-id'          => $item['campaign_id'] ?? 0,
 			'data-ad-slot-profile-id'   => $item['ad_slot_profile_id'] ?? 0,
 			'data-next-run'             => $item['next_run'] ?? '',
+			'data-next-run-local'       => !empty($item['next_run']) ? AIPS_DateTime::fromTimestamp((int) $item['next_run'])->toDisplay('Y-m-d\TH:i') : '',
 			'data-is-active'            => !empty($item['is_active']) ? '1' : '0',
 		);
 

@@ -132,7 +132,7 @@
 		displayPostSearchResults: function(posts) {
 			var container = $('#base-post-search-results');
 			var html = '';
-			var esc = AIPS.Templates ? AIPS.Templates.escape : function(str) { return String(str || ''); };
+			var esc = AIPS.Templates.escape;
 
 			posts.forEach(function(post) {
 				if (this.selectedPostIds.indexOf(post.id) === -1) {
@@ -293,7 +293,7 @@
 		 */
 		renderTaxonomyItems: function(items) {
 			var rowsHtml = '';
-			var esc = AIPS.Templates ? AIPS.Templates.escape : function(str) { return String(str || ''); };
+			var esc = AIPS.Templates.escape;
 
 			items.forEach(function(item) {
 				var actions = this.renderItemActions(item);

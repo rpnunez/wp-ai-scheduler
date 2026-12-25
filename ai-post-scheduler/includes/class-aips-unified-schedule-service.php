@@ -420,6 +420,13 @@ class AIPS_Unified_Schedule_Service {
 	public function delete($id, $type) {
 		switch ($type) {
 			case self::TYPE_TEMPLATE:
+				if ($this->schedule_repository->get_campaign_owned_ids(array($id))) {
+					return new WP_Error(
+						'campaign_owned',
+						__('This schedule cannot be deleted here because it belongs to a campaign. Delete it from the Campaigns page.', 'ai-post-scheduler')
+					);
+				}
+
 				if ($this->schedule_repository->delete($id)) {
 					return true;
 				}
@@ -533,9 +540,12 @@ class AIPS_Unified_Schedule_Service {
 			$template_name = $row['template_name'];
 		}
 
+		$health = $this->build_health($row);
+
 		return array(
 			'activity'     => $this->build_activity($row),
-			'health'       => $this->build_health($row),
+			'health'       => $health,
+			'run'          => (new AIPS_Schedule_Run_Preview())->build($row, $health),
 			'template'     => array(
 				'name' => $template_name,
 				'id'   => !empty($row['template_id']) ? (int) $row['template_id'] : 0,
@@ -1006,6 +1016,7 @@ class AIPS_Unified_Schedule_Service {
 				'campaign_id'          => !empty($schedule->campaign_id) ? (int) $schedule->campaign_id : 0,
 				'cron_hook'            => 'aips_generate_scheduled_posts',
 				'frequency'            => $schedule->frequency,
+				'schedule_subject_policy' => $schedule->schedule_subject_policy ?? '',
 				'topic'                => isset($schedule->topic) ? $schedule->topic : '',
 				'article_structure_id' => isset($schedule->article_structure_id) ? $schedule->article_structure_id : '',
 				'rotation_pattern'     => isset($schedule->rotation_pattern) ? $schedule->rotation_pattern : '',

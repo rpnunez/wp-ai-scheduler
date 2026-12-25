@@ -370,10 +370,19 @@ class AIPS_Schedule_Controller {
             'start_time' => isset($_POST['start_time']) ? sanitize_text_field(wp_unslash($_POST['start_time'])) : null,
             'is_active' => isset($_POST['is_active']) && 1 === absint($_POST['is_active']) ? 1 : 0,
             'topic' => isset($_POST['topic']) ? sanitize_text_field(wp_unslash($_POST['topic'])) : '',
-            'article_structure_id' => isset($_POST['article_structure_id']) && $_POST['article_structure_id'] !== '' ? absint($_POST['article_structure_id']) : null,
-            'rotation_pattern' => isset($_POST['rotation_pattern']) && $_POST['rotation_pattern'] !== '' ? sanitize_text_field(wp_unslash($_POST['rotation_pattern'])) : null,
         );
 
+        // Blank means "use the default"; omitted means "leave the saved value alone".
+        if (isset($_POST['article_structure_id'])) {
+            $data['article_structure_id'] = '' !== $_POST['article_structure_id'] ? absint($_POST['article_structure_id']) : null;
+        }
+        if (isset($_POST['rotation_pattern'])) {
+            $data['rotation_pattern'] = '' !== $_POST['rotation_pattern'] ? sanitize_text_field(wp_unslash($_POST['rotation_pattern'])) : null;
+        }
+
+		if (isset($_POST['schedule_subject_policy'])) {
+			$data['schedule_subject_policy'] = AIPS_Subject_Run::clean(wp_unslash($_POST['schedule_subject_policy']));
+		}
         // Omitted means "leave the saved override alone" (see AIPS_Scheduler::save_schedule()).
         if (isset($_POST['ad_slot_profile_id'])) {
             $data['ad_slot_profile_id'] = absint($_POST['ad_slot_profile_id']);
@@ -384,7 +393,7 @@ class AIPS_Schedule_Controller {
             $data['campaign_id'] = absint($_POST['campaign_id']);
         }
 
-        if (empty($data['template_id']) && !AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'])) {
+        if (empty($data['template_id']) && !AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'] ?? null)) {
             AIPS_Ajax_Response::error(__('Please select a template.', 'ai-post-scheduler'));
         }
 
@@ -392,7 +401,7 @@ class AIPS_Schedule_Controller {
             AIPS_Ajax_Response::error(__('The selected campaign no longer exists.', 'ai-post-scheduler'), 'campaign_not_found', 404);
         }
 
-        if (AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'])) {
+        if (AIPS_Campaign_Schedule_Plan::is_campaign_pattern($data['rotation_pattern'] ?? null)) {
             $campaign_id = isset($data['campaign_id']) ? $data['campaign_id'] : 0;
             if (!$campaign_id && !empty($data['id'])) {
                 $existing = $this->schedule_repository->get_by_id($data['id']);
@@ -487,6 +496,14 @@ class AIPS_Schedule_Controller {
         $schedule_id = isset($_POST['schedule_id']) ? absint($_POST['schedule_id']) : 0;
         if ($schedule_id) {
             $result = $this->scheduler->run_schedule_now($schedule_id);
+            if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+                AIPS_Ajax_Response::success(array(
+                    'message'  => $result->get_error_message(),
+                    'post_ids' => array(),
+                    'edit_url' => '',
+                ));
+                return;
+            }
             if (is_wp_error($result)) {
                 AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
             } elseif (is_array($result) && isset($result['num_batches'])) {
@@ -545,12 +562,13 @@ class AIPS_Schedule_Controller {
         $errors = array();
 
         $generator = new AIPS_Generator();
+		$batch_id = wp_generate_uuid4();
         $topic = isset($_POST['topic']) ? sanitize_text_field(wp_unslash($_POST['topic'])) : '';
 
         for ($i = 0; $i < $quantity; $i++) {
             $result = $generator->generate_post($template, $voice, $topic, array(
                 'creation_method' => 'manual',
-                'trigger_context' => array('detail' => __('Run now from Schedules', 'ai-post-scheduler')),
+                'trigger_context' => array('correlation_id' => $batch_id, 'detail' => __('Run now from Schedules', 'ai-post-scheduler')),
             ));
 
             if ($result instanceof WP_Error) {
@@ -777,6 +795,7 @@ class AIPS_Schedule_Controller {
 
         $post_ids = array();
         $errors = array();
+        $queued = 0;
 
         $slice_size = isset($slice_plan['slice_size']) ? max(1, (int) $slice_plan['slice_size']) : count($ids);
         $id_slices  = array_chunk($ids, $slice_size);
@@ -784,6 +803,9 @@ class AIPS_Schedule_Controller {
         foreach ($id_slices as $id_slice) {
             foreach ($id_slice as $schedule_id) {
                 $result = $this->scheduler->run_schedule_now($schedule_id);
+                if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+                    continue; // Finished without posts; not a failure.
+                }
                 if (is_wp_error($result)) {
                     $errors[] = sprintf(
                         /* translators: 1: schedule ID, 2: error message */
@@ -791,14 +813,16 @@ class AIPS_Schedule_Controller {
                         $schedule_id,
                         $result->get_error_message()
                     );
+                } elseif (is_array($result) && isset($result['num_batches'])) {
+                    $queued++; // Large batch: its posts are generated in the background.
                 } else {
-                    $schedule_post_ids = is_array($result) ? $result : array($result);
+                    $schedule_post_ids = array_filter(is_array($result) ? $result : array($result));
                     $post_ids = array_merge($post_ids, $schedule_post_ids);
                 }
             }
         }
 
-        if (empty($post_ids) && !empty($errors)) {
+        if (empty($post_ids) && !$queued && !empty($errors)) {
             AIPS_Ajax_Response::error(array(
                 'message' => __('All schedule runs failed.', 'ai-post-scheduler'),
                 'errors'  => $errors,
@@ -810,6 +834,15 @@ class AIPS_Schedule_Controller {
             count($post_ids)
         );
 
+        if ($queued) {
+            $queued_message = sprintf(
+                /* translators: %d: number of schedules */
+                _n('%d large batch queued in the background.', '%d large batches queued in the background.', $queued, 'ai-post-scheduler'),
+                $queued
+            );
+            $message = $post_ids ? $message . ' ' . $queued_message : $queued_message;
+        }
+
         if (!empty($errors)) {
             $message .= ' ' . sprintf(
                 _n('(%d failed)', '(%d failed)', count($errors), 'ai-post-scheduler'),
@@ -820,6 +853,7 @@ class AIPS_Schedule_Controller {
         AIPS_Ajax_Response::success(array(
             'message'  => $message,
             'post_ids' => $post_ids,
+            'queued'   => $queued,
             'errors'   => $errors,
         ));
     }
@@ -912,6 +946,15 @@ class AIPS_Schedule_Controller {
 
         $service = new AIPS_Unified_Schedule_Service();
         $result  = $service->run_now($id, $type, $quantity, $advance_schedule);
+
+        if (AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
+            AIPS_Ajax_Response::success(array(
+                'message'  => $result->get_error_message(),
+                'post_ids' => array(),
+                'edit_url' => '',
+            ));
+            return;
+        }
 
         if (is_wp_error($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
@@ -1131,6 +1174,7 @@ class AIPS_Schedule_Controller {
 
         $service  = new AIPS_Unified_Schedule_Service();
         $success  = 0;
+        $queued   = 0;
         $errors   = array();
 
         $slice_size  = isset($slice_plan['slice_size']) ? max(1, (int) $slice_plan['slice_size']) : count($items);
@@ -1145,7 +1189,7 @@ class AIPS_Schedule_Controller {
                 }
 
                 $result = $service->run_now($id, $type);
-                if (is_wp_error($result)) {
+                if (is_wp_error($result) && !AIPS_Schedule_Result_Handler::is_duplicate_skip($result)) {
                     $errors[] = sprintf(
                         /* translators: 1: ID, 2: error */
                         __('ID %1$d (%2$s): %3$s', 'ai-post-scheduler'),
@@ -1153,13 +1197,15 @@ class AIPS_Schedule_Controller {
                         $type,
                         $result->get_error_message()
                     );
+                } elseif (is_array($result) && isset($result['num_batches'])) {
+                    $queued++;
                 } else {
                     $success++;
                 }
             }
         }
 
-        if ($success === 0 && !empty($errors)) {
+        if ($success === 0 && $queued === 0 && !empty($errors)) {
             AIPS_Ajax_Response::error(array(
                 'message' => __('All scheduled runs failed.', 'ai-post-scheduler'),
                 'errors'  => $errors,
@@ -1170,6 +1216,13 @@ class AIPS_Schedule_Controller {
             _n('%d schedule ran successfully!', '%d schedules ran successfully!', $success, 'ai-post-scheduler'),
             $success
         );
+        if ($queued > 0) {
+            $queued_msg = sprintf(
+                _n('%d large batch queued in the background.', '%d large batches queued in the background.', $queued, 'ai-post-scheduler'),
+                $queued
+            );
+            $message = $success ? $message . ' ' . $queued_msg : $queued_msg;
+        }
         if (!empty($errors)) {
             $message .= ' ' . sprintf(
                 _n('(%d failed)', '(%d failed)', count($errors), 'ai-post-scheduler'),
@@ -1180,6 +1233,7 @@ class AIPS_Schedule_Controller {
         AIPS_Ajax_Response::success(array(
             'message' => $message,
             'success' => $success,
+            'queued'  => $queued,
             'errors'  => $errors,
         ));
     }
@@ -1453,36 +1507,24 @@ class AIPS_Schedule_Controller {
             AIPS_Ajax_Response::error(__('Schedule not found.', 'ai-post-scheduler'));
         }
 
-        // Check if there's an incomplete batch
-        if (empty($schedule->batch_progress)) {
-            AIPS_Ajax_Response::error(__('No incomplete batch found for this schedule.', 'ai-post-scheduler'));
-        }
-
-        $batch_progress = json_decode($schedule->batch_progress, true);
-        if (!is_array($batch_progress) || !isset($batch_progress['completed'], $batch_progress['total'])) {
-            AIPS_Ajax_Response::error(__('Invalid batch progress data.', 'ai-post-scheduler'));
-        }
-
-        if ($batch_progress['completed'] >= $batch_progress['total']) {
-            AIPS_Ajax_Response::error(__('Batch is already complete.', 'ai-post-scheduler'));
-        }
-
-        // Run the schedule now to resume the batch
-        $result = $this->scheduler->run_schedule_now($id);
+        $result = $this->scheduler->resume_batch($id);
 
         if (is_wp_error($result)) {
             AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));
+            return;
         }
 
-        $post_ids = is_array($result) ? $result : array($result);
-        $msg = sprintf(
-            _n('Batch resumed — %d post generated successfully!', 'Batch resumed — %d posts generated successfully!', count($post_ids), 'ai-post-scheduler'),
-            count($post_ids)
-        );
+        $remaining = (int) $result['remaining'];
 
         AIPS_Ajax_Response::success(array(
-            'message' => $msg,
-            'post_ids' => $post_ids,
+            'message'      => sprintf(
+                /* translators: %d: number of posts left in the batch */
+                _n('Batch resumed: %d remaining post queued.', 'Batch resumed: %d remaining posts queued.', $remaining, 'ai-post-scheduler'),
+                $remaining
+            ),
+            'batch_queued' => true,
+            'remaining'    => $remaining,
+            'post_ids'     => array(),
         ));
     }
 }

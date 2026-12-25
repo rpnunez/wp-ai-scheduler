@@ -458,7 +458,8 @@ class AIPS_Authors_Controller {
 		}
 		
 		$apply_auto_approval = !isset($_POST['apply_auto_approval']) || filter_var(wp_unslash($_POST['apply_auto_approval']), FILTER_VALIDATE_BOOLEAN);
-		$result = $this->topics_scheduler->generate_now($author_id, true, $apply_auto_approval);
+		// "Generate Topics" adds topics on demand; it does not stand in for the next scheduled run.
+		$result = $this->topics_scheduler->generate_now($author_id, true, $apply_auto_approval, false);
 
 		if (is_wp_error($result)) {
 			AIPS_Ajax_Response::error(array('message' => $result->get_error_message()));

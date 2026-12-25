@@ -1704,11 +1704,16 @@ class AIPS_Similarity_Evaluator {
 				$service   = new AIPS_Author_Embeddings_Service();
 				$remaining = $service->count_remaining( $author_id );
 				if ( $remaining > 0 && ! is_wp_error( $service->can_run() ) ) {
-					$container->get_job_manager()->dispatch(
-						AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
-						array( 'author_id' => $author_id ),
-						array( 'total' => $remaining )
-					);
+					try {
+						$container->get_job_manager()->dispatch(
+							AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+							array( 'author_id' => $author_id ),
+							array( 'total' => $remaining )
+						);
+					} catch ( RuntimeException $e ) {
+						// Optional background work: the next evaluation queues it again.
+						return;
+					}
 				}
 			}
 		}

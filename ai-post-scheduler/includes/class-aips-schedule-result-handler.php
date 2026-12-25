@@ -66,28 +66,36 @@ class AIPS_Schedule_Result_Handler {
         'no_connector',
         'aips_generation_rate_limit_exceeded',
         'aips_generation_reservation_busy',
+        'aips_subject_upgrade_pending',
+        'aips_subject_busy',
+        'aips_subject_history_unavailable',
     );
 
     /**
      * Determine whether a WP_Error represents a systemic/infrastructure failure.
      *
-     * Unwraps `cause_code` from error data (e.g. `aips_generation_missing_required_content`).
+     * Shares AIPS_AI_Error_Classifier with the other generation flows, so provider
+     * outages, timeouts and auth failures are deferred here too.
      *
      * @param WP_Error $error Error instance.
      * @return bool
      */
     public function is_systemic_error(WP_Error $error) {
-        $code = (string) $error->get_error_code();
-        if (in_array($code, self::SYSTEMIC_ERROR_CODES, true)) {
+        if (in_array((string) $error->get_error_code(), self::SYSTEMIC_ERROR_CODES, true)) {
             return true;
         }
 
-        $data = $error->get_error_data();
-        if (is_array($data) && !empty($data['cause_code'])) {
-            return in_array((string) $data['cause_code'], self::SYSTEMIC_ERROR_CODES, true);
-        }
+        return AIPS_AI_Error_Classifier::is_systemic_generation_error($error, self::SYSTEMIC_ERROR_CODES);
+    }
 
-        return false;
+    /**
+     * Determine whether a result means every post was deliberately skipped as a duplicate.
+     *
+     * @param mixed $result Post ID, array of post IDs, or WP_Error.
+     * @return bool
+     */
+    public static function is_duplicate_skip($result): bool {
+        return is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code();
     }
 
     /**
@@ -97,14 +105,15 @@ class AIPS_Schedule_Result_Handler {
      * @param mixed  $result Array of post IDs on success, WP_Error on failure.
      */
     public function handle_post_execution_cleanup($schedule, $result) {
+        $is_skipped = self::is_duplicate_skip($result);
         $is_success = !is_wp_error($result);
         $now        = AIPS_DateTime::now()->timestamp();
 
         if ($schedule->frequency === 'once') {
-            if ($is_success) {
-                // If it's a one-time schedule and successful, delete it
+            if ($is_success || $is_skipped) {
+                // If it's a one-time schedule and successful or deliberately skipped, delete it
                 $this->repository->delete($schedule->schedule_id);
-                $this->logger->log('One-time schedule completed and deleted', 'info', array('schedule_id' => $schedule->schedule_id));
+                $this->logger->log($is_skipped ? 'One-time schedule skipped due to duplicate subjects and deleted' : 'One-time schedule completed and deleted', 'info', array('schedule_id' => $schedule->schedule_id));
             } else {
                 if ($result instanceof WP_Error && $this->is_systemic_error($result)) {
                     $run_state = array();
@@ -127,14 +136,16 @@ class AIPS_Schedule_Result_Handler {
                             'status'    => 'active',
                             'next_run'  => $next_run,
                         ));
-                        $this->repository->update_run_state($schedule->schedule_id, array(
+                        // Keep the batch progress so the retry only generates the missing posts.
+                        $progress = array_intersect_key($run_state, array_flip(array('completed', 'total', 'done', 'slot_time', 'campaign_plan')));
+                        $this->repository->update_run_state($schedule->schedule_id, array_merge($progress, array(
                             'status'            => 'deferred',
                             'error_code'        => $result->get_error_code(),
                             'error_message'     => $result->get_error_message(),
                             'systemic_attempts' => $attempts,
                             'next_run'          => $next_run,
                             'timestamp'         => AIPS_DateTime::now()->toIso8601(),
-                        ));
+                        )));
 
                         $this->logger->log('One-time schedule deferred after systemic error', 'warning', array(
                             'schedule_id'       => $schedule->schedule_id,
@@ -186,6 +197,11 @@ class AIPS_Schedule_Result_Handler {
 					? (int) $schedule->slot_time
 					: $now;
 				$this->repository->update_last_success_run($schedule->schedule_id, $success_ts);
+			} elseif ($is_skipped) {
+				// The slot was handled. Without a ledger row the missed-run sweep would queue it again.
+				if (!empty($schedule->slot_time) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
+					(new AIPS_Schedule_Missed_Runs_Repository())->record_skipped_slot((int) $schedule->schedule_id, (int) $schedule->slot_time);
+				}
 			} elseif (!$is_success && empty($schedule->missed_run_recorded) && class_exists('AIPS_Schedule_Missed_Runs_Repository')) {
 				$slot_time = isset($schedule->slot_time) && (int) $schedule->slot_time > 0
 					? (int) $schedule->slot_time
@@ -193,7 +209,7 @@ class AIPS_Schedule_Result_Handler {
 				$error_data = $result instanceof WP_Error ? $result->get_error_data() : array();
 				$remaining  = is_array($error_data) && isset($error_data['remaining_quantity'])
 					? max(1, (int) $error_data['remaining_quantity'])
-					: (isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1);
+					: max(1, (int) ($schedule->run_quantity ?? $schedule->post_quantity ?? 1));
 				$post_ids   = is_array($error_data) && !empty($error_data['post_ids']) && is_array($error_data['post_ids'])
 					? array_values(array_map('absint', $error_data['post_ids']))
 					: array();
@@ -264,6 +280,49 @@ class AIPS_Schedule_Result_Handler {
             // Dispatch schedule execution failed event
             do_action('aips_schedule_execution_failed', $schedule->schedule_id, $error_msg);
         }
+    }
+
+    /**
+     * Record a run where every post was skipped as a duplicate.
+     *
+     * A skip is a configured outcome, so it raises no error notification and
+     * dispatches neither the failed nor the completed event.
+     *
+     * @param object      $schedule  Schedule object.
+     * @param WP_Error    $result    Skip result.
+     * @param object|null $history   Schedule history container.
+     * @param bool        $is_manual Whether the run was started by hand.
+     * @return void
+     */
+    public function handle_execution_skipped($schedule, WP_Error $result, $history, $is_manual) {
+        $this->logger->log('Schedule skipped: ' . $result->get_error_message(), 'info', array(
+            'schedule_id' => $schedule->schedule_id
+        ));
+
+        if (!$history) {
+            return;
+        }
+
+        $history->record(
+            'activity',
+            sprintf(
+                /* translators: 1: schedule name, 2: reason the run was skipped */
+                __('Schedule "%1$s" created no posts: %2$s', 'ai-post-scheduler'),
+                $schedule->name,
+                $result->get_error_message()
+            ),
+            array(
+                'event_type'   => AIPS_History_Event_Type::SCHEDULE_SKIPPED,
+                'event_status' => AIPS_History_Event_Status::SKIPPED,
+            ),
+            null,
+            array(
+                'schedule_id' => $schedule->schedule_id,
+                'template_id' => isset($schedule->template_id) ? $schedule->template_id : 0,
+                'frequency'   => isset($schedule->frequency) ? $schedule->frequency : '',
+                'is_manual'   => (bool) $is_manual,
+            )
+        );
     }
 
     /**

@@ -18,6 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class AIPS_Schedule_Missed_Runs_Repository {
 
+	/** Seconds after which a running row's worker is considered dead. */
+	const LEASE_SECONDS = 900;
+
 	/** @var wpdb */
 	private $wpdb;
 
@@ -82,6 +85,32 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	}
 
 	/**
+	 * Record a slot that was handled but deliberately produced no posts.
+	 *
+	 * Written as `skipped` in one statement so no catch-up worker can claim it.
+	 * A pending row for the same slot is closed; any other status is kept.
+	 *
+	 * @param int $schedule_id Schedule ID.
+	 * @param int $slot_time   UTC Unix timestamp of the slot.
+	 * @return bool
+	 */
+	public function record_skipped_slot( int $schedule_id, int $slot_time ): bool {
+		if ( $schedule_id <= 0 || $slot_time <= 0 ) {
+			return false;
+		}
+
+		return false !== $this->wpdb->query( $this->wpdb->prepare(
+			"INSERT INTO {$this->table_name}
+			(schedule_id, slot_time, reason, remaining_quantity, status, attempts, next_attempt_at, claimed_at, created_at)
+			VALUES (%d, %d, 'duplicate_subject', 0, 'skipped', 0, 0, 0, %d)
+			ON DUPLICATE KEY UPDATE status = IF(status = 'pending', 'skipped', status)",
+			$schedule_id,
+			$slot_time,
+			AIPS_DateTime::now()->timestamp()
+		) );
+	}
+
+	/**
 	 * Fetch a ledger row by ID.
 	 *
 	 * @param int $id Ledger row ID.
@@ -121,6 +150,19 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	}
 
 	/**
+	 * SQL condition for rows a worker can claim: pending, or left running by a worker that died.
+	 *
+	 * @param int $lease_seconds Lease duration in seconds.
+	 * @return string
+	 */
+	private function claimable_sql( int $lease_seconds = self::LEASE_SECONDS ): string {
+		return $this->wpdb->prepare(
+			"(status = 'pending' OR (status = 'running' AND claimed_at < %d))",
+			AIPS_DateTime::now()->timestamp() - max( 60, $lease_seconds )
+		);
+	}
+
+	/**
 	 * Get due pending ledger rows ready for catch-up execution.
 	 *
 	 * @param int      $limit Maximum rows to return.
@@ -133,7 +175,7 @@ class AIPS_Schedule_Missed_Runs_Repository {
 
 		return $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT * FROM {$this->table_name}
-			WHERE status = 'pending'
+			WHERE {$this->claimable_sql()}
 			AND next_attempt_at <= %d
 			ORDER BY slot_time ASC, id ASC
 			LIMIT %d",
@@ -151,7 +193,7 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	public function get_pending_for_schedule( int $schedule_id ): array {
 		return $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT * FROM {$this->table_name}
-			WHERE schedule_id = %d AND status = 'pending'
+			WHERE schedule_id = %d AND {$this->claimable_sql()}
 			ORDER BY slot_time ASC, id ASC",
 			$schedule_id
 		) );
@@ -166,7 +208,7 @@ class AIPS_Schedule_Missed_Runs_Repository {
 		$rows = $this->wpdb->get_results(
 			"SELECT schedule_id, COUNT(*) AS slots, COALESCE(SUM(remaining_quantity), 0) AS posts
 			FROM {$this->table_name}
-			WHERE status = 'pending'
+			WHERE {$this->claimable_sql()}
 			GROUP BY schedule_id"
 		);
 
@@ -184,21 +226,19 @@ class AIPS_Schedule_Missed_Runs_Repository {
 	 * Atomically claim a pending (or expired-lease running) ledger row.
 	 *
 	 * @param int $id            Ledger row ID.
-	 * @param int $lease_seconds Lease duration in seconds. Default 900.
+	 * @param int $lease_seconds Lease duration in seconds.
 	 * @return bool True if claimed by this worker.
 	 */
-	public function claim_slot( int $id, int $lease_seconds = 900 ): bool {
-		$now    = AIPS_DateTime::now()->timestamp();
-		$cutoff = $now - max( 60, $lease_seconds );
+	public function claim_slot( int $id, int $lease_seconds = self::LEASE_SECONDS ): bool {
+		$now = AIPS_DateTime::now()->timestamp();
 
 		$affected = $this->wpdb->query( $this->wpdb->prepare(
 			"UPDATE {$this->table_name}
 			SET status = 'running', claimed_at = %d
 			WHERE id = %d
-			AND (status = 'pending' OR (status = 'running' AND claimed_at < %d))",
+			AND {$this->claimable_sql( $lease_seconds )}",
 			$now,
-			$id,
-			$cutoff
+			$id
 		) );
 
 		return (int) $affected > 0;
@@ -225,6 +265,34 @@ class AIPS_Schedule_Missed_Runs_Repository {
 		}
 
 		return false !== $this->wpdb->update( $this->table_name, $data, array( 'id' => $id ), $format, array( '%d' ) );
+	}
+
+	/**
+	 * Count a post that was created outside catch-up toward a ledger row.
+	 *
+	 * The row is closed once no posts remain. Otherwise it goes back to the
+	 * status it had, so catch-up makes only the posts still missing.
+	 *
+	 * @param object $row     Ledger row as it was before the post was created.
+	 * @param int    $post_id Created post ID.
+	 * @return bool True when the row was closed.
+	 */
+	public function add_post( object $row, int $post_id ): bool {
+		$id         = (int) $row->id;
+		$post_ids   = ! empty( $row->post_ids ) ? json_decode( (string) $row->post_ids, true ) : array();
+		$post_ids   = is_array( $post_ids ) ? $post_ids : array();
+		$post_ids[] = $post_id;
+		$remaining  = max( 0, (int) $row->remaining_quantity - 1 );
+
+		if ( 0 === $remaining ) {
+			return $this->mark_done( $id, $post_ids );
+		}
+
+		$this->defer_slot( $id, (int) $row->next_attempt_at, false, $remaining, $post_ids );
+		if ( ! in_array( $row->status, array( 'pending', 'running' ), true ) ) {
+			$this->update_status( $id, (string) $row->status );
+		}
+		return false;
 	}
 
 	/**

@@ -384,7 +384,7 @@ class AIPS_Background_Processes_Controller {
 			$ai_budget = isset( $payload['ai_budget'] ) ? max( 0, (int) $payload['ai_budget'] ) : 0;
 			$message   = '';
 
-			if ( 'paused' === $status && $ai_budget > 0 && $job->get_processed() >= $ai_budget ) {
+			if ( 'paused' === $status && $ai_budget > 0 && ( $job->get_processed() + $job->get_failed() ) >= $ai_budget ) {
 				$message = __( 'AI call budget for this run reached. Resume to carry on without a budget.', 'ai-post-scheduler' );
 			} elseif ( 'running' === $status ) {
 				$limiter  = ( new AIPS_Embeddings_Service() )->get_rate_limiter();
@@ -465,7 +465,7 @@ class AIPS_Background_Processes_Controller {
 			$ai_budget = isset( $payload['ai_budget'] ) ? max( 0, (int) $payload['ai_budget'] ) : 0;
 			$message   = '';
 
-			if ( 'paused' === $status && $ai_budget > 0 && $job->get_processed() >= $ai_budget ) {
+			if ( 'paused' === $status && $ai_budget > 0 && ( $job->get_processed() + $job->get_failed() ) >= $ai_budget ) {
 				$message = __( 'AI call budget for this run reached. Resume to carry on without a budget.', 'ai-post-scheduler' );
 			} elseif ( 'running' === $status ) {
 				$limiter  = ( new AIPS_Embeddings_Service() )->get_rate_limiter();
@@ -1163,11 +1163,15 @@ class AIPS_Background_Processes_Controller {
 			return new WP_Error( 'aips_bg_nothing_to_do', $nothing_to_do_message );
 		}
 
-		$this->job_manager->dispatch(
-			$job_type,
-			$payload,
-			array( 'total' => $remaining )
-		);
+		try {
+			$this->job_manager->dispatch(
+				$job_type,
+				$payload,
+				array( 'total' => $remaining )
+			);
+		} catch ( RuntimeException $e ) {
+			return new WP_Error( 'aips_bg_dispatch_failed', $e->getMessage() );
+		}
 
 		return true;
 	}
@@ -1338,7 +1342,7 @@ class AIPS_Background_Processes_Controller {
 		$ai_budget = isset( $payload['ai_budget'] ) ? max( 0, (int) $payload['ai_budget'] ) : 0;
 
 		// A run paused by its own AI budget would immediately re-pause unless cleared on explicit resume.
-		if ( $ai_budget > 0 && $job->get_processed() >= $ai_budget ) {
+		if ( $ai_budget > 0 && ( $job->get_processed() + $job->get_failed() ) >= $ai_budget ) {
 			$payload['ai_budget'] = 0;
 			$this->job_repo->update( $job->get_job_id(), array( 'payload' => $payload ) );
 		}

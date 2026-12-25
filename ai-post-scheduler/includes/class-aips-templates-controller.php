@@ -135,20 +135,19 @@ class AIPS_Templates_Controller {
         }
 
         $generate_featured_image = isset($_POST['generate_featured_image']) ? $_POST['generate_featured_image'] : 0;
-        $generate_slug = isset($_POST['generate_slug']) ? $_POST['generate_slug'] : 0;
 
         $data = array(
             'id' => isset($_POST['template_id']) ? absint($_POST['template_id']) : 0,
             'name' => isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '',
             'description' => isset($_POST['description']) ? sanitize_textarea_field(wp_unslash($_POST['description'])) : '',
             'prompt_template' => isset($_POST['prompt_template']) ? wp_kses_post(wp_unslash($_POST['prompt_template'])) : '',
+			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
+			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
-            'slug_prompt' => isset($_POST['slug_prompt']) ? sanitize_textarea_field(wp_unslash($_POST['slug_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'post_quantity' => isset($_POST['post_quantity']) ? absint($_POST['post_quantity']) : 1,
             'image_prompt' => isset($_POST['image_prompt']) ? wp_kses_post(wp_unslash($_POST['image_prompt'])) : '',
             'generate_featured_image' => $this->normalize_boolean_flag($generate_featured_image),
-            'generate_slug' => $this->normalize_boolean_flag($generate_slug),
             'featured_image_source' => (new AIPS_Post_Images_Service())->normalize_source(isset($_POST['featured_image_source']) ? wp_unslash($_POST['featured_image_source']) : 'ai_prompt'),
             'featured_image_unsplash_keywords' => isset($_POST['featured_image_unsplash_keywords']) ? sanitize_textarea_field(wp_unslash($_POST['featured_image_unsplash_keywords'])) : '',
             'featured_image_media_ids' => isset($_POST['featured_image_media_ids']) ? sanitize_text_field(wp_unslash($_POST['featured_image_media_ids'])) : '',
@@ -182,6 +181,17 @@ class AIPS_Templates_Controller {
             $data['post_type'] = sanitize_key(wp_unslash($_POST['post_type']));
         }
 
+		if (AIPS_Subject_Run::circular($data['subject_prompt'], $data['title_prompt'])) {
+			AIPS_Ajax_Response::error(__('Remove subject and title references from Subject Prompt. In Title Prompt use {{subject}} instead of {{topic}} or {{title}}.', 'ai-post-scheduler'));
+		}
+		// Older clients omit the controls. Explicit blanks still reset to inheritance.
+		if ($data['id']) {
+			foreach (array('subject_prompt', 'subject_policy', 'generate_slug', 'slug_prompt') as $field) {
+				if (!isset($_POST[$field])) {
+					unset($data[$field]);
+				}
+			}
+		}
         if (empty(trim($data['name'])) || empty(trim($data['prompt_template']))) {
             AIPS_Ajax_Response::error(__('Name and prompt template are required.', 'ai-post-scheduler'));
         }
@@ -213,10 +223,18 @@ class AIPS_Templates_Controller {
                 'user_id'       => get_current_user_id(),
             ));
 
+            $waiting         = ($data['id'] && empty($data['is_active'])) ? count($this->templates->get_dependent_schedule_ids($id)) : 0;
+            $schedule_notice = $waiting > 0 ? sprintf(
+                /* translators: %d: number of schedules */
+                _n('%d active schedule uses this template and will not run while the template is inactive.', '%d active schedules use this template and will not run while the template is inactive.', $waiting, 'ai-post-scheduler'),
+                $waiting
+            ) : '';
+
             AIPS_Ajax_Response::success(array(
                 'message' => __('Template saved successfully.', 'ai-post-scheduler'),
                 'template_id' => $id,
                 'slicing_notice' => $slicing_notice,
+                'schedule_notice' => $schedule_notice,
             ));
         } else {
             $this->record_template_event($data['id'] ? AIPS_History_Event_Type::TEMPLATE_UPDATED : AIPS_History_Event_Type::TEMPLATE_CREATED, absint($data['id']), $data['name'], false);
@@ -239,7 +257,8 @@ class AIPS_Templates_Controller {
             AIPS_Ajax_Response::error(__('Invalid template ID.', 'ai-post-scheduler'));
         }
 
-        $template = $this->templates->get($id);
+        $template       = $this->templates->get($id);
+        $schedule_count = count($this->templates->get_dependent_schedule_ids($id));
 
         if ($this->templates->delete($id)) {
             (new AIPS_Post_Images_Repository())->delete_for_entity('template', $id);
@@ -259,7 +278,15 @@ class AIPS_Templates_Controller {
                 'user_id'       => get_current_user_id(),
             ));
 
-            AIPS_Ajax_Response::success(array(), __('Template deleted successfully.', 'ai-post-scheduler'));
+            $message = __('Template deleted successfully.', 'ai-post-scheduler');
+            if ($schedule_count > 0) {
+                $message .= ' ' . sprintf(
+                    /* translators: %d: number of schedules */
+                    _n('%d schedule that used it was paused.', '%d schedules that used it were paused.', $schedule_count, 'ai-post-scheduler'),
+                    $schedule_count
+                );
+            }
+            AIPS_Ajax_Response::success(array('paused_schedules' => $schedule_count), $message);
         } else {
             $this->record_template_event(AIPS_History_Event_Type::TEMPLATE_DELETED, $id, ($template && !empty($template->name)) ? (string) $template->name : '', false);
             AIPS_Ajax_Response::error(__('Failed to delete template.', 'ai-post-scheduler'));
@@ -324,6 +351,8 @@ class AIPS_Templates_Controller {
             'name' => $template->name . ' ' . __('(Copy)', 'ai-post-scheduler'),
             'description' => isset($template->description) ? $template->description : '',
             'prompt_template' => $template->prompt_template,
+			'subject_prompt' => $template->subject_prompt ?? '',
+			'subject_policy' => $template->subject_policy ?? '',
             'title_prompt' => $template->title_prompt,
             'voice_id' => $template->voice_id,
             'post_quantity' => $template->post_quantity,
@@ -408,6 +437,8 @@ class AIPS_Templates_Controller {
             'name' => isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : 'Test Template',
             'description' => isset($_POST['description']) ? sanitize_textarea_field(wp_unslash($_POST['description'])) : '',
             'prompt_template' => isset($_POST['prompt_template']) ? wp_kses_post(wp_unslash($_POST['prompt_template'])) : '',
+			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
+			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
@@ -423,6 +454,10 @@ class AIPS_Templates_Controller {
             'post_category' => $this->extract_post_categories( isset($_POST['post_category']) ? $_POST['post_category'] : null ),
             'post_tags' => isset($_POST['post_tags']) ? sanitize_text_field(wp_unslash($_POST['post_tags'])) : '',
             'post_author' => isset($_POST['post_author']) ? absint($_POST['post_author']) : get_current_user_id(),
+            'include_sources' => isset($_POST['include_sources']) && filter_var(wp_unslash($_POST['include_sources']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
+            'source_group_ids' => isset($_POST['source_group_ids']) && is_array($_POST['source_group_ids'])
+                ? wp_json_encode(array_map('absint', $_POST['source_group_ids']))
+                : wp_json_encode(array()),
             'affiliate_links_enabled' => isset($_POST['affiliate_links_enabled']) && filter_var(wp_unslash($_POST['affiliate_links_enabled']), FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'affiliate_link_override_id' => isset($_POST['affiliate_link_override_id']) ? absint($_POST['affiliate_link_override_id']) : 0,
             'ad_slot_profile_id' => isset($_POST['ad_slot_profile_id']) ? absint($_POST['ad_slot_profile_id']) : 0,
@@ -496,6 +531,8 @@ class AIPS_Templates_Controller {
         // Collect template data from POST
         $template_data = (object) array(
             'prompt_template' => isset($_POST['prompt_template']) ? wp_kses_post(wp_unslash($_POST['prompt_template'])) : '',
+			'subject_prompt' => sanitize_textarea_field(wp_unslash($_POST['subject_prompt'] ?? '')),
+			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
             'title_prompt' => isset($_POST['title_prompt']) ? sanitize_text_field(wp_unslash($_POST['title_prompt'])) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
@@ -525,20 +562,22 @@ class AIPS_Templates_Controller {
 
         $sample_topic = 'Example Topic';
 
-        // Build content prompt
-        $preview_context = new AIPS_Template_Context($template_data, $voice, $sample_topic);
-        $content_prompt  = $prompt_builder->get_post_content_builder()->build($preview_context);
-
-        // Build title prompt
-        $sample_content = '[Generated article content would appear here]';
-        $title_prompt = $prompt_builder->get_post_title_builder()->build($template_data, $sample_topic, $voice, $sample_content);
-
-        // Build excerpt prompt (requires title and content)
-        $sample_title = '[Generated title would appear here]';
-        $excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($sample_title, $sample_content, $voice, $sample_topic);
-
-        // Build image prompt if enabled
-        $image_prompt_processed = $prompt_builder->get_post_featured_image_builder()->build($template_data, $sample_topic);
+		$preview_context = new AIPS_Template_Context($template_data, $voice, $sample_topic);
+		$run = new AIPS_Subject_Run();
+		$run->subject = $sample_topic;
+		$run->title = __('Example generated headline', 'ai-post-scheduler');
+		$run->enter();
+		try {
+			$content_prompt = $prompt_builder->get_post_content_builder()->build($preview_context);
+			$title_processor = new AIPS_Template_Processor();
+			$title_prompt = (new AIPS_Prompt_Builder_Post_Metadata($title_processor))->resolve_title_instructions($preview_context, $sample_topic);
+			$title_prompt = $title_processor->process(AIPS_Subject_Run::migrate_title($title_prompt), $sample_topic);
+			$sample_content = '[Generated article content would appear here]';
+			$excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($run->title, $sample_content, $voice, $sample_topic);
+			$image_prompt_processed = $prompt_builder->get_post_featured_image_builder()->build($template_data, $sample_topic);
+		} finally {
+			$run->leave();
+		}
 
         // Get voice name if applicable
         $voice_name = '';

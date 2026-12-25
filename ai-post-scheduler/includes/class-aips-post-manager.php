@@ -100,9 +100,6 @@ class AIPS_Post_Manager {
             }
         }
 
-        // Apply a final exact-title dedupe guard before insertion.
-        $title = $this->ensure_unique_post_title($title, 'post');
-
         // Support both legacy template and new context approaches
         $context = isset($data['context']) ? $data['context'] : null;
         $template = isset($data['template']) ? $data['template'] : null;
@@ -112,7 +109,7 @@ class AIPS_Post_Manager {
 
         if ($context instanceof AIPS_Generation_Context) {
             $post_status = $context->get_post_status();
-            $post_type = $context->get_post_type();
+            $post_type = sanitize_key((string) $context->get_post_type());
             $post_author = $context->get_post_author();
             $raw_category = $context->get_post_category();
             $post_tags = $context->get_post_tags();
@@ -128,6 +125,14 @@ class AIPS_Post_Manager {
                 __('Either a template object or generation context is required for post creation.', 'ai-post-scheduler')
             );
         }
+
+        $post_type = post_type_exists($post_type) ? $post_type : 'post';
+
+        // Apply a final exact-title dedupe guard before insertion.
+        $trigger = ($context instanceof AIPS_Generation_Context && method_exists($context, 'get_trigger_context'))
+            ? (array) $context->get_trigger_context()
+            : array();
+        $title = $this->ensure_unique_post_title($title, $post_type, absint($trigger['replaces_post_id'] ?? 0));
 
         // Allow the caller (service layer) to explicitly override the resolved
         // Post Status — e.g. the generator forces 'draft' when required
@@ -146,7 +151,7 @@ class AIPS_Post_Manager {
             'post_excerpt' => $excerpt,
             'post_status' => $post_status,
             'post_author' => $post_author,
-            'post_type' => post_type_exists($post_type) ? $post_type : 'post',
+            'post_type' => $post_type,
         );
 
         if (!empty($post_category)) {
@@ -163,7 +168,8 @@ class AIPS_Post_Manager {
             }
         }
 
-        $post_id = wp_insert_post($post_data, true);
+        // wp_insert_post() removes one level of slashes; without this, backslashes in code samples are lost.
+        $post_id = wp_insert_post(wp_slash($post_data), true);
 
         if (is_wp_error($post_id)) {
             return $post_id;
@@ -251,9 +257,10 @@ class AIPS_Post_Manager {
      *
      * @param string $title     Candidate post title.
      * @param string $post_type Post type to check against.
+     * @param int    $replaces_post_id Post that the new one replaces, whose title may be reused.
      * @return string Unique title.
      */
-    private function ensure_unique_post_title($title, $post_type = 'post') {
+    private function ensure_unique_post_title($title, $post_type = 'post', $replaces_post_id = 0) {
         $base_title = trim(sanitize_text_field((string) $title));
 
         if ($base_title === '') {
@@ -263,7 +270,7 @@ class AIPS_Post_Manager {
         $candidate = $base_title;
         $suffix = 2;
 
-        while ($this->post_title_exists($candidate, $post_type)) {
+        while ($this->post_title_exists($candidate, $post_type, $replaces_post_id)) {
             $candidate = sprintf('%s (%d)', $base_title, $suffix);
             $suffix++;
 
@@ -281,10 +288,11 @@ class AIPS_Post_Manager {
      *
      * @param string $title     Exact title to check.
      * @param string $post_type Post type.
+     * @param int    $exclude_post_id Post to ignore.
      * @return bool True when a matching title exists.
      */
-    private function post_title_exists($title, $post_type = 'post') {
-        return $this->get_insights_repo()->post_title_exists((string) $title, (string) $post_type);
+    private function post_title_exists($title, $post_type = 'post', $exclude_post_id = 0) {
+        return $this->get_insights_repo()->post_title_exists((string) $title, (string) $post_type, (int) $exclude_post_id);
     }
 
     /**
@@ -358,32 +366,32 @@ class AIPS_Post_Manager {
         if (!empty($focus_keyword)) {
             // Yoast SEO focus keyword support (legacy and current keyphrase fields).
             if ($yoast_active) {
-                update_post_meta($post_id, '_yoast_wpseo_focuskw', $focus_keyword);
-                update_post_meta($post_id, '_yoast_wpseo_focuskeyphrase', $focus_keyword);
+                update_post_meta($post_id, '_yoast_wpseo_focuskw', wp_slash($focus_keyword));
+                update_post_meta($post_id, '_yoast_wpseo_focuskeyphrase', wp_slash($focus_keyword));
             }
             // RankMath focus keyword support.
             if ($rank_math_active) {
-                update_post_meta($post_id, 'rank_math_focus_keyword', $focus_keyword);
+                update_post_meta($post_id, 'rank_math_focus_keyword', wp_slash($focus_keyword));
             }
         }
 
         if (!empty($meta_description)) {
             // Populate meta description for Yoast and RankMath for better SERP snippets.
             if ($yoast_active) {
-                update_post_meta($post_id, '_yoast_wpseo_metadesc', $meta_description);
+                update_post_meta($post_id, '_yoast_wpseo_metadesc', wp_slash($meta_description));
             }
             if ($rank_math_active) {
-                update_post_meta($post_id, 'rank_math_description', $meta_description);
+                update_post_meta($post_id, 'rank_math_description', wp_slash($meta_description));
             }
         }
 
         if (!empty($seo_title)) {
             // Set SEO title overrides when available.
             if ($yoast_active) {
-                update_post_meta($post_id, '_yoast_wpseo_title', $seo_title);
+                update_post_meta($post_id, '_yoast_wpseo_title', wp_slash($seo_title));
             }
             if ($rank_math_active) {
-                update_post_meta($post_id, 'rank_math_title', $seo_title);
+                update_post_meta($post_id, 'rank_math_title', wp_slash($seo_title));
             }
         }
     }

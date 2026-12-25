@@ -85,6 +85,47 @@ class AIPS_Lock {
 	}
 
 	/**
+	 * Acquire a lock that the database drops when this connection ends.
+	 *
+	 * Some managed or clustered databases do not support GET_LOCK. An option
+	 * lease with an expiry replaces it there.
+	 *
+	 * @param string                    $key        Lock name, at most 64 characters.
+	 * @param int                       $wait       Seconds to wait for another holder.
+	 * @param int                       $ttl        Expiry of the option lease, in seconds.
+	 * @param AIPS_Lock_Repository|null $repository Lock storage.
+	 * @return bool
+	 */
+	public static function acquire_connection(string $key, int $wait = 5, int $ttl = 60, ?AIPS_Lock_Repository $repository = null): bool {
+		$taken = ( $repository ?? new AIPS_Lock_Repository() )->take_connection_lock( $key, $wait );
+		if ( null !== $taken ) {
+			return $taken;
+		}
+
+		$deadline = microtime( true ) + $wait;
+		while ( ! self::acquire( $key, $ttl ) ) {
+			if ( microtime( true ) >= $deadline ) {
+				return false;
+			}
+			usleep( 200000 );
+		}
+		return true;
+	}
+
+	/**
+	 * Release a lock taken with acquire_connection().
+	 *
+	 * @param string $key Lock name.
+	 * @return bool
+	 */
+	public static function release_connection(string $key): bool {
+		if ( isset( self::$owned[ get_current_blog_id() . ':' . self::PREFIX . sanitize_key( $key ) ] ) ) {
+			return self::release( $key );
+		}
+		return ( new AIPS_Lock_Repository() )->release_connection_lock( $key );
+	}
+
+	/**
 	 * Check whether a lock is currently active.
 	 *
 	 * @param string $key Name of the lock.

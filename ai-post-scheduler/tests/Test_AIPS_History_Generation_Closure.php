@@ -9,6 +9,11 @@
 
 class Test_AIPS_History_Generation_Closure extends WP_UnitTestCase {
 
+	public function tearDown(): void {
+		parent::tearDown();
+		_aips_restore_db_version();
+	}
+
 	/**
 	 * Build an author post generator whose collaborators are fakes, but whose
 	 * History service is the real one so the wrapper row lands in the database.

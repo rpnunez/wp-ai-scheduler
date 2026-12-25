@@ -663,25 +663,7 @@ class AIPS_Campaigns_Controller {
 		}
 
 		if (!empty($raw['post_category'])) {
-			if (is_array($raw['post_category'])) {
-				$clean['post_category'] = array_values(array_filter(array_map('absint', $raw['post_category'])));
-			} elseif (is_numeric($raw['post_category'])) {
-				$clean['post_category'] = array(absint($raw['post_category']));
-			} else {
-				$cats    = array_map('trim', explode(',', (string) $raw['post_category']));
-				$cat_ids = array();
-				foreach ($cats as $cat) {
-					if (is_numeric($cat)) {
-						$cat_ids[] = absint($cat);
-					} else {
-						$term = get_term_by('name', $cat, 'category');
-						if ($term && !is_wp_error($term)) {
-							$cat_ids[] = (int) $term->term_id;
-						}
-					}
-				}
-				$clean['post_category'] = array_values(array_unique(array_filter($cat_ids)));
-			}
+			$clean['post_category'] = AIPS_Template_Data::resolve_category_list($raw['post_category']);
 		}
 
 		if (!empty($raw['post_tags'])) {
@@ -812,6 +794,14 @@ class AIPS_Campaigns_Controller {
 
 		if (is_wp_error($overrides)) {
 			AIPS_Ajax_Response::error($overrides->get_error_message(), $overrides->get_error_code(), 400);
+		}
+
+		// The form does not show the post type override, so keep the saved one.
+		if (!isset($_POST['overrides']['post_type'])) {
+			$saved = $this->campaigns_repository->get_template_overrides($campaign_id, $template_id);
+			if (!empty($saved['post_type'])) {
+				$overrides['post_type'] = $saved['post_type'];
+			}
 		}
 
 		$result = $this->campaigns_repository->update_template_overrides($campaign_id, $template_id, $overrides);
@@ -1246,7 +1236,7 @@ class AIPS_Campaigns_Controller {
 			'template_mode' => 'custom',
 			'template_id' => 0,
 			'prompt_template' => $this->normalise_topic_placeholder(isset($response['prompt_template']) ? wp_kses_post($response['prompt_template']) : $fallback_prompt_template),
-			'title_prompt' => $this->normalise_topic_placeholder(isset($response['title_prompt']) ? sanitize_text_field($response['title_prompt']) : __('Create a concise, SEO-friendly title for an article about {{topic}}.', 'ai-post-scheduler')),
+			'title_prompt' => AIPS_Subject_Run::migrate_title($this->normalise_topic_placeholder(isset($response['title_prompt']) ? sanitize_text_field($response['title_prompt']) : __('Create a concise, SEO-friendly title for an article about {{subject}}.', 'ai-post-scheduler'))),
 			'campaign_mode' => isset($response['campaign_mode']) ? sanitize_key($response['campaign_mode']) : 'template',
 			'review_policy' => isset($response['review_policy']) ? sanitize_key($response['review_policy']) : 'draft',
 			'frequency' => isset($response['frequency']) ? sanitize_key($response['frequency']) : $intake['frequency'],
@@ -1445,7 +1435,7 @@ class AIPS_Campaigns_Controller {
 			'template_mode'          => isset($payload['template_mode']) && 'existing' === $payload['template_mode'] ? 'existing' : 'custom',
 			'template_id'            => isset($payload['template_id']) ? absint($payload['template_id']) : 0,
 			'prompt_template'        => isset($payload['prompt_template']) ? wp_kses_post($payload['prompt_template']) : '',
-			'title_prompt'           => isset($payload['title_prompt']) ? sanitize_text_field($payload['title_prompt']) : '',
+			'title_prompt'           => AIPS_Subject_Run::migrate_title(isset($payload['title_prompt']) ? sanitize_text_field($payload['title_prompt']) : ''),
 			'voice_id'               => isset($payload['voice_id']) ? absint($payload['voice_id']) : 0,
 			'article_structure_id'   => isset($payload['article_structure_id']) ? absint($payload['article_structure_id']) : absint($this->config->get_option('aips_default_article_structure_id')),
 			'rotation_pattern'       => isset($payload['rotation_pattern']) ? sanitize_key($payload['rotation_pattern']) : 'sequential',

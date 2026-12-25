@@ -273,11 +273,12 @@ class AIPS_Schedule_Catchup_Service {
 			}
 
 			$template = $this->template_repo->get_by_id( $schedule->template_id );
-			if ( ! $template ) {
+			if ( AIPS_Campaign_Schedule_Plan::runs_campaign_templates( $schedule ) ) {
+				$template = $template ?: AIPS_Campaign_Schedule_Plan::placeholder_template( $schedule );
+			} elseif ( ! $template ) {
 				$this->missed_repo->update_status( (int) $slot->id, 'skipped' );
 				continue;
-			}
-			if ( isset( $template->is_active ) && ! $template->is_active ) {
+			} elseif ( isset( $template->is_active ) && ! $template->is_active ) {
 				continue;
 			}
 
@@ -351,7 +352,15 @@ class AIPS_Schedule_Catchup_Service {
 		$schedule_id = (int) $schedule->id;
 		$slot_time   = (int) $slot->slot_time;
 
-		if ( ! $this->missed_repo->claim_slot( $slot_id, 900 ) ) {
+		// The same plan a regular run uses: campaign templates in turn, or post type rules.
+		$campaign_plan = new AIPS_Campaign_Schedule_Plan();
+		$plan          = $campaign_plan->build( $schedule, max( 1, (int) ( $template->post_quantity ?? 1 ) ) );
+		if ( is_wp_error( $plan ) ) {
+			$this->logger->log( sprintf( 'Catch-up for schedule %d: %s', $schedule_id, $plan->get_error_message() ), 'warning' );
+			return array( 'created' => 0, 'systemic_stop' => false, 'time_exhausted' => false );
+		}
+
+		if ( ! $this->missed_repo->claim_slot( $slot_id ) ) {
 			return array( 'created' => 0, 'systemic_stop' => false, 'time_exhausted' => false );
 		}
 
@@ -363,32 +372,36 @@ class AIPS_Schedule_Catchup_Service {
 		}
 
 		$remaining_qty = max( 1, (int) $slot->remaining_quantity );
-		$total_qty     = count( $existing_post_ids ) + $remaining_qty;
-		$start_index   = count( $existing_post_ids );
+		// Quantity lives on the template; schedule rows have no such column.
+		$run_qty       = $plan ? (int) $plan['total'] : (int) ( $template->post_quantity ?? 1 );
+		$total_qty     = max( $run_qty, count( $existing_post_ids ) + $remaining_qty );
+		$start_index   = max( count( $existing_post_ids ), $total_qty - $remaining_qty );
 
-		$schedule_obj              = AIPS_Template_Entry::merge_schedule( $template, $schedule );
-		$schedule_obj->schedule_id = $schedule_id;
-		$schedule_obj->name        = $template->name;
+		$rows        = $plan ? $campaign_plan->load_template_rows( $plan ) : array();
+		$contexts    = array();
+		$context_for = function ( int $index ) use ( $plan, $rows, $template, $schedule, $total_qty, &$contexts ) {
+			$template_id = $plan ? AIPS_Campaign_Schedule_Plan::template_id_for_index( $plan, $index ) : (int) $schedule->template_id;
+			$row         = $plan ? ( $rows[ $template_id ] ?? null ) : $template;
+			if ( ! $row ) {
+				return null;
+			}
 
-		$selected_structure_id = $this->template_type_selector->select_structure( $schedule_obj );
-		$article_structure_id  = $selected_structure_id ? (int) $selected_structure_id : null;
-
-		$template_entry = AIPS_Template_Entry::from_template_and_overrides(
-			(int) $schedule->template_id,
-			$schedule_obj,
-			$total_qty,
-			$article_structure_id
-		);
-
-		$topic   = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
-		$context = new AIPS_Template_Context( $template_entry, null, $topic, 'catchup' );
+			$key = $plan ? AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index ) : $template_id;
+			if ( ! isset( $contexts[ $key ] ) ) {
+				$row = $plan ? AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $row, $index ) : $row;
+				$contexts[ $key ] = AIPS_Generation_Context_Factory::create_for_schedule( $schedule, $row, $template_id, $plan ? (int) $plan['per_template'] : $total_qty, $this->template_type_selector, 'catchup' );
+			}
+			return $contexts[ $key ];
+		};
 
 		$config            = AIPS_Config::get_instance();
 		$created_this_tick = 0;
 		$time_exhausted    = false;
 		$now               = AIPS_DateTime::now()->timestamp();
 
-		for ( $i = $start_index; $i < $total_qty; $i++ ) {
+		// The slot may have been recorded with a larger quantity than the template has
+		// now, so an index whose post is already counted never uses up the remainder.
+		for ( $i = $start_index; $remaining_qty > 0; $i++ ) {
 			if ( $created_this_tick >= $max_to_create ) {
 				break;
 			}
@@ -404,8 +417,15 @@ class AIPS_Schedule_Catchup_Service {
 			if ( $found_post_id > 0 ) {
 				if ( ! in_array( $found_post_id, $existing_post_ids, true ) ) {
 					$existing_post_ids[] = $found_post_id;
+					$remaining_qty       = max( 0, $remaining_qty - 1 );
 				}
-				$remaining_qty = max( 0, $remaining_qty - 1 );
+				continue;
+			}
+
+			$context = $context_for( $i );
+			if ( ! $context ) {
+				// The campaign template planned for this post was unlinked or paused.
+				$remaining_qty--;
 				continue;
 			}
 
@@ -431,7 +451,7 @@ class AIPS_Schedule_Catchup_Service {
 				'schedule_id'        => $schedule_id,
 				'slot_time'          => $slot_time,
 				'schedule_slot'      => $slot_key,
-				'template_id'        => (int) $schedule->template_id,
+				'template_id'        => $plan ? AIPS_Campaign_Schedule_Plan::template_id_for_index( $plan, $i ) : (int) $schedule->template_id,
 				'trigger_name'       => 'catchup_worker',
 				'correlation_id'     => (string) AIPS_Correlation_ID::get(),
 				'strategy'           => 'template',
@@ -439,6 +459,10 @@ class AIPS_Schedule_Catchup_Service {
 			) );
 
 			$result = $this->generator->generate_post( $context );
+			if (is_wp_error($result) && 'aips_duplicate_subject' === $result->get_error_code()) {
+				$remaining_qty = max(0, $remaining_qty - 1);
+				continue;
+			}
 
 			if ( is_wp_error( $result ) ) {
 				$is_systemic = $this->is_systemic_error( $result );
@@ -483,7 +507,13 @@ class AIPS_Schedule_Catchup_Service {
 
 		if ( $remaining_qty <= 0 ) {
 			$this->missed_repo->mark_done( $slot_id, $existing_post_ids );
-			$this->schedule_repo->update_last_success_run( $schedule_id, $now );
+			// Keep this on a scheduled slot: the missed-run sweep counts on from it.
+			if ( ! empty( $existing_post_ids ) && $slot_time > (int) ( $schedule->last_success_run ?? 0 ) ) {
+				$this->schedule_repo->update_last_success_run( $schedule_id, $slot_time );
+			}
+			if ( $plan && isset( $plan['next_cursor'] ) ) {
+				$this->schedule_repo->update( $schedule_id, array( 'campaign_template_cursor' => (int) $plan['next_cursor'] ) );
+			}
 			if ( isset( $schedule->frequency ) && 'once' === $schedule->frequency ) {
 				$this->schedule_repo->delete( $schedule_id );
 			}
@@ -505,10 +535,7 @@ class AIPS_Schedule_Catchup_Service {
 			return false;
 		}
 		$run_state = is_string( $schedule->run_state ) ? json_decode( $schedule->run_state, true ) : (array) $schedule->run_state;
-		if ( ! is_array( $run_state ) || empty( $run_state['status'] ) ) {
-			return false;
-		}
-		return in_array( $run_state['status'], array( 'batch_queued', 'batch_processing' ), true );
+		return is_array( $run_state ) && ( new AIPS_Batch_Queue_Service() )->is_run_active( (int) $schedule->id, $run_state );
 	}
 
 	/**

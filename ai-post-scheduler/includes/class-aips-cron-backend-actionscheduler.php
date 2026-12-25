@@ -61,12 +61,40 @@ class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 		$normalized_args = $this->normalize_args( $args );
 		$resolved_group  = $this->resolve_group( $group );
 
-		if ( $this->has_scheduled( $hook, $normalized_args, $resolved_group ) ) {
+		if ( $this->has_pending( $hook, $normalized_args, $resolved_group ) ) {
 			return true;
 		}
 
 		$action_id = as_schedule_single_action( $timestamp, $hook, $normalized_args, $resolved_group );
 		return (bool) $action_id;
+	}
+
+	/**
+	 * Whether an identical action is waiting to run.
+	 *
+	 * Unlike has_scheduled(), this ignores actions already in progress: a job queues
+	 * its own next tick while its current one is still running.
+	 *
+	 * @param string $hook  Hook name.
+	 * @param array  $args  Normalized arguments.
+	 * @param string $group Group.
+	 * @return bool
+	 */
+	private function has_pending( $hook, array $args, $group ) {
+		if ( ! function_exists( 'as_get_scheduled_actions' ) ) {
+			return false;
+		}
+
+		return (bool) as_get_scheduled_actions(
+			array(
+				'hook'     => $hook,
+				'args'     => $args,
+				'group'    => $group,
+				'status'   => 'pending',
+				'per_page' => 1,
+			),
+			'ids'
+		);
 	}
 
 	/**

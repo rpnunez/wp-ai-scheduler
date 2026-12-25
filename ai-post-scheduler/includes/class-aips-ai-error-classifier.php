@@ -59,6 +59,9 @@ class AIPS_AI_Error_Classifier {
 		'internal_server_error',
 		'authentication_error',
 		'permission_denied',
+		'aips_subject_upgrade_pending',
+		'aips_subject_busy',
+		'aips_subject_history_unavailable',
 	);
 
 	/**
