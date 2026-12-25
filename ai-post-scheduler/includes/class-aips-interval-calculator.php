@@ -210,6 +210,27 @@ class AIPS_Interval_Calculator {
     }
 
     /**
+     * Next run after a manual run uses up the scheduled slot.
+     *
+     * calculate_next_run() returns a future slot unchanged, so the slot would
+     * still run again. Here a future slot moves one interval forward; a due slot
+     * catches up exactly as it does under cron.
+     *
+     * @param string $frequency Frequency identifier.
+     * @param int    $slot      UTC Unix timestamp of the scheduled slot.
+     * @return int UTC Unix timestamp.
+     */
+    public function calculate_next_run_after_using_slot($frequency, $slot) {
+        $slot = (int) $slot;
+
+        if ($slot > AIPS_DateTime::now()->timestamp()) {
+            return (int) $this->calculate_next_occurrence_after($frequency, $slot, $slot + 1);
+        }
+
+        return (int) $this->calculate_next_run($frequency, $slot);
+    }
+
+    /**
      * Enumerate missed occurrence timestamps in the half-open interval [$from, $to).
      *
      * Handles fixed, weekly/day-specific, monthly, and DST-aware calendar intervals,

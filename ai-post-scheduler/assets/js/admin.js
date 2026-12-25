@@ -579,7 +579,6 @@
             $(document).on('click', '#aips-unified-unselect-all', this.unselectAllUnified);
             $(document).on('click', '#aips-unified-bulk-apply, #doaction, #doaction2', this.applyUnifiedBulkAction);
             $(document).on('change', '.aips-unified-toggle-schedule', this.toggleUnifiedSchedule);
-            $(document).on('click', '.aips-unified-run-now', this.runNowUnified);
             $(document).on('click', '.aips-view-unified-history', this.viewUnifiedScheduleHistory);
             $(document).on('change', '#aips-unified-type-filter', this.filterUnifiedByType);
             $(document).on('keyup search', '#aips-unified-search, #aips-schedule-search-search-input', this.filterUnifiedSchedules);
@@ -4054,37 +4053,6 @@
                 .data('is-active', isActive);
 
             $(document).trigger('aips:schedule-changed', [$row.data('type'), $row.data('id')]);
-        },
-
-        /**
-         * Run a single unified schedule immediately.
-         *
-         * Bound to click on `.aips-unified-run-now`.
-         *
-         * @param {Event} e - Click event.
-         */
-        runNowUnified: function(e) {
-            e.preventDefault();
-
-            var $btn  = $(this);
-            var id    = $btn.data('id');
-            var type  = $btn.data('type');
-
-            if (!id || !type) { return; }
-
-            AIPS.Utilities.confirm(
-                aipsScheduleL10n.runNowChoice || 'How should this manual run affect the schedule?',
-                aipsScheduleL10n.runNow || 'Run Now',
-                [
-                    { label: aipsScheduleL10n.cancel || 'Cancel', className: 'aips-btn aips-btn-secondary' },
-                    { label: aipsScheduleL10n.runNowIndependent || 'Run now, independently from schedule', className: 'aips-btn aips-btn-secondary', action: function() {
-                        AIPS.executeUnifiedRunNow($btn, id, type, false);
-                    }},
-                    { label: aipsScheduleL10n.runNowAndAdvance || 'Run next scheduled run now and advance', className: 'aips-btn aips-btn-primary', action: function() {
-                        AIPS.executeUnifiedRunNow($btn, id, type, true);
-                    }}
-                ]
-            );
         },
 
         /** Execute a unified schedule using the selected schedule-advance mode. */

@@ -104,6 +104,28 @@ class AIPS_Schedule_Rules {
 	}
 
 	/**
+	 * Next run after a manual run takes the place of the scheduled one.
+	 *
+	 * Always moves strictly past now and past the current date, so running a healthy
+	 * future schedule does not leave its date unchanged. A postponed run is replaced
+	 * by the manual one, so the schedule goes on from its regular date.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return int UTC Unix timestamp.
+	 */
+	public static function next_run_after_manual_run($schedule): int {
+		$now       = AIPS_DateTime::now()->timestamp();
+		$postponed = self::postponed_run($schedule);
+		$base      = !empty($schedule->next_run) ? (int) $schedule->next_run : $now;
+
+		return self::next_allowed($schedule, (int) AIPS_Interval_Calculator::instance()->calculate_next_occurrence_after(
+			$schedule->frequency,
+			$postponed ? $postponed['resume_next_run'] : $base,
+			($postponed ? $now : max($now, $base)) + 1
+		));
+	}
+
+	/**
 	 * Check preferred days and blackout dates.
 	 *
 	 * @param object $schedule  Schedule row.

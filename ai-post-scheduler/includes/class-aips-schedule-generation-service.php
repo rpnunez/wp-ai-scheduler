@@ -1352,18 +1352,7 @@ class AIPS_Schedule_Generation_Service {
 		$original_next_run = isset( $schedule->next_run ) ? (int) $schedule->next_run : null;
 
 		if ( $advance_schedule && 'once' !== $schedule->frequency ) {
-			$now       = AIPS_DateTime::now()->timestamp();
-			$postponed = AIPS_Schedule_Rules::postponed_run( $schedule );
-			$base_run  = ! empty( $schedule->next_run ) ? (int) $schedule->next_run : $now;
-			// Always advance strictly past "now" (and past the base), so running a healthy
-			// future schedule does not leave next_run unchanged. A postponed run is
-			// replaced by this one, so the schedule goes on from its regular date.
-			$next_run = $this->interval_calculator->calculate_next_occurrence_after(
-				$schedule->frequency,
-				$postponed ? $postponed['resume_next_run'] : $base_run,
-				( $postponed ? $now : max( $now, $base_run ) ) + 1
-			);
-			$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, (int) $next_run );
+			$next_run = AIPS_Schedule_Rules::next_run_after_manual_run( $schedule );
 			$this->repository->update( $schedule->id, array( 'next_run' => $next_run ) );
 			$schedule_with_template->advanced_next_run = $next_run;
 		}
