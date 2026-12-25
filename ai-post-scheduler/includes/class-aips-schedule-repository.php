@@ -720,13 +720,40 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             // Slots that passed while the schedule was paused are not missed runs.
             $data['last_success_run'] = 0;
             $existing = $this->get_by_id($id);
-            $now      = AIPS_DateTime::now()->timestamp();
-            if ($existing && 'once' !== $existing->frequency && (int) $existing->next_run < $now) {
-                $data['next_run'] = $now;
+            if ($existing) {
+                $data = array_merge($data, $this->get_reactivation_data($existing));
             }
-            $data['run_state'] = null;
         }
         return $this->update($id, $data);
+    }
+
+    /**
+     * Fields to change when a paused schedule is turned back on.
+     *
+     * A run date that passed while paused moves to the next occurrence the timing
+     * rules allow, so the schedule keeps its weekday and time of day.
+     *
+     * @param object $schedule Schedule row before the change.
+     * @return array Empty when the schedule is already active, so a due run or a batch in progress is left alone.
+     */
+    private function get_reactivation_data($schedule) {
+        if (!empty($schedule->is_active)) {
+            return array();
+        }
+
+        $data     = array('run_state' => null);
+        $now      = AIPS_DateTime::now()->timestamp();
+        $next_run = (int) $schedule->next_run;
+        if ('once' !== $schedule->frequency && $next_run <= $now) {
+            $next_run         = (int) AIPS_Interval_Calculator::instance()->calculate_next_occurrence_after(
+                $schedule->frequency,
+                $next_run > 0 ? $next_run : $now,
+                $now + 1
+            );
+            $data['next_run'] = AIPS_Schedule_Rules::next_allowed($schedule, $next_run);
+        }
+
+        return $data;
     }
 
     /**
@@ -945,13 +972,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $is_active = $is_active ? 1 : 0;
         $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
         $query_args = array_merge(array($is_active), $ids);
-        $status_sql = $is_active
-            ? ", status = 'active', last_success_run = 0, run_state = NULL, next_run = CASE WHEN frequency <> 'once' AND next_run < %d THEN %d ELSE next_run END"
-            : '';
-        if ($is_active) {
-            $now        = AIPS_DateTime::now()->timestamp();
-            $query_args = array_merge(array($is_active, $now, $now), $ids);
-        }
+        $status_sql = $is_active ? ", status = 'active', last_success_run = 0" : '';
+        $paused     = $is_active
+            ? $this->wpdb->get_results(
+                $this->wpdb->prepare("SELECT * FROM {$this->schedule_table} WHERE is_active = 0 AND id IN ($placeholders)", $ids)
+            )
+            : array();
         $result = $this->wpdb->query(
             $this->wpdb->prepare(
                 "UPDATE {$this->schedule_table} SET is_active = %d{$status_sql} WHERE id IN ($placeholders)",
@@ -960,6 +986,9 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         );
 
         if ($result !== false) {
+            foreach ((array) $paused as $schedule) {
+                $this->update((int) $schedule->id, $this->get_reactivation_data($schedule));
+            }
             delete_transient('aips_pending_schedule_stats');
             $this->invalidate_cache_domain( 'schedule', array(), 'schedule_bulk_active_updated' );
         }

@@ -144,6 +144,74 @@ class Test_AIPS_Job_Recovery extends WP_UnitTestCase {
 		$this->assertSame( $message, $state['error_message'] );
 	}
 
+	/**
+	 * @return array<string, array{bool}>
+	 */
+	public function provide_reactivation_paths(): array {
+		return array( 'one schedule' => array( false ), 'bulk' => array( true ) );
+	}
+
+	private function activate( int $id, bool $bulk ): object {
+		$repository = new AIPS_Schedule_Repository();
+		$bulk ? $repository->set_active_bulk( array( $id ), 1 ) : $repository->set_active( $id, 1 );
+		return $repository->get_by_id( $id );
+	}
+
+	/**
+	 * @dataProvider provide_reactivation_paths
+	 */
+	public function test_reactivated_schedule_keeps_its_weekday_and_time( bool $bulk ) {
+		// Last due 10 days and 6 hours ago, so the next slot is 3 days and 18 hours away.
+		$slot = time() - 10 * DAY_IN_SECONDS - 6 * HOUR_IN_SECONDS;
+		$row  = $this->activate( $this->create_schedule( array( 'is_active' => 0, 'frequency' => 'weekly', 'next_run' => $slot ) ), $bulk );
+
+		$this->assertSame( $slot + 2 * WEEK_IN_SECONDS, (int) $row->next_run );
+	}
+
+	/**
+	 * @dataProvider provide_reactivation_paths
+	 */
+	public function test_reactivated_schedule_skips_blackout_dates( bool $bulk ) {
+		$slot = time() - 10 * DAY_IN_SECONDS - 6 * HOUR_IN_SECONDS;
+		$row  = $this->activate( $this->create_schedule( array(
+			'is_active'      => 0,
+			'frequency'      => 'weekly',
+			'next_run'       => $slot,
+			'blackout_dates' => wp_date( 'Y-m-d', $slot + 2 * WEEK_IN_SECONDS ),
+		) ), $bulk );
+
+		$this->assertSame( $slot + 3 * WEEK_IN_SECONDS, (int) $row->next_run );
+	}
+
+	/**
+	 * @dataProvider provide_reactivation_paths
+	 */
+	public function test_reactivating_leaves_future_one_time_and_active_runs_alone( bool $bulk ) {
+		$past   = time() - HOUR_IN_SECONDS;
+		$future = time() + DAY_IN_SECONDS;
+		$cases  = array(
+			array( 'is_active' => 0, 'frequency' => 'weekly', 'next_run' => $future ),
+			array( 'is_active' => 0, 'frequency' => 'once', 'next_run' => $past ),
+			array( 'is_active' => 1, 'frequency' => 'weekly', 'next_run' => $past ),
+		);
+		foreach ( $cases as $case ) {
+			$row = $this->activate( $this->create_schedule( $case ), $bulk );
+			$this->assertSame( $case['next_run'], (int) $row->next_run );
+		}
+	}
+
+	/**
+	 * @dataProvider provide_reactivation_paths
+	 */
+	public function test_only_a_paused_schedule_loses_its_run_state( bool $bulk ) {
+		$repository = new AIPS_Schedule_Repository();
+		foreach ( array( 0, 1 ) as $was_active ) {
+			$id = $this->create_schedule( array( 'is_active' => $was_active ) );
+			$repository->update_run_state( $id, array( 'status' => 'batch_processing' ) );
+			$this->assertSame( 0 === $was_active, empty( $this->activate( $id, $bulk )->run_state ) );
+		}
+	}
+
 	public function test_reactivating_a_failed_schedule_clears_its_status() {
 		$repository = new AIPS_Schedule_Repository();
 		$first      = $this->create_schedule( array( 'is_active' => 0, 'status' => 'failed' ) );

@@ -9,6 +9,7 @@
 - **Behavior change:** existing schedules whose template has a voice start using it on their next run. "Generate slug" was never saved from the form, so tick it again on templates that need it.
 
 ### Fixed - Schedule timing and campaign rules
+- Turning a paused schedule back on moves a run date that has passed to its next regular day and time, instead of running it at once.
 - The schedule form keeps the cadence you pick, and editing a schedule no longer resets it.
 - Campaign schedules follow the wizard's timing and post type rules, and a post moved off a blocked date keeps its time of day.
 
