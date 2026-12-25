@@ -705,6 +705,23 @@ class Test_AIPS_Template_Entry extends WP_UnitTestCase {
 		$this->assertFalse( $entry->include_sources );
 	}
 
+	/**
+	 * The template's post type is carried through, defaulting to 'post'.
+	 */
+	public function test_post_type_is_mapped_and_defaults_to_post() {
+		$cases = array(
+			array( array( 'post_type' => 'page' ), 'page' ),
+			array( array( 'post_type' => '' ), 'post' ),
+			array( array( 'post_type' => null ), 'post' ),
+			array( array(), 'post' ),
+		);
+
+		foreach ( $cases as list( $overrides, $expected ) ) {
+			$entry = AIPS_Template_Entry::from_template_and_overrides( 1, $this->make_source( $overrides ), 1 );
+			$this->assertSame( $expected, $entry->post_type );
+		}
+	}
+
 	// -----------------------------------------------------------------------
 	// Source object flexibility
 	// -----------------------------------------------------------------------

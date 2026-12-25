@@ -1366,6 +1366,46 @@ class AIPS_Schedule_Generation_Service {
 	}
 
 	/**
+	 * Resolve the effective post type for pre-claim limiter checks.
+	 *
+	 * Mirrors AIPS_Template_Context / AIPS_Campaign_Context fallback rules:
+	 * campaign_all schedules return null (global limit check), single-template
+	 * and campaign_rotate schedules apply campaign post_type overrides, and any
+	 * empty or unregistered post type falls back to 'post'.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return string|null Effective post type slug or null for multi-type campaign runs.
+	 */
+	private function resolve_pre_claim_post_type( $schedule ) {
+		$rotation_pattern = isset( $schedule->rotation_pattern ) ? (string) $schedule->rotation_pattern : '';
+		if ( ! empty( $schedule->campaign_id ) && 'campaign_all' === $rotation_pattern ) {
+			return null;
+		}
+
+		$raw_post_type = ! empty( $schedule->post_type ) ? (string) $schedule->post_type : '';
+		$campaign_id   = ! empty( $schedule->campaign_id ) ? absint( $schedule->campaign_id ) : 0;
+		if ( $campaign_id > 0 && class_exists( 'AIPS_Campaigns_Repository' ) ) {
+			$campaigns   = AIPS_Campaigns_Repository::instance();
+			$template_id = ! empty( $schedule->template_id ) ? (int) $schedule->template_id : 0;
+			if ( $template_id > 0 ) {
+				$overrides = (array) $campaigns->get_template_overrides( $campaign_id, $template_id );
+				if ( ! empty( $overrides['post_type'] ) ) {
+					$raw_post_type = (string) $overrides['post_type'];
+				}
+			} elseif ( 'campaign_rotate' === $rotation_pattern ) {
+				return null;
+			}
+		}
+
+		$post_type = sanitize_key( $raw_post_type );
+		if ( '' === $post_type ) {
+			return 'post';
+		}
+
+		return post_type_exists( $post_type ) ? $post_type : 'post';
+	}
+
+	/**
 	 * Execute a schedule with claim-first locking.
 	 *
 	 * @param object $schedule Schedule object.
@@ -1383,7 +1423,7 @@ class AIPS_Schedule_Generation_Service {
 					return;
 				}
 
-				$post_type = ! empty( $schedule->post_type ) ? (string) $schedule->post_type : null;
+				$post_type = $this->resolve_pre_claim_post_type( $schedule );
 				if ( $this->is_limiter_at_cap( $post_type ) ) {
 					$this->logger->log( 'Post generation safety limiter reached; skipping claim for schedule ' . $schedule->schedule_id . '.', 'warning' );
 					$execution_result = new WP_Error( 'aips_generation_rate_limit_exceeded', __( 'Post generation safety limiter reached; schedule execution deferred.', 'ai-post-scheduler' ) );
