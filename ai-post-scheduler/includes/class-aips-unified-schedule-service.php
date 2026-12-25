@@ -533,9 +533,12 @@ class AIPS_Unified_Schedule_Service {
 			$template_name = $row['template_name'];
 		}
 
+		$health = $this->build_health($row);
+
 		return array(
 			'activity'     => $this->build_activity($row),
-			'health'       => $this->build_health($row),
+			'health'       => $health,
+			'run'          => (new AIPS_Schedule_Run_Preview())->build($row, $health),
 			'template'     => array(
 				'name' => $template_name,
 				'id'   => !empty($row['template_id']) ? (int) $row['template_id'] : 0,

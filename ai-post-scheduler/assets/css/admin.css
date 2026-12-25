@@ -449,6 +449,13 @@
     z-index: 30;
 }
 
+/* Modals sit inside .aips-wrap's stacking context, below the raised Screen
+   Options tab, so hide the tab while one is open. jQuery's show() leaves an
+   empty style attribute, hence matching on "not hidden". */
+body:has(.aips-automations-wrap .aips-modal[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) :is(#screen-meta, #screen-meta-links) {
+    visibility: hidden;
+}
+
 
 /* Compact, troubleshooting-first History page. */
 .aips-history-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); border-bottom:1px solid var(--aips-gray-200); background:#fff; }
@@ -10313,7 +10320,8 @@ tr.is-processing.is-success-flash {
 
 /* --- Card & toolbar ------------------------------------------------------ */
 
-.aips-schedules-table-wrap {
+.aips-schedules-table-wrap,
+.aips-run-now-modal {
 	padding: 0;
 	--aips-sched-green-bg: #e7f6ec;
 	--aips-sched-green-border: #b4e2c2;
@@ -11268,8 +11276,25 @@ a.aips-sched-recent-title:focus {
 		flex-direction: column;
 	}
 
+	/* Center below the 46px mobile admin bar, which sits above the modal. */
+	.aips-automations-wrap .aips-modal {
+		box-sizing: border-box;
+		padding-top: 46px;
+	}
+
+	.aips-automations-wrap .aips-modal > .aips-modal-content {
+		max-height: calc(100% - 24px);
+	}
+
+	/* Scroll inside the bar; a wider bar widens the page and pushes modals off-center. */
 	.aips-schedules-views {
+		box-sizing: border-box;
+		max-width: 100%;
 		overflow-x: auto;
+	}
+
+	.aips-schedules-view {
+		flex-shrink: 0;
 	}
 
 	.aips-schedules-table-wrap .search-box input[type="search"] {
@@ -11425,4 +11450,135 @@ a.aips-sched-recent-title:focus {
 	display: inline-flex;
 	align-items: center;
 	margin-left: auto;
+}
+
+/* Run Now modal (Automations → Schedules) */
+.aips-run-now-heading {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--aips-space-2);
+}
+
+.aips-run-now-name {
+	margin: 0;
+	color: var(--aips-gray-900);
+	font-size: var(--aips-text-lg);
+	line-height: var(--aips-leading-tight);
+	overflow-wrap: anywhere;
+}
+
+.aips-run-now-timing {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--aips-space-1) var(--aips-space-5);
+	margin: var(--aips-space-2) 0 0;
+	color: var(--aips-gray-600);
+}
+
+.aips-run-now-timing li {
+	margin: 0;
+}
+
+.aips-run-now-timing .dashicons {
+	width: 16px;
+	height: 16px;
+	font-size: 16px;
+	vertical-align: text-bottom;
+}
+
+.aips-run-now-notice {
+	display: flex;
+	gap: var(--aips-space-2);
+	margin: var(--aips-space-3) 0 0;
+	padding: var(--aips-space-2) var(--aips-space-3);
+	border-radius: var(--aips-radius-sm);
+	background: var(--aips-sched-amber-bg);
+	color: var(--aips-sched-amber-fg);
+	overflow-wrap: anywhere;
+}
+
+.aips-run-now-section {
+	margin-top: var(--aips-space-4);
+	padding-top: var(--aips-space-4);
+	border-top: 1px solid var(--aips-gray-100);
+}
+
+.aips-run-now-section:empty {
+	display: none;
+}
+
+.aips-run-now-label {
+	margin: 0 0 var(--aips-space-1);
+	color: var(--aips-gray-600);
+	font-size: var(--aips-text-xs);
+	font-weight: var(--aips-font-medium);
+}
+
+.aips-run-now-status {
+	margin: 0;
+	color: var(--aips-gray-600);
+}
+
+.aips-run-now-source + .aips-run-now-source {
+	margin-top: var(--aips-space-4);
+}
+
+.aips-run-now-source-head {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--aips-space-3);
+}
+
+.aips-run-now-source-head a {
+	flex-shrink: 0;
+}
+
+.aips-run-now-fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--aips-space-2) var(--aips-space-5);
+	margin: var(--aips-space-2) 0 0;
+}
+
+.aips-run-now-fields dt {
+	color: var(--aips-gray-600);
+	font-size: var(--aips-text-xs);
+	font-weight: var(--aips-font-normal, 400);
+}
+
+.aips-run-now-fields dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.aips-run-now-modes legend {
+	padding: 0;
+	font-weight: var(--aips-font-semibold);
+}
+
+.aips-run-now-mode {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--aips-space-3);
+	margin-top: var(--aips-space-2);
+	padding: var(--aips-space-3);
+	border: 1px solid var(--aips-gray-200);
+	border-radius: var(--aips-radius-sm);
+	cursor: pointer;
+}
+
+.aips-run-now-mode:has(input:checked) {
+	border-color: var(--aips-primary);
+	background: var(--aips-primary-light);
+}
+
+.aips-run-now-mode input[type="radio"] {
+	flex-shrink: 0;
+	margin: 2px 0 0;
+}
+
+.aips-run-now-mode-text {
+	display: block;
+	color: var(--aips-gray-600);
 }
