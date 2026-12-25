@@ -1131,6 +1131,30 @@ class AIPS_Content_Indexer_Service {
 			return array('status' => 'empty', 'processed' => 0);
 		}
 
+		$pacer = new AIPS_AI_Job_Pacer();
+		$wait  = $pacer->begin();
+		if ($wait > 0) {
+			$this->schedule_queue_worker(AIPS_DateTime::now()->timestamp() + $wait);
+			return array('status' => 'paced', 'processed' => 0, 'reschedule_in' => $wait);
+		}
+
+		try {
+			return $this->process_queue_slice($post_queue, $topic_queue, $rate_limiter, $pacer);
+		} finally {
+			$pacer->end();
+		}
+	}
+
+	/**
+	 * Index one slice of the queue and schedule the next one.
+	 *
+	 * @param array                        $post_queue   Queued post IDs.
+	 * @param array                        $topic_queue  Queued author topic IDs.
+	 * @param AIPS_Embeddings_Rate_Limiter $rate_limiter Embeddings rate limiter.
+	 * @param AIPS_AI_Job_Pacer            $pacer        Pacer holding this slice's turn.
+	 * @return array Processed summary results.
+	 */
+	private function process_queue_slice(array $post_queue, array $topic_queue, AIPS_Embeddings_Rate_Limiter $rate_limiter, AIPS_AI_Job_Pacer $pacer): array {
 		$batch_size = max(1, min(50, (int) $this->config->get_option('aips_indexer_batch_size', 10)));
 		$post_slice = array_slice($post_queue, 0, $batch_size);
 		$post_rem   = array_slice($post_queue, count($post_slice));
@@ -1204,7 +1228,7 @@ class AIPS_Content_Indexer_Service {
 		// If more items remain and not in cooldown, schedule next batch
 		$cooldown = $rate_limiter->get_cooldown_status();
 		if ($total_remaining > 0) {
-			$next_time = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + 5);
+			$next_time = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + $pacer->next_slice_delay(5));
 			$this->schedule_queue_worker($next_time);
 		}
 

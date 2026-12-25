@@ -64,6 +64,28 @@ class AIPS_Lock_Repository {
 	}
 
 	/**
+	 * Compare and replace atomically, protecting leases written by other workers.
+	 *
+	 * @param string $key         Option name.
+	 * @param array  $lease       Exact lease observed or owned by the caller.
+	 * @param array  $replacement Lease to store instead; must differ from $lease.
+	 * @return bool Whether that exact row was replaced.
+	 */
+	public function replace_if_matches( string $key, array $lease, array $replacement ): bool {
+		global $wpdb;
+		$replaced = 1 === $wpdb->query( $wpdb->prepare(
+			"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s",
+			maybe_serialize( $replacement ),
+			$key,
+			maybe_serialize( $lease )
+		) );
+		if ( $replaced ) {
+			$this->invalidate_cache( $key );
+		}
+		return $replaced;
+	}
+
+	/**
 	 * Take a database connection lock.
 	 *
 	 * @param string $key     Lock name, at most 64 characters.

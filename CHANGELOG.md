@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added - Delay between AI background jobs
+- New setting under Settings > Resilience > Batch Pacing: "Delay Between AI Background Jobs (s)", 0 to 3600, off by default. When set, AI-backed background jobs (indexing, topic embeddings, bulk and scheduled generation) and the Content Indexer Queue take turns, with at least that many seconds between the end of one slice and the start of the next. Waiting does not use up a job's retries.
+- Author topic and author post runs are spaced at least that far apart when they are queued.
+
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - Saving a schedule updates the Schedules list in place, and the wizards are no longer partly covered by the admin menu on medium screens.

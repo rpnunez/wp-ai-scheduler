@@ -638,6 +638,15 @@ class AIPS_Config {
     }
 
     /**
+     * Get the minimum gap between background jobs that call the AI provider.
+     *
+     * @return int Delay in seconds; 0 turns pacing off.
+     */
+    public function get_ai_job_delay_seconds(): int {
+        return min(HOUR_IN_SECONDS, max(0, (int) $this->get_option('aips_ai_job_delay_seconds', 0)));
+    }
+
+    /**
      * Get the cooldown before an automated batch that yielded to avoid a
      * script timeout resumes its remaining posts.
      *

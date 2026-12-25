@@ -93,7 +93,7 @@ abstract class AIPS_Author_Slice_Scheduler_Base {
 
 		// Get stagger configuration from filter
 		$stagger_seconds = (int) apply_filters( $this->get_stagger_filter(), $this->get_default_stagger_seconds() );
-		$stagger_seconds = max( 0, $stagger_seconds );
+		$stagger_seconds = max( 0, $stagger_seconds, AIPS_Config::get_instance()->get_ai_job_delay_seconds() );
 
 		// Use centralized job scheduler for staggered dispatching
 		$summary = $this->job_scheduler->schedule_staggered(

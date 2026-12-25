@@ -31,7 +31,7 @@ if (!defined('ABSPATH')) {
 	<div class="aips-system-health-panel">
 		<div class="aips-system-health-header">
 			<h2><span class="dashicons dashicons-update"></span> <?php esc_html_e('Background Processes', 'ai-post-scheduler'); ?></h2>
-			<p><?php esc_html_e('Long-running jobs that work through your content in small slices. Pause or stop any of them at any time; AI-backed jobs also follow the embeddings rate limits and cooldown from Settings.', 'ai-post-scheduler'); ?></p>
+			<p><?php esc_html_e('Long-running jobs that work through your content in small slices. Pause or stop any of them at any time; AI-backed jobs also follow the embeddings rate limits, the cooldown and the delay between AI background jobs from Settings.', 'ai-post-scheduler'); ?></p>
 		</div>
 	</div>
 
