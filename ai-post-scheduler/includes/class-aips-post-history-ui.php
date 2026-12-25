@@ -182,10 +182,9 @@ class AIPS_Post_History_UI {
 
 		// 1. Bulk pre-fetch History records via repository
 		$history_map = $this->insights_repo->get_bulk_generation_details($post_ids);
-		if (!empty($history_map)) {
-			foreach ($history_map as $pid => $hr) {
-				$this->history_cache[$pid] = (object) $hr;
-			}
+		foreach ($post_ids as $pid) {
+			// Remember misses too, so the row actions do not look each one up again.
+			$this->history_cache[$pid] = isset($history_map[$pid]) ? (object) $history_map[$pid] : null;
 		}
 
 		// 2. Bulk pre-fetch Embeddings status via repository
@@ -298,7 +297,8 @@ class AIPS_Post_History_UI {
 		$overall_label = isset($insights['overall_label']) ? $insights['overall_label'] : __('Clean', 'ai-post-scheduler');
 		$max_pct       = isset($insights['max_similarity_pct']) ? (int) $insights['max_similarity_pct'] : 0;
 		$cluster       = isset($insights['cluster']) ? $insights['cluster'] : null;
-		$history       = isset($insights['history']) ? $insights['history'] : null;
+		// Both sources (bulk prefetch and the controller) return history as an array.
+		$history       = !empty($insights['history']['id']) ? $insights['history'] : null;
 		$is_indexed    = !empty($insights['is_indexed']);
 
 		$label_text = $overall_label;
@@ -353,7 +353,7 @@ class AIPS_Post_History_UI {
 				<?php if ($history) : ?>
 					<div class="aips-popover-row">
 						<span class="aips-popover-label"><?php esc_html_e('Generated:', 'ai-post-scheduler'); ?></span>
-						<span><?php echo esc_html(AIPS_DateTime::formatRelativeOrAbsolute($history->created_at)); ?></span>
+						<span><?php echo esc_html(AIPS_DateTime::formatRelativeOrAbsolute($history['created_at'])); ?></span>
 					</div>
 				<?php endif; ?>
 
@@ -366,10 +366,10 @@ class AIPS_Post_History_UI {
 					<?php if ($history) : 
 						$hist_url = AIPS_Admin_Menu_Helper::get_page_url('history', array(
 							'post_id'    => $post_id,
-							'history_id' => (int) $history->id,
+							'history_id' => (int) $history['id'],
 						));
 					?>
-						<a href="<?php echo esc_url($hist_url); ?>" class="button button-small aips-open-history-modal" data-history-id="<?php echo esc_attr((string) $history->id); ?>" data-post-id="<?php echo esc_attr((string) $post_id); ?>">
+						<a href="<?php echo esc_url($hist_url); ?>" class="button button-small aips-open-history-modal" data-history-id="<?php echo esc_attr((string) $history['id']); ?>" data-post-id="<?php echo esc_attr((string) $post_id); ?>">
 							<?php esc_html_e('History', 'ai-post-scheduler'); ?>
 						</a>
 					<?php endif; ?>

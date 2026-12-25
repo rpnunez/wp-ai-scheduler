@@ -196,7 +196,7 @@ class AIPS_Post_Insights_Repository {
 			 LEFT JOIN {$this->authors_table} a ON h.author_id = a.id
 			 LEFT JOIN {$this->templates_table} t ON h.template_id = t.id
 			 LEFT JOIN {$this->topics_table} top ON h.topic_id = top.id
-			 WHERE h.post_id = %d
+			 WHERE h.post_id = %d AND " . AIPS_History_Sql::generation_run_condition('h') . "
 			 ORDER BY h.id DESC
 			 LIMIT 1",
 			$post_id
@@ -229,7 +229,7 @@ class AIPS_Post_Insights_Repository {
 			 LEFT JOIN {$this->authors_table} a ON h.author_id = a.id
 			 LEFT JOIN {$this->templates_table} t ON h.template_id = t.id
 			 LEFT JOIN {$this->topics_table} top ON h.topic_id = top.id
-			 WHERE h.post_id IN ({$placeholders})
+			 WHERE h.post_id IN ({$placeholders}) AND " . AIPS_History_Sql::generation_run_condition('h') . "
 			 ORDER BY h.id DESC",
 			...$post_ids
 		));
