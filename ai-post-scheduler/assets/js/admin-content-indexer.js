@@ -1325,15 +1325,9 @@
 						var wLimitText = wLim > 0 ? String(wLim) : '∞';
 						var mLimitText = mLim > 0 ? String(mLim) : '∞';
 
-						if (window.AIPS && AIPS.Templates && AIPS.Templates.get('aips-tmpl-indexer-meter-count')) {
-							$('#aips-meter-daily-count').html(AIPS.Templates.render('aips-tmpl-indexer-meter-count', { count: dCnt, limit: dLimitText }));
-							$('#aips-meter-weekly-count').html(AIPS.Templates.render('aips-tmpl-indexer-meter-count', { count: wCnt, limit: wLimitText }));
-							$('#aips-meter-monthly-count').html(AIPS.Templates.render('aips-tmpl-indexer-meter-count', { count: mCnt, limit: mLimitText }));
-						} else {
-							$('#aips-meter-daily-count').html('<strong>' + dCnt + '</strong> / ' + dLimitText);
-							$('#aips-meter-weekly-count').html('<strong>' + wCnt + '</strong> / ' + wLimitText);
-							$('#aips-meter-monthly-count').html('<strong>' + mCnt + '</strong> / ' + mLimitText);
-						}
+						$('#aips-meter-daily-count').html(AIPS.Templates.render('aips-tmpl-indexer-meter-count', { count: dCnt, limit: dLimitText }));
+						$('#aips-meter-weekly-count').html(AIPS.Templates.render('aips-tmpl-indexer-meter-count', { count: wCnt, limit: wLimitText }));
+						$('#aips-meter-monthly-count').html(AIPS.Templates.render('aips-tmpl-indexer-meter-count', { count: mCnt, limit: mLimitText }));
 						if (dLim > 0) $('#aips-meter-daily-bar').css('width', Math.min(100, Math.round((dCnt / dLim) * 100)) + '%');
 						if (wLim > 0) $('#aips-meter-weekly-bar').css('width', Math.min(100, Math.round((wCnt / wLim) * 100)) + '%');
 						if (mLim > 0) $('#aips-meter-monthly-bar').css('width', Math.min(100, Math.round((mCnt / mLim) * 100)) + '%');
@@ -1796,13 +1790,7 @@
 
 					if (!res.success || !res.data.clusters || res.data.clusters.length === 0) {
 						var emptyMsg = (aipsContentIndexerL10n && aipsContentIndexerL10n.noAuditDuplicates) ? aipsContentIndexerL10n.noAuditDuplicates : 'No high-similarity duplicate or cannibalizing clusters found. Great job!';
-						if (window.AIPS && AIPS.Templates && AIPS.Templates.get('aips-tmpl-indexer-audit-clean')) {
-							$tbody.html(AIPS.Templates.render('aips-tmpl-indexer-audit-clean', { message: emptyMsg }));
-						} else if (window.AIPS && AIPS.Templates && AIPS.Templates.get('aips-tmpl-indexer-audit-empty')) {
-							$tbody.html(AIPS.Templates.render('aips-tmpl-indexer-audit-empty', { message: emptyMsg }));
-						} else {
-							$tbody.html($('<tr>').append($('<td>').attr('colspan', 5).addClass('aips-audit-clean-cell').append($('<strong>').text(emptyMsg))));
-						}
+						$tbody.html(AIPS.Templates.render('aips-tmpl-indexer-audit-clean', { message: emptyMsg }));
 						return;
 					}
 
@@ -1856,7 +1844,6 @@
 
 					var html = '';
 					var groupIndex = 0;
-					var hasTemplates = window.AIPS && AIPS.Templates && AIPS.Templates.get('aips-tmpl-indexer-audit-group-header');
 
 					var sortedGroups = Object.values(sourceGroups).sort(function (a, b) {
 						return b.max_similarity - a.max_similarity;
@@ -1870,39 +1857,23 @@
 						var sgSourceType = sg.source_type || 'post';
 						var entityBadgeType = sgSourceType === 'topic' ? 'topic' : 'post';
 						var entityBadgeLabel = sgSourceType === 'topic' ? (aipsContentIndexerL10n.authorTopic || 'Author Topic') : (aipsContentIndexerL10n.post || 'Post');
-						var entityBadge = '';
-						if (hasTemplates && AIPS.Templates.has('aips-tmpl-indexer-entity-badge')) {
-							entityBadge = AIPS.Templates.render('aips-tmpl-indexer-entity-badge', {
-								type: entityBadgeType,
-								label: entityBadgeLabel
-							});
-						} else {
-							entityBadge = '<span class="aips-entity-badge aips-entity-badge-' + entityBadgeType + '">' + entityBadgeLabel + '</span>';
-						}
+						var entityBadge = AIPS.Templates.render('aips-tmpl-indexer-entity-badge', {
+							type: entityBadgeType,
+							label: entityBadgeLabel
+						});
 
 						// Render Post A Parent Group Header
-						if (hasTemplates) {
-							html += AIPS.Templates.render('aips-tmpl-indexer-audit-group-header', {
-								groupId: groupId,
-								title: sg.title || '',
-								postType: sg.post_type || 'post',
-								sourceId: sg.source_id,
-								riskClass: sg.max_risk_class,
-								riskLabel: sg.max_risk_label,
-								maxSimilarityPct: (sg.max_similarity * 100).toFixed(1),
-								entityBadgeHtml: entityBadge,
-								auditType: sg.audit_type || 'post_duplicate'
-							});
-						} else {
-							html += '<tr class="aips-audit-group-header" data-toggle-target=".' + groupId + '" data-audit-type="' + (sg.audit_type || 'post_duplicate') + '">';
-							html += '<td colspan="5">';
-							html += '<span class="dashicons dashicons-arrow-down-alt2 aips-group-toggle-icon aips-audit-group-toggle-icon"></span>';
-							html += '<strong class="aips-audit-group-title">' + $('<div>').text(sg.title).html() + '</strong>';
-							html += entityBadge;
-							html += '<span class="aips-audit-group-meta">' + sg.post_type + ' #' + sg.source_id + '</span>';
-							html += '<span class="aips-risk-badge ' + sg.max_risk_class + ' aips-audit-group-badge">Max: ' + sg.max_risk_label + ' (' + (sg.max_similarity * 100).toFixed(1) + '%)</span>';
-							html += '</td></tr>';
-						}
+						html += AIPS.Templates.render('aips-tmpl-indexer-audit-group-header', {
+							groupId: groupId,
+							title: sg.title || '',
+							postType: sg.post_type || 'post',
+							sourceId: sg.source_id,
+							riskClass: sg.max_risk_class,
+							riskLabel: sg.max_risk_label,
+							maxSimilarityPct: (sg.max_similarity * 100).toFixed(1),
+							entityBadgeHtml: entityBadge,
+							auditType: sg.audit_type || 'post_duplicate'
+						});
 
 						var riskOrder = [
 							{ key: 'high', label: 'High Cannibalization', class: 'aips-risk-high' },
@@ -1924,24 +1895,15 @@
 							var count = sg.risk_groups[riskDef.key].length;
 
 							// Render Risk Tier Header
-							if (hasTemplates) {
-								html += AIPS.Templates.render('aips-tmpl-indexer-audit-risk-header', {
-									groupId: groupId,
-									riskGroupId: riskGroupId,
-									iconClass: iconClass,
-									riskClass: riskDef.class,
-									riskLabel: riskDef.label,
-									count: count,
-									candidateLabel: count === 1 ? 'candidate' : 'candidates'
-								});
-							} else {
-								html += '<tr class="aips-audit-risk-header ' + groupId + '" data-toggle-target=".' + riskGroupId + '">';
-								html += '<td colspan="5" class="aips-audit-risk-cell">';
-								html += '<span class="dashicons ' + iconClass + ' aips-group-toggle-icon aips-audit-risk-icon"></span>';
-								html += '<span class="aips-risk-badge ' + riskDef.class + ' aips-audit-risk-badge">' + riskDef.label + '</span>';
-								html += '<span class="aips-audit-risk-count">' + count + ' candidate(s)</span>';
-								html += '</td></tr>';
-							}
+							html += AIPS.Templates.render('aips-tmpl-indexer-audit-risk-header', {
+								groupId: groupId,
+								riskGroupId: riskGroupId,
+								iconClass: iconClass,
+								riskClass: riskDef.class,
+								riskLabel: riskDef.label,
+								count: count,
+								candidateLabel: count === 1 ? 'candidate' : 'candidates'
+							});
 
 							// Render each duplicate candidate (Entity B)
 							sg.risk_groups[riskDef.key].forEach(function (c) {
@@ -1950,28 +1912,20 @@
 								var editTargetLabel = (aipsContentIndexerL10n && aipsContentIndexerL10n.editTarget) ? aipsContentIndexerL10n.editTarget : 'Edit Target';
 
 								if (c.source_edit_url) {
-									if (hasTemplates) {
-										actions += AIPS.Templates.render('aips-tmpl-indexer-audit-action-btn', {
-											url: c.source_edit_url,
-											label: editSourceLabel
-										});
-									} else {
-										actions += '<a href="' + c.source_edit_url + '" class="button button-small aips-audit-action-btn" target="_blank">' + editSourceLabel + '</a>';
-									}
+									actions += AIPS.Templates.render('aips-tmpl-indexer-audit-action-btn', {
+										url: c.source_edit_url,
+										label: editSourceLabel
+									});
 								}
 								if (c.target_edit_url) {
-									if (hasTemplates) {
-										actions += AIPS.Templates.render('aips-tmpl-indexer-audit-action-btn', {
-											url: c.target_edit_url,
-											label: editTargetLabel
-										});
-									} else {
-										actions += '<a href="' + c.target_edit_url + '" class="button button-small aips-audit-action-btn" target="_blank">' + editTargetLabel + '</a>';
-									}
+									actions += AIPS.Templates.render('aips-tmpl-indexer-audit-action-btn', {
+										url: c.target_edit_url,
+										label: editTargetLabel
+									});
 								}
 
 								// Post-vs-post pairs can be consolidated (assets/js/admin-consolidation.js).
-								if ((c.source_type || 'post') === 'post' && (c.target_type || 'post') === 'post' && hasTemplates && AIPS.Templates.has('aips-tmpl-consolidate-btn')) {
+								if ((c.source_type || 'post') === 'post' && (c.target_type || 'post') === 'post') {
 									actions += AIPS.Templates.render('aips-tmpl-consolidate-btn', {
 										a: c.source_id,
 										b: c.target_id
@@ -1988,41 +1942,26 @@
 									targetBadgeLabel = aipsContentIndexerL10n.authorTopic || 'Author Topic';
 								}
 
-								var targetBadge = '';
-								if (hasTemplates && AIPS.Templates.has('aips-tmpl-indexer-entity-badge')) {
-									targetBadge = AIPS.Templates.render('aips-tmpl-indexer-entity-badge', {
-										type: targetBadgeType,
-										label: targetBadgeLabel
-									});
-								} else {
-									targetBadge = '<span class="aips-entity-badge aips-entity-badge-' + targetBadgeType + '">' + targetBadgeLabel + '</span>';
-								}
+								var targetBadge = AIPS.Templates.render('aips-tmpl-indexer-entity-badge', {
+									type: targetBadgeType,
+									label: targetBadgeLabel
+								});
 
-								if (hasTemplates) {
-									html += AIPS.Templates.renderRaw('aips-tmpl-indexer-audit-row', {
-										groupId: groupId,
-										riskGroupId: riskGroupId,
-										collapseClass: isExpanded ? '' : 'is-collapsed',
-										title: AIPS.Templates.escape(c.target_title || ''),
-										postType: AIPS.Templates.escape(c.target_post_type || 'post'),
-										targetId: c.target_id,
-										date: AIPS.Templates.escape(c.target_date || ''),
-										similarityPct: c.similarity_pct,
-										riskClass: riskDef.class,
-										riskLabel: AIPS.Templates.escape(riskDef.label),
-										actions: actions,
-										entityBadgeHtml: targetBadge,
-										auditType: c.audit_type || 'post_duplicate'
-									});
-								} else {
-									html += '<tr class="aips-audit-row ' + groupId + ' ' + riskGroupId + (isExpanded ? '' : ' is-collapsed') + '" data-audit-type="' + (c.audit_type || 'post_duplicate') + '">';
-									html += '<td class="aips-audit-tree-indent">&rdsh;</td>';
-									html += '<td><strong>' + $('<div>').text(c.target_title).html() + '</strong>' + targetBadge + '<br><small class="aips-audit-target-meta">' + c.target_post_type + ' #' + c.target_id + ' (' + c.target_date + ')</small></td>';
-									html += '<td><strong class="aips-audit-similarity-score">' + c.similarity_pct + '%</strong></td>';
-									html += '<td><span class="aips-risk-badge ' + riskDef.class + '">' + riskDef.label + '</span></td>';
-									html += '<td>' + actions + '</td>';
-									html += '</tr>';
-								}
+								html += AIPS.Templates.renderRaw('aips-tmpl-indexer-audit-row', {
+									groupId: groupId,
+									riskGroupId: riskGroupId,
+									collapseClass: isExpanded ? '' : 'is-collapsed',
+									title: AIPS.Templates.escape(c.target_title || ''),
+									postType: AIPS.Templates.escape(c.target_post_type || 'post'),
+									targetId: c.target_id,
+									date: AIPS.Templates.escape(c.target_date || ''),
+									similarityPct: c.similarity_pct,
+									riskClass: riskDef.class,
+									riskLabel: AIPS.Templates.escape(riskDef.label),
+									actions: actions,
+									entityBadgeHtml: targetBadge,
+									auditType: c.audit_type || 'post_duplicate'
+								});
 							});
 						});
 					});

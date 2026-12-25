@@ -104,8 +104,14 @@ Built-in system variables replaceable inside any prompt:
 | `{{site_name}}` | WordPress site name |
 | `{{site_description}}` | WordPress site tagline |
 | `{{random_number}}` | Random integer |
-| `{{topic}}` | Topic assigned to the schedule/author topic |
-| `{{title}}` | Previously generated title (for content/excerpt prompts) |
+| `{{subject}}` | Supplied or automatically selected subject for this post |
+| `{{topic}}` and `{{title}}` | Final headline, available after title generation |
+
+A schedule can supply an optional Subject. Planner, author, research and bulk runs use their selected subject. When no subject is available, including direct template and campaign runs, the generator uses the optional Subject Prompt or infers a subject from the editorial context. For example, a Subject Prompt can ask for a PHP tool. A Title Prompt can then ask for a headline about `{{subject}}`. The body can use `{{title}}` and `{{subject}}` together.
+
+Automatic selection checks recent subjects for the template. Settings under AI control enablement, history length, total attempts, similarity percent and the fallback. Each field independently uses the schedule override first (including Run Now), then the selected template, then global settings. Explicit subjects bypass these checks. If embeddings are unavailable, local comparisons still run. After repeated matches, skip the item by default, use the least similar candidate or save it as a draft.
+
+Generation saves the subject, headline and resolved dynamic values for retries. Component regeneration uses the current WordPress headline. Regenerating all components keeps the subject and refreshes the headline and dynamic values. Preview does not reserve subjects.
 
 **AI Variables:** Custom placeholders like `{{ProductAngle}}` are resolved by a secondary AI call before the main generation.
 

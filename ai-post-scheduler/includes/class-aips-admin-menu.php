@@ -22,6 +22,7 @@ class AIPS_Admin_Menu {
         add_action('admin_menu', array($this, 'add_menu_pages'));
         add_filter('parent_file', array($this, 'fix_author_topics_parent_file'));
         add_filter('submenu_file', array($this, 'fix_author_topics_submenu_file'));
+        add_filter('admin_title', array($this, 'filter_admin_title'), 10, 2);
     }
 
     /**
@@ -301,6 +302,26 @@ class AIPS_Admin_Menu {
             'aips-logs',
             array($this, 'render_logs_page')
         );
+    }
+
+    /**
+     * Format the HTML `<title>` for AI Post Scheduler admin pages.
+     *
+     * Replaces WordPress's generic top-level menu title with the full AIPS
+     * page hierarchy (e.g. `Stress Test ‹ Diagnostics ‹ AI Post Scheduler`)
+     * while preserving WordPress's `‹ Site Name — WordPress` suffix.
+     * Non-AIPS admin pages are returned untouched.
+     *
+     * @param string $admin_title The full admin title produced by WordPress.
+     * @param string $title       The screen title before WordPress appended the site name.
+     * @return string
+     */
+    public function filter_admin_title($admin_title, $title) {
+        if (!class_exists('AIPS_Admin_Page_Context')) {
+            return $admin_title;
+        }
+
+        return AIPS_Admin_Page_Context::format_admin_title($admin_title, $title);
     }
 
     /**

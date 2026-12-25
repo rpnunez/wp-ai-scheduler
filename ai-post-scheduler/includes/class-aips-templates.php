@@ -87,6 +87,11 @@ class AIPS_Templates {
             $template_data['post_type'] = sanitize_key($data['post_type']);
         }
 
+		foreach (array('subject_prompt', 'subject_policy') as $key) {
+			if (isset($data[$key])) {
+				$template_data[$key] = $data[$key];
+			}
+		}
         if (!empty($data['id'])) {
             $this->repository->update(absint($data['id']), $template_data);
             return absint($data['id']);

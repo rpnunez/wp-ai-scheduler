@@ -7,6 +7,7 @@ class AIPS_DB_Manager {
 
     private static $tables = array(
         'aips_history',
+        'aips_subject_runs',
         'aips_history_log',
         'aips_campaigns',
         'aips_campaign_templates',
@@ -171,7 +172,6 @@ class AIPS_DB_Manager {
             timestamp bigint(20) unsigned NOT NULL DEFAULT 0,
             details longtext,
             PRIMARY KEY  (id),
-            KEY history_type_id (history_type_id),
             KEY history_type_ts (history_type_id, timestamp),
             KEY history_type_timestamp (history_id, history_type_id, timestamp),
             KEY event_status (event_status),
@@ -200,7 +200,6 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
-            KEY is_active (is_active),
             KEY is_archived (is_archived),
             KEY campaign_mode (campaign_mode),
             KEY default_article_structure_id (default_article_structure_id),
@@ -220,9 +219,23 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             UNIQUE KEY campaign_template (campaign_id, template_id),
-            KEY campaign_id (campaign_id),
             KEY template_id (template_id)
         ) $charset_collate;";
+
+		$table_runs = $tables['aips_subject_runs'];
+		$sql[] = "CREATE TABLE $table_runs (
+			history_id bigint(20) unsigned NOT NULL,
+			template_id bigint(20) unsigned NOT NULL,
+			post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			subject text NOT NULL,
+			batch_key varchar(64) NOT NULL DEFAULT '',
+			snapshot longtext NOT NULL,
+			created_at bigint(20) unsigned NOT NULL,
+			PRIMARY KEY  (history_id),
+			KEY template_history (template_id,history_id),
+			KEY subject_batch (batch_key,template_id),
+			KEY post_id (post_id)
+		) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_templates (
             id bigint(20) NOT NULL AUTO_INCREMENT,
@@ -230,6 +243,8 @@ class AIPS_DB_Manager {
             description text,
             prompt_template text NOT NULL,
             title_prompt text,
+            subject_prompt text,
+            subject_policy text,
             slug_prompt text,
             voice_id bigint(20) DEFAULT NULL,
             post_quantity int DEFAULT 1,
@@ -263,6 +278,7 @@ class AIPS_DB_Manager {
             rotation_pattern varchar(50) DEFAULT NULL,
             frequency varchar(50) NOT NULL DEFAULT 'daily',
             topic TEXT DEFAULT NULL,
+            schedule_subject_policy text,
             next_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_run bigint(20) unsigned NOT NULL DEFAULT 0,
             last_success_run bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -912,7 +928,6 @@ class AIPS_DB_Manager {
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,
             updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
-            KEY post_id (post_id),
             KEY config_image_id (config_image_id),
             KEY post_status (post_id, status)
         ) $charset_collate;";
@@ -1019,7 +1034,7 @@ class AIPS_DB_Manager {
         return $sql;
     }
 
-    public static function install_tables() {
+    public static function install_tables(bool $initialize_version = true) {
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
         $instance = new self();
         $schema = $instance->get_schema();
@@ -1045,8 +1060,11 @@ class AIPS_DB_Manager {
         // Seed default data for new installations or upgrades
         self::seed_default_data();
 
-        // Record that the DB schema is now at the current plugin version
-        update_option('aips_db_version', AIPS_VERSION);
+		// Repairs must never advance a pending data migration. Only initialize
+		// a missing version on a standalone installation.
+		if ($initialize_version) {
+			add_option('aips_db_version', AIPS_VERSION);
+		}
 
         return true;
     }

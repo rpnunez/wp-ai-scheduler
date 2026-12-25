@@ -7,8 +7,9 @@
 
 class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 
-	public function test_content_generation_failure_skips_title_call_and_post_creation() {
+	public function test_content_failure_after_title_skips_post_creation() {
 		$ai_service      = new AIPS_Test_Generator_Required_Content_AI_Service(array(
+			'Working with PHP',
 			new WP_Error('content_failed', 'Content generation failed.'),
 		));
 		$history_service = new AIPS_Test_Generator_Required_Content_History_Service();
@@ -28,7 +29,7 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 
 		$this->assertWPError($result);
 		$this->assertSame('aips_generation_missing_required_content', $result->get_error_code());
-		$this->assertSame(1, $ai_service->text_call_count);
+		$this->assertSame(2, $ai_service->text_call_count);
 		$this->assertSame(0, $post_manager->create_post_call_count);
 		$this->assertArrayNotHasKey('failed_components', $result->get_error_data());
 		$this->assertArrayNotHasKey('failed_components', $history_service->container->failure_data);
@@ -43,7 +44,7 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 	}
 
 	public function test_empty_content_failure_reports_empty_content_cause() {
-		$ai_service      = new AIPS_Test_Generator_Required_Content_AI_Service(array(''));
+		$ai_service      = new AIPS_Test_Generator_Required_Content_AI_Service(array('Working with PHP', ''));
 		$history_service = new AIPS_Test_Generator_Required_Content_History_Service();
 
 		$generator = new AIPS_Generator(
@@ -63,9 +64,8 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 		$this->assertSame('empty_content', $result->get_error_data()['cause_code']);
 	}
 
-	public function test_title_generation_failure_saves_content_as_partial_generation() {
+	public function test_title_failure_stops_before_content() {
 		$ai_service      = new AIPS_Test_Generator_Required_Content_AI_Service(array(
-			'<p>Generated body content.</p>',
 			new WP_Error('title_failed', 'Title generation failed.'),
 			'Generated excerpt.',
 		));
@@ -84,24 +84,15 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 
 		$result = $generator->generate_post($this->make_context());
 
-		$this->assertSame(999, $result);
-		$this->assertSame(1, $post_manager->create_post_call_count);
-		$this->assertSame('<p>Generated body content.</p>', $post_manager->created_post_data['content']);
-		$this->assertNotSame('', $post_manager->created_post_data['title']);
-		$this->assertTrue($post_manager->created_post_data['generation_incomplete']);
-		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_title']);
-		$this->assertTrue($post_manager->created_post_data['component_statuses']['post_content']);
-
-		// An incomplete generation is recorded as partial, never as completed.
-		$this->assertFalse($history_service->container->success_called);
-		$this->assertTrue($history_service->container->partial_data['generation_incomplete']);
-		$this->assertSame(999, $history_service->container->partial_data['post_id']);
+		$this->assertWPError($result);
+		$this->assertSame('title_failed', $result->get_error_code());
+		$this->assertSame(0, $post_manager->create_post_call_count);
 	}
 
 	public function test_generated_leading_title_is_removed_before_post_creation() {
 		$ai_service = new AIPS_Test_Generator_Required_Content_AI_Service(array(
-			'<h1>Generated Title</h1><p>Generated body content.</p>',
 			'Generated Title',
+			'<h1>Generated Title</h1><p>Generated body content.</p>',
 			'Generated excerpt.',
 		));
 		$post_manager = new AIPS_Test_Generator_Required_Content_Post_Manager();
@@ -122,9 +113,8 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 		$this->assertFalse($post_manager->created_post_data['generation_incomplete']);
 	}
 
-	public function test_unresolved_title_placeholder_uses_fallback_and_marks_partial() {
+	public function test_unresolved_title_stops_before_content() {
 		$ai_service = new AIPS_Test_Generator_Required_Content_AI_Service(array(
-			'<p>Generated body content.</p>',
 			'{{MissingTitle}}',
 			'Generated excerpt.',
 		));
@@ -139,15 +129,15 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 			new AIPS_Test_Generator_Required_Content_History_Service()
 		);
 
-		$generator->generate_post($this->make_context());
-
-		$this->assertStringStartsWith('AIPS Generated Post: Test Topic - ', $post_manager->created_post_data['title']);
-		$this->assertFalse($post_manager->created_post_data['component_statuses']['post_title']);
-		$this->assertTrue($post_manager->created_post_data['generation_incomplete']);
+		$result = $generator->generate_post($this->make_context());
+		$this->assertWPError($result);
+		$this->assertSame('aips_invalid_title', $result->get_error_code());
+		$this->assertSame(0, $post_manager->create_post_call_count);
 	}
 
 	public function test_heading_only_and_heading_plus_refusal_content_fail_hard_gate() {
 		$heading_only_ai = new AIPS_Test_Generator_Required_Content_AI_Service(array(
+			'Working with PHP',
 			'<h1>Only A Heading</h1>',
 		));
 		$post_manager = new AIPS_Test_Generator_Required_Content_Post_Manager();
@@ -167,6 +157,7 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 		$this->assertSame(0, $post_manager->create_post_call_count);
 
 		$heading_refusal_ai = new AIPS_Test_Generator_Required_Content_AI_Service(array(
+			'Working with PHP',
 			"<h1>Topic Heading</h1><p>I'm sorry, but I cannot assist with that request.</p>",
 		));
 		$generator2 = new AIPS_Generator(
@@ -188,8 +179,8 @@ class Test_AIPS_Generator_Required_Content extends WP_UnitTestCase {
 
 	public function test_invalid_excerpt_and_placeholder_slug_are_not_persisted() {
 		$ai_service = new AIPS_Test_Generator_Required_Content_AI_Service(array(
-			'<p>Generated body content with enough detail.</p>',
 			'Valid Post Title',
+			'<p>Generated body content with enough detail.</p>',
 			'{{MissingExcerpt}}',
 			'{{MissingSlug}}',
 		));

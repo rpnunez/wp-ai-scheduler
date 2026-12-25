@@ -22,7 +22,7 @@ $first_date = isset($group['first_date']) ? (string) $group['first_date'] : '';
 $last_date = isset($group['last_date']) ? (string) $group['last_date'] : '';
 $post_types = isset($group['post_types']) && is_array($group['post_types']) ? $group['post_types'] : array();
 ?>
-<tr class="aips-history-group-header" data-group-id="<?php echo esc_attr($group_id); ?>" aria-expanded="false">
+<tr class="aips-history-group-header" data-ids="<?php echo esc_attr(implode(',', $group['ids'] ?? array())); ?>" data-group-id="<?php echo esc_attr($group_id); ?>" aria-expanded="false">
     <th scope="row" class="check-column">
         <label class="screen-reader-text" for="cb-group-<?php echo esc_attr($group_id); ?>">
             <?php echo esc_html(sprintf(_n('Select %1$d item in %2$s group', 'Select all %1$d items in %2$s group', $count, 'ai-post-scheduler'), $count, $label)); ?>

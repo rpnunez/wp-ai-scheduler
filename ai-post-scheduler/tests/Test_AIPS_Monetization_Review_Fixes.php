@@ -109,8 +109,9 @@ class Test_AIPS_Monetization_Review_Fixes extends WP_UnitTestCase {
 
 		$generator = $this->getMockBuilder( AIPS_Generator::class )
 			->disableOriginalConstructor()
-			->onlyMethods( array( 'set_history_container', 'open_conversation_session', 'run_content_stage', 'run_metadata_stage', 'get_current_source_snapshots', 'close_conversation_session', 'get_active_conversation' ) )
+			->onlyMethods( array( 'set_history_container', 'open_conversation_session', 'generate_subject_title', 'run_content_stage', 'run_metadata_stage', 'get_current_source_snapshots', 'close_conversation_session', 'get_active_conversation' ) )
 			->getMock();
+		$generator->method( 'generate_subject_title' )->willReturn( 'Generated Title' );
 		$generator->method( 'run_content_stage' )->willReturn( '<p>One long paragraph.</p><p>Two long paragraph.</p><p>Three long paragraph.</p><p>Four long paragraph.</p>' );
 		$generator->method( 'run_metadata_stage' )->willReturn( array(
 			'title' => 'Title', 'slug' => 'title', 'excerpt' => 'Excerpt', 'resolved_image_prompt' => '',

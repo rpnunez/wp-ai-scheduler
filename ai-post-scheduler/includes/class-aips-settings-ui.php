@@ -273,7 +273,7 @@ class AIPS_Settings_UI {
      */
 
     public function sanitize_cache_driver( $value ) {
-        $allowed = array('array', 'db', 'wp_object_cache');
+        $allowed = array('auto', 'array', 'db', 'wp_object_cache');
         $legacy  = array('session', 'redis');
         $value   = sanitize_text_field( (string) $value );
 

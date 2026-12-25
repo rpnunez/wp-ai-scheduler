@@ -102,6 +102,32 @@ class Test_AIPS_Editor_Assets extends WP_UnitTestCase {
 		$this->assertArrayHasKey(AIPS_Editor_Assets::METABOX_ID_IMAGE, $wp_meta_boxes['post']['side']['default']);
 	}
 
+	/**
+	 * The block editor has its own sidebar panels with the same titles, so every
+	 * AI Edit meta box must be classic-editor-only or it renders twice.
+	 */
+	public function test_ai_edit_meta_boxes_are_classic_editor_only() {
+		global $wp_meta_boxes;
+
+		$this->assets->register_classic_metabox('post');
+
+		$ids = array(
+			AIPS_Editor_Assets::METABOX_ID                 => array('side', 'default'),
+			AIPS_Editor_Assets::METABOX_ID_TITLE           => array('side', 'high'),
+			AIPS_Editor_Assets::METABOX_ID_SLUG            => array('side', 'high'),
+			AIPS_Editor_Assets::METABOX_ID_EXCERPT         => array('side', 'default'),
+			AIPS_Editor_Assets::METABOX_ID_CONTENT         => array('normal', 'default'),
+			AIPS_Editor_Assets::METABOX_ID_IMAGE           => array('side', 'default'),
+			AIPS_Editor_Assets::METABOX_ID_POST_IMAGES     => array('normal', 'default'),
+		);
+
+		foreach ($ids as $id => $where) {
+			$box = $wp_meta_boxes['post'][$where[0]][$where[1]][$id];
+			$this->assertIsArray($box['args'], $id . ' must pass meta box args.');
+			$this->assertTrue(!empty($box['args']['__back_compat_meta_box']), $id . ' must be flagged classic-editor-only.');
+		}
+	}
+
 	public function test_render_classic_component_metabox_outputs_html() {
 		$post_id = $this->factory->post->create(array('post_title' => 'Widget Post'));
 		$post    = get_post($post_id);

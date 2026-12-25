@@ -317,13 +317,15 @@ class Test_AIPS_Config extends WP_UnitTestCase {
 		delete_option( 'aips_max_tokens_title' );
 		delete_option( 'aips_max_tokens_excerpt' );
 		delete_option( 'aips_max_tokens_content' );
+		delete_option( 'aips_max_tokens_auto_escalate' );
 
 		$t = $this->config->get_token_config();
 
 		$this->assertSame( 16000, $t['max_tokens_limit'] );
 		$this->assertSame( 150,   $t['max_tokens_title'] );
 		$this->assertSame( 300,   $t['max_tokens_excerpt'] );
-		$this->assertSame( 4000,  $t['max_tokens_content'] );
+		$this->assertSame( 8000,  $t['max_tokens_content'] );
+		$this->assertFalse( $t['max_tokens_auto_escalate'] );
 	}
 
 	// -----------------------------------------------------------------------

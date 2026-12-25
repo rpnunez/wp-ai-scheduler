@@ -60,8 +60,31 @@ class AIPS_DB_Migrations {
 		$current_version = AIPS_Config::get_instance()->get_option( 'aips_db_version' );
 
 		if ( empty( $current_version ) || version_compare( $current_version, AIPS_VERSION, '<' ) || ! self::critical_tables_exist() ) {
-			$instance = new self();
-			$instance->run_upgrade( (string) $current_version );
+			global $wpdb;
+			// Admin and cron requests may see the old version at the same time.
+			// Use a connection lock so an interrupted migration can retry.
+			$key = 'aips-upgrade-' . md5(DB_NAME . ':' . $wpdb->prefix);
+			if (!AIPS_Lock::acquire_connection($key, 5, 15 * MINUTE_IN_SECONDS)) {
+				(new AIPS_Logger())->log('Database upgrade lock unavailable. Upgrade will retry.', 'warning');
+				return;
+			}
+			try {
+				// A request that waited for the lock can still have the old option cached.
+				$stored = $wpdb->get_var("SELECT option_value FROM {$wpdb->options} WHERE option_name = 'aips_db_version'");
+				if ($wpdb->last_error) {
+					return;
+				}
+				if ($stored !== $current_version) {
+					wp_cache_delete('aips_db_version', 'options');
+					wp_cache_delete('alloptions', 'options');
+				}
+				if (version_compare((string) $stored, AIPS_VERSION, '<') || !self::critical_tables_exist()) {
+					$instance = new self();
+					$instance->run_upgrade((string) $stored);
+				}
+			} finally {
+				AIPS_Lock::release_connection($key);
+			}
 		}
 	}
 
@@ -77,7 +100,7 @@ class AIPS_DB_Migrations {
 		// that received new schema without a version bump self-heal. aips_jobs
 		// (the unified job store) is included so it is created on sites that
 		// predate it. See #2419.
-		foreach ( array( 'aips_embeddings', 'aips_jobs' ) as $table ) {
+		foreach ( array( 'aips_embeddings', 'aips_jobs', 'aips_subject_runs' ) as $table ) {
 			$required_table = $wpdb->prefix . $table;
 			$found          = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $required_table ) );
 			if ( $found !== $required_table ) {
@@ -140,7 +163,7 @@ class AIPS_DB_Migrations {
 		// Apply Layer-1 schema changes (new tables / new columns) so that plugin
 		// updates delivered via WordPress auto-update — which skip activate() —
 		// still get a complete, up-to-date schema.
-		$install_result = AIPS_DB_Manager::install_tables();
+		$install_result = AIPS_DB_Manager::install_tables(false);
 
 		if ( is_wp_error( $install_result ) ) {
 			$this->logger->log(
@@ -269,8 +292,7 @@ class AIPS_DB_Migrations {
 		}
 
 		if ( version_compare( $from_version, '3.7.19', '<' ) && ! $this->migrate_to_3_7_19() ) {
-			// install_tables() has already stamped the schema version. Restore the
-			// previous gate so a failed structural ALTER is retried next request.
+			// Keep the previous gate so a failed structural ALTER is retried next request.
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Source attempt-state migration failed; database upgrade will retry.', 'error' );
 			return;
@@ -388,6 +410,19 @@ class AIPS_DB_Migrations {
 		if ( version_compare( $from_version, '3.11.0', '<' ) && ! $this->migrate_to_3_11_0() ) {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Campaign container migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.11.1', '<' ) && ! $this->migrate_to_3_11_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Duplicate index cleanup migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
+		if ( version_compare( $from_version, '3.12.0', '<' ) && ! AIPS_Subject_Repository::migrate_prompts() ) {
+			update_option('aips_subject_upgrade_failed', 1, false);
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Subject migration failed. Upgrade will retry.', 'error' );
 			return;
 		}
 
@@ -2150,7 +2185,7 @@ class AIPS_DB_Migrations {
 	 * @return bool
 	 */
 	private function migrate_to_3_8_6(): bool {
-		$install_result = AIPS_DB_Manager::install_tables();
+		$install_result = AIPS_DB_Manager::install_tables(false);
 		if ( is_wp_error( $install_result ) ) {
 			return false;
 		}
@@ -3063,7 +3098,7 @@ class AIPS_DB_Migrations {
 
 		// Ensure install_tables has created aips_campaign_templates.
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {
-			AIPS_DB_Manager::install_tables();
+			AIPS_DB_Manager::install_tables(false);
 		}
 
 		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $campaign_templates_table ) ) !== $campaign_templates_table ) {
@@ -3194,6 +3229,61 @@ class AIPS_DB_Migrations {
 		}
 
 		$this->logger->log( 'migrate_to_3_11_0: schedule campaign template cursor column ready', 'info' );
+		return true;
+	}
+
+	/**
+	 * Drop redundant leftmost-prefix indexes and ensure redirect index option is autoloaded.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_11_1() {
+		global $wpdb;
+
+		$redundant_indexes = array(
+			'aips_history_log'           => array(
+				'history_type_id' => 'history_type_ts',
+			),
+			'aips_campaigns'             => array(
+				'is_active' => 'active_archived',
+			),
+			'aips_campaign_templates'    => array(
+				'campaign_id' => 'campaign_template',
+			),
+			'aips_post_images_generated' => array(
+				'post_id' => 'post_status',
+			),
+		);
+
+		foreach ( $redundant_indexes as $table_slug => $indexes ) {
+			$table = $wpdb->prefix . $table_slug;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+				continue;
+			}
+			foreach ( $indexes as $index_name => $covering_index ) {
+				$has_index    = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $index_name ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$has_covering = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", $covering_index ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( $has_index && $has_covering ) {
+					$dropped = $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `{$index_name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					if ( false === $dropped ) {
+						$this->logger->log( sprintf( 'migrate_to_3_11_1: failed to drop index %s on %s', $index_name, $table ), 'error' );
+						return false;
+					}
+				}
+			}
+		}
+
+		// Clean up any orphan option created by the earlier typo and ensure
+		// AIPS_Redirects_Service::NATIVE_INDEX_OPTION is autoloaded.
+		delete_option( 'aips_redirects_index' );
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET autoload = 'yes' WHERE option_name = %s",
+				'aips_redirects_native_index'
+			)
+		);
+
+		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
 		return true;
 	}
 }

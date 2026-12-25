@@ -210,6 +210,14 @@ class AIPS_Generator {
         $result_for_length  = is_string($result) ? $result : '';
 
         if (is_wp_error($result)) {
+            $error_options = $loggable_options;
+            if (method_exists($this->ai_service, 'get_last_request_params')) {
+                $resolved_params = $this->ai_service->get_last_request_params();
+                if (is_array($resolved_params) && !empty($resolved_params)) {
+                    $error_options = array_merge($error_options, $resolved_params);
+                }
+            }
+
             // Log the error
             if ($this->current_history) {
                 $this->current_history->record(
@@ -217,7 +225,7 @@ class AIPS_Generator {
                     "AI generation failed for {$log_type}: " . $result->get_error_message(),
                     array(
                         'prompt' => $prompt,
-                        'options' => $loggable_options,
+                        'options' => $error_options,
                     ),
                     null,
                     array('component' => $log_type, 'error' => $result->get_error_message())
@@ -380,6 +388,21 @@ class AIPS_Generator {
      * @param array                   $options      AI options.
      * @return string|WP_Error Generated title or WP_Error on failure.
      */
+	public function prepare_subject_prompt($context, $prompt) {
+		$prompt = $this->template_processor->process($prompt);
+		return $this->prepare_content_ai_variables($prompt, $context);
+	}
+
+	public function generate_subject_title($context, AIPS_Subject_Run $run) {
+		$instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $run->subject);
+		$prompt = $this->post_title_prompt_builder->build_for_subject($context, $run->subject, $instructions);
+		$prompt = $this->prepare_content_ai_variables($prompt, $context);
+		if (preg_match('/\{\{[^}]+\}\}/', $prompt)) {
+			return new WP_Error('aips_title_variable', __('Unresolved variable in title instructions.', 'ai-post-scheduler'));
+		}
+		return $this->generate_content($prompt, array('conversation_turn' => false), 'title');
+	}
+
     public function generate_title_for_context($context, $content = '', $ai_variables = array(), $options = array()) {
         return $this->generate_title_from_context($context, $content, $ai_variables, $options);
     }
@@ -439,6 +462,9 @@ class AIPS_Generator {
         if (empty($requested_variables)) {
             return array();
         }
+		if ($run = AIPS_Subject_Run::current()) {
+			$this->content_ai_variables = $run->variables;
+		}
         $cached_variables = array_intersect_key($this->content_ai_variables, array_flip($requested_variables));
         $ai_variables = array_values(array_diff($ai_variables, array_keys($this->content_ai_variables)));
         if (empty($ai_variables)) {
@@ -487,17 +513,28 @@ class AIPS_Generator {
      * @return string Prompt with resolved content AI variables.
      */
     private function prepare_content_ai_variables($prompt, $context) {
-        $this->content_ai_variables = array();
+		$run = AIPS_Subject_Run::current();
+		$this->content_ai_variables = $run ? $run->variables : array();
         $protected_pattern = '/(<source_data\b[^>]*>[\s\S]*?<\/source_data\s*>|<pre\b[^>]*>[\s\S]*?<\/pre\s*>|<code\b[^>]*>[\s\S]*?<\/code\s*>|````[\s\S]*?````|~~~~[\s\S]*?~~~~|```[\s\S]*?```|~~~[\s\S]*?~~~|``[^`\r\n]*``|`[^`\r\n]+`)/i';
         $parts = preg_split($protected_pattern, $prompt, -1, PREG_SPLIT_DELIM_CAPTURE);
         if ($parts === false) {
             return $prompt;
         }
         $plain = implode("\n", array_filter($parts, static function ($index) { return $index % 2 === 0; }, ARRAY_FILTER_USE_KEY));
-        if (empty($this->template_processor->extract_ai_variables($plain))) {
+		$needed = array_diff($this->template_processor->extract_ai_variables($plain), array_keys($this->content_ai_variables));
+		if (!$needed && !$this->content_ai_variables) {
             return $prompt;
         }
-        $this->content_ai_variables = $this->resolve_ai_variables_for_template_string($plain, 'Content Prompt: ' . $plain, 'ai_variables');
+		if ($needed) {
+			$names = '{{' . implode('}} {{', $needed) . '}}';
+			$this->content_ai_variables += $this->resolve_ai_variables_for_template_string($names, 'Prompt: ' . $plain . "\nKnown values: " . wp_json_encode($this->content_ai_variables), 'ai_variables');
+			if ($run) {
+				$run->variables = $this->content_ai_variables;
+				if ('' !== $run->subject) {
+					AIPS_Subject_Repository::save($run);
+				}
+			}
+		}
         if (empty($this->content_ai_variables)) {
             return $prompt;
         }
@@ -553,12 +590,15 @@ class AIPS_Generator {
             $context = array('variables' => $ai_variables, 'component' => $log_type);
             $this->logger->log($message, 'warning', $context);
             if ($this->current_history) {
-                $this->current_history->record('warning', $message, array('variables' => $ai_variables, 'raw_response' => $result, 'component' => $log_type));
+                $this->current_history->record('warning', $message, array('variables' => $ai_variables, 'component' => $log_type));
             }
         } else {
-            $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'resolved' => $resolved_values, 'component' => $log_type));
+            $this->logger->log('Resolved AI variables', 'info', array('variables' => $ai_variables, 'component' => $log_type));
         }
 
+		if ($run = AIPS_Subject_Run::current()) {
+			$run->variables += $resolved_values;
+		}
         return $resolved_values;
     }
 
@@ -585,9 +625,10 @@ class AIPS_Generator {
             $context_parts[] = "Generated Article Content:\n" . $this->smart_truncate_content($content, 1600);
         }
 
-        if (!empty($context->get_topic())) {
-            $context_parts[] = 'Topic: ' . $context->get_topic();
-        }
+		$subject = AIPS_Subject_Run::current()?->subject ?: $context->get_topic();
+		if (!empty($subject)) {
+			$context_parts[] = 'Topic: ' . $subject;
+		}
 
         return implode("\n\n", $context_parts);
     }
@@ -604,9 +645,10 @@ class AIPS_Generator {
     private function build_featured_image_variable_context_conversational($context) {
         $context_parts = array('Use the article and title from this conversation as the context.');
 
-        if (!empty($context->get_topic())) {
-            $context_parts[] = 'Topic: ' . $context->get_topic();
-        }
+		$subject = AIPS_Subject_Run::current()?->subject ?: $context->get_topic();
+		if (!empty($subject)) {
+			$context_parts[] = 'Topic: ' . $subject;
+		}
 
         return implode("\n\n", $context_parts);
     }
@@ -635,6 +677,7 @@ class AIPS_Generator {
 
         if ($this->template_processor->has_ai_variables($image_prompt)) {
             $requested = $this->template_processor->extract_ai_variables($image_prompt);
+            $this->content_ai_variables = AIPS_Subject_Run::current()?->variables ?? $this->content_ai_variables;
             $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
             $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
 
@@ -765,7 +808,16 @@ class AIPS_Generator {
         // title instructions are substituted before the prompt is sent to the AI.
         // Without this step, raw placeholder syntax reaches the model and causes it to
         // respond with only the variable value (e.g. a single word) instead of a full title.
-        if (!empty($ai_variables)) {
+        if ($run = AIPS_Subject_Run::current()) {
+            $prompt = $this->prepare_content_ai_variables($prompt, $context);
+            if (!empty($ai_variables)) {
+                $prompt = $this->template_processor->process_with_ai_variables(
+                    $prompt,
+                    $run->subject,
+                    $ai_variables
+                );
+            }
+        } elseif (!empty($ai_variables)) {
             $prompt = $this->template_processor->process_with_ai_variables(
                 $prompt,
                 $context->get_topic(),
@@ -965,7 +1017,7 @@ class AIPS_Generator {
                     $order = (int) $img->placeholder_index;
                     $tpl = !empty($img->image_prompt)
                         ? $this->template_processor->process($img->image_prompt, $context->get_topic())
-                        : sprintf('An illustrative editorial photograph for the article section, on the topic "%s"', $context->get_topic());
+                        : sprintf('An illustrative editorial photograph for the article section, on the topic "%s"', AIPS_Subject_Run::current()?->subject ?: $context->get_topic());
                     $content_image_templates[$order] = $tpl;
                 }
             }
@@ -975,7 +1027,7 @@ class AIPS_Generator {
         // resolves them once, in the same turn that consumes them.
         $include_slug = $context->should_generate_slug();
 
-        $title_instructions = $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $context->get_topic());
+        $title_instructions = AIPS_Subject_Run::current()?->title ? '' : $this->get_post_metadata_prompt_builder()->resolve_title_instructions($context, $context->get_topic());
         $slug_instructions  = $include_slug ? $this->post_slug_prompt_builder->resolve_slug_instructions($context, $context->get_topic()) : '';
 
         $extracted_variables = array_merge(
@@ -1000,6 +1052,9 @@ class AIPS_Generator {
         }
 
         $prompt = $this->get_post_metadata_prompt_builder()->build($context, $ai_variables, $image_prompt_template, $include_slug, $content_image_templates);
+        if ($run = AIPS_Subject_Run::current()) {
+			$prompt = $this->template_processor->process_with_ai_variables($prompt, $run->subject, $run->variables);
+		}
         $schema = $this->get_post_metadata_prompt_builder()->get_schema($ai_variables, $image_prompt_template !== '', $include_slug, $content_image_templates);
 
         if ($this->current_history) {
@@ -1039,7 +1094,7 @@ class AIPS_Generator {
             return null;
         }
 
-        $title   = isset($result['title']) ? trim((string) $result['title']) : '';
+        $title   = AIPS_Subject_Run::current()?->title ?: (isset($result['title']) ? trim((string) $result['title']) : '');
         $excerpt = isset($result['excerpt']) ? trim((string) $result['excerpt']) : '';
 
         // Without a title there is nothing to salvage; the fallback path produces a
@@ -1076,6 +1131,9 @@ class AIPS_Generator {
             }
         }
 
+		if ($run = AIPS_Subject_Run::current()) {
+			$run->variables += $ai_variable_values;
+		}
         $image_prompt = isset($result['image_prompt']) ? trim((string) $result['image_prompt']) : '';
         $slug         = isset($result['slug']) ? trim((string) $result['slug']) : '';
         $content_image_prompts = array();
@@ -1229,7 +1287,7 @@ class AIPS_Generator {
     public function run_preview_standalone_metadata(AIPS_Generation_Context $context, string $content): array {
         $ai_variables = $this->resolve_ai_variables_from_context($context, $content);
 
-        $title = $this->generate_title_from_context($context, $content, $ai_variables);
+        $title = AIPS_Subject_Run::current()?->title ?: $this->generate_title_from_context($context, $content, $ai_variables);
         if (is_wp_error($title)) {
             $title = __('Error generating title', 'ai-post-scheduler');
         }
@@ -1493,6 +1551,11 @@ class AIPS_Generator {
      * @return void
      */
     private function emit_generation_failure_notification($context, WP_Error $error) {
+        // A duplicate skip is a configured outcome, not a failure.
+        if (AIPS_Schedule_Result_Handler::is_duplicate_skip($error)) {
+            return;
+        }
+
         $resource_label = __('Manual generation', 'ai-post-scheduler');
         $dedupe_parts = array('generation_failed', $context->get_type(), $context->get_id(), $error->get_error_code());
 
@@ -1596,7 +1659,8 @@ class AIPS_Generator {
                 return null;
             }
 
-            $keywords = $context->get_unsplash_keywords();
+            // Search by the short subject; {{topic}} now holds the full headline.
+            $keywords = AIPS_Subject_Run::migrate_title((string) $context->get_unsplash_keywords());
             $topic_str = $context->get_topic();
 
             $processed_keywords = $this->template_processor->process($keywords, $topic_str);
@@ -1727,7 +1791,7 @@ class AIPS_Generator {
                 ? $precomputed_prompts[$order]
                 : (isset($precomputed_prompts[(string) $order]) ? $precomputed_prompts[(string) $order] : null);
 
-            $resolved = $this->resolve_post_image($img, $title, $context->get_topic(), $precomputed);
+            $resolved = $this->resolve_post_image($img, $title, AIPS_Subject_Run::current()?->subject ?: $context->get_topic(), $precomputed);
             $is_success = $resolved['attachment_id'] > 0;
             $all_succeeded = $all_succeeded && $is_success;
 
@@ -1788,7 +1852,7 @@ class AIPS_Generator {
                 return $resolved;
             }
 
-            $keywords = !empty($image->unsplash_keywords) ? $image->unsplash_keywords : '';
+            $keywords = AIPS_Subject_Run::migrate_title(!empty($image->unsplash_keywords) ? (string) $image->unsplash_keywords : '');
             $resolved['prompt'] = $this->template_processor->process($keywords, $topic);
             $result = $this->image_service->fetch_and_upload_unsplash_image($resolved['prompt'], $title);
         } elseif ($source === 'media_library') {
@@ -1800,6 +1864,7 @@ class AIPS_Generator {
                 $raw_prompt = $image->image_prompt;
                 if ($this->template_processor->has_ai_variables($raw_prompt)) {
                     $requested = $this->template_processor->extract_ai_variables($raw_prompt);
+                    $this->content_ai_variables = AIPS_Subject_Run::current()?->variables ?? $this->content_ai_variables;
                     $cached = array_intersect_key($this->content_ai_variables, array_flip($requested));
                     $missing = array_values(array_diff($requested, array_keys($this->content_ai_variables)));
 
@@ -2423,6 +2488,9 @@ class AIPS_Generator {
 	 * @return array
 	 */
 	private function resolve_generated_title($context, $content, $metadata) {
+		if (AIPS_Subject_Run::current()?->title) {
+			return array('title' => AIPS_Subject_Run::current()->title, 'success' => true, 'is_placeholder' => false);
+		}
 		if ($metadata !== null) {
 			$title = $metadata['title'];
 		} else {
