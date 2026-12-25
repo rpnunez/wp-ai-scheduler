@@ -292,7 +292,7 @@ class AIPS_GSC_Client {
 			$args['body']                    = wp_json_encode($body);
 		}
 
-		$response = wp_remote_request(self::API_BASE . $path, $args);
+		$response = AIPS_Http_Client::request(self::API_BASE . $path, $args, array('safe' => false));
 		if (is_wp_error($response)) {
 			return $response;
 		}
@@ -332,13 +332,14 @@ class AIPS_GSC_Client {
 			return $assertion;
 		}
 
-		$response = wp_remote_post($credentials['token_uri'] ?? self::TOKEN_URI, array(
+		$response = AIPS_Http_Client::request($credentials['token_uri'] ?? self::TOKEN_URI, array(
+			'method'  => 'POST',
 			'timeout' => 20,
 			'body'    => array(
 				'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
 				'assertion'  => $assertion,
 			),
-		));
+		), array('safe' => false));
 
 		if (is_wp_error($response)) {
 			return $response;

@@ -102,12 +102,12 @@ class AIPS_Sources_Fetcher {
 		$defaults = AIPS_Config::get_instance()->get_default_options();
 		$default_max_bytes = (int) $defaults['aips_source_fetch_max_response_bytes'];
 		$max_bytes = max( 1, min( $default_max_bytes, (int) get_option( 'aips_source_fetch_max_response_bytes', $default_max_bytes ) ) );
-		$response = wp_safe_remote_get( $url, array(
-			'timeout'            => 15,
+		$response = AIPS_Http_Client::get( $url, array(
+			'timeout'             => 15,
 			'limit_response_size' => $max_bytes,
-			'user-agent'         => 'Mozilla/5.0 (compatible; AIPS-Source-Fetcher/2.4; +https://wordpress.org)',
-			'sslverify'          => true,
-			'reject_unsafe_urls' => true,
+			'user-agent'          => 'Mozilla/5.0 (compatible; AIPS-Source-Fetcher/2.4; +https://wordpress.org)',
+			'sslverify'           => true,
+			'reject_unsafe_urls'  => true,
 		) );
 
 		if ( is_wp_error( $response ) ) {

@@ -391,12 +391,14 @@ class AIPS_Resilience_Service {
             // If not the last attempt, wait before retrying
             if ($attempt < $max_attempts) {
                 if ($use_backoff) {
-                    // Exponential backoff: 1s, 2s, 4s, 8s, etc.
-                    $delay = $initial_delay * pow(2, $attempt - 1);
+                    // Exponential backoff: 1s, 2s, 4s, 8s, etc., capped at 60s
+                    $delay = min(60, $initial_delay * pow(2, $attempt - 1));
                 } else {
-                    $delay = $initial_delay;
+                    $delay = min(60, $initial_delay);
                 }
-                sleep($delay);
+                // Add jitter (0-25% of delay) to prevent thundering herd
+                $delay += rand(0, (int) ($delay * 0.25));
+                sleep((int) $delay);
             }
         }
 
