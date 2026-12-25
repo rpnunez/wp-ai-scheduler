@@ -452,7 +452,7 @@
 /* Modals sit inside .aips-wrap's stacking context, below the raised Screen
    Options tab, so hide the tab while one is open. jQuery's show() leaves an
    empty style attribute, hence matching on "not hidden". */
-body:has(.aips-modal[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) :is(#screen-meta, #screen-meta-links) {
+body:has(.aips-automations-wrap .aips-modal[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) :is(#screen-meta, #screen-meta-links) {
     visibility: hidden;
 }
 
