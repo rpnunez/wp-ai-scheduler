@@ -83,6 +83,27 @@ class AIPS_Schedule_Rules {
 	}
 
 	/**
+	 * Run that waits for the time window to open again after cron came too late.
+	 *
+	 * The entry counts only while the schedule still has the date it was given.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return array Empty, or `next_run`, the regular `slot_time` it stands for and
+	 *               `resume_next_run`, the regular date after it.
+	 */
+	public static function postponed_run($schedule): array {
+		$state = $schedule->run_state ?? array();
+		$state = is_string($state) ? json_decode($state, true) : $state;
+		$run   = is_array($state) && isset($state['postponed']) && is_array($state['postponed']) ? array_map('intval', $state['postponed']) : array();
+
+		if (empty($run['next_run']) || empty($run['slot_time']) || empty($run['resume_next_run'])) {
+			return array();
+		}
+
+		return $run['next_run'] === (int) $schedule->next_run ? $run : array();
+	}
+
+	/**
 	 * Check preferred days and blackout dates.
 	 *
 	 * @param object $schedule  Schedule row.

@@ -270,6 +270,16 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
 
         $existing = !empty($data['id']) ? $this->repository->get_by_id(absint($data['id'])) : null;
 
+        // The edit form sends dates without seconds; the same minute means the date did not change.
+        if (
+            $existing
+            && is_numeric($next_run)
+            && intdiv((int) $next_run, MINUTE_IN_SECONDS) === intdiv((int) $existing->next_run, MINUTE_IN_SECONDS)
+        ) {
+            $next_run                  = (int) $existing->next_run;
+            $schedule_data['next_run'] = $next_run;
+        }
+
         // Start on a day and time the schedule's timing rules allow.
         $rule_keys = array('blackout_dates', 'time_window_start', 'time_window_end', 'day_preferences', 'season_end_date');
         $rules     = array_intersect_key($schedule_data, array_flip($rule_keys));

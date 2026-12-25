@@ -167,6 +167,42 @@ class AIPS_Generation_Context_Factory {
 	}
 
 	/**
+	 * Build the context of a scheduled post that is written outside its regular run.
+	 *
+	 * Applies the schedule's article structure, ad slots, topic and campaign, so
+	 * catch-up and retries create the same post the run would have created.
+	 *
+	 * @param object                      $schedule        Schedule row.
+	 * @param object                      $row             Template row (a campaign template row carries `campaign_overrides`).
+	 * @param int                         $template_id     Template ID.
+	 * @param int                         $quantity        Posts this template generates.
+	 * @param AIPS_Template_Type_Selector $selector        Chooses the article structure.
+	 * @param string|null                 $creation_method Creation method.
+	 * @param string|null                 $topic           Topic to use instead of the schedule's own.
+	 * @return AIPS_Generation_Context
+	 */
+	public static function create_for_schedule(object $schedule, object $row, int $template_id, int $quantity, AIPS_Template_Type_Selector $selector, ?string $creation_method = null, ?string $topic = null): AIPS_Generation_Context {
+		$merged              = AIPS_Template_Entry::merge_schedule($row, $schedule);
+		$merged->schedule_id = (int) $schedule->id;
+		$merged->template_id = $template_id;
+		$merged->name        = $row->name;
+
+		$structure_id = $selector->select_structure($merged);
+		$entry        = AIPS_Template_Entry::from_template_and_overrides($template_id, $merged, $quantity, $structure_id ? (int) $structure_id : null);
+		if (null === $topic || '' === $topic) {
+			$topic = isset($schedule->topic) && '' !== $schedule->topic ? (string) $schedule->topic : null;
+		}
+
+		return self::wrap_in_campaign(
+			new AIPS_Template_Context($entry, null, $topic, $creation_method),
+			absint($schedule->campaign_id ?? 0),
+			$template_id,
+			$row,
+			$selector->get_own_structure($schedule)
+		);
+	}
+
+	/**
 	 * Wrap a generation context in its campaign, applying the campaign's
 	 * directives, defaults and per-template overrides.
 	 *

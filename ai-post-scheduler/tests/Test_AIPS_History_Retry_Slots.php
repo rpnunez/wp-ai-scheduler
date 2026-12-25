@@ -184,4 +184,63 @@ class Test_AIPS_History_Retry_Slots extends WP_UnitTestCase {
 		$this->assertSame( 902, $structure( 902 ) );
 		$this->assertSame( 903, $structure( 902, array( 'article_structure_id' => 903 ) ) );
 	}
+
+	public function test_retry_uses_the_post_type_rule_and_structure_of_the_schedule() {
+		$template_id = $this->create_template();
+		$campaigns   = AIPS_Campaigns_Repository::instance();
+		$campaign_id = (int) $campaigns->create_campaign( array( 'name' => 'Campaign', 'is_active' => 1 ) );
+		$campaigns->link_template( $campaign_id, $template_id );
+		$structure_id = (int) ( new AIPS_Article_Structure_Repository() )->create( array(
+			'name'           => 'Schedule structure',
+			'structure_data' => wp_json_encode( array( 'sections' => array(), 'prompt_template' => 'P' ) ),
+			'is_active'      => 1,
+		) );
+		$schedule_id  = $this->create_schedule( $template_id, array(
+			'campaign_id'          => $campaign_id,
+			'article_structure_id' => $structure_id,
+			'topic'                => 'Own topic',
+			'post_type_rules'      => wp_json_encode( array(
+				array( 'post_type' => 'post', 'quantity' => 1 ),
+				array( 'post_type' => 'page', 'quantity' => 1, 'prompt_override' => 'Page prompt' ),
+			) ),
+		) );
+		$slot         = time() - HOUR_IN_SECONDS;
+		$row_id       = $this->missed->record_missed_slot( $schedule_id, $slot, 'failed_run', 1 );
+		$seen         = null;
+		$generator    = $this->createMock( AIPS_Generator::class );
+		$generator->method( 'generate_post' )->willReturnCallback( function ( $context ) use ( &$seen ) {
+			$seen = $context;
+			return self::factory()->post->create();
+		} );
+
+		( new AIPS_History_Retry_Service( null, null, $generator ) )->retry( $this->failed_history( $template_id, "$schedule_id:$slot:1" ) );
+
+		$this->assertSame(
+			array( 'page', 'Page prompt', $structure_id, 'Own topic', "$schedule_id:$slot:1" ),
+			array( $seen->get_post_type(), $seen->get_content_prompt(), (int) $seen->get_article_structure_id(), $seen->get_topic(), $seen->get_trigger_context()['schedule_slot'] )
+		);
+		$this->assertSame( 'done', $this->missed->get_by_id( $row_id )->status );
+	}
+
+	public function test_retry_keeps_the_template_a_rotating_run_used() {
+		$templates   = array( $this->create_template(), $this->create_template() );
+		$campaigns   = AIPS_Campaigns_Repository::instance();
+		$campaign_id = (int) $campaigns->create_campaign( array( 'name' => 'Campaign', 'is_active' => 1 ) );
+		foreach ( $templates as $order => $template_id ) {
+			$campaigns->link_template( $campaign_id, $template_id, array(), $order );
+		}
+		// The rotation has moved on to the first template again.
+		$schedule_id = $this->create_schedule( $templates[0], array( 'campaign_id' => $campaign_id, 'rotation_pattern' => AIPS_Campaign_Schedule_Plan::ROTATE ) );
+		$slot        = time() - HOUR_IN_SECONDS;
+		$seen        = null;
+		$generator   = $this->createMock( AIPS_Generator::class );
+		$generator->method( 'generate_post' )->willReturnCallback( function ( $context ) use ( &$seen ) {
+			$seen = $context;
+			return self::factory()->post->create();
+		} );
+
+		( new AIPS_History_Retry_Service( null, null, $generator ) )->retry( $this->failed_history( $templates[1], "$schedule_id:$slot:0" ) );
+
+		$this->assertSame( $templates[1], (int) AIPS_Campaign_Context::unwrap( $seen )->get_id() );
+	}
 }

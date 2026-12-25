@@ -572,8 +572,10 @@ class AIPS_Schedule_Generation_Service {
 		if ( $is_manual_batch ) {
 			$batch_meta['is_manual'] = true;
 		}
-		if ( ! empty( $current_run_state['keep_schedule'] ) ) {
-			$batch_meta['keep_schedule'] = true;
+		foreach ( array( 'keep_schedule', 'restore_next_run', 'advanced_next_run' ) as $key ) {
+			if ( ! empty( $current_run_state[ $key ] ) ) {
+				$batch_meta[ $key ] = $current_run_state[ $key ];
+			}
 		}
 		if ( $campaign_plan ) {
 			$batch_meta['campaign_plan'] = $campaign_plan;
@@ -671,6 +673,7 @@ class AIPS_Schedule_Generation_Service {
 		};
 		$subject_skips = 0;
 		$errors              = array();
+		$post_manager        = new AIPS_Post_Manager();
 
 		for ( $i = 0; $i < $batch_size; $i++ ) {
 			$post_index = $start_index + $i;
@@ -732,16 +735,22 @@ class AIPS_Schedule_Generation_Service {
 				break;
 			}
 
-			if ( $slot_time > 0 && method_exists( $context, 'set_trigger_context' ) ) {
+			$slot_key     = $slot_time > 0 ? sprintf( '%d:%d:%d', $schedule_id, $slot_time, $post_index ) : '';
+			$slot_post_id = '' !== $slot_key ? $post_manager->get_post_id_for_slot( $slot_key ) : 0;
+
+			if ( '' !== $slot_key && method_exists( $context, 'set_trigger_context' ) ) {
 				$trigger_ctx                  = method_exists( $context, 'get_trigger_context' ) ? (array) $context->get_trigger_context() : array();
 				$trigger_ctx['slot_time']     = $slot_time;
-				$trigger_ctx['schedule_slot'] = sprintf( '%d:%d:%d', $schedule_id, $slot_time, $post_index );
+				$trigger_ctx['schedule_slot'] = $slot_key;
 				$context->set_trigger_context( $trigger_ctx );
 			}
 
-			$post_id = $this->generator->generate_post( $context );
+			$post_id = $slot_post_id > 0 ? $slot_post_id : $this->generator->generate_post( $context );
 
-			if ( is_wp_error( $post_id ) && 'aips_duplicate_subject' === $post_id->get_error_code() ) {
+			if ( $slot_post_id > 0 ) {
+				// Catch-up or a retry from History wrote it while the batch was stopped.
+				$successful_post_ids[] = $slot_post_id;
+			} elseif ( is_wp_error( $post_id ) && 'aips_duplicate_subject' === $post_id->get_error_code() ) {
 				++$subject_skips;
 			} elseif ( is_wp_error( $post_id ) ) {
 				$errors[] = $post_id;
@@ -829,10 +838,17 @@ class AIPS_Schedule_Generation_Service {
 			$this->repository->update_run_state( $schedule_id, $failed_state );
 			$all_post_ids = $all_run_post_ids();
 
-			// A manual run leaves the schedule itself alone, as it does for small batches.
+			// A manual run gives back the occurrence it replaced, as it does for small
+			// batches, unless the schedule was moved while the batch was running.
 			if ( $is_manual_batch ) {
-				if ( empty( $current_run_state['keep_schedule'] ) && ! empty( $current_run_state['restore_next_run'] ) && 'once' !== $schedule_obj->frequency ) {
-					$this->repository->update( $schedule_id, array( 'next_run' => (int) $current_run_state['restore_next_run'] ) );
+				$row = $this->repository->get_by_id( $schedule_id );
+				if (
+					$row
+					&& ! empty( $batch_meta['restore_next_run'] )
+					&& ! empty( $batch_meta['advanced_next_run'] )
+					&& (int) $row->next_run === (int) $batch_meta['advanced_next_run']
+				) {
+					$this->repository->update( $schedule_id, array( 'next_run' => (int) $batch_meta['restore_next_run'] ) );
 				}
 				$this->result_handler->handle_execution_failure( $schedule_obj, $errors[0], $history, true );
 				return $errors[0];
@@ -1014,7 +1030,7 @@ class AIPS_Schedule_Generation_Service {
 		$done      = $this->get_done_indexes( $prior, isset( $progress['last_index'] ) ? (int) $progress['last_index'] + 1 : (int) $progress['completed'], $total );
 		$start     = $this->first_missing_index( $done, $total );
 		$template  = $this->template_repository->get_by_id( $schedule->template_id );
-		$run_state = array_intersect_key( $prior, array_flip( array( 'slot_time', 'campaign_plan', 'systemic_attempts' ) ) );
+		$run_state = array_intersect_key( $prior, array_flip( array( 'slot_time', 'campaign_plan', 'systemic_attempts', 'keep_schedule', 'restore_next_run', 'advanced_next_run' ) ) );
 
 		if ( $start >= $total ) {
 			$this->repository->clear_batch_progress( $schedule_id );
@@ -1124,6 +1140,8 @@ class AIPS_Schedule_Generation_Service {
 	/**
 	 * Preserve `systemic_attempts` from a prior run_state payload when writing
 	 * an intermediate or failure run_state so retries do not reset the counter.
+	 * A `postponed` run is kept too: a manual run in between must not lose the
+	 * schedule's regular date.
 	 *
 	 * @param array $state           New run_state fields to persist.
 	 * @param array $prior_run_state Previously decoded run_state payload.
@@ -1132,6 +1150,9 @@ class AIPS_Schedule_Generation_Service {
 	private function with_preserved_systemic_attempts( array $state, array $prior_run_state ): array {
 		if ( isset( $prior_run_state['systemic_attempts'] ) ) {
 			$state['systemic_attempts'] = (int) $prior_run_state['systemic_attempts'];
+		}
+		if ( isset( $prior_run_state['postponed'] ) ) {
+			$state['postponed'] = $prior_run_state['postponed'];
 		}
 		return $state;
 	}
@@ -1331,16 +1352,20 @@ class AIPS_Schedule_Generation_Service {
 		$original_next_run = isset( $schedule->next_run ) ? (int) $schedule->next_run : null;
 
 		if ( $advance_schedule && 'once' !== $schedule->frequency ) {
-			$base_run = ! empty( $schedule->next_run ) ? (int) $schedule->next_run : AIPS_DateTime::now()->timestamp();
+			$now       = AIPS_DateTime::now()->timestamp();
+			$postponed = AIPS_Schedule_Rules::postponed_run( $schedule );
+			$base_run  = ! empty( $schedule->next_run ) ? (int) $schedule->next_run : $now;
 			// Always advance strictly past "now" (and past the base), so running a healthy
-			// future schedule does not leave next_run unchanged.
+			// future schedule does not leave next_run unchanged. A postponed run is
+			// replaced by this one, so the schedule goes on from its regular date.
 			$next_run = $this->interval_calculator->calculate_next_occurrence_after(
 				$schedule->frequency,
-				$base_run,
-				max( AIPS_DateTime::now()->timestamp(), $base_run ) + 1
+				$postponed ? $postponed['resume_next_run'] : $base_run,
+				( $postponed ? $now : max( $now, $base_run ) ) + 1
 			);
 			$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, (int) $next_run );
 			$this->repository->update( $schedule->id, array( 'next_run' => $next_run ) );
+			$schedule_with_template->advanced_next_run = $next_run;
 		}
 
 		AIPS_Correlation_ID::generate();
@@ -1432,6 +1457,7 @@ class AIPS_Schedule_Generation_Service {
 
 				$original_next_run = $schedule->next_run;
 				$run_state         = $this->get_decoded_run_state( $schedule );
+				$postponed         = AIPS_Schedule_Rules::postponed_run( $schedule );
 
 				// A run that already started may finish outside its timing rules.
 				if (
@@ -1452,7 +1478,7 @@ class AIPS_Schedule_Generation_Service {
 				} else {
 					$new_next_run = $this->interval_calculator->calculate_next_run(
 						$schedule->frequency,
-						$original_next_run
+						$postponed ? $postponed['resume_next_run'] : $original_next_run
 					);
 					$new_next_run = AIPS_Schedule_Rules::next_allowed( $schedule, (int) $new_next_run );
 				}
@@ -1489,7 +1515,7 @@ class AIPS_Schedule_Generation_Service {
 				$schedule->claimed_next_run = (int) $new_next_run;
 				$schedule->slot_time        = ( $is_yielded_resume && ! empty( $run_state['slot_time'] ) && (int) $run_state['slot_time'] > 0 )
 					? (int) $run_state['slot_time']
-					: (int) $original_next_run;
+					: ( $postponed ? $postponed['slot_time'] : (int) $original_next_run );
 
 				$execution_result = $this->execute_schedule_logic( $schedule, false, null, true, (int) $original_next_run, $is_yielded_resume );
 			},
@@ -1592,17 +1618,44 @@ class AIPS_Schedule_Generation_Service {
 			return true;
 		}
 
-		$base = $now;
-		if (
-			! AIPS_Schedule_Rules::is_date_allowed( $schedule, $now )
-			&& 'once' !== $schedule->frequency
-			&& $this->interval_calculator->get_interval_duration( $schedule->frequency ) >= DAY_IN_SECONDS
-		) {
-			// Step from the planned time, not from now, so late cron does not shift the time of day.
-			$base = (int) $this->interval_calculator->calculate_next_occurrence_after( $schedule->frequency, (int) $schedule->next_run, $now );
+		$next_run     = AIPS_Schedule_Rules::next_allowed( $schedule, $now );
+		$run_state    = $this->get_decoded_run_state( $schedule );
+		$postponed    = AIPS_Schedule_Rules::postponed_run( $schedule );
+		$slot_time    = $postponed ? $postponed['slot_time'] : (int) $schedule->next_run;
+		$is_postponed = false;
+		if ( 'once' !== $schedule->frequency && $this->interval_calculator->get_interval_duration( $schedule->frequency ) >= DAY_IN_SECONDS ) {
+			// Step from the planned time, not from now, so late cron does not shift the weekday or time of day.
+			$regular = AIPS_Schedule_Rules::next_allowed(
+				$schedule,
+				(int) $this->interval_calculator->calculate_next_occurrence_after( $schedule->frequency, $slot_time, $now )
+			);
+			if ( ! AIPS_Schedule_Rules::is_date_allowed( $schedule, $now ) ) {
+				$next_run = $regular;
+			} elseif ( AIPS_Schedule_Rules::is_allowed( $schedule, $slot_time ) ) {
+				// Only the clock ran past the window: make the posts when it opens again, then
+				// go on from the regular date. A batch still at work needs the run state for
+				// itself, so its schedule waits for that date and the slot goes to catch-up.
+				$is_busy      = ! empty( $run_state['resumable'] ) || in_array( $run_state['status'] ?? '', array( 'batch_queued', 'batch_processing' ), true );
+				$is_postponed = ! $is_busy && $next_run < $regular;
+				if ( ! $is_postponed ) {
+					$next_run = $regular;
+				}
+			}
 		}
-		$next_run = AIPS_Schedule_Rules::next_allowed( $schedule, $base );
-		$this->repository->claim_due_schedule( $schedule_id, (int) $schedule->next_run, $next_run );
+
+		if ( ! $this->repository->claim_due_schedule( $schedule_id, (int) $schedule->next_run, $next_run ) ) {
+			return true;
+		}
+		if ( $is_postponed ) {
+			$run_state['postponed'] = array(
+				'next_run'        => $next_run,
+				'slot_time'       => $slot_time,
+				'resume_next_run' => $regular,
+			);
+			$this->repository->update_run_state( $schedule_id, $run_state );
+		} elseif ( isset( $regular ) && AIPS_Schedule_Rules::is_allowed( $schedule, $slot_time ) ) {
+			$this->get_missed_runs_repository()->record_missed_slot( $schedule_id, $slot_time, 'cron_gap', $this->resolve_run_quantity( $schedule ) );
+		}
 		$this->logger->log(
 			sprintf( 'Schedule %d is outside its allowed days or hours; moved to %s UTC.', $schedule_id, gmdate( 'Y-m-d H:i', $next_run ) ),
 			'info'
@@ -2063,6 +2116,7 @@ class AIPS_Schedule_Generation_Service {
 		$termination_options = array(
 			'total'     => $post_quantity,
 			'completed' => 0,
+			'run_state' => $this->with_preserved_systemic_attempts( array(), $this->get_decoded_run_state( $schedule ) ),
 		);
 
 		if ( null !== $restore_next_run ) {
@@ -2111,8 +2165,9 @@ class AIPS_Schedule_Generation_Service {
 			$batch_meta['is_manual'] = true;
 			if ( ! $advance_schedule ) {
 				$batch_meta['keep_schedule'] = true;
-			} elseif ( ! empty( $schedule->restore_next_run ) ) {
-				$batch_meta['restore_next_run'] = (int) $schedule->restore_next_run;
+			} elseif ( ! empty( $schedule->restore_next_run ) && ! empty( $schedule->advanced_next_run ) ) {
+				$batch_meta['restore_next_run']  = (int) $schedule->restore_next_run;
+				$batch_meta['advanced_next_run'] = (int) $schedule->advanced_next_run;
 			}
 		}
 		if ( is_array( $campaign_plan ) ) {
@@ -2546,6 +2601,7 @@ class AIPS_Schedule_Generation_Service {
 
 			$run_state      = $this->get_decoded_run_state( $schedule );
 			$status         = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
+			$postponed      = AIPS_Schedule_Rules::postponed_run( $schedule );
 			$in_flight_slot = 0;
 			if ( ! empty( $run_state['slot_time'] ) && (int) $run_state['slot_time'] > 0 ) {
 				$is_active_batch   = ( 'batch_queued' === $status || 'batch_processing' === $status )
@@ -2573,6 +2629,9 @@ class AIPS_Schedule_Generation_Service {
 					continue;
 				}
 				if ( $in_flight_slot > 0 && $in_flight_slot === (int) $slot_time ) {
+					continue;
+				}
+				if ( $postponed && $postponed['slot_time'] === (int) $slot_time ) {
 					continue;
 				}
 				if ( $missed_repo->has_slot( $schedule_id, (int) $slot_time ) ) {

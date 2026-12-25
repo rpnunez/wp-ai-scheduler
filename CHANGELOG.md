@@ -15,13 +15,18 @@
 ### Fixed - Schedule timing and campaign rules
 - Turning a paused schedule back on moves a run date that has passed to its next regular day and time, instead of running it at once. This also applies when you turn it on by editing it, and to author topic and post schedules that have run before.
 - Turning a schedule back on no longer makes its next run count posts from an old, interrupted run, and a run waiting to resume keeps its regular time.
+- Activating a schedule that is already active, or changing only its title, no longer hides its missed runs.
+- When cron comes after a schedule's time window has closed, the posts are made when the window opens again and the schedule keeps its regular weekday and time.
 - The schedule form keeps the cadence you pick, and editing a schedule no longer resets it.
 - Campaign schedules follow the wizard's timing and post type rules, and a post moved off a blocked date keeps its time of day.
 
 ### Fixed - Failed, stuck and partial runs
 - A run that fails is reported as failed instead of completed, and a provider outage postpones a schedule instead of switching it off. Reactivating a schedule clears its failed status.
 - Background jobs whose worker died or whose cron event was lost are restarted every hour, then marked failed once their retries run out. A job that cannot be saved reports an error.
-- Large batches finish when every post exists, whatever order their slices run in. Resume generates only the missing posts, and slices of an older run are ignored.
+- Large batches finish when every post exists, whatever order their slices run in. Resume generates only the missing posts, also when catch-up or a retry already made some of them, and slices of an older run are ignored.
+- A batch stopped by the "prevent AI generation" setting can still be resumed after its schedule was paused and turned back on.
+- A large Run Now that fails part-way gives back the scheduled run it replaced, unless the schedule's date was changed in the meantime.
+- Retrying a scheduled post from History follows the schedule's post type rules, article structure and topic.
 - **Behavior change:** Run Now works on a paused schedule and no longer deletes a one-time schedule. Resume Batch queues the remaining posts instead of generating them in the request.
 
 ### Fixed - Lost content and safety limits

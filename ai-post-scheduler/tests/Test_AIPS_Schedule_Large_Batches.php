@@ -204,4 +204,84 @@ class Test_AIPS_Schedule_Large_Batches extends WP_UnitTestCase {
 		$this->assertSame( 6, $this->generated );
 		$this->assertNull( $this->schedules->get_by_id( $id ) );
 	}
+
+	public function test_resume_does_not_repeat_posts_that_catch_up_made() {
+		$id = $this->create_schedule();
+		$this->service->process_due_schedules();
+		$this->results = array( null, new WP_Error( 'gen_fail', 'No' ) );
+		$this->run_slice( $this->slices()[0] );
+		$slot = (int) $this->state( $id )['slot_time'];
+
+		$caught_up = array();
+		foreach ( range( 1, 4 ) as $index ) {
+			$post_id = self::factory()->post->create();
+			update_post_meta( $post_id, AIPS_Post_Manager::META_SCHEDULE_SLOT, "$id:$slot:$index" );
+			$caught_up[] = $post_id;
+		}
+		$completed = array();
+		$listener  = function ( $schedule_id, $post_ids ) use ( &$completed ) {
+			$completed = $post_ids;
+		};
+		add_action( 'aips_schedule_execution_completed', $listener, 10, 2 );
+		$this->results = array();
+		$this->service->resume_batch( $id );
+		array_map( array( $this, 'run_slice' ), $this->slices() );
+		remove_action( 'aips_schedule_execution_completed', $listener );
+
+		$this->assertSame( 2, $this->generated );
+		$this->assertSame( 'success', $this->state( $id )['status'] );
+		$this->assertCount( 6, $completed );
+		$this->assertSame( array(), array_diff( $caught_up, $completed ) );
+	}
+
+	/** Start a Run Now batch, let its first slice succeed and return the slices. */
+	private function half_done_manual_batch( int $id ): array {
+		$this->service->process_single_schedule( $id );
+		$slices = $this->slices();
+		$this->run_slice( $slices[0] );
+		$this->results = array( new WP_Error( 'gen_fail', 'No' ) );
+		return $slices;
+	}
+
+	public function test_failed_manual_batch_gives_back_the_scheduled_run() {
+		$next_run = time() + HOUR_IN_SECONDS;
+		$id       = $this->create_schedule( array( 'next_run' => $next_run ) );
+		$slices   = $this->half_done_manual_batch( $id );
+		$this->assertGreaterThan( $next_run, (int) $this->schedules->get_by_id( $id )->next_run );
+
+		$this->run_slice( $slices[1] );
+
+		$this->assertSame( 'partial', $this->state( $id )['status'] );
+		$this->assertSame( $next_run, (int) $this->schedules->get_by_id( $id )->next_run );
+	}
+
+	public function test_failed_manual_batch_keeps_a_date_changed_meanwhile() {
+		$id     = $this->create_schedule( array( 'next_run' => time() + HOUR_IN_SECONDS ) );
+		$slices = $this->half_done_manual_batch( $id );
+		$moved  = time() + 5 * DAY_IN_SECONDS;
+		$this->schedules->update( $id, array( 'next_run' => $moved ) );
+
+		$this->run_slice( $slices[1] );
+
+		$this->assertSame( $moved, (int) $this->schedules->get_by_id( $id )->next_run );
+	}
+
+	public function test_manual_batch_resumed_after_the_setting_still_gives_the_run_back() {
+		$next_run = time() + HOUR_IN_SECONDS;
+		$id       = $this->create_schedule( array( 'next_run' => $next_run ) );
+		$slices   = $this->half_done_manual_batch( $id );
+		update_option( 'aips_prevent_scheduled_ai_generation', 1 );
+		AIPS_Config::get_instance()->flush_option_cache();
+		$this->run_slice( $slices[1] );
+		$this->assertSame( 'terminated', $this->state( $id )['status'] );
+
+		delete_option( 'aips_prevent_scheduled_ai_generation' );
+		AIPS_Config::get_instance()->flush_option_cache();
+		$resume  = new AIPS_Schedule_Batch_Resume_Service( $this->schedules, new AIPS_Batch_Queue_Service(), new AIPS_Schedule_Result_Handler( $this->schedules, new AIPS_History_Service(), new AIPS_History_Repository(), new AIPS_Logger() ), new AIPS_Logger() );
+		$summary = $resume->resume_all();
+		$this->assertSame( 1, $summary['resumed'] );
+		$this->run_slice( $this->slices()[0] );
+
+		$this->assertSame( $next_run, (int) $this->schedules->get_by_id( $id )->next_run );
+	}
 }

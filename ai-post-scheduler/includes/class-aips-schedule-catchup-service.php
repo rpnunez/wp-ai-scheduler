@@ -389,7 +389,7 @@ class AIPS_Schedule_Catchup_Service {
 			$key = $plan ? AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index ) : $template_id;
 			if ( ! isset( $contexts[ $key ] ) ) {
 				$row = $plan ? AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $row, $index ) : $row;
-				$contexts[ $key ] = $this->build_context( $schedule, $row, $template_id, $plan ? (int) $plan['per_template'] : $total_qty );
+				$contexts[ $key ] = AIPS_Generation_Context_Factory::create_for_schedule( $schedule, $row, $template_id, $plan ? (int) $plan['per_template'] : $total_qty, $this->template_type_selector, 'catchup' );
 			}
 			return $contexts[ $key ];
 		};
@@ -536,34 +536,6 @@ class AIPS_Schedule_Catchup_Service {
 		}
 		$run_state = is_string( $schedule->run_state ) ? json_decode( $schedule->run_state, true ) : (array) $schedule->run_state;
 		return is_array( $run_state ) && ( new AIPS_Batch_Queue_Service() )->is_run_active( (int) $schedule->id, $run_state );
-	}
-
-	/**
-	 * Build the generation context for the posts one template contributes to a slot.
-	 *
-	 * @param object $schedule    Schedule row.
-	 * @param object $row         Template row (a campaign template row carries `campaign_overrides`).
-	 * @param int    $template_id Template ID.
-	 * @param int    $quantity    Posts this template generates.
-	 * @return AIPS_Generation_Context
-	 */
-	private function build_context( object $schedule, object $row, int $template_id, int $quantity ) {
-		$merged              = AIPS_Template_Entry::merge_schedule( $row, $schedule );
-		$merged->schedule_id = (int) $schedule->id;
-		$merged->template_id = $template_id;
-		$merged->name        = $row->name;
-
-		$structure_id = $this->template_type_selector->select_structure( $merged );
-		$entry        = AIPS_Template_Entry::from_template_and_overrides( $template_id, $merged, $quantity, $structure_id ? (int) $structure_id : null );
-		$topic        = isset( $schedule->topic ) && '' !== $schedule->topic ? (string) $schedule->topic : null;
-
-		return AIPS_Generation_Context_Factory::wrap_in_campaign(
-			new AIPS_Template_Context( $entry, null, $topic, 'catchup' ),
-			absint( $schedule->campaign_id ?? 0 ),
-			$template_id,
-			$row,
-			$this->template_type_selector->get_own_structure( $schedule )
-		);
 	}
 
 	/**

@@ -147,4 +147,100 @@ class Test_AIPS_Schedule_Rules extends WP_UnitTestCase {
 		$this->assertSame( $rules, $row->post_type_rules );
 		$this->assertSame( $this->ts( '2030-06-17 10:00' ), (int) $row->next_run );
 	}
+
+	/**
+	 * Weekly schedule whose slot passed 10 minutes ago, in a window that closed 5 minutes ago.
+	 *
+	 * @return array{0:int,1:int} Schedule ID and slot.
+	 */
+	private function late_weekly_schedule(): array {
+		// Keep the window inside one day whatever the time of the test run.
+		update_option( 'timezone_string', 'Etc/GMT' . ( ( $shift = (int) gmdate( 'G' ) - 12 ) >= 0 ? '+' : '' ) . $shift );
+		$slot = intdiv( time(), 60 ) * 60 - 10 * MINUTE_IN_SECONDS;
+		$id   = $this->create_schedule( array(
+			'frequency'         => 'weekly',
+			'next_run'          => $slot,
+			'time_window_start' => wp_date( 'H:i', $slot - HOUR_IN_SECONDS ),
+			'time_window_end'   => wp_date( 'H:i', $slot + 5 * MINUTE_IN_SECONDS ),
+		) );
+		return array( $id, $slot );
+	}
+
+	private function schedule_row( int $id ): object {
+		return ( new AIPS_Schedule_Repository() )->get_by_id( $id );
+	}
+
+	/** Pretend the postponed date has come, while the window is open. */
+	private function open_window( int $id ): void {
+		global $wpdb;
+		$row                            = $this->schedule_row( $id );
+		$state                          = json_decode( $row->run_state, true );
+		$state['postponed']['next_run'] = time() - 1;
+		$wpdb->update( $wpdb->prefix . 'aips_schedule', array(
+			'next_run'          => time() - 1,
+			'run_state'         => wp_json_encode( $state ),
+			'time_window_start' => '00:00',
+			'time_window_end'   => '23:59',
+		), array( 'id' => $id ) );
+		AIPS_Cache::reset_request_cache();
+	}
+
+	public function test_late_cron_postpones_a_run_and_keeps_the_regular_day() {
+		list( $id, $slot ) = $this->late_weekly_schedule();
+		$row               = $this->run_schedule( $id );
+
+		$this->assertSame( array(), $this->generated );
+		$opening = $slot - HOUR_IN_SECONDS + DAY_IN_SECONDS;
+		$this->assertSame( $opening, (int) $row->next_run );
+		$this->assertSame(
+			array( 'next_run' => $opening, 'slot_time' => $slot, 'resume_next_run' => $slot + WEEK_IN_SECONDS ),
+			AIPS_Schedule_Rules::postponed_run( $row )
+		);
+
+		$this->open_window( $id );
+		$row = $this->run_schedule( $id );
+
+		$this->assertCount( 1, $this->generated );
+		$this->assertSame( $slot + WEEK_IN_SECONDS, (int) $row->next_run );
+		$this->assertSame( array(), AIPS_Schedule_Rules::postponed_run( $row ) );
+	}
+
+	public function test_run_now_and_pausing_keep_the_regular_day_of_a_postponed_run() {
+		list( $id, $slot ) = $this->late_weekly_schedule();
+		$this->run_schedule( $id );
+		$postponed = AIPS_Schedule_Rules::postponed_run( $this->schedule_row( $id ) );
+
+		$run_now = function ( $result ) use ( $id ) {
+			$generator = $this->createMock( AIPS_Generator::class );
+			$generator->method( 'generate_post' )->willReturn( $result );
+			$service = new AIPS_Schedule_Generation_Service( new AIPS_Schedule_Repository() );
+			$service->set_generator( $generator );
+			$service->process_single_schedule( $id );
+		};
+
+		// A failed Run Now gives the postponed run back.
+		$run_now( new WP_Error( 'gen_fail', 'No' ) );
+		$this->assertSame( $postponed, AIPS_Schedule_Rules::postponed_run( $this->schedule_row( $id ) ) );
+
+		$repository = new AIPS_Schedule_Repository();
+		$repository->set_active( $id, 0 );
+		$repository->set_active( $id, 1 );
+		$this->assertSame( $postponed, AIPS_Schedule_Rules::postponed_run( $this->schedule_row( $id ) ) );
+
+		// One that works replaces it.
+		$run_now( self::factory()->post->create() );
+		$this->assertSame( $slot + WEEK_IN_SECONDS, (int) $this->schedule_row( $id )->next_run );
+	}
+
+	public function test_late_run_goes_to_catch_up_while_a_batch_is_running() {
+		list( $id, $slot ) = $this->late_weekly_schedule();
+		$state             = array( 'status' => 'batch_processing', 'total' => 9, 'done' => array( 0 ), 'dispatched_at' => time(), 'correlation_id' => 'run' );
+		( new AIPS_Schedule_Repository() )->update_run_state( $id, $state );
+
+		$row = $this->run_schedule( $id );
+
+		$this->assertSame( $slot + WEEK_IN_SECONDS, (int) $row->next_run );
+		$this->assertSame( $state, json_decode( $row->run_state, true ) );
+		$this->assertTrue( ( new AIPS_Schedule_Missed_Runs_Repository() )->has_slot( $id, $slot ) );
+	}
 }

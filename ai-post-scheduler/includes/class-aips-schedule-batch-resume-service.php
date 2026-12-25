@@ -184,7 +184,7 @@ class AIPS_Schedule_Batch_Resume_Service {
         if (isset($run_state['slot_time']) && (int) $run_state['slot_time'] > 0) {
             $new_run_state['slot_time'] = (int) $run_state['slot_time'];
         }
-        foreach (array('is_manual', 'keep_schedule', 'campaign_plan') as $key) {
+        foreach (array('is_manual', 'keep_schedule', 'restore_next_run', 'advanced_next_run', 'campaign_plan') as $key) {
             if (!empty($run_state[$key])) {
                 $new_run_state[$key] = $run_state[$key];
             }

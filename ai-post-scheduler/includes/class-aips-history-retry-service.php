@@ -217,6 +217,9 @@ class AIPS_History_Retry_Service {
 
 		// Rebuild the real generation context (supports both template/schedule and author-topic rows).
 		$rebuilt = $this->regen_service()->get_generation_context($history_id);
+		if (!is_wp_error($rebuilt) && !empty($trigger['schedule_slot']) && ($rebuilt['generation_context'] ?? null) instanceof AIPS_Generation_Context) {
+			$rebuilt['generation_context'] = $this->build_slot_context($history_item, $trigger['schedule_slot'], $rebuilt['generation_context']);
+		}
 
 		if (!is_wp_error($rebuilt) && !empty($rebuilt['generation_context']) && $rebuilt['generation_context'] instanceof AIPS_Generation_Context) {
 			if (method_exists($rebuilt['generation_context'], 'set_trigger_context')) {
@@ -245,6 +248,46 @@ class AIPS_History_Retry_Service {
 		return array(
 			'message' => __('Post regenerated successfully!', 'ai-post-scheduler'),
 			'post_id' => $result,
+		);
+	}
+
+	/**
+	 * Context of a scheduled post, with its schedule's settings and post type rule.
+	 *
+	 * @param object                  $history_item History row.
+	 * @param string                  $slot_key     "<schedule_id>:<slot_time>:<index>".
+	 * @param AIPS_Generation_Context $rebuilt      Context rebuilt from the History row alone.
+	 * @return AIPS_Generation_Context The rebuilt context when the schedule or template is gone.
+	 */
+	private function build_slot_context($history_item, string $slot_key, $rebuilt) {
+		list($schedule_id, , $index) = array_map('absint', explode(':', $slot_key));
+
+		$template_id = absint($history_item->template_id ?? 0);
+		$schedule    = (new AIPS_Schedule_Repository())->get_by_id($schedule_id);
+		$row         = $template_id ? (new AIPS_Template_Repository())->get_by_id($template_id) : null;
+		if (!$schedule || !$row) {
+			return $rebuilt;
+		}
+
+		$quantity = max(1, (int) ($row->post_quantity ?? 1));
+		$planner  = new AIPS_Campaign_Schedule_Plan();
+		$plan     = $planner->build($schedule, $quantity);
+		if (is_array($plan)) {
+			// The rotation may have moved on since; the row names the template the run used.
+			$plan['template_ids'] = array($template_id);
+			$quantity             = (int) $plan['per_template'];
+			$rows                 = $planner->load_template_rows($plan);
+			$row                  = AIPS_Campaign_Schedule_Plan::row_for_index($plan, $rows[$template_id] ?? $row, $index);
+		}
+
+		return AIPS_Generation_Context_Factory::create_for_schedule(
+			$schedule,
+			$row,
+			$template_id,
+			$quantity,
+			new AIPS_Template_Type_Selector(),
+			null,
+			(string) $rebuilt->get_topic()
 		);
 	}
 

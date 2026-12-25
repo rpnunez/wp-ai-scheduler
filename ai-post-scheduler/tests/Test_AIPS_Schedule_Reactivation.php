@@ -249,4 +249,42 @@ class Test_AIPS_Schedule_Reactivation extends WP_UnitTestCase {
 			$this->assertSame( $case[2], $this->author_runs( $id )[0], $name );
 		}
 	}
+
+	/**
+	 * @dataProvider provide_switches
+	 */
+	public function test_batch_stopped_by_the_setting_can_still_be_resumed( string $how ) {
+		$id    = $this->paused( array( 'next_run' => $this->next_slot ), 20 );
+		$state = array( 'status' => 'terminated', 'completed' => 8, 'total' => 20, 'resumable' => true, 'resume_index' => 8, 'slot_time' => $this->next_slot - DAY_IN_SECONDS );
+		$this->schedules->update_run_state( $id, $state );
+
+		$this->assertSame( $state, json_decode( (string) $this->turn_on( $id, $how )->run_state, true ) );
+	}
+
+	/**
+	 * @dataProvider provide_switches
+	 */
+	public function test_active_schedule_keeps_its_missed_runs( string $how ) {
+		// A run date with seconds, as "start now" schedules have; the form drops them.
+		$next_run = $this->next_slot + 42;
+		$last     = $next_run - 3 * DAY_IN_SECONDS;
+		$id       = $this->paused( array( 'is_active' => 1, 'next_run' => $next_run ) );
+		$this->schedules->update( $id, array( 'last_success_run' => $last ) );
+
+		$row = $this->turn_on( $id, $how );
+		$this->assertSame( array( $next_run, $last ), array( (int) $row->next_run, (int) $row->last_success_run ) );
+
+		$repository = new AIPS_Schedule_Repository();
+		( new AIPS_Schedule_Generation_Service( $repository ) )->run_missed_runs_sweep();
+		$this->assertCount( 2, ( new AIPS_Schedule_Missed_Runs_Repository() )->get_pending_for_schedule( $id ) );
+	}
+
+	public function test_moving_an_active_schedule_starts_a_new_timetable() {
+		$id = $this->paused( array( 'is_active' => 1, 'next_run' => $this->next_slot ) );
+		$this->schedules->update( $id, array( 'last_success_run' => $this->slot ) );
+
+		$row = $this->save_form( $id, array( 'start_time' => gmdate( 'Y-m-d\TH:i', $this->next_slot + HOUR_IN_SECONDS ) ) );
+
+		$this->assertSame( array( $this->next_slot + HOUR_IN_SECONDS, 0 ), array( (int) $row->next_run, (int) $row->last_success_run ) );
+	}
 }

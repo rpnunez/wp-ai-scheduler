@@ -716,13 +716,9 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      */
     public function set_active($id, $is_active) {
         $data = array('is_active' => $is_active);
-        if ($is_active) {
-            // Slots that passed while the schedule was paused are not missed runs.
-            $data['last_success_run'] = 0;
-            $existing = $this->get_by_id($id);
-            if ($existing) {
-                $data = array_merge($data, $this->get_reactivation_data($existing));
-            }
+        $existing = $is_active ? $this->get_by_id($id) : null;
+        if ($existing) {
+            $data = array_merge($data, $this->get_reactivation_data($existing));
         }
         return $this->update($id, $data);
     }
@@ -752,13 +748,15 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         // The edit form sends dates without seconds.
         $new_date = intdiv($next_run, MINUTE_IN_SECONDS) !== intdiv($old_run, MINUTE_IN_SECONDS);
         $state    = !empty($schedule->run_state) ? json_decode((string) $schedule->run_state, true) : array();
+        $waiting  = AIPS_Schedule_Rules::postponed_run($schedule);
         $merged   = (object) array_merge((array) $schedule, $changes);
         $is_past  = $next_run <= ($new_date ? $now - MINUTE_IN_SECONDS : $now);
 
         if ('once' !== $merged->frequency && $is_past) {
             // An interrupted run has a short retry date; its regular date is kept in the run state.
-            if (!$new_date && !empty($state['resume_next_run'])) {
-                $next_run = (int) $state['resume_next_run'];
+            $regular_run = (int) ($waiting['resume_next_run'] ?? $state['resume_next_run'] ?? 0);
+            if (!$new_date && $regular_run > 0) {
+                $next_run = $regular_run;
             }
             $next_run         = (int) AIPS_Interval_Calculator::instance()->calculate_next_occurrence_after(
                 $merged->frequency,
@@ -773,7 +771,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             // The next run is a different one, so it must not continue the old run's posts.
             $data['run_state']      = null;
             $data['batch_progress'] = null;
-        } elseif (!in_array($state['status'] ?? '', array('yielded', 'deferred', 'batch_queued', 'batch_processing'), true)) {
+        } elseif (!$waiting && empty($state['resumable']) && !in_array($state['status'] ?? '', array('yielded', 'deferred', 'batch_queued', 'batch_processing'), true)) {
             $data['run_state'] = null;
         }
 
@@ -996,7 +994,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $is_active = $is_active ? 1 : 0;
         $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
         $query_args = array_merge(array($is_active), $ids);
-        $status_sql = $is_active ? ", status = 'active', last_success_run = 0" : '';
+        $status_sql = $is_active ? ", status = 'active'" : '';
         $paused     = $is_active
             ? $this->wpdb->get_results(
                 $this->wpdb->prepare("SELECT * FROM {$this->schedule_table} WHERE is_active = 0 AND id IN ($placeholders)", $ids)
