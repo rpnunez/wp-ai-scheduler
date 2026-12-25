@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
+- Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.
+
+### Fixed - Persona Run Now
+- Run Now on a Persona or Blueprint schedule with "Use the next scheduled run" now moves a future next run forward one interval, so the slot no longer runs twice. A failed run leaves the slot in place.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

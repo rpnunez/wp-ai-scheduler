@@ -379,7 +379,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 		}
 
 		try {
-			$post_count = $this->resolve_post_generation_quantity($author, $creation_method, $count);
+			$post_count = self::get_run_quantity($author, $creation_method, $count);
 
 			// Get the next approved topics for this author.
 			$topics = $this->topics_repository->get_approved_for_generation($author->id, $post_count);
@@ -389,7 +389,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 				
 				// Still update the schedule to avoid getting stuck
 				if ($advance_schedule) {
-					$this->update_author_schedule($author);
+					$this->update_author_schedule($author, false, false);
 				}
 				return new WP_Error('no_topics', __('No approved topics available', 'ai-post-scheduler'));
 			}
@@ -436,7 +436,8 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 			}
 
 			if ($advance_schedule) {
-				$this->update_author_schedule($author);
+				// Cron slices never move a future slot: a late duplicate slice must not skip one.
+				$this->update_author_schedule($author, 'manual' === $creation_method && !empty($post_ids), !empty($post_ids));
 			}
 
 			if (!empty($post_ids)) {
@@ -459,7 +460,7 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	 * @param int|null $count           Optional explicit override.
 	 * @return int
 	 */
-	private function resolve_post_generation_quantity($author, string $creation_method, ?int $count = null): int {
+	public static function get_run_quantity($author, string $creation_method, ?int $count = null): int {
 		if (null !== $count) {
 			$resolved_count = $count;
 		} elseif ('manual' === $creation_method) {
@@ -751,13 +752,23 @@ class AIPS_Author_Post_Generator extends AIPS_Author_Slice_Scheduler_Base implem
 	/**
 	 * Update the author's post generation schedule.
 	 *
-	 * @param object $author Author object from database.
+	 * @param object $author          Author object from database.
+	 * @param bool   $use_future_slot Whether this run uses up a slot that is not due yet. Only
+	 *                                successful manual runs do; otherwise a future slot stays put.
+	 * @param bool   $succeeded       Whether this run generated at least one post.
 	 */
-	private function update_author_schedule($author) {
+	private function update_author_schedule($author, $use_future_slot = false, $succeeded = true) {
 		$base_run = !empty($author->post_generation_next_run) ? (int) $author->post_generation_next_run : AIPS_DateTime::now()->timestamp();
 
 		// Advance from the scheduled slot to preserve phase and time-of-day.
-		$next_run = $this->interval_calculator->calculate_next_run($author->post_generation_frequency, $base_run);
+		$next_run = $use_future_slot
+			? $this->interval_calculator->calculate_next_run_after_using_slot($author->post_generation_frequency, $base_run)
+			: $this->interval_calculator->calculate_next_run($author->post_generation_frequency, $base_run);
+
+		// On failure with a future slot that stayed put, avoid overwriting post_generation_last_run.
+		if (!$succeeded && !empty($author->post_generation_next_run) && (int) $next_run === (int) $author->post_generation_next_run) {
+			return;
+		}
 		
 		$this->authors_repository->update_post_generation_schedule($author->id, $next_run);
 		

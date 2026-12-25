@@ -464,9 +464,10 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 		// WordPress native row actions (revealed on hover).
 		$actions = array();
 		$actions['run_now'] = sprintf(
-			'<a href="#" class="aips-unified-run-now" data-id="%s" data-type="%s">%s</a>',
+			'<a href="#" class="aips-unified-run-now" data-id="%s" data-type="%s" data-name="%s">%s</a>',
 			esc_attr($item['id']),
 			esc_attr($item['type']),
+			esc_attr($item['title']),
 			esc_html__('Run Now', 'ai-post-scheduler')
 		);
 
@@ -588,7 +589,7 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 
 		$html  = '<div class="cell-actions aips-sched-actions">';
 		$html .= '<div class="aips-row-action-group aips-sched-actions-group">';
-		$html .= '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-unified-run-now" data-id="' . $id . '" data-type="' . $type . '"><span class="dashicons dashicons-controls-play" aria-hidden="true"></span> ' . esc_html__('Run Now', 'ai-post-scheduler') . '</button>';
+		$html .= '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-unified-run-now" data-id="' . $id . '" data-type="' . $type . '" data-name="' . esc_attr($item['title']) . '"><span class="dashicons dashicons-controls-play" aria-hidden="true"></span> ' . esc_html__('Run Now', 'ai-post-scheduler') . '</button>';
 		$html .= '<button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-row-action-overflow-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="' . esc_attr($menu_id) . '" title="' . esc_attr__('More actions', 'ai-post-scheduler') . '"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span><span class="screen-reader-text">' . esc_html__('More actions', 'ai-post-scheduler') . '</span></button>';
 		$html .= '<div id="' . esc_attr($menu_id) . '" class="aips-row-action-menu" hidden>';
 
