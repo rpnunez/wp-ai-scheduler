@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Changed - Background Processes: Jobs (3.12.1)
+- The Jobs table says what started each job ("Initiated by: Author: Jane Doe · Manual"), puts the actions on one line, and has Pause and Resume for each job. A pending or paused job is cancelled rather than stopped. The page buttons are hidden when there is only one page.
+- Job details show the metadata in two columns, then status and progress with the reason a job is waiting, then a timeline of the job's history, newest first. Payload and result are no longer shown.
+- History records are linked to the background job that created them (`aips_history.job_id`), and jobs store what started them (`aips_jobs.origin_json`). Jobs that generate no posts keep an activity record of their own, which is not shown on the History page and is deleted with the job.
+- Jobs created before this version have an incomplete timeline.
+
+### Fixed - Paused topic embeddings
+- The topic similarity check no longer starts a new Author Topic Embeddings job while one is paused.
+
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - Saving a schedule updates the Schedules list in place, and the wizards are no longer partly covered by the admin menu on medium screens.

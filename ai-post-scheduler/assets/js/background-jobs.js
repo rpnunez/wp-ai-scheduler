@@ -2,7 +2,7 @@
  * AI Post Scheduler – Background Jobs panel
  *
  * Filterable, paginated list of every row in wp_aips_jobs on
- * Diagnostics → Background Processes, with per-job details, Cancel and Retry.
+ * Diagnostics → Background Processes, with per-job details, Pause, Resume, Cancel and Retry.
  *
  * Data comes from the aips_jobs_* AJAX actions (AIPS_Background_Jobs_Controller).
  * Live updates ride on the Heartbeat payload that background-processes.js
@@ -108,11 +108,6 @@
 			this.$panel.on('click', '[data-aips-jobs-clear-process]', function (e) {
 				e.preventDefault();
 				self.setFilter('process', '');
-			});
-
-			this.$panel.on('click', '[data-aips-jobs-copy]', function (e) {
-				e.preventDefault();
-				self.copy($(this).attr('data-aips-jobs-copy'));
 			});
 
 			this.$panel.on('click', '[data-aips-job-action]', this.onRowAction.bind(this));
@@ -415,6 +410,7 @@
 			this.$panel.find('[data-aips-jobs-range]').text(
 				empty ? '' : this.format(L10n.range || '%1$s–%2$s of %3$s', first.toLocaleString(), last.toLocaleString(), Number(info.total).toLocaleString())
 			);
+			this.$panel.find('[data-aips-jobs-pager]').prop('hidden', info.total_pages <= 1);
 			this.$panel.find('[data-aips-jobs-page="prev"]').prop('disabled', empty || info.page <= 1);
 			this.$panel.find('[data-aips-jobs-page="next"]').prop('disabled', empty || info.page >= info.total_pages);
 		},
@@ -432,26 +428,26 @@
 		 * @return {Object}
 		 */
 		rowView: function (job) {
-			var hidden = function (condition) { return condition ? 'hidden' : ''; };
-			var timing = this.timingText(job);
-
 			return $.extend({}, job, {
 				row_class: job.status === 'running' ? 'aips-bg-active' : '',
-				part_of: job.process_label ? this.format(L10n.partOf || 'Part of: %s', job.process_label) : '',
-				part_of_hidden: hidden(!job.process_label),
-				error_hidden: hidden(!job.has_error),
+				initiated_text: job.initiated_by ? this.format(L10n.initiatedBy || 'Initiated by: %s', job.initiated_by) : '',
 				progress_text: this.progressText(job),
 				failed_text: this.failedText(job),
-				failed_hidden: hidden(!job.failed),
 				attempts_text: Number(job.attempts).toLocaleString() + ' / ' + Number(job.max_retries).toLocaleString(),
 				created_text: job.created_at_display ? this.format(L10n.created || 'Created %s', job.created_at_display) : '',
-				timing_text: timing,
-				timing_hidden: hidden(!timing),
-				retry_hidden: hidden(!job.can_retry),
-				retry_note_hidden: hidden(!job.retry_note),
-				cancel_hidden: hidden(!job.can_cancel),
-				readonly_hidden: hidden(job.is_managed)
+				timing_text: this.timingText(job),
+				cancel_text: this.cancelText(job)
 			});
+		},
+
+		/**
+		 * A running job is stopped; one that is waiting or paused is cancelled.
+		 *
+		 * @param {Object} job Job.
+		 * @return {string}
+		 */
+		cancelText: function (job) {
+			return job.status === 'running' ? (L10n.stop || 'Stop') : (L10n.cancel || 'Cancel');
 		},
 
 		/**
@@ -541,8 +537,8 @@
 		/**
 		 * Update the status and progress cells of a visible row in place.
 		 *
-		 * Only open statuses arrive here (pending / running), and both allow the
-		 * same actions, so the action buttons do not change.
+		 * Only pending and running jobs arrive here. Both offer the same buttons,
+		 * except that Stop is called Cancel while the job is pending.
 		 *
 		 * @param {Object} raw Raw job record.
 		 */
@@ -582,6 +578,7 @@
 			$tr.find('[data-aips-job-field="failed_text"]').text(view.failed_text).prop('hidden', !row.failed);
 			$tr.find('[data-aips-job-field="attempts_text"]').text(view.attempts_text);
 			$tr.find('[data-aips-job-bar]').css('width', percent + '%');
+			$tr.find('[data-aips-job-action="cancel"]').text(view.cancel_text);
 		},
 
 		// ---------------------------------------------------------------------
@@ -604,8 +601,8 @@
 
 			if (action === 'details') {
 				this.showDetails(jobId, $btn);
-			} else if (action === 'retry') {
-				this.runAction('aips_jobs_retry', jobId, $btn);
+			} else if (action === 'pause' || action === 'resume' || action === 'retry') {
+				this.runAction('aips_jobs_' + action, jobId, $btn);
 			} else if (action === 'cancel') {
 				this.confirmCancel(jobId, $btn);
 			}
@@ -616,19 +613,23 @@
 		 * @param {jQuery} $btn  Button.
 		 */
 		confirmCancel: function (jobId, $btn) {
-			var self = this;
+			var self    = this;
+			var running = !!this.rows[jobId] && this.rows[jobId].status === 'running';
+			var heading = running ? (L10n.stopHeading || 'Stop job') : (L10n.cancelHeading || 'Cancel job');
 
 			if (!AIPS.Utilities || !AIPS.Utilities.confirm) {
 				return;
 			}
 
 			AIPS.Utilities.confirm(
-				L10n.confirmCancel || 'Stop this job? Work already done is kept, but the job will not continue.',
-				L10n.cancelHeading || 'Stop job',
+				running
+					? (L10n.confirmStop || 'Stop this job? Work already done is kept, but the job cannot be resumed.')
+					: (L10n.confirmCancel || 'Cancel this job? Work already done is kept, but the job cannot be resumed.'),
+				heading,
 				[
-					{ label: L10n.keepJob || 'Keep running', className: 'aips-btn aips-btn-secondary' },
+					{ label: L10n.keepJob || 'Keep job', className: 'aips-btn aips-btn-secondary' },
 					{
-						label: L10n.cancelJob || 'Stop job',
+						label: heading,
 						className: 'aips-btn aips-btn-danger-solid',
 						action: function () {
 							self.runAction('aips_jobs_cancel', jobId, $btn);
@@ -639,7 +640,7 @@
 		},
 
 		/**
-		 * Send Cancel / Retry, then reload the list and nudge the Heartbeat so the
+		 * Send Pause / Resume / Cancel / Retry, then reload the list and nudge the Heartbeat so the
 		 * Processes table follows.
 		 *
 		 * @param {string} action AJAX action.
@@ -686,15 +687,12 @@
 				var view = self.rowView(job);
 				var dash = '—';
 
-				$.each(['created_at_display', 'started_at_display', 'last_tick_display', 'next_run_at_display', 'finished_at_display'], function (i, field) {
+				$.each(['created_at_display', 'started_at_display', 'last_activity', 'next_run_text', 'finished_at_display'], function (i, field) {
 					view[field] = job[field] || dash;
 				});
 
-				view.process_text = job.process_label || dash;
-				view.payload_json = job.payload_json || dash;
-				view.result_json  = job.result_json || dash;
-				view.payload_truncated_hidden = job.payload_truncated ? '' : 'hidden';
-				view.result_truncated_hidden  = job.result_truncated ? '' : 'hidden';
+				view.process_text   = job.process_label || dash;
+				view.initiated_text = job.initiated_by || dash;
 
 				self.$modal.find('[data-aips-job-detail-body]').html(AIPS.Templates.render('aips-tmpl-job-detail', view));
 				self.$modal.show();
@@ -733,56 +731,6 @@
 					$target.first().trigger('focus');
 				}, 0);
 			});
-		},
-
-		/**
-		 * @param {string} text Text to copy.
-		 */
-		copy: function (text) {
-			var self   = this;
-			var report = function (ok) {
-				self.toast(
-					ok ? (L10n.copied || 'Job ID copied.') : (L10n.copyFailed || 'Could not copy. Select the ID and copy it manually.'),
-					ok ? 'success' : 'error'
-				);
-			};
-
-			if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
-				navigator.clipboard.writeText(text).then(function () {
-					report(true);
-				}, function () {
-					report(self.copyWithSelection(text));
-				});
-				return;
-			}
-
-			// Plain-HTTP admin sites have no Clipboard API: copy through a temporary selection.
-			report(this.copyWithSelection(text));
-		},
-
-		/**
-		 * Legacy copy through a temporary, off-screen textarea.
-		 *
-		 * @param {string} text Text to copy.
-		 * @return {boolean} Whether the browser reported success.
-		 */
-		copyWithSelection: function (text) {
-			var $area = $('<textarea readonly aria-hidden="true"></textarea>')
-				.val(text)
-				.css({ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0 });
-			var ok = false;
-
-			$('body').append($area);
-			$area.trigger('select');
-
-			try {
-				ok = document.execCommand('copy');
-			} catch (err) {
-				ok = false;
-			}
-
-			$area.remove();
-			return !!ok;
 		},
 
 		// ---------------------------------------------------------------------

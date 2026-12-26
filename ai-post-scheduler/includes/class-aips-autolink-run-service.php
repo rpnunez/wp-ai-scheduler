@@ -64,6 +64,9 @@ class AIPS_Autolink_Run_Service {
 	 */
 	const TICK_TIME_BUDGET = 20;
 
+	/** @var AIPS_Job_Activity_Recorder|null */
+	private $activity = null;
+
 	/**
 	 * Suggestions generated per target.
 	 */
@@ -178,6 +181,7 @@ class AIPS_Autolink_Run_Service {
 				'status'      => AIPS_Job_Record::STATUS_RUNNING,
 				'total'       => count( $targets ),
 				'payload'     => array( 'items' => $targets, 'scope' => $scope ),
+				'origin'      => AIPS_Job_Origin::normalize( array( 'source' => AIPS_Job_Origin::SOURCE_LINK_REPORT ) ),
 				'next_run_at' => time(),
 			)
 		);
@@ -202,6 +206,14 @@ class AIPS_Autolink_Run_Service {
 		);
 		$this->save_current($state);
 		$this->schedule_tick($job_id, 0);
+		$this->get_activity()->record_action(
+			$job_id,
+			self::JOB_TYPE,
+			AIPS_Job_Activity_Recorder::EVENT_STARTED,
+			__('Started.', 'ai-post-scheduler'),
+			/* translators: %s: user display name. */
+			__('Started by %s.', 'ai-post-scheduler')
+		);
 
 		return $this->public_state($state);
 	}
@@ -262,6 +274,18 @@ class AIPS_Autolink_Run_Service {
 			$state['finished_at'] = time();
 			$this->save_current($state);
 			$this->archive($state);
+			$this->get_activity()->record(
+				$state['job_id'],
+				self::JOB_TYPE,
+				AIPS_Job_Activity_Recorder::EVENT_COMPLETED,
+				sprintf(
+					/* translators: 1: posts checked, 2: links added, 3: suggestions left for review. */
+					__('Posts checked: %1$s. Links added: %2$s. Left for review: %3$s.', 'ai-post-scheduler'),
+					number_format_i18n($processed),
+					number_format_i18n((int) $state['applied']),
+					number_format_i18n((int) $state['review'])
+				)
+			);
 			return;
 		}
 
@@ -634,7 +658,48 @@ class AIPS_Autolink_Run_Service {
 			wp_clear_scheduled_hook(self::TICK_HOOK, array($state['job_id']));
 		}
 
+		$this->record_transition($state['job_id'], $to);
+
 		return true;
+	}
+
+	/**
+	 * Note a pause, resume or cancel in the run's activity.
+	 *
+	 * @param string $job_id Run ID.
+	 * @param string $to     New status.
+	 * @return void
+	 */
+	private function record_transition(string $job_id, string $to): void {
+		if ($to === AIPS_Link_Index_Service::STATUS_PAUSED) {
+			$event   = AIPS_Job_Activity_Recorder::EVENT_PAUSED;
+			$message = __('Paused.', 'ai-post-scheduler');
+			/* translators: %s: user display name. */
+			$by      = __('Paused by %s.', 'ai-post-scheduler');
+		} elseif ($to === AIPS_Link_Index_Service::STATUS_CANCELLED) {
+			$event   = AIPS_Job_Activity_Recorder::EVENT_CANCELLED;
+			$message = __('Stopped.', 'ai-post-scheduler');
+			/* translators: %s: user display name. */
+			$by      = __('Stopped by %s.', 'ai-post-scheduler');
+		} else {
+			$event   = AIPS_Job_Activity_Recorder::EVENT_RESUMED;
+			$message = __('Resumed.', 'ai-post-scheduler');
+			/* translators: %s: user display name. */
+			$by      = __('Resumed by %s.', 'ai-post-scheduler');
+		}
+
+		$this->get_activity()->record_action($job_id, self::JOB_TYPE, $event, $message, $by);
+	}
+
+	/**
+	 * @return AIPS_Job_Activity_Recorder
+	 */
+	private function get_activity(): AIPS_Job_Activity_Recorder {
+		if ($this->activity === null) {
+			$this->activity = new AIPS_Job_Activity_Recorder();
+		}
+
+		return $this->activity;
 	}
 
 	/**

@@ -50,6 +50,9 @@ class AIPS_Job_Record {
 	/** @var array */
 	private $result;
 
+	/** @var array What started the job; empty for jobs created before 3.12.1. */
+	private $origin;
+
 	/** @var string|null */
 	private $error_message;
 
@@ -114,6 +117,9 @@ class AIPS_Job_Record {
 		} else {
 			$this->result = is_array( $result_raw ) ? $result_raw : array();
 		}
+
+		$origin       = isset( $data['origin_json'] ) ? json_decode( (string) $data['origin_json'], true ) : array();
+		$this->origin = is_array( $origin ) ? $origin : array();
 	}
 
 	public function get_job_id(): string {
@@ -163,6 +169,15 @@ class AIPS_Job_Record {
 
 	public function get_result(): array {
 		return $this->result;
+	}
+
+	/**
+	 * What started the job, see AIPS_Job_Origin.
+	 *
+	 * @return array Empty for jobs created before 3.12.1.
+	 */
+	public function get_origin(): array {
+		return $this->origin;
 	}
 
 	public function get_error_message(): ?string {

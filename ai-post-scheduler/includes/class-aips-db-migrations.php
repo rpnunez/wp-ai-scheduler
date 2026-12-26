@@ -426,6 +426,14 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		// Links history records to the background job that created them and stores
+		// what started each job.
+		if ( version_compare( $from_version, '3.12.1', '<' ) && ! $this->migrate_to_3_12_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Job history link migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -3284,6 +3292,44 @@ class AIPS_DB_Migrations {
 		);
 
 		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.12.1.
+	 *
+	 * Adds aips_history.job_id with its index, and aips_jobs.origin_json. Existing
+	 * rows keep NULL: which job created an old history record is not known.
+	 *
+	 * Idempotent: every change is made only when SHOW COLUMNS / SHOW INDEX does
+	 * not find it. A missing table is skipped, dbDelta creates it complete.
+	 *
+	 * @return bool False when a change could not be applied, so the upgrade retries.
+	 */
+	private function migrate_to_3_12_1(): bool {
+		global $wpdb;
+
+		$columns = array(
+			'aips_history' => array( 'job_id', 'ADD COLUMN `job_id` varchar(36) DEFAULT NULL AFTER `correlation_id`' ),
+			'aips_jobs'    => array( 'origin_json', 'ADD COLUMN `origin_json` text DEFAULT NULL AFTER `result_json`' ),
+		);
+		foreach ( $columns as $name => list( $column, $add_clause ) ) {
+			$table = $wpdb->prefix . $name;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+				continue;
+			}
+			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` {$add_clause}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				return false;
+			}
+			if ( 'job_id' === $column
+				&& ! $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'job_id'" ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				&& false === $wpdb->query( "ALTER TABLE `{$table}` ADD KEY job_id (job_id)" ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			) {
+				return false;
+			}
+		}
+
 		return true;
 	}
 }

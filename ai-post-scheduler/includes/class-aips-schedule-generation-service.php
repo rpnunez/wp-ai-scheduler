@@ -453,10 +453,35 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		try {
-			return $this->do_process_batch_slice( $schedule_id, $start_index, $batch_size, $total_quantity, $correlation_id );
+			return AIPS_Job_Scope::run(
+				$this->get_batch_job_id( $schedule_id ),
+				function () use ( $schedule_id, $start_index, $batch_size, $total_quantity, $correlation_id ) {
+					return $this->do_process_batch_slice( $schedule_id, $start_index, $batch_size, $total_quantity, $correlation_id );
+				}
+			);
 		} finally {
 			AIPS_Correlation_ID::reset();
 		}
+	}
+
+	/**
+	 * The background job a batch slice belongs to.
+	 *
+	 * Slices of a large run fire on their own cron hook, after the job that
+	 * queued them has finished, so the run state remembers that job.
+	 *
+	 * @param int $schedule_id Schedule ID.
+	 * @return string '' when the run was not started by a job.
+	 */
+	private function get_batch_job_id( int $schedule_id ): string {
+		if ( '' !== AIPS_Job_Scope::get() ) {
+			return AIPS_Job_Scope::get();
+		}
+
+		$schedule  = $this->repository->get_by_id( $schedule_id );
+		$run_state = $schedule ? $this->get_decoded_run_state( $schedule ) : array();
+
+		return isset( $run_state['job_id'] ) ? (string) $run_state['job_id'] : '';
 	}
 
 	/**
@@ -572,7 +597,7 @@ class AIPS_Schedule_Generation_Service {
 		if ( $is_manual_batch ) {
 			$batch_meta['is_manual'] = true;
 		}
-		foreach ( array( 'keep_schedule', 'restore_next_run', 'advanced_next_run' ) as $key ) {
+		foreach ( array( 'job_id', 'keep_schedule', 'restore_next_run', 'advanced_next_run' ) as $key ) {
 			if ( ! empty( $current_run_state[ $key ] ) ) {
 				$batch_meta[ $key ] = $current_run_state[ $key ];
 			}
@@ -1030,7 +1055,7 @@ class AIPS_Schedule_Generation_Service {
 		$done      = $this->get_done_indexes( $prior, isset( $progress['last_index'] ) ? (int) $progress['last_index'] + 1 : (int) $progress['completed'], $total );
 		$start     = $this->first_missing_index( $done, $total );
 		$template  = $this->template_repository->get_by_id( $schedule->template_id );
-		$run_state = array_intersect_key( $prior, array_flip( array( 'slot_time', 'campaign_plan', 'systemic_attempts', 'keep_schedule', 'restore_next_run', 'advanced_next_run' ) ) );
+		$run_state = array_intersect_key( $prior, array_flip( array( 'slot_time', 'campaign_plan', 'systemic_attempts', 'job_id', 'keep_schedule', 'restore_next_run', 'advanced_next_run' ) ) );
 
 		if ( $start >= $total ) {
 			$this->repository->clear_batch_progress( $schedule_id );
@@ -1261,6 +1286,10 @@ class AIPS_Schedule_Generation_Service {
 						array(
 							'interval_seconds' => $stagger_seconds,
 							'start_delay'      => $stagger_seconds,
+							'origin'           => array(
+								'source' => AIPS_Job_Origin::SOURCE_SCHEDULE,
+								'method' => AIPS_Generation_Trigger::METHOD_AUTOMATIC,
+							),
 						)
 					);
 				}
@@ -2005,7 +2034,13 @@ class AIPS_Schedule_Generation_Service {
 				$job_manager->dispatch(
 					AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION,
 					array( 'schedule_id' => $schedule_id ),
-					array( 'delay' => max( 0, $resume_at - $now ) )
+					array(
+						'delay'  => max( 0, $resume_at - $now ),
+						'origin' => array(
+							'source' => AIPS_Job_Origin::SOURCE_SCHEDULE,
+							'method' => AIPS_Generation_Trigger::METHOD_AUTOMATIC,
+						),
+					)
 				);
 			} catch ( Throwable $e ) {
 				$this->logger->log( 'Failed to queue yielded schedule job: ' . $e->getMessage(), 'error' );
@@ -2147,6 +2182,9 @@ class AIPS_Schedule_Generation_Service {
 		$schedule_id     = (int) $schedule->schedule_id;
 		$start_index     = 0;
 		$batch_meta      = array( 'done' => array() );
+		if ( '' !== AIPS_Job_Scope::get() ) {
+			$batch_meta['job_id'] = AIPS_Job_Scope::get();
+		}
 		if ( $slot_time > 0 ) {
 			$batch_meta['slot_time'] = $slot_time;
 		}

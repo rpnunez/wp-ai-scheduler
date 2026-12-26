@@ -1235,6 +1235,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      *     @type string $generation_log     JSON-encoded generation log.
      *     @type string $error_message      Error message if failed.
      *     @type int    $post_id            WordPress post ID if created.
+     *     @type string $job_id             Background job; defaults to the job running now.
      * }
      * @return int|false The inserted ID on success, false on failure.
      */
@@ -1260,9 +1261,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'post_type' => isset($data['post_type']) ? sanitize_key($data['post_type']) : null,
             'created_at' => absint($data['created_at']),
             'record_kind' => AIPS_History_Record_Kind::resolve($data),
+            'job_id' => $this->resolve_job_id($data),
         );
 
-        $format = array('%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%d', '%s');
+        $format = array('%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%d', '%s', '%s');
         
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         $insert_id = $result ? (int) $this->wpdb->insert_id : false;
@@ -1274,6 +1276,84 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         return $insert_id;
     }
     
+    /**
+     * The background job a new record belongs to.
+     *
+     * @param array $data Insert data.
+     * @return string|null Null outside a job, or when the ID does not fit the column.
+     */
+    private function resolve_job_id(array $data): ?string {
+        $job_id = !empty($data['job_id']) && is_scalar($data['job_id'])
+            ? sanitize_text_field((string) $data['job_id'])
+            : AIPS_Job_Scope::get();
+
+        return ($job_id !== '' && strlen($job_id) <= 36) ? $job_id : null;
+    }
+
+    /**
+     * Generation and batch records created by a background job, newest first.
+     *
+     * @param string $job_id Job ID.
+     * @param int    $limit  Maximum rows.
+     * @return object[]
+     */
+    public function get_runs_by_job(string $job_id, int $limit = 100): array {
+        $kinds     = AIPS_History_Sql::kind_condition(array(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::JOB), 'h');
+        $templates = $this->wpdb->prefix . 'aips_templates';
+
+        $rows = $this->wpdb->get_results($this->wpdb->prepare(
+            "SELECT h.id, h.status, h.post_id, h.creation_method, h.generated_title, h.prompt, h.error_message, h.created_at, t.name AS template_name
+             FROM {$this->table_name} h
+             LEFT JOIN {$templates} t ON t.id = h.template_id
+             WHERE h.job_id = %s AND {$kinds}
+             ORDER BY h.created_at DESC, h.id DESC
+             LIMIT %d",
+            $job_id,
+            max(1, $limit)
+        ));
+
+        return is_array($rows) ? $rows : array();
+    }
+
+    /**
+     * ID of a job's record with the given creation method.
+     *
+     * @param string $job_id          Job ID.
+     * @param string $creation_method Creation method.
+     * @return int 0 when there is none.
+     */
+    public function find_id_by_job(string $job_id, string $creation_method): int {
+        return (int) $this->wpdb->get_var($this->wpdb->prepare(
+            "SELECT id FROM {$this->table_name} WHERE job_id = %s AND creation_method = %s ORDER BY id ASC LIMIT 1",
+            $job_id,
+            $creation_method
+        ));
+    }
+
+    /**
+     * IDs of records whose background job no longer exists.
+     *
+     * @param string $creation_method Creation method of the records.
+     * @param int    $cutoff          Only records created before this Unix timestamp.
+     * @param int    $limit           Maximum IDs.
+     * @return int[]
+     */
+    public function get_orphaned_job_record_ids(string $creation_method, int $cutoff, int $limit = 500): array {
+        $jobs = $this->wpdb->prefix . 'aips_jobs';
+        $ids  = $this->wpdb->get_col($this->wpdb->prepare(
+            "SELECT h.id
+             FROM {$this->table_name} h
+             LEFT JOIN {$jobs} j ON j.job_id = h.job_id
+             WHERE h.creation_method = %s AND h.job_id IS NOT NULL AND h.created_at < %d AND j.job_id IS NULL
+             LIMIT %d",
+            $creation_method,
+            $cutoff,
+            max(1, $limit)
+        ));
+
+        return array_map('intval', (array) $ids);
+    }
+
     /**
      * Update an existing history entry.
      *

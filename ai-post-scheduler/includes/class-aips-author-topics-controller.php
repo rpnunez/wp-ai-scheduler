@@ -967,7 +967,13 @@ class AIPS_Author_Topics_Controller {
 			$job_id = $job_manager->dispatch(
 				AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
 				array( 'author_id' => $author_id ),
-				array( 'total' => $remaining )
+				array(
+					'total'  => $remaining,
+					'origin' => array(
+						'source'    => AIPS_Job_Origin::SOURCE_AUTHOR_TOPICS,
+						'author_id' => $author_id,
+					),
+				)
 			);
 		} catch ( RuntimeException $e ) {
 			AIPS_Ajax_Response::error( $e->getMessage() );
@@ -1101,10 +1107,15 @@ class AIPS_Author_Topics_Controller {
 	 */
 	private function _do_bulk_generate_topics( array $topic_ids, array $options ): void {
 		$post_generator = $this->post_generator;
+		$author_ids     = $this->repository->get_author_ids( $topic_ids );
 
 		// Merge in async queue support: large batches are dispatched to cron workers.
 		$options = array_merge(
-			array( 'queue_job_type' => 'author_topic_post' ),
+			array(
+				'queue_job_type' => 'author_topic_post',
+				// Named on the job only when every topic belongs to the same author.
+				'origin'         => array( 'author_id' => 1 === count( $author_ids ) ? $author_ids[0] : 0 ),
+			),
 			$options
 		);
 

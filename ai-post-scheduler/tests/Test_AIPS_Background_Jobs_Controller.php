@@ -30,7 +30,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 		$this->clear_jobs();
 
-		foreach ( array( 'aips_jobs_query', 'aips_jobs_get', 'aips_jobs_cancel', 'aips_jobs_retry' ) as $action ) {
+		foreach ( array( 'aips_jobs_query', 'aips_jobs_get', 'aips_jobs_pause', 'aips_jobs_resume', 'aips_jobs_cancel', 'aips_jobs_retry' ) as $action ) {
 			remove_all_actions( 'wp_ajax_' . $action );
 		}
 
@@ -100,7 +100,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	public function test_actions_are_routed_through_registry() {
-		foreach ( array( 'aips_jobs_query', 'aips_jobs_get', 'aips_jobs_cancel', 'aips_jobs_retry' ) as $action ) {
+		foreach ( array( 'aips_jobs_query', 'aips_jobs_get', 'aips_jobs_pause', 'aips_jobs_resume', 'aips_jobs_cancel', 'aips_jobs_retry' ) as $action ) {
 			$this->assertSame( 'AIPS_Background_Jobs_Controller', AIPS_Ajax_Registry::get_controller_for( $action ) );
 		}
 	}
@@ -268,7 +268,6 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 		$row = $this->controller->format_job( $this->repository->find( $job_id ) );
 
-		$this->assertSame( substr( $job_id, 0, 8 ), $row['short_id'] );
 		$this->assertSame( 'Bulk Post Generation', $row['type_label'] );
 		$this->assertSame( 'bulk_generation', $row['process_key'] );
 		$this->assertNotSame( '', $row['process_label'] );
@@ -310,45 +309,68 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	// Details
 	// -------------------------------------------------------------------------
 
-	public function test_get_returns_payload_and_result_json() {
-		$job_id = $this->insert_job(
-			AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION,
-			AIPS_Job_Record::STATUS_COMPLETED,
-			array(
-				'payload' => array( 'schedule_id' => 7 ),
-				'result'  => array( 'post_id' => 42 ),
-			)
+	public function test_get_returns_origin_and_timeline_without_payload_or_result() {
+		$job_id = $this->manager->dispatch(
+			AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
+			array( 'mode' => 'all' ),
+			array( 'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_PROCESSES ) )
 		);
+		$this->manager->pause( $job_id );
 
 		$response = $this->call( 'aips_jobs_get', array( 'job_id' => $job_id ) );
 
 		$this->assertTrue( $response['success'] );
 		$job = $response['data']['job'];
-		$this->assertSame( array( 'schedule_id' => 7 ), json_decode( $job['payload_json'], true ) );
-		$this->assertSame( array( 'post_id' => 42 ), json_decode( $job['result_json'], true ) );
-		$this->assertFalse( $job['payload_truncated'] );
+		$this->assertArrayNotHasKey( 'payload_json', $job );
+		$this->assertArrayNotHasKey( 'result_json', $job );
+		$this->assertStringContainsString( 'Background Processes', $job['initiated_by'] );
+		$this->assertStringContainsString( wp_get_current_user()->display_name, $job['initiated_by'] );
+		$this->assertNotSame( '', $job['status_note'] );
+		$this->assertTrue( $job['timeline_complete'] );
+		$this->assertSame( array( 'paused' ), wp_list_pluck( $job['timeline'], 'status' ) );
 	}
 
-	public function test_get_returns_empty_string_for_empty_payload_and_result() {
-		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_PENDING );
+	/**
+	 * @dataProvider provide_next_run_texts
+	 */
+	public function test_details_explain_the_next_run( string $status, string $expected ) {
+		$next   = 1900000000;
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $status, array( 'next_run_at' => $next ) );
 
 		$details = $this->controller->get_job_details( $job_id );
 
-		$this->assertSame( '', $details['payload_json'] );
-		$this->assertSame( '', $details['result_json'] );
+		$this->assertSame( '' === $expected ? AIPS_DateTime::fromTimestamp( $next )->toDisplay() : $expected, $details['next_run_text'] );
+		$this->assertSame( in_array( $status, array( 'pending', 'running' ), true ) ? $next : 0, $details['next_run_at'] );
 	}
 
-	public function test_get_truncates_huge_payload() {
-		$job_id = $this->insert_job(
-			AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION,
-			AIPS_Job_Record::STATUS_COMPLETED,
-			array( 'payload' => array( 'blob' => str_repeat( 'a', AIPS_Background_Jobs_Controller::DETAIL_JSON_MAX_BYTES + 100 ) ) )
+	public static function provide_next_run_texts(): array {
+		return array(
+			'pending'   => array( 'pending', '' ),
+			'running'   => array( 'running', 'Running now' ),
+			'paused'    => array( 'paused', 'None: job is paused' ),
+			'completed' => array( 'completed', 'None: job is completed' ),
+			'cancelled' => array( 'cancelled', 'None: job was stopped' ),
+			'failed'    => array( 'failed', 'None: job failed' ),
 		);
+	}
+
+	public function test_details_show_the_newest_activity() {
+		$new    = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, 'pending', array( 'created_at' => 1700000000, 'updated_at' => 1700000000 ) );
+		$worked = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, 'running', array( 'created_at' => 1700000000, 'updated_at' => 1700000000, 'started_at' => 1700000100, 'last_tick_at' => 1700005000 ) );
+		$ended  = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, 'cancelled', array( 'created_at' => 1700000000, 'updated_at' => 1700009000 ) );
+
+		$this->assertSame( 'None yet', $this->controller->get_job_details( $new )['last_activity'] );
+		$this->assertSame( AIPS_DateTime::fromTimestamp( 1700005000 )->toDisplay(), $this->controller->get_job_details( $worked )['last_activity'] );
+		$this->assertSame( AIPS_DateTime::fromTimestamp( 1700009000 )->toDisplay(), $this->controller->get_job_details( $ended )['last_activity'] );
+	}
+
+	public function test_get_flags_the_timeline_of_older_jobs() {
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_COMPLETED );
 
 		$details = $this->controller->get_job_details( $job_id );
 
-		$this->assertTrue( $details['payload_truncated'] );
-		$this->assertSame( AIPS_Background_Jobs_Controller::DETAIL_JSON_MAX_BYTES, strlen( $details['payload_json'] ) );
+		$this->assertFalse( $details['timeline_complete'] );
+		$this->assertSame( array(), $details['timeline'] );
 	}
 
 	public function test_get_unknown_job_returns_not_found() {
@@ -363,6 +385,101 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 		$this->assertFalse( $response['success'] );
 		$this->assertSame( 'invalid_request', $response['data']['code'] );
+	}
+
+	// -------------------------------------------------------------------------
+	// Pause / Resume
+	// -------------------------------------------------------------------------
+
+	/**
+	 * @dataProvider provide_actions_by_status
+	 */
+	public function test_row_actions_follow_the_status( string $status, array $expected ) {
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $status );
+		$row    = $this->controller->format_job( $this->repository->find( $job_id ) );
+
+		$offered = array_values( array_filter( array( 'can_pause', 'can_resume', 'can_cancel', 'can_retry' ), static function ( $key ) use ( $row ) {
+			return $row[ $key ];
+		} ) );
+
+		$this->assertSame( $expected, $offered );
+	}
+
+	public static function provide_actions_by_status(): array {
+		return array(
+			'running'   => array( 'running', array( 'can_pause', 'can_cancel' ) ),
+			'pending'   => array( 'pending', array( 'can_pause', 'can_cancel' ) ),
+			'paused'    => array( 'paused', array( 'can_resume', 'can_cancel' ) ),
+			'failed'    => array( 'failed', array( 'can_retry' ) ),
+			'completed' => array( 'completed', array() ),
+			'cancelled' => array( 'cancelled', array() ),
+		);
+	}
+
+	public function test_pause_and_resume_one_job() {
+		$job_id = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+
+		$paused = $this->call( 'aips_jobs_pause', array( 'job_id' => $job_id ) );
+		$this->assertTrue( $paused['success'] );
+		$this->assertTrue( $this->repository->find( $job_id )->is_paused() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+
+		$resumed = $this->call( 'aips_jobs_resume', array( 'job_id' => $job_id ) );
+		$this->assertTrue( $resumed['success'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $resumed['data']['job']['status'] );
+		$this->assertIsInt( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_pause_and_resume_need_permission_and_nonce() {
+		$running = $this->insert_job( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Record::STATUS_RUNNING );
+		$paused  = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, AIPS_Job_Record::STATUS_PAUSED );
+
+		$this->assertFalse( $this->call( 'aips_jobs_pause', array( 'nonce' => 'bad', 'job_id' => $running ) )['success'] );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 'permission_denied', $this->call( 'aips_jobs_pause', array( 'job_id' => $running ) )['data']['code'] );
+		$this->assertSame( 'permission_denied', $this->call( 'aips_jobs_resume', array( 'job_id' => $paused ) )['data']['code'] );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $this->repository->find( $running )->get_status() );
+		$this->assertTrue( $this->repository->find( $paused )->is_paused() );
+	}
+
+	public function test_pause_and_resume_refuse_the_wrong_status() {
+		$done    = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, AIPS_Job_Record::STATUS_COMPLETED );
+		$running = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, AIPS_Job_Record::STATUS_RUNNING );
+
+		$this->assertSame( 'aips_job_cannot_pause', $this->call( 'aips_jobs_pause', array( 'job_id' => $done ) )['data']['code'] );
+		$this->assertSame( 'aips_job_cannot_resume', $this->call( 'aips_jobs_resume', array( 'job_id' => $running ) )['data']['code'] );
+	}
+
+	public function test_resume_is_refused_while_another_single_run_job_is_active() {
+		$paused = $this->insert_job( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Record::STATUS_PAUSED );
+		$this->insert_job( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Record::STATUS_PENDING );
+
+		$response = $this->call( 'aips_jobs_resume', array( 'job_id' => $paused ) );
+
+		$this->assertSame( 'aips_job_type_active', $response['data']['code'] );
+		$this->assertTrue( $this->repository->find( $paused )->is_paused() );
+	}
+
+	public function test_resume_lifts_a_used_up_ai_budget() {
+		$paused = $this->insert_job(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			AIPS_Job_Record::STATUS_PAUSED,
+			array( 'payload' => array( 'ai_budget' => 5 ), 'processed' => 5, 'total' => 20 )
+		);
+
+		$this->assertTrue( $this->call( 'aips_jobs_resume', array( 'job_id' => $paused ) )['success'] );
+		$this->assertSame( 0, $this->repository->find( $paused )->get_payload()['ai_budget'] );
+	}
+
+	public function test_autolink_runs_point_to_the_link_report() {
+		$job_id = $this->insert_job( AIPS_Autolink_Run_Service::JOB_TYPE, AIPS_Job_Record::STATUS_RUNNING );
+		$row    = $this->controller->format_job( $this->repository->find( $job_id ) );
+
+		$this->assertStringContainsString( 'Link Report', $row['read_only_reason'] );
+		$this->assertFalse( $row['can_pause'] );
+		$this->assertFalse( $row['can_cancel'] );
 	}
 
 	// -------------------------------------------------------------------------

@@ -790,7 +790,7 @@ class AIPS_Background_Processes_Controller {
 	 * Every process with its label and the `wp_aips_jobs` job types it owns.
 	 *
 	 * The Content Indexer Queue is not job-backed, so its `job_types` is empty.
-	 * Used by the Jobs panel to label job rows ("Part of …") and to build the
+	 * Used by the Jobs panel to name a job's process and to build the
 	 * "View jobs" filter for each process row.
 	 *
 	 * @return array<string,array{label:string,job_types:string[]}> Keyed by process key.
@@ -1094,7 +1094,7 @@ class AIPS_Background_Processes_Controller {
 
 			case 'link_index_scan':
 				// Delegate HTML link backfill startup to AIPS_Link_Index_Service.
-				$result = $this->get_link_index_service()->start_backfill( AIPS_Link_Index_Service::MODE_MISSING );
+				$result = $this->get_link_index_service()->start_backfill( AIPS_Link_Index_Service::MODE_MISSING, 30, AIPS_Job_Origin::SOURCE_PROCESSES );
 
 				return is_wp_error( $result ) ? $result : true;
 
@@ -1167,7 +1167,10 @@ class AIPS_Background_Processes_Controller {
 			$this->job_manager->dispatch(
 				$job_type,
 				$payload,
-				array( 'total' => $remaining )
+				array(
+					'total'  => $remaining,
+					'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_PROCESSES ),
+				)
 			);
 		} catch ( RuntimeException $e ) {
 			return new WP_Error( 'aips_bg_dispatch_failed', $e->getMessage() );
@@ -1337,12 +1340,32 @@ class AIPS_Background_Processes_Controller {
 			return false;
 		}
 
-		$job       = $paused[0];
+		return $this->resume_job( $paused[0] );
+	}
+
+	/**
+	 * Whether a job has used up its own AI call limit.
+	 *
+	 * @param AIPS_Job_Record $job Job.
+	 * @return bool
+	 */
+	public static function has_used_ai_budget( AIPS_Job_Record $job ): bool {
 		$payload   = $job->get_payload();
 		$ai_budget = isset( $payload['ai_budget'] ) ? max( 0, (int) $payload['ai_budget'] ) : 0;
 
+		return $ai_budget > 0 && ( $job->get_processed() + $job->get_failed() ) >= $ai_budget;
+	}
+
+	/**
+	 * Resume one paused job.
+	 *
+	 * @param AIPS_Job_Record $job Paused job.
+	 * @return bool
+	 */
+	public function resume_job( AIPS_Job_Record $job ): bool {
 		// A run paused by its own AI budget would immediately re-pause unless cleared on explicit resume.
-		if ( $ai_budget > 0 && ( $job->get_processed() + $job->get_failed() ) >= $ai_budget ) {
+		if ( self::has_used_ai_budget( $job ) ) {
+			$payload              = $job->get_payload();
 			$payload['ai_budget'] = 0;
 			$this->job_repo->update( $job->get_job_id(), array( 'payload' => $payload ) );
 		}

@@ -70,6 +70,7 @@ class AIPS_Job_Repository {
 			'cursor_id'     => isset( $data['cursor_id'] ) ? (int) $data['cursor_id'] : 0,
 			'payload_json'  => isset( $data['payload_json'] ) ? (string) $data['payload_json'] : ( isset( $data['payload'] ) ? wp_json_encode( $data['payload'] ) : '{}' ),
 			'result_json'   => isset( $data['result_json'] ) ? (string) $data['result_json'] : ( isset( $data['result'] ) ? wp_json_encode( $data['result'] ) : '{}' ),
+			'origin_json'   => ! empty( $data['origin'] ) ? wp_json_encode( $data['origin'] ) : null,
 			'error_message' => isset( $data['error_message'] ) ? (string) $data['error_message'] : null,
 			'attempts'      => isset( $data['attempts'] ) ? (int) $data['attempts'] : 0,
 			'max_retries'   => isset( $data['max_retries'] ) ? (int) $data['max_retries'] : 3,

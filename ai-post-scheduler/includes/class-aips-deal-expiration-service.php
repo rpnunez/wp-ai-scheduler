@@ -250,7 +250,13 @@ class AIPS_Deal_Expiration_Service {
 			$result['job_id'] = $this->get_job_manager()->dispatch(
 				AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
 				$this->build_payload( $now_ts ),
-				array( 'total' => $total )
+				array(
+					'total'  => $total,
+					'origin' => array(
+						'source' => AIPS_Job_Origin::SOURCE_OFFER_CHECK,
+						'method' => AIPS_Generation_Trigger::METHOD_AUTOMATIC,
+					),
+				)
 			);
 			$result['status'] = 'dispatched';
 		} catch ( RuntimeException $e ) {

@@ -460,7 +460,10 @@ class AIPS_Affiliate_Links_Controller {
 			$job_id = $job_manager->dispatch(
 				AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
 				array(),
-				array( 'total' => $total )
+				array(
+					'total'  => $total,
+					'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_AFFILIATE_LINKS ),
+				)
 			);
 		} catch ( Throwable $e ) {
 			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );
@@ -496,7 +499,10 @@ class AIPS_Affiliate_Links_Controller {
 					'old_url' => $old_url,
 					'new_url' => $new_url,
 				),
-				array( 'total' => $total )
+				array(
+					'total'  => $total,
+					'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_AFFILIATE_LINKS ),
+				)
 			);
 		} catch ( Throwable $e ) {
 			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );

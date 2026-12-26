@@ -132,6 +132,7 @@ class AIPS_DB_Manager {
             id bigint(20) NOT NULL AUTO_INCREMENT,
             uuid varchar(36) DEFAULT NULL,
             correlation_id varchar(36) DEFAULT NULL,
+            job_id varchar(36) DEFAULT NULL,
             post_id bigint(20) DEFAULT NULL,
             post_type varchar(50) DEFAULT NULL,
             template_id bigint(20) DEFAULT NULL,
@@ -160,7 +161,8 @@ class AIPS_DB_Manager {
             KEY template_status (template_id, status),
             KEY post_status (post_id, status),
             KEY record_kind_status_post (record_kind, status, post_id),
-            KEY correlation_id (correlation_id)
+            KEY correlation_id (correlation_id),
+            KEY job_id (job_id)
         ) $charset_collate;";
 
         $sql[] = "CREATE TABLE $table_history_log (
@@ -943,6 +945,7 @@ class AIPS_DB_Manager {
             cursor_id bigint(20) unsigned NOT NULL DEFAULT 0,
             payload_json longtext,
             result_json longtext,
+            origin_json text DEFAULT NULL,
             error_message text DEFAULT NULL,
             attempts int(11) NOT NULL DEFAULT 0,
             max_retries int(11) NOT NULL DEFAULT 3,

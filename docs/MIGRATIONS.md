@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Job history link (3.12.1)
+
+`migrate_to_3_12_1()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, and `aips_jobs.origin_json` (`text NULL`). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_Job_History_Link.php`.
+
 ## Subject and title resolution (3.12.0)
 
 The existing schedule topic column stores the optional Subject. dbDelta adds subject_prompt and subject_policy to templates, schedule_subject_policy to schedules and aips_subject_runs for per-history snapshots and reservations. Blank policy fields inherit. Existing settings remain unchanged.

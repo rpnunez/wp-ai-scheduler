@@ -1,0 +1,154 @@
+<?php
+/**
+ * AIPS Job Timeline Service — the history shown in the Job details modal.
+ *
+ * Merges two things linked to a job, newest first:
+ * - the history records its slices created (batches and generated posts);
+ * - the entries of its activity record (see AIPS_Job_Activity_Recorder).
+ *
+ * @package AI_Post_Scheduler
+ * @since 3.12.1
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class AIPS_Job_Timeline_Service {
+
+	/** Most entries shown for one job. */
+	const MAX_ITEMS = 100;
+
+	/** @var AIPS_History_Repository */
+	private $history_repository;
+
+	/**
+	 * @param AIPS_History_Repository|null $history_repository History storage.
+	 */
+	public function __construct( ?AIPS_History_Repository $history_repository = null ) {
+		$this->history_repository = $history_repository ?: AIPS_History_Repository::instance();
+	}
+
+	/**
+	 * Timeline of a job, newest first.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return array{items:array[],has_more:bool}
+	 */
+	public function get_timeline( string $job_id ): array {
+		// One more than is shown, to know whether older entries were left out.
+		$limit = self::MAX_ITEMS + 1;
+		$items = array();
+
+		foreach ( $this->history_repository->get_runs_by_job( $job_id, $limit ) as $run ) {
+			$items[] = $this->format_run( $run );
+		}
+
+		$activity_id = $this->history_repository->find_id_by_job( $job_id, AIPS_Job_Activity_Recorder::CREATION_METHOD );
+		if ( $activity_id > 0 ) {
+			foreach ( $this->history_repository->get_logs_by_history_id( $activity_id, array(), $limit ) as $log ) {
+				$items[] = $this->format_activity( $log );
+			}
+		}
+
+		usort(
+			$items,
+			static function ( array $a, array $b ): int {
+				return array( $b['timestamp'], $b['sort_id'] ) <=> array( $a['timestamp'], $a['sort_id'] );
+			}
+		);
+
+		return array(
+			'items'    => array_slice( $items, 0, self::MAX_ITEMS ),
+			'has_more' => count( $items ) > self::MAX_ITEMS,
+		);
+	}
+
+	/**
+	 * @param object $run History row.
+	 * @return array
+	 */
+	private function format_run( object $run ): array {
+		// A worker killed mid-run leaves 'processing' behind; show that as stalled.
+		$status  = AIPS_History_Stalled_Policy::resolve_effective_status( (string) $run->status, (string) $run->creation_method, (int) $run->created_at );
+		$post_id = (int) $run->post_id;
+		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+
+		return array(
+			'history_id'   => (int) $run->id,
+			'sort_id'      => (int) $run->id,
+			'title'        => AIPS_History_Labels::get_display_title( $run ),
+			'message'      => (string) $run->error_message,
+			'status'       => sanitize_html_class( $status ),
+			'status_label' => $this->get_run_status_label( $status ),
+			'post_url'     => $post ? (string) get_edit_post_link( $post_id, 'raw' ) : '',
+			'timestamp'    => (int) $run->created_at,
+			'date'         => AIPS_DateTime::formatDisplayOrFallback( (int) $run->created_at ),
+		);
+	}
+
+	/**
+	 * @param object $log Log row of the activity record.
+	 * @return array
+	 */
+	private function format_activity( object $log ): array {
+		$details = json_decode( (string) $log->details, true );
+		$details = is_array( $details ) ? $details : array();
+		$event   = isset( $details['context']['job_event'] ) ? (string) $details['context']['job_event'] : '';
+
+		return array(
+			'history_id'   => 0,
+			'sort_id'      => (int) $log->id,
+			'title'        => isset( $details['message'] ) ? (string) $details['message'] : '',
+			'message'      => '',
+			'status'       => sanitize_html_class( $event ),
+			'status_label' => $this->get_event_label( $event ),
+			'post_url'     => '',
+			'timestamp'    => (int) $log->timestamp,
+			'date'         => AIPS_DateTime::formatDisplayOrFallback( (int) $log->timestamp ),
+		);
+	}
+
+	/**
+	 * Label for the status of a history record (`aips_history.status`).
+	 *
+	 * @param string $status Stored status, or 'stalled'.
+	 * @return string
+	 */
+	private function get_run_status_label( string $status ): string {
+		$labels = array(
+			'pending'    => __( 'Pending', 'ai-post-scheduler' ),
+			'processing' => __( 'Running', 'ai-post-scheduler' ),
+			'completed'  => __( 'Completed', 'ai-post-scheduler' ),
+			'partial'    => __( 'Partial', 'ai-post-scheduler' ),
+			'stalled'    => __( 'Stalled', 'ai-post-scheduler' ),
+			'failed'     => __( 'Failed', 'ai-post-scheduler' ),
+			'terminated' => __( 'Stopped', 'ai-post-scheduler' ),
+		);
+
+		return isset( $labels[ $status ] ) ? $labels[ $status ] : ucfirst( str_replace( '_', ' ', $status ) );
+	}
+
+	/**
+	 * Label for an entry of the activity record.
+	 *
+	 * @param string $event One of the AIPS_Job_Activity_Recorder::EVENT_* constants.
+	 * @return string
+	 */
+	private function get_event_label( string $event ): string {
+		$labels = array(
+			AIPS_Job_Activity_Recorder::EVENT_STARTED   => __( 'Started', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_PROGRESS  => __( 'Progress', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_WAITING   => __( 'Waiting', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_PAUSED    => __( 'Paused', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_RESUMED   => __( 'Resumed', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_RETRIED   => __( 'Retried', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_ERROR     => __( 'Error', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_FAILED    => __( 'Failed', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_CANCELLED => __( 'Stopped', 'ai-post-scheduler' ),
+			AIPS_Job_Activity_Recorder::EVENT_COMPLETED => __( 'Completed', 'ai-post-scheduler' ),
+		);
+
+		return isset( $labels[ $event ] ) ? $labels[ $event ] : ucfirst( $event );
+	}
+}

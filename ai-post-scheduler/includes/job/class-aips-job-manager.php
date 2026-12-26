@@ -15,6 +15,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class AIPS_Job_Manager {
 
+	/** A pause of at least this many seconds between slices is a wait worth recording. */
+	const WAIT_SECONDS = 30;
+
 	/** @var AIPS_Job_Registry */
 	private $registry;
 
@@ -30,19 +33,24 @@ class AIPS_Job_Manager {
 	/** @var AIPS_Logger_Interface */
 	private $logger;
 
+	/** @var AIPS_Job_Activity_Recorder */
+	private $activity;
+
 	/**
 	 * @param AIPS_Job_Registry|null            $registry
 	 * @param AIPS_Job_Repository|null          $repository
 	 * @param AIPS_Cron_Manager|null           $cron_manager
 	 * @param AIPS_Logger_Interface|null       $logger
 	 * @param AIPS_Cron_Backend_Interface|null $cron_backend
+	 * @param AIPS_Job_Activity_Recorder|null  $activity
 	 */
 	public function __construct(
 		?AIPS_Job_Registry $registry = null,
 		?AIPS_Job_Repository $repository = null,
 		?AIPS_Cron_Manager $cron_manager = null,
 		?AIPS_Logger_Interface $logger = null,
-		?AIPS_Cron_Backend_Interface $cron_backend = null
+		?AIPS_Cron_Backend_Interface $cron_backend = null,
+		?AIPS_Job_Activity_Recorder $activity = null
 	) {
 		$container          = AIPS_Container::get_instance();
 		$this->registry     = $registry ?: ( $container->has( AIPS_Job_Registry::class ) ? $container->make( AIPS_Job_Registry::class ) : new AIPS_Job_Registry() );
@@ -50,6 +58,7 @@ class AIPS_Job_Manager {
 		$this->cron_manager = $cron_manager ?: ( $container->has( AIPS_Cron_Manager::class ) ? $container->make( AIPS_Cron_Manager::class ) : new AIPS_Cron_Manager() );
 		$this->cron_backend = $cron_backend ?: ( $container->has( AIPS_Cron_Backend_Interface::class ) ? $container->make( AIPS_Cron_Backend_Interface::class ) : AIPS_Cron_Backend_Resolver::resolve( $this->cron_manager ) );
 		$this->logger       = $logger ?: ( $container->has( AIPS_Logger_Interface::class ) ? $container->make( AIPS_Logger_Interface::class ) : new AIPS_Logger() );
+		$this->activity     = $activity ?: new AIPS_Job_Activity_Recorder();
 
 		$this->register_hook_listeners();
 	}
@@ -83,7 +92,8 @@ class AIPS_Job_Manager {
 	 *
 	 * @param string $job_type Job type slug registered in AIPS_Job_Registry.
 	 * @param array  $payload  Arbitrary input payload.
-	 * @param array  $options  Scheduling options (delay, group, total, correlation_id).
+	 * @param array  $options  Scheduling options (delay, group, total, max_retries) and `origin`,
+	 *                         what started the job (see AIPS_Job_Origin).
 	 * @return string Unique job ID (UUID).
 	 * @throws InvalidArgumentException When job type is unknown.
 	 * @throws RuntimeException When the job could not be saved.
@@ -109,6 +119,7 @@ class AIPS_Job_Manager {
 				'status'      => AIPS_Job_Record::STATUS_PENDING,
 				'total'       => $total,
 				'payload'     => $payload,
+				'origin'      => AIPS_Job_Origin::normalize( isset( $options['origin'] ) ? (array) $options['origin'] : array() ),
 				'max_retries' => $max_retries,
 				'next_run_at' => $next_run_at,
 			)
@@ -155,6 +166,7 @@ class AIPS_Job_Manager {
 				'status'      => AIPS_Job_Record::STATUS_PENDING,
 				'total'       => $total,
 				'payload'     => $payload,
+				'origin'      => AIPS_Job_Origin::normalize( isset( $options['origin'] ) ? (array) $options['origin'] : array() ),
 				'max_retries' => $max_retries,
 				'next_run_at' => AIPS_DateTime::now()->timestamp(),
 			)
@@ -182,7 +194,7 @@ class AIPS_Job_Manager {
 		$items            = array_values( $items );
 		$options['total'] = count( $items );
 		$payload          = array_merge(
-			$options,
+			array_diff_key( $options, array( 'origin' => true ) ),
 			array(
 				'items'      => $items,
 				'batch_size' => $batch_size,
@@ -238,7 +250,19 @@ class AIPS_Job_Manager {
 
 		$this->cron_backend->unschedule( $hook, array( $job_id ) );
 
-		return $this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_PAUSED ) );
+		$paused = $this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_PAUSED ) );
+		if ( $paused ) {
+			$this->activity->record_action(
+				$job_id,
+				$record->get_job_type(),
+				AIPS_Job_Activity_Recorder::EVENT_PAUSED,
+				__( 'Paused automatically.', 'ai-post-scheduler' ),
+				/* translators: %s: user display name. */
+				__( 'Paused by %s.', 'ai-post-scheduler' )
+			);
+		}
+
+		return $paused;
 	}
 
 	/**
@@ -266,6 +290,15 @@ class AIPS_Job_Manager {
 			)
 		);
 
+		$this->activity->record_action(
+			$job_id,
+			$record->get_job_type(),
+			AIPS_Job_Activity_Recorder::EVENT_RESUMED,
+			__( 'Resumed.', 'ai-post-scheduler' ),
+			/* translators: %s: user display name. */
+			__( 'Resumed by %s.', 'ai-post-scheduler' )
+		);
+
 		return $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group );
 	}
 
@@ -286,13 +319,25 @@ class AIPS_Job_Manager {
 
 		$this->cron_backend->unschedule( $hook, array( $job_id ) );
 
-		return $this->repository->update(
+		$cancelled = $this->repository->update(
 			$job_id,
 			array(
 				'status'      => AIPS_Job_Record::STATUS_CANCELLED,
 				'finished_at' => AIPS_DateTime::now()->timestamp(),
 			)
 		);
+		if ( $cancelled ) {
+			$this->activity->record_action(
+				$job_id,
+				$record->get_job_type(),
+				AIPS_Job_Activity_Recorder::EVENT_CANCELLED,
+				__( 'Stopped.', 'ai-post-scheduler' ),
+				/* translators: %s: user display name. */
+				__( 'Stopped by %s.', 'ai-post-scheduler' )
+			);
+		}
+
+		return $cancelled;
 	}
 
 	/**
@@ -320,6 +365,15 @@ class AIPS_Job_Manager {
 				'error_message' => null,
 				'next_run_at'   => $next_run,
 			)
+		);
+
+		$this->activity->record_action(
+			$job_id,
+			$record->get_job_type(),
+			AIPS_Job_Activity_Recorder::EVENT_RETRIED,
+			__( 'Queued for retry.', 'ai-post-scheduler' ),
+			/* translators: %s: user display name. */
+			__( 'Queued for retry by %s.', 'ai-post-scheduler' )
 		);
 
 		return $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group );
@@ -381,8 +435,12 @@ class AIPS_Job_Manager {
 	}
 
 	public function cleanup_finished_jobs( int $older_than_seconds ): int {
-		$cutoff = AIPS_DateTime::now()->timestamp() - $older_than_seconds;
-		return $this->repository->prune_finished( $cutoff );
+		$cutoff  = AIPS_DateTime::now()->timestamp() - $older_than_seconds;
+		$deleted = $this->repository->prune_finished( $cutoff );
+
+		$this->activity->prune( $cutoff );
+
+		return $deleted;
 	}
 
 	// -------------------------------------------------------------------------
@@ -425,6 +483,10 @@ class AIPS_Job_Manager {
 
 		$context = new AIPS_Job_Context( $record, $this->logger );
 
+		if ( 0 === $record->get_started_at() ) {
+			$this->activity->record( $job_id, $record->get_job_type(), AIPS_Job_Activity_Recorder::EVENT_STARTED, __( 'Started.', 'ai-post-scheduler' ) );
+		}
+
 		try {
 			$handler = $this->resolve_handler( $type_spec );
 			if ( ! is_callable( $handler ) ) {
@@ -432,7 +494,12 @@ class AIPS_Job_Manager {
 			}
 
 			/** @var AIPS_Job_Slice_Result|mixed $result */
-			$result = call_user_func( $handler, $context );
+			$result = AIPS_Job_Scope::run(
+				$job_id,
+				static function () use ( $handler, $context ) {
+					return call_user_func( $handler, $context );
+				}
+			);
 
 			$slice_result = ( $result instanceof AIPS_Job_Slice_Result )
 				? $result
@@ -485,6 +552,7 @@ class AIPS_Job_Manager {
 				// Terminal failure: ensure no stale tick remains scheduled for this job.
 				$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 				$context->log( 'Failed: ' . $message, 'error' );
+				$this->record_failure( $job_id, $record->get_job_type(), $message );
 				return;
 			}
 
@@ -515,6 +583,12 @@ class AIPS_Job_Manager {
 				// Terminal completion: clear any lingering scheduled tick for this job.
 				$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
 				$context->log( 'Completed successfully.' );
+				$this->activity->record(
+					$job_id,
+					$record->get_job_type(),
+					AIPS_Job_Activity_Recorder::EVENT_COMPLETED,
+					$this->describe_counts( $fresh_record ?: $record )
+				);
 				return;
 			}
 
@@ -549,9 +623,86 @@ class AIPS_Job_Manager {
 			);
 
 			$context->log( sprintf( 'Yielded slice; next tick scheduled at %d', $next_tick ) );
+			$this->record_yield( $record, $fresh_record ?: $record, $delay, $next_tick );
 		} catch ( Throwable $exception ) {
 			$this->handle_tick_failure( $job_id, $record, $type_spec, $exception );
 		}
+	}
+
+	/**
+	 * Record what a slice that did not finish the job achieved.
+	 *
+	 * Slices are frequent, so progress is noted once per tenth of the total, and
+	 * a wait only when it begins.
+	 *
+	 * @param AIPS_Job_Record $before    Job before the slice.
+	 * @param AIPS_Job_Record $after     Job after the slice.
+	 * @param int             $delay     Seconds until the next slice.
+	 * @param int             $next_tick When the next slice runs.
+	 * @return void
+	 */
+	private function record_yield( AIPS_Job_Record $before, AIPS_Job_Record $after, int $delay, int $next_tick ): void {
+		$total = $after->get_total();
+		if ( $total > 0 ) {
+			$tenths_before = (int) floor( 10 * ( $before->get_processed() + $before->get_failed() ) / $total );
+			$tenths_after  = (int) floor( 10 * ( $after->get_processed() + $after->get_failed() ) / $total );
+			if ( $tenths_after > $tenths_before ) {
+				$this->activity->record( $after->get_job_id(), $after->get_job_type(), AIPS_Job_Activity_Recorder::EVENT_PROGRESS, $this->describe_counts( $after ) );
+			}
+		}
+
+		$was_waiting = $before->get_last_tick_at() > 0
+			&& $before->get_next_run_at() - $before->get_last_tick_at() >= self::WAIT_SECONDS;
+		if ( $delay >= self::WAIT_SECONDS && ! $was_waiting ) {
+			$this->activity->record(
+				$after->get_job_id(),
+				$after->get_job_type(),
+				AIPS_Job_Activity_Recorder::EVENT_WAITING,
+				sprintf(
+					/* translators: %s: date and time. */
+					__( 'Waiting for the rate limit or quota to allow more work. Next try: %s.', 'ai-post-scheduler' ),
+					AIPS_DateTime::fromTimestamp( $next_tick )->toDisplay()
+				)
+			);
+		}
+	}
+
+	/**
+	 * Record that a job failed for good.
+	 *
+	 * @param string $job_id   Job ID.
+	 * @param string $job_type Job type slug.
+	 * @param string $error    Error message.
+	 * @return void
+	 */
+	private function record_failure( string $job_id, string $job_type, string $error ): void {
+		$this->activity->record(
+			$job_id,
+			$job_type,
+			AIPS_Job_Activity_Recorder::EVENT_FAILED,
+			/* translators: %s: error message. */
+			sprintf( __( 'Failed: %s', 'ai-post-scheduler' ), $error )
+		);
+	}
+
+	/**
+	 * "40 of 100 items done, 2 failed." for the activity record.
+	 *
+	 * @param AIPS_Job_Record $job Job.
+	 * @return string
+	 */
+	private function describe_counts( AIPS_Job_Record $job ): string {
+		$done   = number_format_i18n( $job->get_processed() );
+		$total  = number_format_i18n( $job->get_total() );
+		$failed = number_format_i18n( $job->get_failed() );
+
+		if ( $job->get_total() <= 0 ) {
+			/* translators: 1: items done, 2: items failed. */
+			return sprintf( __( 'Items done: %1$s. Failed: %2$s.', 'ai-post-scheduler' ), $done, $failed );
+		}
+
+		/* translators: 1: items done, 2: total items, 3: items failed. */
+		return sprintf( __( 'Items done: %1$s of %2$s. Failed: %3$s.', 'ai-post-scheduler' ), $done, $total, $failed );
 	}
 
 	/**
@@ -604,6 +755,11 @@ class AIPS_Job_Manager {
 			}
 
 			$this->logger->log( sprintf( 'Stalled job %s (%s) was %s.', $job_id, $record->get_job_type(), $is_dead ? 'marked failed' : 'restarted' ), 'warning' );
+			if ( $is_dead ) {
+				$this->record_failure( $job_id, $record->get_job_type(), $fields['error_message'] );
+			} else {
+				$this->activity->record( $job_id, $record->get_job_type(), AIPS_Job_Activity_Recorder::EVENT_RETRIED, __( 'Restarted after the background worker stopped responding.', 'ai-post-scheduler' ) );
+			}
 			++$recovered;
 		}
 
@@ -670,6 +826,19 @@ class AIPS_Job_Manager {
 				array( $job_id ),
 				$type_spec->get_group()
 			);
+			$this->activity->record(
+				$job_id,
+				$record->get_job_type(),
+				AIPS_Job_Activity_Recorder::EVENT_ERROR,
+				sprintf(
+					/* translators: 1: attempt number, 2: maximum attempts, 3: error message, 4: date and time. */
+					__( 'Attempt %1$d of %2$d failed: %3$s Next try: %4$s.', 'ai-post-scheduler' ),
+					$attempts,
+					$max_retries,
+					$error_msg,
+					AIPS_DateTime::fromTimestamp( $next_tick )->toDisplay()
+				)
+			);
 		} else {
 			$written = $this->repository->update_if_status(
 				$job_id,
@@ -693,6 +862,7 @@ class AIPS_Job_Manager {
 			}
 
 			$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
+			$this->record_failure( $job_id, $record->get_job_type(), $error_msg );
 		}
 	}
 

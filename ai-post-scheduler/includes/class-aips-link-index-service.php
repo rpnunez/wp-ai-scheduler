@@ -384,9 +384,10 @@ class AIPS_Link_Index_Service {
 	 *
 	 * @param string $mode MODE_MISSING, MODE_RECENT or MODE_ALL.
 	 * @param int    $days Look-back window for MODE_RECENT (1 - 3650).
+	 * @param string $source Screen that started the scan (AIPS_Job_Origin::SOURCE_*).
 	 * @return array{job_id:string, total:int, mode:string}|WP_Error
 	 */
-	public function start_backfill(string $mode = self::MODE_MISSING, int $days = 30) {
+	public function start_backfill(string $mode = self::MODE_MISSING, int $days = 30, string $source = AIPS_Job_Origin::SOURCE_LINK_REPORT) {
 		if (!in_array($mode, array(self::MODE_MISSING, self::MODE_RECENT, self::MODE_ALL), true)) {
 			$mode = self::MODE_MISSING;
 		}
@@ -416,8 +417,9 @@ class AIPS_Link_Index_Service {
 					),
 				),
 				array(
-					'total' => count( $post_ids ),
-					'group' => AIPS_Job_Registry::GROUP_INDEXER,
+					'total'  => count( $post_ids ),
+					'group'  => AIPS_Job_Registry::GROUP_INDEXER,
+					'origin' => array( 'source' => $source ),
 				)
 			);
 		} catch (RuntimeException $e) {
