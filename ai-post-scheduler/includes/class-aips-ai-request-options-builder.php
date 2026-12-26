@@ -118,10 +118,13 @@ class AIPS_AI_Request_Options_Builder {
 		$ai_config = $this->config->get_ai_config();
 
 		$default_options = array(
-			'model'       => $ai_config['model'],
 			'env_id'      => $ai_config['env_id'],
 			'temperature' => $ai_config['temperature'],
 		);
+
+		if (($ai_config['provider'] ?? '') !== 'wp_ai_client' && !empty($ai_config['model'])) {
+			$default_options['model'] = $ai_config['model'];
+		}
 
 		$options = wp_parse_args($options);
 

@@ -282,6 +282,68 @@ class Test_AIPS_Settings_Ajax extends WP_UnitTestCase {
 		$this->assertArrayHasKey('aips_notification_preferences_daily_digest', $wp_settings_fields['aips-settings']['aips_notifications_digests_section']);
 	}
 
+	public function test_ajax_reset_settings_tab_restores_defaults_and_preserves_secrets() {
+		AIPS_Config::get_instance()->set_option('aips_retry_max_attempts', 9);
+		AIPS_Config::get_instance()->set_option('aips_unsplash_access_key', 'super-secret-key');
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$_POST['tab'] = 'settings-resilience';
+
+		$controller = new AIPS_Settings_AJAX();
+		$response = $this->capture_ajax(array($controller, 'ajax_reset_settings_tab'));
+
+		$this->assertTrue($response['success']);
+		$this->assertContains('aips_retry_max_attempts', $response['data']['reset']);
+		$this->assertSame(3, (int) get_option('aips_retry_max_attempts'));
+		$this->assertSame('super-secret-key', get_option('aips_unsplash_access_key'));
+
+		delete_option('aips_retry_max_attempts');
+		delete_option('aips_unsplash_access_key');
+	}
+
+	public function test_ajax_export_and_import_settings_exclude_secrets() {
+		AIPS_Config::get_instance()->set_option('aips_retry_max_attempts', 7);
+		AIPS_Config::get_instance()->set_option('aips_unsplash_access_key', 'top-secret-key');
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+
+		$controller = new AIPS_Settings_AJAX();
+		$export_response = $this->capture_ajax(array($controller, 'ajax_export_settings'));
+
+		$this->assertTrue($export_response['success']);
+		$exported_settings = $export_response['data']['payload']['settings'];
+		$this->assertSame(7, (int) $exported_settings['aips_retry_max_attempts']);
+		$this->assertArrayNotHasKey('aips_unsplash_access_key', $exported_settings);
+		$this->assertArrayNotHasKey('aips_gsc_service_account', $exported_settings);
+		$this->assertArrayNotHasKey('aips_log_secret', $exported_settings);
+
+		// Import modified payload attempting to overwrite a secret, a null value, a sub-key, and an unknown option.
+		$_POST['payload'] = wp_json_encode(array(
+			'settings' => array(
+				'aips_retry_max_attempts'                          => 5,
+				'aips_unsplash_access_key'                         => 'hacked-key',
+				'aips_cache_default_ttl'                           => null,
+				'aips_notification_preferences_generation_failed'  => 'email',
+				'aips_unknown_option_xyz'                          => 'ignored',
+			),
+		));
+		$import_response = $this->capture_ajax(array($controller, 'ajax_import_settings'));
+
+		$this->assertTrue($import_response['success']);
+		$this->assertSame(1, (int) $import_response['data']['imported_count']);
+		$this->assertSame(4, (int) $import_response['data']['skipped_count']);
+		$this->assertSame(5, (int) get_option('aips_retry_max_attempts'));
+		$this->assertSame('top-secret-key', get_option('aips_unsplash_access_key'));
+		$this->assertFalse(get_option('aips_notification_preferences_generation_failed'));
+
+		delete_option('aips_retry_max_attempts');
+		delete_option('aips_unsplash_access_key');
+	}
+
 	public function test_ajax_save_settings_persists_notif_digest_types() {
 		$settings = new AIPS_Settings();
 		$settings->register_settings();
@@ -307,6 +369,146 @@ class Test_AIPS_Settings_Ajax extends WP_UnitTestCase {
 		$this->assertContains('post_generated', $stored_types);
 		$this->assertContains('template_generated', $stored_types);
 		$this->assertNotContains('invalid_type', $stored_types);
+	}
+
+	public function test_ajax_import_settings_rejects_tabless_internal_options_and_surfaces_validation_errors() {
+		update_option('aips_db_version', '3.11.0');
+		update_option('aips_research_niches', array(array('name' => 'Tech')));
+		update_option('aips_ai_model', 'gpt-4o-mini');
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$controller = new AIPS_Settings_AJAX();
+
+		// 1. Tabless internal options must be skipped while valid UI options import.
+		$_POST['payload'] = wp_json_encode(array(
+			'settings' => array(
+				'aips_db_version'      => '0.0.1',
+				'aips_research_niches' => array('flattened'),
+				'aips_ai_model'        => 'gpt-4.1',
+			),
+		));
+		$import_response = $this->capture_ajax(array($controller, 'ajax_import_settings'));
+
+		$this->assertTrue($import_response['success']);
+		$this->assertSame(1, (int) $import_response['data']['imported_count']);
+		$this->assertSame(2, (int) $import_response['data']['skipped_count']);
+		$this->assertSame('3.11.0', get_option('aips_db_version'));
+		$this->assertSame(array(array('name' => 'Tech')), get_option('aips_research_niches'));
+		$this->assertSame('gpt-4.1', get_option('aips_ai_model'));
+
+		// 2. Settings errors emitted during sanitization must abort import and surface the error message.
+		$error_filter = static function($value) {
+			add_settings_error('aips_ai_model', 'invalid_model', 'Imported model is invalid.', 'error');
+			return $value;
+		};
+		add_filter('sanitize_option_aips_ai_model', $error_filter);
+		try {
+			$_POST['payload'] = wp_json_encode(array(
+				'settings' => array(
+					'aips_ai_model' => 'bad-model',
+				),
+			));
+			$error_response = $this->capture_ajax(array($controller, 'ajax_import_settings'));
+		} finally {
+			remove_filter('sanitize_option_aips_ai_model', $error_filter);
+			delete_option('aips_db_version');
+			delete_option('aips_research_niches');
+			delete_option('aips_ai_model');
+		}
+
+		$this->assertFalse($error_response['success']);
+		$this->assertSame('Imported model is invalid.', $error_response['data']['message']);
+		$this->assertSame(0, (int) $error_response['data']['imported_count']);
+		$this->assertSame(array(), $error_response['data']['imported']);
+	}
+
+	public function test_boolean_string_coercion_across_save_reset_and_import() {
+		$settings = new AIPS_Settings();
+		$settings->register_settings();
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$controller = new AIPS_Settings_AJAX();
+
+		try {
+			// Save with "true" / "false" strings on TYPE_BOOL options using absint callback.
+			$_POST['settings'] = array(
+				'aips_enable_retry'         => 'true',
+				'aips_notif_digest_enabled' => 'false',
+			);
+			$save_response = $this->capture_ajax(array($controller, 'ajax_save_settings'));
+			$this->assertTrue($save_response['success']);
+			$this->assertSame(1, (int) get_option('aips_enable_retry'));
+			$this->assertSame(0, (int) get_option('aips_notif_digest_enabled'));
+
+			// Reset notifications tab restores boolean default (true -> 1).
+			$_POST['tab'] = 'settings-notifications';
+			$reset_response = $this->capture_ajax(array($controller, 'ajax_reset_settings_tab'));
+			$this->assertTrue($reset_response['success']);
+			$this->assertSame(1, $reset_response['data']['defaults']['aips_notif_digest_enabled']);
+			$this->assertSame(1, (int) get_option('aips_notif_digest_enabled'));
+
+			// Import with "false" / "true" strings coerces properly rather than absint("true") === 0.
+			$_POST['payload'] = wp_json_encode(array(
+				'settings' => array(
+					'aips_enable_retry'         => 'false',
+					'aips_notif_digest_enabled' => 'true',
+				),
+			));
+			$import_response = $this->capture_ajax(array($controller, 'ajax_import_settings'));
+			$this->assertTrue($import_response['success']);
+			$this->assertSame(0, (int) get_option('aips_enable_retry'));
+			$this->assertSame(1, (int) get_option('aips_notif_digest_enabled'));
+		} finally {
+			delete_option('aips_enable_retry');
+			delete_option('aips_notif_digest_enabled');
+		}
+	}
+
+	public function test_ajax_refresh_ai_models_returns_groups_and_connector_groups() {
+		$connectors_filter = static function() {
+			$connector = static function($name) {
+				return array('name' => $name, 'type' => 'ai_provider', 'authentication' => array('method' => 'none'));
+			};
+			return array(
+				'openai' => $connector('OpenAI'),
+				'google' => $connector('Google'),
+			);
+		};
+
+		add_filter('aips_wp_ai_client_connectors', $connectors_filter);
+		AIPS_Config::get_instance()->set_option('aips_wp_ai_connector_mode', 'selected');
+		AIPS_Config::get_instance()->set_option('aips_wp_ai_connector_ids', array('openai'));
+
+		wp_set_current_user($this->admin_user_id);
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$controller = new AIPS_Settings_AJAX();
+
+		try {
+			$response = $this->capture_ajax(array($controller, 'ajax_refresh_ai_models'));
+		} finally {
+			remove_filter('aips_wp_ai_client_connectors', $connectors_filter);
+			delete_transient('aips_wp_ai_available_models_v2');
+		}
+
+		$this->assertTrue($response['success']);
+		$this->assertArrayHasKey('groups', $response['data']);
+		$this->assertArrayHasKey('connectorGroups', $response['data']);
+
+		foreach (array('text', 'json', 'image', 'embeddings') as $type) {
+			$this->assertArrayHasKey($type, $response['data']['groups']);
+			$this->assertArrayHasKey($type, $response['data']['connectorGroups']);
+		}
+
+		$this->assertArrayHasKey('openai', $response['data']['groups']['text']);
+		$this->assertArrayNotHasKey('google', $response['data']['groups']['text']);
+
+		$this->assertArrayHasKey('openai', $response['data']['connectorGroups']['text']);
+		$this->assertArrayHasKey('google', $response['data']['connectorGroups']['text']);
 	}
 }
 

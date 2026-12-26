@@ -106,8 +106,8 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$this->assertArrayHasKey('settings-developers', $hubs[AIPS_Admin_Page_Context::HUB_SETTINGS]['sections']);
 
 		$engine = AIPS_Admin_Page_Context::resolve('aips-settings', 'settings-ai');
-		$this->assertEquals('Engine', $engine->section_label);
-		$this->assertEquals('Engine', $engine->context_title);
+		$this->assertEquals('AI Engine', $engine->section_label);
+		$this->assertEquals('AI Engine', $engine->context_title);
 
 		$assist = AIPS_Admin_Page_Context::resolve('aips-settings', 'settings-ai-assistance');
 		$this->assertEquals('AI Assistance', $assist->section_label);
@@ -312,7 +312,7 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 			AIPS_Admin_Page_Context::resolve_admin_title('aips-diagnostics', 'stress-test')
 		);
 		$this->assertSame(
-			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler',
+			'AI Engine &lsaquo; Settings &lsaquo; AI Post Scheduler',
 			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings', 'settings-ai')
 		);
 		$this->assertSame(
@@ -330,7 +330,7 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 
 		// Alias normalization
 		$this->assertSame(
-			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler',
+			'AI Engine &lsaquo; Settings &lsaquo; AI Post Scheduler',
 			AIPS_Admin_Page_Context::resolve_admin_title('aips-settings', 'engine')
 		);
 		$this->assertSame(
@@ -396,7 +396,7 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 			'settings-ai'
 		);
 		$this->assertSame(
-			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
+			'AI Engine &lsaquo; Settings &lsaquo; AI Post Scheduler &lsaquo; DevStackTips &#8212; WordPress',
 			$settings_engine
 		);
 
@@ -439,7 +439,7 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 	 */
 	public function test_format_admin_title_preserves_rtl_suffix() {
 		$this->assertSame(
-			'Engine &lsaquo; Settings &lsaquo; AI Post Scheduler &rsaquo; DevStackTips &#8212; WordPress',
+			'AI Engine &lsaquo; Settings &lsaquo; AI Post Scheduler &rsaquo; DevStackTips &#8212; WordPress',
 			AIPS_Admin_Page_Context::format_admin_title(
 				'Settings &rsaquo; DevStackTips &#8212; WordPress',
 				'Settings',
@@ -500,5 +500,78 @@ class Test_AIPS_Admin_Page_Context extends WP_UnitTestCase {
 		$this->assertSame('Studio', $l10n['hubTitle']);
 		$this->assertSame('Article Structures', $l10n['sectionLabels']['structures']);
 		$this->assertSame('Structure Sections', $l10n['sectionLabels']['structure-sections']);
+	}
+
+	/**
+	 * Test settings hub covers models, embeddings, monetization, and aliases.
+	 */
+	public function test_settings_hub_sections_and_aliases() {
+		$hubs     = AIPS_Admin_Page_Context::get_canonical_hubs();
+		$sections = $hubs[AIPS_Admin_Page_Context::HUB_SETTINGS]['sections'];
+
+		$this->assertArrayHasKey('settings-ai-models', $sections);
+		$this->assertSame('Models & Routing', $sections['settings-ai-models']['label']);
+		$this->assertSame('dashicons-randomize', $sections['settings-ai-models']['icon']);
+
+		$this->assertArrayHasKey('settings-embeddings', $sections);
+		$this->assertSame('Embeddings & Indexing', $sections['settings-embeddings']['label']);
+		$this->assertSame('dashicons-networking', $sections['settings-embeddings']['icon']);
+
+		$this->assertArrayHasKey('settings-monetization', $sections);
+		$this->assertSame('Monetization', $sections['settings-monetization']['label']);
+
+		$this->assertSame('settings-ai-models', AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_SETTINGS, 'ai-models'));
+		$this->assertSame('settings-ai-models', AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_SETTINGS, 'models'));
+		$this->assertSame('settings-embeddings', AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_SETTINGS, 'embeddings'));
+		$this->assertSame('settings-embeddings', AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_SETTINGS, 'indexing'));
+		$this->assertSame('settings-monetization', AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_SETTINGS, 'monetization'));
+		$this->assertSame('settings-monetization', AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_SETTINGS, 'affiliate'));
+
+		$models_ctx = AIPS_Admin_Page_Context::resolve('aips-settings', 'ai-models');
+		$this->assertSame('settings-ai-models', $models_ctx->section_key);
+		$this->assertSame('Models & Routing', $models_ctx->section_label);
+
+		$settings_tabs = AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_SETTINGS);
+		$this->assertArrayHasKey('settings-ai-models', $settings_tabs);
+		$this->assertArrayHasKey('settings-embeddings', $settings_tabs);
+		$this->assertArrayHasKey('settings-monetization', $settings_tabs);
+
+		$header_args = $models_ctx->to_header_args();
+		$this->assertSame(AIPS_Admin_Page_Context::HUB_SETTINGS, $header_args['hub_key']);
+		$this->assertSame('settings-ai-models', $header_args['section_key']);
+	}
+
+	/**
+	 * Test canonical flyout hubs define flyout_groups and short_description values used by get_hub_tabs().
+	 */
+	public function test_flyout_groups_and_short_descriptions_drive_hub_tabs() {
+		$hubs = AIPS_Admin_Page_Context::get_canonical_hubs();
+		$flyout_hubs = array(
+			AIPS_Admin_Page_Context::HUB_AUTOMATIONS,
+			AIPS_Admin_Page_Context::HUB_STUDIO,
+			AIPS_Admin_Page_Context::HUB_RESEARCH,
+			AIPS_Admin_Page_Context::HUB_CONTENT,
+			AIPS_Admin_Page_Context::HUB_DIAGNOSTICS,
+		);
+
+		foreach ($flyout_hubs as $hub_key) {
+			$this->assertNotEmpty($hubs[$hub_key]['flyout_groups'], "Hub {$hub_key} should define flyout_groups.");
+			$tabs = AIPS_Admin_Page_Context::get_hub_tabs($hub_key);
+			$this->assertNotEmpty($tabs, "get_hub_tabs({$hub_key}) should return tabs.");
+		}
+
+		$studio = $hubs[AIPS_Admin_Page_Context::HUB_STUDIO];
+		$this->assertSame('Prompt strategies & generation setup', $studio['sections']['templates']['short_description']);
+		$studio_tabs = AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_STUDIO);
+		$this->assertSame('Prompt strategies & generation setup', $studio_tabs['templates']['description']);
+		$this->assertSame(
+			array('templates', 'voices', 'structures', 'structure-sections', 'post-slices'),
+			array_keys($studio_tabs)
+		);
+
+		$diag_tabs = AIPS_Admin_Page_Context::get_hub_tabs(AIPS_Admin_Page_Context::HUB_DIAGNOSTICS);
+		$this->assertArrayHasKey('ai-errors', $diag_tabs);
+		$this->assertArrayHasKey('logs', $diag_tabs);
+		$this->assertArrayNotHasKey('telemetry', $diag_tabs);
 	}
 }

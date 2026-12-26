@@ -81,6 +81,44 @@ class Test_AIPS_Setting_Definition extends WP_UnitTestCase {
 		$this->assertSame( array(), $def->coerce_type( '' ) );
 	}
 
+	public function test_type_coercion_array_list_vs_associative_filtering() {
+		$def = new AIPS_Setting_Definition( array(
+			'key'  => 'test_array_filtering',
+			'type' => AIPS_Setting_Definition::TYPE_ARRAY,
+		) );
+
+		// List arrays strip empty strings and nulls and re-index numerically.
+		$this->assertSame(
+			array( 'alpha', 0, 'beta' ),
+			$def->coerce_type( array( '', 'alpha', null, 0, 'beta', '' ) )
+		);
+
+		// Associative arrays preserve keys (including nested/empty values) without array_values re-indexing.
+		$assoc = array(
+			'openai'    => array( 'text' => 'gpt-4o' ),
+			'anthropic' => '',
+			'google'    => null,
+		);
+		$this->assertSame( $assoc, $def->coerce_type( $assoc ) );
+	}
+
+	public function test_control_duration_constant_and_definition() {
+		$this->assertSame( 'duration', AIPS_Setting_Definition::CONTROL_DURATION );
+
+		$def = AIPS_Setting_Definition::from_array( array(
+			'key'             => 'aips_test_duration',
+			'type'            => AIPS_Setting_Definition::TYPE_INT,
+			'default'         => 30,
+			'control_type'    => AIPS_Setting_Definition::CONTROL_DURATION,
+			'control_options' => array(
+				'unit_key' => 'aips_test_duration_unit',
+			),
+		) );
+
+		$this->assertSame( AIPS_Setting_Definition::CONTROL_DURATION, $def->get_control_type() );
+		$this->assertSame( 'aips_test_duration_unit', $def->get_control_option( 'unit_key' ) );
+	}
+
 	public function test_sanitization_with_custom_callback() {
 		$def = new AIPS_Setting_Definition( array(
 			'key'               => 'test_clamped',

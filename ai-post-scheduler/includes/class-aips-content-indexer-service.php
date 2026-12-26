@@ -142,12 +142,7 @@ class AIPS_Content_Indexer_Service {
 		}
 
 		$start_time = microtime(true);
-		$ai_config  = $this->config->get_ai_config();
-		$configured_model = (string) $this->config->get_option('aips_embeddings_model');
-		if ($configured_model === '') {
-			$configured_model = !empty($ai_config['model']) ? (string) $ai_config['model'] : 'text-embedding-3-small';
-		}
-		$model    = $configured_model;
+		$model    = $this->embeddings_service->get_active_model();
 		$provider = (string) $this->config->get_option('aips_embeddings_provider');
 		if ($provider === '') {
 			$provider = 'default';
@@ -668,7 +663,10 @@ class AIPS_Content_Indexer_Service {
 	 */
 	public function get_live_state(array $post_types): array {
 		$stored_models = array_values(array_filter(array_map('strval', (array) $this->embeddings_repo->get_stored_models())));
-		$active_model  = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_model  = $this->embeddings_service->get_active_model();
+		if ('' === $active_model) {
+			$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		}
 		$active_dims   = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
 		$stored_dims   = array_map('intval', (array) $this->embeddings_repo->get_stored_dimensions());
 

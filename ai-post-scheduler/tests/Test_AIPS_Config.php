@@ -448,7 +448,7 @@ class Test_AIPS_Config extends WP_UnitTestCase {
 		$c = $this->config->get_cache_config();
 
 		$this->assertTrue( $c['enabled'] );
-		$this->assertSame( 'array',     $c['driver'] );
+		$this->assertSame( 'auto',      $c['driver'] );
 		$this->assertSame( '',          $c['db_prefix'] );
 		$this->assertSame( 3600,        $c['default_ttl'] );
 	}

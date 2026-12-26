@@ -370,14 +370,27 @@ class AIPS_Embeddings_Rate_Limiter {
 		 * @since 3.6.7
 		 * @param array $payload Notification payload.
 		 */
+		$provider_id = (string) $this->config->get_option('aips_embeddings_provider');
+		if ( '' === $provider_id && class_exists( 'AIPS_AI_Provider_Factory' ) ) {
+			$provider_id = AIPS_AI_Provider_Factory::create()->get_id();
+		}
+		$model = (string) $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small');
+		if ( 'wp_ai_client' === $provider_id && class_exists( 'AIPS_WP_AI_Client_Provider' ) ) {
+			$wp_provider = new AIPS_WP_AI_Client_Provider();
+			$model       = $wp_provider->get_model_routing_label( 'embeddings' );
+			if ( '' === $model ) {
+				$model = 'connector-default';
+			}
+		}
+
 		do_action('aips_quota_alert', array(
 			'request_type'  => 'embedding',
 			'error_code'    => 'rate_limit_exceeded',
 			'error_message' => $error_message,
 			'dedupe_key'    => 'quota_alert_embedding_' . sanitize_key($period),
 			'dedupe_window' => 1800,
-			'url'           => admin_url('admin.php?page=aips-settings&tab=settings-ai'),
-			'ai_model'      => (string) $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small'),
+			'url'           => admin_url('admin.php?page=aips-settings&tab=settings-embeddings'),
+			'ai_model'      => $model,
 		));
 	}
 

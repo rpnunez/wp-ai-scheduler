@@ -1077,10 +1077,10 @@
                 var $targetTab = $railMain.find('#' + tabId + '-tab, #' + tabId).first();
                 if ($targetTab.length) {
                     var $parentContainer = $targetTab.parent();
-                    $parentContainer.children('.aips-tab-content').hide().removeClass('active').attr('aria-hidden', 'true');
-                    $targetTab.show().addClass('active').attr('aria-hidden', 'false');
-                    $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true');
-                    $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false');
+                    $parentContainer.children('.aips-tab-content').hide().removeClass('active').attr('aria-hidden', 'true').attr('hidden', 'hidden');
+                    $targetTab.show().addClass('active').attr('aria-hidden', 'false').removeAttr('hidden');
+                    $targetTab.find('.aips-tab-content:not(.active)').hide().attr('aria-hidden', 'true').attr('hidden', 'hidden');
+                    $targetTab.find('.aips-tab-content.active').show().attr('aria-hidden', 'false').removeAttr('hidden');
                 }
 
                 AIPS.syncPageHeaderFromRail($tabLink);

@@ -89,13 +89,20 @@ class AIPS_Author_Topic_Approval_Policy {
 			: self::normalize_mode($author->topic_auto_approval_mode, true);
 
 		if ($author_mode === 'inherit') {
-			$config = AIPS_Config::get_instance();
+			$config  = AIPS_Config::get_instance();
+			$primary = (float) $config->get_option('aips_topic_similarity_threshold', self::DEFAULT_MAX_SIMILARITY);
+			$legacy  = $config->has_option('aips_author_topic_auto_approval_max_similarity')
+				? (float) $config->get_option('aips_author_topic_auto_approval_max_similarity', self::DEFAULT_MAX_SIMILARITY)
+				: null;
+			$max_similarity = ($legacy !== null && abs($primary - self::DEFAULT_MAX_SIMILARITY) < 0.0001 && abs($legacy - self::DEFAULT_MAX_SIMILARITY) >= 0.0001)
+				? $legacy
+				: $primary;
 
 			return self::build(
 				self::normalize_mode($config->get_option(self::OPTION_MODE, self::DEFAULT_MODE)),
 				$config->get_option(self::OPTION_MIN_SCORE, self::DEFAULT_MIN_SCORE),
 				$config->get_option(self::OPTION_MIN_RELEVANCE, self::DEFAULT_MIN_RELEVANCE),
-				$config->get_option(self::OPTION_MAX_SIMILARITY, self::DEFAULT_MAX_SIMILARITY),
+				$max_similarity,
 				$config->get_option(self::OPTION_FALLBACK, self::DEFAULT_FALLBACK),
 				'global'
 			);

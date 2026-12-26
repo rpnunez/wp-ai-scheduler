@@ -101,7 +101,7 @@ class AIPS_Sources_Fetcher {
 
 		$defaults = AIPS_Config::get_instance()->get_default_options();
 		$default_max_bytes = (int) $defaults['aips_source_fetch_max_response_bytes'];
-		$max_bytes = max( 1, min( $default_max_bytes, (int) get_option( 'aips_source_fetch_max_response_bytes', $default_max_bytes ) ) );
+		$max_bytes = max( 65536, min( 10485760, (int) get_option( 'aips_source_fetch_max_response_bytes', $default_max_bytes ) ) );
 		$response = wp_safe_remote_get( $url, array(
 			'timeout'            => 15,
 			'limit_response_size' => $max_bytes,

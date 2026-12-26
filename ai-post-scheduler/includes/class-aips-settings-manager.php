@@ -71,6 +71,43 @@ class AIPS_Settings_Manager {
 		add_action( 'update_option_aips_enable_cache_system', $reset_cache_flag );
 		add_action( 'add_option_aips_enable_cache_system', $reset_cache_flag );
 
+		$reset_ttl_cache = function() {
+			if ( class_exists( 'AIPS_Cache' ) ) {
+				AIPS_Cache::reset_default_ttl_cache();
+			}
+		};
+		add_action( 'update_option_aips_cache_default_ttl', $reset_ttl_cache );
+		add_action( 'add_option_aips_cache_default_ttl', $reset_ttl_cache );
+		add_action( 'delete_option_aips_cache_default_ttl', $reset_ttl_cache );
+
+		$clear_models_cache = static function() {
+			if ( class_exists( 'AIPS_WP_AI_Client_Provider' ) ) {
+				AIPS_WP_AI_Client_Provider::clear_available_models_cache();
+			}
+		};
+		add_action( 'update_option_aips_wp_ai_connector_mode', $clear_models_cache );
+		add_action( 'add_option_aips_wp_ai_connector_mode', $clear_models_cache );
+		add_action( 'delete_option_aips_wp_ai_connector_mode', $clear_models_cache );
+		add_action( 'update_option_aips_wp_ai_connector_ids', $clear_models_cache );
+		add_action( 'add_option_aips_wp_ai_connector_ids', $clear_models_cache );
+		add_action( 'delete_option_aips_wp_ai_connector_ids', $clear_models_cache );
+		add_action( 'update_option_aips_ai_provider', $clear_models_cache );
+		add_action( 'add_option_aips_ai_provider', $clear_models_cache );
+		add_action( 'delete_option_aips_ai_provider', $clear_models_cache );
+
+		// Clear legacy merged similarity options when primary option is explicitly added or updated.
+		$clear_topic_similarity_legacy = function() {
+
+			delete_option( 'aips_author_topic_auto_approval_max_similarity' );
+		};
+		$clear_indexer_similarity_legacy = function() {
+			delete_option( 'aips_indexer_post_cluster_threshold' );
+		};
+		add_action( 'add_option_aips_topic_similarity_threshold', $clear_topic_similarity_legacy );
+		add_action( 'update_option_aips_topic_similarity_threshold', $clear_topic_similarity_legacy );
+		add_action( 'add_option_aips_indexer_similarity_threshold', $clear_indexer_similarity_legacy );
+		add_action( 'update_option_aips_indexer_similarity_threshold', $clear_indexer_similarity_legacy );
+
 		add_action(
 			'update_option_aips_prevent_scheduled_ai_generation',
 			array( __CLASS__, 'maybe_queue_batch_resume' ),

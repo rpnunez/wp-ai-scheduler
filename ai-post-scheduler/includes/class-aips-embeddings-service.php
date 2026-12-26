@@ -163,14 +163,91 @@ class AIPS_Embeddings_Service {
 	}
 
 	/**
+	 * Resolve the active embeddings model and routing state.
+	 *
+	 * @param string $provider_id Optional resolved embeddings provider ID.
+	 * @return array{active_model:string,request_model:string,is_wp_ai_client:bool,single_route:bool}
+	 */
+	private function resolve_active_model_state(string $provider_id = ''): array {
+		if ( '' === $provider_id ) {
+			$provider_id = (string) $this->config->get_option('aips_embeddings_provider');
+		}
+		if ( '' === $provider_id ) {
+			$provider_id = AIPS_AI_Provider_Factory::create()->get_id();
+		}
+
+		if ( 'wp_ai_client' === $provider_id && class_exists( 'AIPS_WP_AI_Client_Provider' ) ) {
+			$provider         = new AIPS_WP_AI_Client_Provider();
+			$failover_enabled = (bool) $this->config->get_option( 'aips_wp_ai_connector_failover' );
+			$connector_count  = $provider->get_routing_connector_count();
+			$single_route     = $connector_count <= 1 || ! $failover_enabled;
+			$configured_model = trim( (string) $this->config->get_option( 'aips_embeddings_model', '' ) );
+
+			if ( $single_route ) {
+				$primary_model = $provider->get_model_for_primary_connector( 'embeddings' );
+				if ( '' !== $primary_model ) {
+					return array(
+						'active_model'    => $primary_model,
+						'request_model'   => $primary_model,
+						'is_wp_ai_client' => true,
+						'single_route'    => true,
+					);
+				}
+
+				if ( '' !== $configured_model ) {
+					return array(
+						'active_model'    => $configured_model,
+						'request_model'   => $configured_model,
+						'is_wp_ai_client' => true,
+						'single_route'    => true,
+					);
+				}
+
+				return array(
+					'active_model'    => 'connector-default',
+					'request_model'   => '',
+					'is_wp_ai_client' => true,
+					'single_route'    => true,
+				);
+			}
+
+			if ( $provider->has_explicit_model_for_type( 'embeddings' ) || '' === $configured_model ) {
+				$routing_label = $provider->get_model_routing_label( 'embeddings' );
+				return array(
+					'active_model'    => '' !== $routing_label ? $routing_label : 'connector-default',
+					'request_model'   => '',
+					'is_wp_ai_client' => true,
+					'single_route'    => false,
+				);
+			}
+
+			return array(
+				'active_model'    => $configured_model,
+				'request_model'   => $configured_model,
+				'is_wp_ai_client' => true,
+				'single_route'    => false,
+			);
+		}
+
+		$model = $this->config->get_option( 'aips_embeddings_model', 'text-embedding-3-small' );
+		$model = ! empty( $model ) ? (string) $model : 'text-embedding-3-small';
+
+		return array(
+			'active_model'    => $model,
+			'request_model'   => $model,
+			'is_wp_ai_client' => false,
+			'single_route'    => true,
+		);
+	}
+
+	/**
 	 * Get the active embedding model slug.
 	 *
 	 * @return string Model name.
 	 */
 	public function get_active_model(): string {
-		$ai_config = $this->config->get_ai_config();
-		$model     = !empty($ai_config['embeddings_model']) ? $ai_config['embeddings_model'] : $this->config->get_option('aips_embeddings_model', 'text-embedding-3-small');
-		return !empty($model) ? (string) $model : 'text-embedding-3-small';
+		$state = $this->resolve_active_model_state();
+		return $state['active_model'];
 	}
 	
 	/**
@@ -193,14 +270,20 @@ class AIPS_Embeddings_Service {
 		}
 
 		$default_env_id = (string) $this->config->get_option('aips_embeddings_env_id');
+		$provider_id    = !empty($options['provider']) ? (string) $options['provider'] : (string) $this->config->get_option('aips_embeddings_provider');
+		if ( '' === $provider_id ) {
+			$provider_id = AIPS_AI_Provider_Factory::create()->get_id();
+		}
+		$state           = $this->resolve_active_model_state($provider_id);
+		$is_wp_ai_client = $state['is_wp_ai_client'];
 
 		if (!empty($default_env_id) && !isset($options['embeddings_env_id'])) {
 			$options['embeddings_env_id'] = $default_env_id;
 		}
 
-		// Always pass an explicit model: providers route native embeddings by model,
-		// and the cache keys below must name the model that actually produced the vector.
-		$options['model'] = !empty($options['model']) ? (string) $options['model'] : $this->get_active_model();
+		if ( '' !== $provider_id && ! isset( $options['provider'] ) ) {
+			$options['provider'] = $provider_id;
+		}
 
 		// Native WordPress AI embeddings honor the stored vector size so new vectors
 		// match existing ones (AI Engine ignores this parameter).
@@ -211,19 +294,26 @@ class AIPS_Embeddings_Service {
 			}
 		}
 
-		$model      = $options['model'];
-		$dimensions = isset($options['dimensions']) ? max(0, (int) $options['dimensions']) : 0;
-
-		// Both caches are keyed by model and dimensions so a change to either cannot
-		// return vectors from the old model or of the old size. Cached embeddings do
-		// not count towards quota.
-		$mem_key = md5($text . '_' . $model . '_' . $dimensions);
-		if (isset($this->embedding_cache[$mem_key])) {
-			return $this->embedding_cache[$mem_key];
+		if ( empty( $options['model'] ) && '' !== $state['request_model'] ) {
+			$options['model'] = $state['request_model'];
 		}
 
-		$persistent_cache_enabled = (bool) $this->config->get_option('aips_embeddings_persistent_cache_enabled', true);
-		$transient_key            = 'aips_raw_emb_' . $mem_key;
+		$model      = ! empty( $options['model'] ) ? (string) $options['model'] : '';
+		$dimensions = isset( $options['dimensions'] ) ? max( 0, (int) $options['dimensions'] ) : 0;
+
+		$wp_provider     = ( $is_wp_ai_client && class_exists( 'AIPS_WP_AI_Client_Provider' ) ) ? new AIPS_WP_AI_Client_Provider() : null;
+		$route_signature = ( $is_wp_ai_client && '' === $model && $wp_provider )
+			? ( $wp_provider->get_model_selection_signature( 'embeddings' ) ?: 'wp_ai_client:connector-default' )
+			: '';
+		$cache_model     = '' !== $route_signature ? $route_signature : $model;
+
+		$route_cache_safe = ( ! $is_wp_ai_client || ( $wp_provider && $wp_provider->is_available() && ( ! empty( $wp_provider->get_embedding_connector_ids() ) || $wp_provider->supports_native_embeddings() ) ) )
+			&& ( '' === $route_signature || $state['single_route'] );
+		$persistent_cache_enabled = (bool) $this->config->get_option( 'aips_embeddings_persistent_cache_enabled', true ) && $route_cache_safe;
+		$mem_key = md5( $provider_id . '_' . $text . '_' . $cache_model . '_' . $dimensions );
+		if ( $route_cache_safe && isset( $this->embedding_cache[ $mem_key ] ) ) { return $this->embedding_cache[ $mem_key ]; }
+		$transient_key = 'aips_raw_emb_' . $mem_key;
+
 
 		if ($persistent_cache_enabled) {
 			$cached_transient = get_transient($transient_key);
@@ -238,8 +328,10 @@ class AIPS_Embeddings_Service {
 			function () use ($text, $options) {
 				return $this->ai_service->generate_embedding($text, $options);
 			},
-			function ($result) use ($mem_key, $transient_key, $persistent_cache_enabled, $text) {
-				$this->embedding_cache[$mem_key] = $result;
+			function ($result) use ($mem_key, $transient_key, $persistent_cache_enabled, $route_cache_safe, $text) {
+				if ( $route_cache_safe ) {
+					$this->embedding_cache[$mem_key] = $result;
+				}
 				if ($persistent_cache_enabled && is_array($result) && !empty($result)) {
 					set_transient($transient_key, $result, 7 * DAY_IN_SECONDS);
 				}

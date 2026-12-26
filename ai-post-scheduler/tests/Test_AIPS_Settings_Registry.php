@@ -29,12 +29,14 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$expected_tabs = array(
 			'settings-general',
 			'settings-ai',
+			'settings-ai-models',
+			'settings-embeddings',
 			'settings-ai-assistance',
+			'settings-content-strategy',
 			'settings-linking',
 			'settings-feedback',
 			'settings-notifications',
 			'settings-resilience',
-			'settings-content-strategy',
 			'settings-cache',
 			'settings-api-keys',
 			'settings-developers',
@@ -44,6 +46,62 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 			$this->assertArrayHasKey( $tab_key, $tabs, "Expected tab {$tab_key} to be registered" );
 			$this->assertNotEmpty( $tabs[ $tab_key ]['label'] );
 		}
+	}
+
+	public function test_connector_model_setting_is_registered_and_sanitized() {
+			$registry = AIPS_Settings_Registry::instance();
+			$definition = $registry->get_definition( 'aips_wp_ai_connector_models' );
+
+			$this->assertNotNull( $definition );
+			$this->assertSame( AIPS_Setting_Definition::TYPE_ARRAY, $definition->get_type() );
+			$this->assertSame( 'settings-ai-models', $definition->get_tab() );
+			$this->assertSame(
+				array(
+					'anthropic' => array( 'text' => 'claude-sonnet', 'embeddings' => 'embed-model' ),
+				),
+				$definition->sanitize( array(
+					'Anthropic' => array(
+						'text'       => 'claude-sonnet',
+						'embeddings' => 'embed-model',
+						'unknown'    => 'ignored',
+					),
+					'openai' => 'invalid',
+				) )
+			);
+		}
+
+		public function test_new_provider_dependencies_use_supported_shape() {
+			$registry = AIPS_Settings_Registry::instance();
+
+			$expected = array(
+				'aips_ai_model'                  => 'wp_ai_client',
+				'aips_ai_model_text'             => 'wp_ai_client',
+				'aips_ai_model_json'             => 'wp_ai_client',
+				'aips_ai_model_image'            => 'wp_ai_client',
+				'aips_ai_model_embeddings'       => 'wp_ai_client',
+				'aips_ai_env_id'                 => 'meow',
+			);
+			foreach ( $expected as $key => $expected_value ) {
+				$definition = $registry->get_definition( $key );
+				$this->assertNotNull( $definition );
+				$this->assertSame( 'aips_ai_provider', $definition->get_dependencies()['field'] );
+				$this->assertSame( $expected_value, $definition->get_dependencies()['value'] );
+			}
+
+			$this->assertEmpty( $registry->get_definition( 'aips_refresh_ai_models_action' )->get_dependencies() );
+			$this->assertEmpty( $registry->get_definition( 'aips_wp_ai_connector_models' )->get_dependencies() );
+		}
+
+		public function test_model_selector_has_accessible_label() {
+			$html = AIPS_Settings_Registry::render_model_selector_field(
+				'aips_ai_model_text',
+				'Use connector default',
+				'Text Generation Model',
+				'text'
+			);
+
+			$this->assertStringContainsString( 'class="screen-reader-text" for="aips_ai_model_text_select"', $html );
+			$this->assertStringContainsString( '<select id="aips_ai_model_text_select"', $html );
 	}
 
 	public function test_sections_by_tab() {
@@ -238,6 +296,106 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$this->assertTrue( is_callable( $approval_def->get_render_callback() ) );
 	}
 
+	public function test_dead_settings_removed_and_gsc_registered() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$removed = array(
+			'aips_log_retention_days',
+			'aips_cache_monitor_metrics_enabled',
+			'aips_cache_monitor_full_value_debug_only',
+			'aips_cache_monitor_live_refresh_enabled',
+			'aips_cache_monitor_live_refresh_interval',
+		);
+		foreach ( $removed as $key ) {
+			$this->assertFalse( $registry->has_definition( $key ), "Expected dead setting {$key} to be removed" );
+		}
+
+		$sections = $registry->get_sections();
+		$this->assertArrayHasKey( 'aips_gsc_section', $sections );
+		$this->assertSame( 'settings-api-keys', $sections['aips_gsc_section']['tab'] );
+
+		$gsc_sa = $registry->get_definition( 'aips_gsc_service_account' );
+		$this->assertSame( array( 'AIPS_GSC_Client', 'sanitize_credentials' ), $gsc_sa->get_sanitize_callback() );
+	}
+
+	public function test_all_ui_sections_and_select_options_are_valid() {
+		$registry = AIPS_Settings_Registry::instance();
+		$sections = $registry->get_sections();
+
+		foreach ( $sections as $section_id => $section ) {
+			$this->assertNotEmpty( $section['description'], "Expected section {$section_id} to have a description" );
+		}
+
+		foreach ( $registry->get_all_definitions() as $key => $def ) {
+			$section = $def->get_section();
+			if ( empty( $section ) ) {
+				continue;
+			}
+
+			$this->assertArrayHasKey( $section, $sections, "Setting {$key} references unregistered section {$section}" );
+			$this->assertSame(
+				$sections[ $section ]['tab'],
+				$def->get_tab(),
+				"Setting {$key} tab ({$def->get_tab()}) does not match section {$section} tab ({$sections[ $section ]['tab']})"
+			);
+
+			// Skip visual children, virtual actions, and notification sub-keys for select/description checks.
+			if ( ! empty( $def->get_control_option( 'visual_parent' ) ) || ! empty( $def->get_control_option( 'sub_key' ) ) ) {
+				continue;
+			}
+
+			$control_type = $def->get_control_type();
+			if ( in_array( $control_type, array( AIPS_Setting_Definition::CONTROL_SELECT, AIPS_Setting_Definition::CONTROL_MULTISELECT ), true ) ) {
+				$has_options  = null !== $def->get_control_option( 'options' );
+				$has_callback = is_callable( $def->get_render_callback() ) || is_callable( $def->get_control_option( 'render_callback' ) );
+				$this->assertTrue( $has_options || $has_callback, "Select/multiselect setting {$key} must define options or a render_callback" );
+			}
+
+			if ( ! $def->is_action() ) {
+				$this->assertNotEmpty( $def->get_description(), "UI setting {$key} must have a non-empty description" );
+			}
+		}
+	}
+
+	public function test_duration_control_renders_inline_number_and_unit() {
+		$registry = AIPS_Settings_Registry::instance();
+		$def      = $registry->get_definition( 'aips_history_log_retention_value' );
+		$renderer = new AIPS_Settings_Form_Renderer();
+		$html     = $renderer->get_field_html( $def, 60 );
+
+		$this->assertStringContainsString( 'aips-duration-field', $html );
+		$this->assertStringContainsString( 'name="aips_history_log_retention_value"', $html );
+		$this->assertStringContainsString( 'name="aips_history_log_retention_unit"', $html );
+	}
+
+	public function test_cache_default_ttl_is_wired_to_aips_cache() {
+		AIPS_Cache::reset_default_ttl_cache();
+		update_option( 'aips_cache_default_ttl', 1200 );
+		AIPS_Cache::reset_default_ttl_cache();
+		$this->assertSame( 1200, AIPS_Cache::get_default_ttl() );
+
+		update_option( 'aips_cache_default_ttl', 10 );
+		AIPS_Cache::reset_default_ttl_cache();
+		$this->assertSame( 60, AIPS_Cache::get_default_ttl() );
+
+		delete_option( 'aips_cache_default_ttl' );
+		AIPS_Cache::reset_default_ttl_cache();
+		$this->assertSame( 3600, AIPS_Cache::get_default_ttl() );
+	}
+
+	public function test_render_callback_fields_preserve_dependencies_and_descriptions() {
+		$manager = new AIPS_Settings_Manager();
+		ob_start();
+		$manager->render_field_callback( array( 'key' => 'aips_embeddings_env_id' ) );
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'data-aips-depends-on="aips_embeddings_enabled"', $html );
+		$this->assertStringContainsString( 'id="aips_embeddings_env_id_desc"', $html );
+
+		$gsc_prop = AIPS_Settings_Registry::instance()->get_definition( 'aips_gsc_property' );
+		$this->assertSame( array( 'AIPS_GSC_Client', 'sanitize_property' ), $gsc_prop->get_sanitize_callback() );
+	}
+
 	public function test_retired_telemetry_and_cache_monitor_options_are_not_registered() {
 		$registry = AIPS_Settings_Registry::instance();
 
@@ -292,5 +450,85 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$this->assertSame( 3, $max_retries->get_default() );
 		$this->assertSame( 'settings-resilience', $max_retries->get_tab() );
 		$this->assertSame( 'aips_resilience_retry_section', $max_retries->get_section() );
+	}
+
+	public function test_restored_notification_digest_and_generation_limit_defaults() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$digest_def = $registry->get_definition( 'aips_notif_digest_enabled' );
+		$this->assertNotNull( $digest_def );
+		$this->assertTrue( $digest_def->get_default() );
+
+		$limit_def = $registry->get_definition( 'aips_generation_limit_monthly' );
+		$this->assertNotNull( $limit_def );
+		$this->assertSame( 3500, $limit_def->get_default() );
+
+		$tabs = $registry->get_tabs();
+		$this->assertArrayHasKey( 'settings-monetization', $tabs );
+	}
+
+	public function test_render_connector_model_settings_emits_data_connector_id_and_sanitizes_connector_keys() {
+		$connectors_filter = static function() {
+			return array(
+				'OpenAI_Custom' => array(
+					'name'           => 'OpenAI Custom',
+					'type'           => 'ai_provider',
+					'authentication' => array( 'method' => 'none' ),
+				),
+				'google' => array(
+					'name'           => 'Google',
+					'type'           => 'ai_provider',
+					'authentication' => array( 'method' => 'none' ),
+				),
+			);
+		};
+
+		add_filter( 'aips_wp_ai_client_connectors', $connectors_filter );
+		set_transient(
+			'aips_wp_ai_available_models_v2',
+			array(
+				'OpenAI_Custom' => array(
+					'label'  => 'OpenAI Custom',
+					'models' => array(
+						'gpt-4o' => array(
+							'label'        => 'GPT-4o',
+							'capabilities' => array( 'text_generation' ),
+						),
+					),
+				),
+				'google' => array(
+					'label'  => 'Google',
+					'models' => array(
+						'gemini-2.5-flash' => array(
+							'label'        => 'Gemini 2.5 Flash',
+							'capabilities' => array( 'text_generation' ),
+						),
+					),
+				),
+			),
+			HOUR_IN_SECONDS
+		);
+
+		try {
+			$html = AIPS_Settings_Registry::render_connector_model_settings( array(
+				'openai_custom' => array(
+					'text' => 'gpt-4o',
+				),
+				'google' => array(
+					'json' => 'gemini-custom-json',
+				),
+			) );
+		} finally {
+			remove_filter( 'aips_wp_ai_client_connectors', $connectors_filter );
+			delete_transient( 'aips_wp_ai_available_models_v2' );
+		}
+
+		$this->assertStringContainsString( 'data-connector-id="openai_custom"', $html );
+		$this->assertStringContainsString( 'data-connector-id="google"', $html );
+		$this->assertStringNotContainsString( 'data-connector-id="OpenAI_Custom"', $html );
+		$this->assertStringContainsString( 'name="aips_wp_ai_connector_models[openai_custom][text]"', $html );
+		$this->assertStringNotContainsString( 'name="aips_wp_ai_connector_models[OpenAI_Custom][text]"', $html );
+		$this->assertStringContainsString( '<option value="gpt-4o"  selected=\'selected\'>', $html );
+		$this->assertStringContainsString( 'value="gemini-custom-json"', $html );
 	}
 }
