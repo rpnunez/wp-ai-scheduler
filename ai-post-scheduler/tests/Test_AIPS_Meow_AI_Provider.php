@@ -574,7 +574,8 @@ class AIPS_Test_Meow_Engine_Stub {
 
 
 /** Minimal typed text query matching the PHP API used by the adapter. */
-if (!class_exists('Meow_MWAI_Query_Text')) {
+if (!class_exists('Meow_MWAI_Query_Text', false)) {
+	eval(<<<'PHP'
 	class Meow_MWAI_Query_Text {
 		public $envId = '';
 		public $model = null;
@@ -610,6 +611,8 @@ if (!class_exists('Meow_MWAI_Query_Text')) {
 			$this->messages = $messages;
 		}
 	}
+PHP
+	);
 }
 
 /** Local model resolution and predictable reply, without a remote call. */
