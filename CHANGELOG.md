@@ -62,7 +62,7 @@
 ### Performance - audit fixes (#2576)
 - Source scheduling no longer takes the fetch lease or queries sources on every request; it reconciles only when sources change, the event is missing, or the plugin version changes (`aips_sources_cron_state`, `aips_sources_changed`). Removes an `wp_options` INSERT and DELETE from every admin page load.
 - The critical-table check (`SHOW TABLES` x2) is cached for a day per plugin version (`aips_critical_tables_verified`).
-- Background-process toolbar summary is served stale-while-revalidate (60 s fresh, refreshed once after the response) instead of rebuilding about 39 queries on a 15 s timer.
+- Background-process toolbar summary is served stale-while-revalidate (60 s fresh, refreshed once after the response, never more than 5 minutes old) instead of rebuilding about 39 queries on a 15 s timer.
 - Draft-post count shown in the menu on every admin page is cached for 60 s and flushed on post status changes.
 - Diagnostics "Plugin Database Schema" uses one `information_schema` query instead of 86 `SHOW COLUMNS` queries.
 - Monetized Posts list matches affiliate URLs in one cached PHP pass instead of an OR of two `LIKE '%url%'` terms per offer.

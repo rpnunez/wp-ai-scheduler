@@ -31,7 +31,7 @@ class AIPS_Background_Processes_Controller {
 	/** Seconds a cached summary is served as fresh. */
 	const SUMMARY_TTL       = 60;
 	/** Seconds a stale summary may still be served while one request refreshes it. */
-	const SUMMARY_STALE_TTL = 3600;
+	const SUMMARY_STALE_TTL = 300;
 	const SUMMARY_LOCK      = 'aips_bg_summary_lock';
 
 	const STATUS_IDLE = 'idle';
