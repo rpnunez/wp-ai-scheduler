@@ -26,8 +26,12 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 	/** @var object Logger stub that records entries instead of writing files. */
 	private $logger;
 
+	/** @var array<string, int> Plugin row ids before the test. */
+	private $row_id_snapshot = array();
+
 	public function setUp(): void {
 		parent::setUp();
+		$this->row_id_snapshot = _aips_snapshot_plugin_row_ids();
 		AIPS_DB_Manager::install_tables();
 
 		// Admins keep unfiltered_html, so kses does not rewrite test content.
@@ -55,6 +59,8 @@ class Test_AIPS_Offer_Expiry extends WP_UnitTestCase {
 		$_POST    = array();
 		$_REQUEST = array();
 		parent::tearDown();
+		// Migrations commit the test transaction; remove the rows they left.
+		_aips_delete_rows_added_since($this->row_id_snapshot);
 		_aips_restore_db_version();
 	}
 

@@ -278,7 +278,13 @@ class Test_AIPS_Cacheable_Repository extends WP_UnitTestCase {
 		$this->assertSame( 'warning', $logger->entries[0]['level'] );
 		$this->assertSame( 'warning', $logger->entries[0]['context']['event_type'] );
 		$this->assertSame( 'unknown_placeholder:missing_id', $logger->entries[0]['context']['invalidation_reason'] );
-		$this->assertSame( array( 'authors' ), $logger->entries[1]['context']['tags'] );
+		// The unresolvable tag is skipped. Other tags may come from
+		// AIPS_Repository_Cache_Dependencies for this operation (author_44).
+		$tags = $logger->entries[1]['context']['tags'];
+		$this->assertContains( 'authors', $tags );
+		foreach ( $tags as $tag ) {
+			$this->assertStringNotContainsString( 'missing', $tag );
+		}
 	}
 
 	public function test_force_refresh_rebuilds_cached_value_and_updates_cache() {

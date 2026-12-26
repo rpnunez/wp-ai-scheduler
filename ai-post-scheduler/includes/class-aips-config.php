@@ -241,6 +241,15 @@ class AIPS_Config {
         if (in_array($option_name, self::$persistent_cache_options) && AIPS_Cache_Factory::instance()->is_available()) {
             AIPS_Cache_Factory::instance()->delete($option_name);
         }
+
+        // update_option() treats a missing option as `false`, so saving `false`
+        // to an option that was never stored is a silent no-op (unless a
+        // register_setting() default happens to be active in this request).
+        // Add it explicitly so a stored "off" overrides the registered default.
+        if (!$this->has_option($option_name)) {
+            return add_option($option_name, $value, '', $autoload);
+        }
+
         return update_option($option_name, $value, $autoload);
     }
 

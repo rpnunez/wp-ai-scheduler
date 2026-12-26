@@ -108,7 +108,8 @@ class Test_AIPS_Enrichment_And_Audit_Strategies extends WP_UnitTestCase {
 		);
 
 		$this->assertStringContainsString('href="https://partner.example.com/host"', $updated);
-		$this->assertStringContainsString('rel="nofollow sponsored"', $updated);
+		$this->assertStringContainsString('rel="nofollow sponsored noopener"', $updated);
+		$this->assertStringContainsString('target="_blank"', $updated);
 		$this->assertStringContainsString('>managed WordPress hosting</a>', $updated);
 	}
 

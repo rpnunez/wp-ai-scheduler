@@ -73,13 +73,13 @@ class AIPS_Template_Type_Selector {
 		// Fall back to default structure
 		$default = $this->structure_repository->get_default();
 		if ($default) {
-			return $default->id;
+			return (int) $default->id;
 		}
 
 		// Final fallback: use the first active structure when no default is configured
 		$active_structures = $this->structure_repository->get_all(true);
 		if (!empty($active_structures)) {
-			return $active_structures[0]->id;
+			return (int) $active_structures[0]->id;
 		}
 
 		return null;

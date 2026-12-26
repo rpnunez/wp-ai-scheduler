@@ -79,7 +79,7 @@ class Test_AIPS_Metrics_Repository extends WP_UnitTestCase {
 		$metrics = $repo->get_baseline_metrics();
 
 		$this->assertMatchesRegularExpression(
-			'/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/',
+			'/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|\+00:00)$/',
 			$metrics['collected_at'],
 			'collected_at must be a UTC ISO-8601 timestamp'
 		);

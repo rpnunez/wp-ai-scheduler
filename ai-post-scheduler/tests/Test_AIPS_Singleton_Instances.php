@@ -153,7 +153,14 @@ class Test_AIPS_Singleton_Instances extends WP_UnitTestCase {
 	}
 
 	public function test_ai_service_singleton() {
-		$this->assert_singleton_contract( 'AIPS_AI_Service' );
+		// AIPS_AI_Service::instance() was removed in cf242cb8; the shared
+		// instance now comes from the container.
+		$container = AIPS_Container::get_instance();
+		$a = $container->make( AIPS_AI_Service::class );
+		$b = $container->make( AIPS_AI_Service::class );
+
+		$this->assertInstanceOf( AIPS_AI_Service::class, $a );
+		$this->assertSame( $a, $b );
 	}
 
 	public function test_notifications_repository_singleton() {

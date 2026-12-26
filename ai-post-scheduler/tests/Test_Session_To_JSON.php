@@ -171,6 +171,15 @@ class Test_Session_To_JSON extends WP_UnitTestCase {
 
 		// Remove write permissions to simulate failure
 		chmod($file_path, 0444);
+		clearstatcache(true, $file_path);
+
+		// root ignores file permissions (as in the Docker test container), so
+		// the failure cannot be simulated there.
+		if (is_writable($file_path)) {
+			chmod($file_path, 0666);
+			unlink($file_path);
+			$this->markTestSkipped('File permissions are not enforced for this user (running as root).');
+		}
 
 		if (!function_exists('wp_upload_dir')) {
 			require_once __DIR__ . '/bootstrap.php';
