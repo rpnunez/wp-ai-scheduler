@@ -386,7 +386,7 @@ class AIPS_Schedule_Generation_Service {
 			$schedule = $this->repository->get_due_schedule_by_id( $schedule_id );
 			if ( ! $schedule ) {
 				$existing = $this->repository->get_by_id( $schedule_id );
-				if ( $existing ) {
+				if ( $existing && ! $this->is_campaign_on_hold( $existing ) ) {
 					$run_state = $this->get_decoded_run_state( $existing );
 					$status    = isset( $run_state['status'] ) ? (string) $run_state['status'] : '';
 					if ( in_array( $status, array( 'failed', 'partial', 'deferred' ), true ) ) {
@@ -402,13 +402,13 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		if ( is_wp_error( $result ) ) {
-			// A yielded (timeout) or cleanly-terminated (AI generation disabled) run is not a
+			// A yielded (timeout) or cleanly-terminated (AI generation disabled, campaign paused) run is not a
 			// failure: mark the slice successful so the job is not flagged failed in wp_aips_jobs.
 			$error_code = $result->get_error_code();
 			if ( AIPS_Schedule_Result_Handler::is_duplicate_skip( $result ) ) {
 				return AIPS_Job_Slice_Result::success( 0, array( 'skipped' => true ) );
 			}
-			if ( in_array( $error_code, array( 'batch_interrupted_timeout', 'ai_calls_disabled' ), true ) ) {
+			if ( in_array( $error_code, array( 'batch_interrupted_timeout', 'ai_calls_disabled', 'campaign_on_hold' ), true ) ) {
 				$data = (array) $result->get_error_data();
 				$flag = ( 'batch_interrupted_timeout' === $error_code ) ? 'yielded' : 'terminated';
 				return AIPS_Job_Slice_Result::success( isset( $data['completed'] ) ? (int) $data['completed'] : 0, array( $flag => true ) );
@@ -520,8 +520,15 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		$current_run_state = $this->get_decoded_run_state( $schedule );
+		$is_manual_batch   = ! empty( $current_run_state['is_manual'] );
 		if ( '' !== $run_id && ! empty( $current_run_state['correlation_id'] ) && $run_id !== (string) $current_run_state['correlation_id'] ) {
 			$this->logger->log( 'Batch slice: schedule ' . $schedule_id . ' has started another run since this slice was queued — skipping.', 'info' );
+			return null;
+		}
+
+		// Run Now also works while the campaign is paused.
+		if ( ! $is_manual_batch && $this->is_campaign_on_hold( $schedule ) ) {
+			$this->stop_batch_on_hold( $schedule );
 			return null;
 		}
 
@@ -535,8 +542,6 @@ class AIPS_Schedule_Generation_Service {
 			}
 			return null;
 		}
-
-		$is_manual_batch = ! empty( $current_run_state['is_manual'] );
 
 		// Run Now also works on a paused schedule.
 		if ( ! $is_manual_batch && isset( $schedule->is_active ) && ! (bool) $schedule->is_active ) {
@@ -613,7 +618,8 @@ class AIPS_Schedule_Generation_Service {
 		$resume_index       = $this->first_missing_index( $done, $total_quantity );
 
 		// Contexts are built once per template; a campaign_all run switches template
-		// as the post index crosses each template's block of posts.
+		// as the post index crosses each template's block of posts. A structure
+		// rotation needs a new context for every post.
 		$slice_contexts = array();
 		$creation_method = $is_manual_batch ? 'manual' : 'scheduled';
 		$context_for     = function ( $post_index ) use ( &$slice_contexts, $campaign_plan, $campaign_rows, $actual_template_model, $schedule, $total_quantity, $slot_time, $creation_method ) {
@@ -631,7 +637,7 @@ class AIPS_Schedule_Generation_Service {
 				return null;
 			}
 
-			if ( ! isset( $slice_contexts[ $key ] ) ) {
+			if ( ! isset( $slice_contexts[ $key ] ) || $this->template_type_selector->rotates_structures( $schedule ) ) {
 				$slice_contexts[ $key ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time, $creation_method );
 			}
 
@@ -708,6 +714,11 @@ class AIPS_Schedule_Generation_Service {
 			}
 			if ( in_array( $post_index, $done, true ) ) {
 				continue;
+			}
+
+			if ( $i > 0 && ! $is_manual_batch && $this->is_campaign_on_hold( $schedule ) ) {
+				$this->stop_batch_on_hold( $schedule );
+				return count( $successful_post_ids );
 			}
 
 			// Prevent AI Generation turned on mid-slice: stop and persist a resumable cursor.
@@ -817,7 +828,7 @@ class AIPS_Schedule_Generation_Service {
 
 			// Another slice of this run failed or was stopped: keep its outcome.
 			$latest_status = isset( $latest_state['status'] ) ? (string) $latest_state['status'] : '';
-			if ( in_array( $latest_status, array( 'partial', 'failed', 'deferred', AIPS_History_Event_Status::TERMINATED ), true ) ) {
+			if ( in_array( $latest_status, array( 'partial', 'failed', 'deferred', 'cancelled', AIPS_History_Event_Status::TERMINATED ), true ) ) {
 				$latest_state['done']      = $done;
 				$latest_state['completed'] = $completed_so_far;
 				if ( isset( $latest_state['resume_index'] ) ) {
@@ -960,6 +971,40 @@ class AIPS_Schedule_Generation_Service {
 			}
 		}
 		return count( $successful_post_ids );
+	}
+
+	/**
+	 * Whether a paused or archived campaign holds back a schedule's own runs.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return bool
+	 */
+	private function is_campaign_on_hold( object $schedule ): bool {
+		return AIPS_Campaigns_Repository::instance()->is_on_hold( $schedule->campaign_id ?? 0 );
+	}
+
+	/**
+	 * Stop a scheduled batch run whose campaign was paused or archived.
+	 *
+	 * A recurring run is given up, so its other slices skip themselves and its
+	 * missing posts are not handed to catch-up. A one-time run keeps its state and
+	 * goes on from there if the campaign resumes before the schedule is due again.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return void
+	 */
+	private function stop_batch_on_hold( object $schedule ): void {
+		$schedule_id = (int) $schedule->id;
+		$this->logger->log( 'Batch slice: the campaign of schedule ' . $schedule_id . ' is paused or archived — skipping.', 'info' );
+
+		$latest = 'once' === $schedule->frequency ? null : $this->repository->get_by_id( $schedule_id );
+		$state  = $latest ? $this->get_decoded_run_state( $latest ) : array();
+		if ( in_array( $state['status'] ?? '', array( 'batch_queued', 'batch_processing' ), true ) ) {
+			$this->repository->update_run_state( $schedule_id, array_merge( $state, array(
+				'status'    => 'cancelled',
+				'timestamp' => AIPS_DateTime::now()->toIso8601(),
+			) ) );
+		}
 	}
 
 	/**
@@ -1516,7 +1561,7 @@ class AIPS_Schedule_Generation_Service {
 
 				if ( false === $lock_result ) {
 					$this->logger->log(
-						'Schedule ' . $schedule->schedule_id . ' was already claimed by another worker; skipping duplicate execution.',
+						'Schedule ' . $schedule->schedule_id . ' was claimed by another worker, or it or its campaign was paused; skipping execution.',
 						'info',
 						array(
 							'expected_next_run'  => (int) $original_next_run,
@@ -1715,7 +1760,7 @@ class AIPS_Schedule_Generation_Service {
 			}
 
 			$key = AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index );
-			if ( ! isset( $contexts[ $key ] ) ) {
+			if ( ! isset( $contexts[ $key ] ) || $this->template_type_selector->rotates_structures( $raw_schedule ) ) {
 				$row                 = AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $rows[ $template_id ], $index );
 				$merged              = AIPS_Template_Entry::merge_schedule( $row, $raw_schedule );
 				$merged->schedule_id = (int) $schedule->schedule_id;
@@ -1776,7 +1821,20 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $merged ) );
 
-		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row, $this->template_type_selector->get_own_structure( $schedule ) );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row, $this->get_schedule_structure( $schedule, $article_structure_id ) );
+	}
+
+	/**
+	 * Article structure that wins over the campaign's default one.
+	 *
+	 * @param object   $schedule           Schedule row.
+	 * @param int|null $selected_structure Structure selected for the post.
+	 * @return int The rotated or chosen structure, or 0 when the schedule asks for neither.
+	 */
+	private function get_schedule_structure( $schedule, $selected_structure ): int {
+		return $this->template_type_selector->rotates_structures( $schedule )
+			? (int) $selected_structure
+			: $this->template_type_selector->get_own_structure( $schedule );
 	}
 
 	/**
@@ -1803,7 +1861,7 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule ) );
 
-		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row, $this->template_type_selector->get_own_structure( $schedule ) );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row, $this->get_schedule_structure( $schedule, $article_structure_id ) );
 	}
 
 	/**
@@ -1948,12 +2006,32 @@ class AIPS_Schedule_Generation_Service {
 			if ( is_array( $campaign_plan ) ) {
 				list( $overall_result, $batch_finished ) = $this->execute_campaign_run( $schedule, $campaign_plan, $is_manual );
 			} else {
-				$context = $this->build_run_context( $schedule, $post_quantity, $article_structure_id, $is_manual, null );
-				list( $overall_result, $batch_finished ) = $this->execute_batch_progress( $schedule, $context, $post_quantity, $is_manual );
+				$context           = $this->build_run_context( $schedule, $post_quantity, $article_structure_id, $is_manual, null );
+				$context_for_index = $this->template_type_selector->rotates_structures( $schedule )
+					? function () use ( $schedule, $post_quantity, $is_manual ) {
+						// Each post takes the next structure, so posts of one run differ too.
+						return $this->build_run_context( $schedule, $post_quantity, $this->template_type_selector->select_structure( $schedule ), $is_manual, null );
+					}
+					: null;
+				list( $overall_result, $batch_finished ) = $this->execute_batch_progress( $schedule, $context, $post_quantity, $is_manual, $context_for_index );
 			}
 
 			if ( ! $is_manual && is_wp_error( $overall_result ) && 'batch_interrupted_timeout' === $overall_result->get_error_code() ) {
 				$this->defer_yielded_batch( $schedule, $overall_result, $history );
+				return $overall_result;
+			}
+
+			if ( ! $is_manual && is_wp_error( $overall_result ) && 'campaign_on_hold' === $overall_result->get_error_code() ) {
+				$schedule_id = (int) $schedule->schedule_id;
+				if ( 'once' !== $schedule->frequency ) {
+					// Otherwise the next regular run would only make the posts missing here.
+					$this->repository->clear_batch_progress( $schedule_id );
+				}
+				$this->repository->update_run_state( $schedule_id, array_merge( (array) $overall_result->get_error_data(), array(
+					'status'    => 'cancelled',
+					'timestamp' => AIPS_DateTime::now()->toIso8601(),
+				) ) );
+				$this->logger->log( 'Schedule ' . $schedule_id . ' stopped: ' . $overall_result->get_error_message(), 'info' );
 				return $overall_result;
 			}
 
@@ -2408,6 +2486,20 @@ class AIPS_Schedule_Generation_Service {
 		for ( $i = $start_index; $i < $post_quantity; $i++ ) {
 			if ( $i > $start_index ) {
 				AIPS_Cache::reset_request_cache();
+				if ( ! $is_manual && $this->is_campaign_on_hold( $schedule ) ) {
+					$completed = $previous_posts + $subject_skips + count( $generated_ids );
+					return array(
+						new WP_Error(
+							'campaign_on_hold',
+							__( 'The campaign was paused or archived during the run.', 'ai-post-scheduler' ),
+							array(
+								'completed' => $completed,
+								'total'     => $post_quantity,
+							)
+						),
+						false,
+					);
+				}
 				$done_this_run  = $i - $start_index;
 				$avg_seconds    = ( microtime( true ) - $loop_started_at ) / max( 1, $done_this_run );
 				$needed_seconds = max( self::MIN_TIME_BUDGET_MARGIN, (int) ceil( $avg_seconds * 1.5 ) + $delay );
@@ -2607,10 +2699,16 @@ class AIPS_Schedule_Generation_Service {
 		$missed_repo   = $this->get_missed_runs_repository();
 		$post_manager  = new AIPS_Post_Manager();
 		$batch_service = $this->get_batch_queue_service();
+		$on_hold       = array_flip( AIPS_Campaigns_Repository::instance()->get_on_hold_ids() );
 		$queued        = 0;
 
 		foreach ( $active_schedules as $schedule ) {
 			if ( empty( $schedule->frequency ) || 'once' === $schedule->frequency ) {
+				continue;
+			}
+
+			// Slots that pass while the campaign is paused are not missed.
+			if ( isset( $on_hold[ (int) ( $schedule->campaign_id ?? 0 ) ] ) ) {
 				continue;
 			}
 

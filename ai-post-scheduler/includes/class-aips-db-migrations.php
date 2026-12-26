@@ -426,9 +426,15 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.12.1', '<' ) && ! $this->migrate_to_3_12_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Paused campaign migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Links history records to the background job that created them and stores
 		// what started each job.
-		if ( version_compare( $from_version, '3.12.1', '<' ) && ! $this->migrate_to_3_12_1() ) {
+		if ( version_compare( $from_version, '3.12.2', '<' ) && ! $this->migrate_to_3_12_2() ) {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Job history link migration failed; database upgrade will retry.', 'error' );
 			return;
@@ -3296,7 +3302,44 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
-	 * Migration for version 3.12.1.
+	 * Turn the schedules of paused and archived campaigns back on.
+	 *
+	 * Pausing a campaign used to turn its schedules off and resuming turned them all
+	 * on. The campaign itself now holds them back, so without this nothing would run
+	 * after resuming a campaign that was paused before the upgrade. Failed and
+	 * completed schedules stay off.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_12_1(): bool {
+		global $wpdb;
+
+		$schedule_table  = $wpdb->prefix . 'aips_schedule';
+		$campaigns_table = $wpdb->prefix . 'aips_campaigns';
+
+		foreach ( array( $schedule_table, $campaigns_table ) as $table ) {
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+				return true;
+			}
+		}
+
+		$updated = $wpdb->query(
+			"UPDATE `{$schedule_table}` s
+			INNER JOIN `{$campaigns_table}` c ON c.id = s.campaign_id
+			SET s.is_active = 1
+			WHERE s.is_active = 0 AND s.status = 'active' AND (c.is_active = 0 OR c.is_archived = 1)"
+		); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( false === $updated ) {
+			return false;
+		}
+
+		AIPS_Schedule_Repository::instance()->flush_cache();
+		$this->logger->log( sprintf( 'migrate_to_3_12_1: %d schedule(s) are now held back by their paused campaign', $updated ), 'info' );
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.12.2.
 	 *
 	 * Adds aips_history.job_id with its index, and origin_json and slice_until on
 	 * aips_jobs. Existing history rows keep NULL: their job is not known.
@@ -3310,7 +3353,7 @@ class AIPS_DB_Migrations {
 	 *
 	 * @return bool False when a change could not be applied, so the upgrade retries.
 	 */
-	private function migrate_to_3_12_1(): bool {
+	private function migrate_to_3_12_2(): bool {
 		global $wpdb;
 
 		$columns = array(
@@ -3358,7 +3401,7 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
-	 * Whether the last query of the 3.12.1 migration failed; logs which one.
+	 * Whether the last query of the 3.12.2 migration failed; logs which one.
 	 *
 	 * A failed SHOW returns nothing, like a missing table or column, so only
 	 * the database error tells the two apart.
@@ -3374,7 +3417,7 @@ class AIPS_DB_Migrations {
 			return false;
 		}
 
-		$this->logger->log( sprintf( 'Migration 3.12.1: could not %s: %s', $step, $wpdb->last_error ), 'error' );
+		$this->logger->log( sprintf( 'Migration 3.12.2: could not %s: %s', $step, $wpdb->last_error ), 'error' );
 		return true;
 	}
 }

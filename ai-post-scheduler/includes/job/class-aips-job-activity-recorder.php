@@ -16,7 +16,7 @@
  * Recording is best effort. A failure here is logged and must never affect the job.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.1
+ * @since 3.12.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

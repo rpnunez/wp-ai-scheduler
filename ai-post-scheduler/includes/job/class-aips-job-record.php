@@ -50,7 +50,7 @@ class AIPS_Job_Record {
 	/** @var array */
 	private $result;
 
-	/** @var array What started the job; empty for jobs created before 3.12.1. */
+	/** @var array What started the job; empty for jobs created before 3.12.2. */
 	private $origin;
 
 	/** @var string|null */
@@ -174,7 +174,7 @@ class AIPS_Job_Record {
 	/**
 	 * What started the job, see AIPS_Job_Origin.
 	 *
-	 * @return array Empty for jobs created before 3.12.1.
+	 * @return array Empty for jobs created before 3.12.2.
 	 */
 	public function get_origin(): array {
 		return $this->origin;

@@ -102,7 +102,7 @@ class AIPS_Job_Repository {
 	}
 
 	/**
-	 * Whether the 3.12.1 upgrade has added aips_history.job_id, and origin_json
+	 * Whether the 3.12.2 upgrade has added aips_history.job_id, and origin_json
 	 * and slice_until on aips_jobs.
 	 *
 	 * Jobs work without them, so an upgrade that is still waiting or keeps
@@ -111,7 +111,7 @@ class AIPS_Job_Repository {
 	 * @return bool
 	 */
 	public static function has_link_columns(): bool {
-		return version_compare( (string) get_option( 'aips_db_version', '0.0.0' ), '3.12.1', '>=' );
+		return version_compare( (string) get_option( 'aips_db_version', '0.0.0' ), '3.12.2', '>=' );
 	}
 
 	/**

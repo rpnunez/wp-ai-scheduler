@@ -70,7 +70,7 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Make a job look like one created before 3.12.1, which stored no origin.
+	 * Make a job look like one created before 3.12.2, which stored no origin.
 	 */
 	private function remove_origin( string $job_id ): void {
 		global $wpdb;

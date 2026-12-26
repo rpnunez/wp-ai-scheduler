@@ -6,11 +6,11 @@
  * for people on Diagnostics → Background Processes ("Initiated by: …").
  * Only IDs are stored; names are looked up when the job is shown.
  *
- * Jobs created before 3.12.1 have no stored origin. For those, resolve() reads
+ * Jobs created before 3.12.2 have no stored origin. For those, resolve() reads
  * what it can from the payload and leaves the rest out rather than guessing.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.1
+ * @since 3.12.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

@@ -122,6 +122,17 @@
 		}
 	}
 
+	/**
+	 * Warn that a schedule in a paused or archived campaign does not run.
+	 *
+	 * Shown under the campaign, and next to "Schedule is active" while that is on.
+	 */
+	function updateScheduleCampaignNotice() {
+		const notice = $('#schedule_campaign option:selected').attr('data-notice') || '';
+		$('#schedule_campaign_notice').text(notice).toggle(!!notice);
+		$('#schedule_active_campaign_notice').text(notice).toggle(!!notice && $('#schedule_is_active').is(':checked'));
+	}
+
 	function updateScheduleCampaignRotationGuard() {
 		const $group = $('#aips-campaign-rotation-group');
 		if (!$group.length) {
@@ -136,6 +147,18 @@
 			if (val === 'campaign_all' || val === 'campaign_rotate') {
 				$('#rotation_pattern').val('');
 			}
+		}
+	}
+
+	/**
+	 * Keep either an article structure or a structure rotation, never both.
+	 *
+	 * @param {string} keep Selector of the field that keeps its value.
+	 */
+	function keepOneStructureChoice(keep) {
+		const rotates = ['sequential', 'random', 'weighted', 'alternating'].indexOf($('#rotation_pattern').val()) !== -1;
+		if (rotates && $('#article_structure_id').val()) {
+			$(keep === '#rotation_pattern' ? '#article_structure_id' : '#rotation_pattern').val('');
 		}
 	}
 
@@ -203,6 +226,7 @@
 		if (!$summary.length) {
 			return;
 		}
+		updateScheduleCampaignNotice();
 		const titleVal = ($('#schedule_title').val() || '').trim();
 		const $campOpt = $('#schedule_campaign option:selected');
 		const $tplOpt = $('#schedule_template option:selected');
@@ -246,6 +270,12 @@
 		updateScheduleSubjectSummary();
 		updateScheduleTemplateSnapshot();
 	});
+
+	$(document).on('change', '#article_structure_id, #rotation_pattern', function() {
+		keepOneStructureChoice('#' + this.id);
+	});
+
+	$(document).on('change', '#schedule_campaign, #schedule_is_active', updateScheduleCampaignNotice);
 
 	$(document).on('change', '#schedule_campaign', function() {
 		updateScheduleCampaignRotationGuard();
@@ -721,6 +751,7 @@
             $(document).on('click', '.aips-quick-preview-post', this.openGeneratedPostPreview);
             $(document).on('change', '#generate_featured_image', this.toggleImagePrompt);
             $(document).on('change', '#generate_slug', this.toggleSlugPrompt);
+            $(document).on('change', '#affiliate_links_enabled', this.toggleAffiliateOffer);
             $(document).on('change', '#featured_image_source', this.toggleFeaturedImageSourceFields);
             $(document).on('change', '.aips-image-source-select', function() {
                 AIPS.toggleFeaturedImageSourceFields($(this).closest('.aips-image-settings-group'));
@@ -784,7 +815,7 @@
             $(document).on('click', '.aips-hourly-step-btn', this.onScheduleHourlyStepPick);
             $(document).on('click', '.aips-monthly-day-btn', this.onScheduleMonthlyDayPick);
             $(document).on('click', '.aips-time-chip', this.onScheduleTimeChipPick);
-            $(document).on('change input', '#schedule_builder_time, #schedule_builder_date, #schedule_builder_advanced_frequency', this.onScheduleBuilderInputChange);
+            $(document).on('change input', '#schedule_builder_time, #schedule_builder_date, #schedule_builder_start_date, #schedule_builder_advanced_frequency', this.onScheduleBuilderInputChange);
             $(document).on('click', '.aips-delete-schedule', this.deleteSchedule);
             $(document).on('change', '.aips-toggle-schedule', this.toggleSchedule);
             $(document).on('click', '.aips-view-schedule-history', this.viewScheduleHistory);
@@ -1314,6 +1345,14 @@
         },
 
         /**
+         * Counts each time the template form is loaded for a new or existing
+         * template, so a slow save can tell its form has since been replaced.
+         *
+         * @type {number}
+         */
+        templateFormSession: 0,
+
+        /**
          * Reset and open the template modal in "Add New" mode.
          *
          * Clears the form, resets the media selection and AI variables panel,
@@ -1326,13 +1365,17 @@
                 e.preventDefault();
             }
             AIPS.bindTemplateEvents();
+            AIPS.templateFormSession++;
+            $('#aips-template-form .aips-unavailable-option').remove();
             $('#aips-template-form')[0].reset();
+            AIPS.resetIntegrationsPanel();
 			subjectPolicy('#template_subject_policy', {});
             $('#template_id').val('');
             $('#template_affiliate_link_override_id').val('');
+            AIPS.toggleAffiliateOffer();
             $('#template_ad_slot_profile_id').val('0');
             AIPS.setTemplateVoice(0);
-            $('#aips-modal-title').text('Add New Template');
+            $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.addNewTemplate);
             $('#featured_image_source').val('ai_prompt');
             $('#featured_image_unsplash_keywords').val('');
             $('#template_post_type').val('post').prop('disabled', false);
@@ -1378,6 +1421,38 @@
         },
 
         /**
+         * Select a saved value in a form dropdown, adding it when it is missing.
+         *
+         * A dropdown can stop offering a saved value: the template or structure
+         * was switched off, or the author's role changed. Selecting nothing would
+         * make the next save clear the value, so it is added as "(unavailable)".
+         *
+         * @param {string}             selector Select element selector.
+         * @param {number|string|null} saved    Saved value; empty selects the blank option.
+         * @param {string}             [label]  Name to show for a missing value.
+         */
+        setSavedSelectValue: function(selector, saved, label) {
+            var $select = $(selector);
+            var value = (saved && String(saved) !== '0') ? String(saved) : '';
+
+            $select.find('.aips-unavailable-option').remove();
+
+            var exists = $select.find('option').filter(function() {
+                return this.value === value;
+            }).length > 0;
+
+            if (value && !exists) {
+                var names = $select.data('unavailable') || {};
+                var name = label || names[value] || ('#' + value);
+                $select.append(
+                    $('<option class="aips-unavailable-option">').val(value)
+                        .text((aipsAdminL10n.savedChoiceUnavailable || '%s').replace('%s', function() { return name; }))
+                );
+            }
+            $select.val(value);
+        },
+
+        /**
          * Select a voice in the template wizard's `#voice_id` dropdown.
          *
          * The voice list is filled over AJAX, so it may arrive after the
@@ -1406,6 +1481,15 @@
 				.append($('<option>').val(value).text(voiceName || value))
 				.val(value)
 				.data('aipsSelectedVoice', value);
+        },
+
+        /**
+         * Clear the integrations panel so it never shows another template's fields.
+         */
+        resetIntegrationsPanel: function() {
+            if (AIPS.Integrations && typeof AIPS.Integrations.resetPanel === 'function') {
+                AIPS.Integrations.resetPanel();
+            }
         },
 
         /**
@@ -1455,6 +1539,8 @@
                         } else if (Number.isInteger(t.post_category) && t.post_category > 0) {
                             selectedCategories = [String(t.post_category)];
                         }
+                        AIPS.templateFormSession++;
+                        AIPS.resetIntegrationsPanel();
                         $('#template_id').val(t.id);
                         $('#template_name').val(t.name);
                         $('#template_description').val(t.description || '');
@@ -1472,10 +1558,10 @@
                         $('#template_post_type').val(t.post_type || 'post').prop('disabled', true);
                         $('#template_post_type_locked_notice').show();
                         AIPS.toggleTemplatePostTypeFields();
-                        $('#post_status').val(t.post_status);
+                        AIPS.setSavedSelectValue('#post_status', t.post_status || 'draft', t.post_status);
                         $('#post_category').val(selectedCategories);
                         $('#post_tags').val(t.post_tags);
-                        $('#post_author').val(t.post_author);
+                        AIPS.setSavedSelectValue('#post_author', t.post_author, t.post_author_name);
                         $('#is_active').prop('checked', t.is_active == 1);
                         $('#generate_slug').prop('checked', t.generate_slug == 1);
                         $('#slug_prompt').val(t.slug_prompt || '');
@@ -1496,7 +1582,8 @@
 
                         // Restore affiliate links setting.
                         $('#affiliate_links_enabled').prop('checked', t.affiliate_links_enabled == 1);
-                        $('#template_affiliate_link_override_id').val(t.affiliate_link_override_id || '');
+                        AIPS.setSavedSelectValue('#template_affiliate_link_override_id', t.affiliate_link_override_id);
+                        AIPS.toggleAffiliateOffer();
                         AIPS.setAdSlotProfileSelect('#template_ad_slot_profile_id', t.ad_slot_profile_id);
 
                         // Restore source group settings.
@@ -1516,7 +1603,7 @@
 
                         // Scan for AI Variables after loading template data
                         AIPS.initAIVariablesScanner();
-                        $('#aips-modal-title').text('Edit Template');
+                        $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.editTemplate);
                         // Initialize wizard to step 1
                         AIPS.wizardGoToStep(1, $('#aips-template-modal'));
                         $('#aips-template-modal').show();
@@ -1660,6 +1747,7 @@
                 return;
             }
 
+            var formSession = AIPS.templateFormSession;
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -1705,6 +1793,12 @@
                             AIPS.Utilities.showToast(response.data.schedule_notice, 'warning');
                         }
                         AIPS.lastSavedTemplateId = savedId;
+                        if (formSession !== AIPS.templateFormSession) {
+                            // Another template was opened while saving; leave its form alone.
+                            AIPS.Utilities.showToast(response.data.message, 'success');
+                            AIPS.refreshContentPanel('.aips-templates-list', '#aips-template-search-no-results');
+                            return;
+                        }
                         AIPS.showPostSaveActions(savedId);
                     } else {
                         AIPS.Utilities.showToast(response.data.message, 'error');
@@ -1740,6 +1834,7 @@
                 return;
             }
 
+            var formSession = AIPS.templateFormSession;
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -1777,10 +1872,13 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        // Update the template_id so subsequent saves update the same draft
-                        if (response.data && response.data.template_id) {
+                        // Update the template_id so subsequent saves update the same draft,
+                        // unless another template was opened while the draft was saving.
+                        if (response.data && response.data.template_id && formSession === AIPS.templateFormSession) {
                             $('#template_id').val(response.data.template_id);
                             AIPS.lastSavedTemplateId = response.data.template_id;
+                            // Later saves update this draft, so the modal is now editing it.
+                            $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.editTemplate);
 
                             // post_type is write-once server-side as of this save;
                             // lock the field so the UI doesn't imply it's still changeable.
@@ -2400,6 +2498,10 @@
                 ? { frequency: frequency, startTime: targetDate + 'T' + timeValue }
                 : null;
 
+            // Keep the date a saved advanced schedule runs on when only its time changes.
+            AIPS.scheduleBuilderSavedDate = (cadence === 'advanced' && nextRun) ? targetDate : '';
+            AIPS.scheduleBuilderStartDatePicked = false;
+
             // Set active cadence tab
             $('.aips-cadence-tab').removeClass('active').attr('aria-selected', 'false');
             $('.aips-cadence-tab[data-cadence="' + cadence + '"]').addClass('active').attr('aria-selected', 'true');
@@ -2424,10 +2526,8 @@
             $('.aips-time-chip').removeClass('active');
             $('.aips-time-chip[data-time="' + timeValue + '"]').addClass('active');
 
-            // Set date input for one-time
-            if (targetDate) {
-                $('#schedule_builder_date').val(targetDate);
-            }
+            // Set date input for one-time; a new schedule gets the next date its time is still ahead
+            $('#schedule_builder_date').val(nextRun ? targetDate : '');
 
             $('#aips-builder-time-row').toggle(cadence !== 'hourly');
 
@@ -2499,7 +2599,71 @@
             var timeVal = $('#schedule_builder_time').val();
             $('.aips-time-chip').removeClass('active');
             $('.aips-time-chip[data-time="' + timeVal + '"]').addClass('active');
+            if (e && e.target && e.target.id === 'schedule_builder_start_date') {
+                AIPS.scheduleBuilderStartDatePicked = true;
+            }
             AIPS.onScheduleCadenceChanged();
+        },
+
+        /**
+         * Get the current date and time of the site, whatever timezone the browser is in.
+         *
+         * @return {Date} Date whose local getters return site time.
+         */
+        getSiteNow: function() {
+            var offsetSeconds = (typeof aipsScheduleL10n !== 'undefined' && aipsScheduleL10n.gmtOffsetSeconds) ? aipsScheduleL10n.gmtOffsetSeconds : 0;
+            var now = new Date();
+            return new Date(now.getTime() + (now.getTimezoneOffset() * 60000) + (offsetSeconds * 1000));
+        },
+
+        /**
+         * Format a date the way date and datetime-local inputs do.
+         *
+         * @param  {Date}   date
+         * @return {string} YYYY-MM-DDTHH:MM
+         */
+        formatLocalDateTime: function(date) {
+            var pad = function(n) { return n < 10 ? '0' + n : n; };
+            return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+        },
+
+        /**
+         * Get the first date, on or after another one, whose run time is still ahead.
+         *
+         * @param  {string} date  First date to try (YYYY-MM-DD).
+         * @param  {string} time  Run time (HH:MM).
+         * @param  {number} [stepDays] Days between the dates to try.
+         * @return {string} YYYY-MM-DD
+         */
+        getNextFreeDate: function(date, time, stepDays) {
+            var now = AIPS.formatLocalDateTime(AIPS.getSiteNow());
+            while (date + 'T' + time <= now) {
+                var parts = date.split('-');
+                date = AIPS.formatLocalDateTime(new Date(+parts[0], parts[1] - 1, +parts[2] + (stepDays || 1))).slice(0, 10);
+            }
+            return date;
+        },
+
+        /**
+         * Check that the date picked for a schedule has not passed.
+         *
+         * A saved date the user did not change is always accepted.
+         *
+         * @return {{step: number, selector: string, message: string}|null} Error, or null when the date is fine.
+         */
+        getScheduleStartError: function() {
+            var cadence = $('.aips-cadence-tab.active').data('cadence');
+            if (AIPS.scheduleBuilderStored || (cadence !== 'once' && cadence !== 'advanced')) {
+                return null;
+            }
+            if ($('#schedule_start_time').val() >= AIPS.formatLocalDateTime(AIPS.getSiteNow())) {
+                return null;
+            }
+            return {
+                step: 2,
+                selector: cadence === 'once' ? '#schedule_builder_date' : '#schedule_builder_start_date',
+                message: aipsScheduleL10n.startDateInPast
+            };
         },
 
         /**
@@ -2508,7 +2672,6 @@
         updateScheduleBuilderSummary: function() {
             var cadence = $('.aips-cadence-tab.active').data('cadence') || 'weekly';
             var timeStr = $('#schedule_builder_time').val() || '09:00';
-            var offsetSeconds = (typeof aipsScheduleL10n !== 'undefined' && aipsScheduleL10n.gmtOffsetSeconds) ? aipsScheduleL10n.gmtOffsetSeconds : 0;
 
             // Format human time: 09:00 -> 9:00 AM
             var timeParts = timeStr.split(':');
@@ -2523,10 +2686,10 @@
             var monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
             var dayNamesFull = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-            // Current site time representation
-            var now = new Date();
-            var nowUtcTs = now.getTime() + (now.getTimezoneOffset() * 60000);
-            var siteNow = new Date(nowUtcTs + (offsetSeconds * 1000));
+            var siteNow = AIPS.getSiteNow();
+            var siteToday = AIPS.formatLocalDateTime(siteNow).slice(0, 10);
+            var startTimeOfDay = pad(hours) + ':' + pad(minutes);
+            $('#schedule_builder_date, #schedule_builder_start_date').attr('min', siteToday);
 
             var heading = '';
             var subtext = '';
@@ -2617,8 +2780,7 @@
             } else if (cadence === 'once') {
                 var inputDate = $('#schedule_builder_date').val();
                 if (!inputDate) {
-                    var tomorrow = new Date(siteNow.getTime() + 86400000);
-                    inputDate = tomorrow.getFullYear() + '-' + pad(tomorrow.getMonth() + 1) + '-' + pad(tomorrow.getDate());
+                    inputDate = AIPS.getNextFreeDate(siteToday, startTimeOfDay);
                     $('#schedule_builder_date').val(inputDate);
                 }
                 heading = 'One-Time Execution';
@@ -2629,12 +2791,26 @@
             } else if (cadence === 'advanced') {
                 var $advanced = $('#schedule_builder_advanced_frequency');
                 finalFrequency = $advanced.val() || 'bi_weekly';
-                var passedToday = (siteNow.getHours() * 60 + siteNow.getMinutes()) >= (hours * 60 + minutes);
-                var nextExecDate = new Date(siteNow.getTime() + (passedToday ? 86400000 : 0));
-                var dateStr = monthNames[nextExecDate.getMonth()] + ' ' + nextExecDate.getDate() + ', ' + nextExecDate.getFullYear();
+                var $startDate = $('#schedule_builder_start_date');
+                var startDate = AIPS.scheduleBuilderStartDatePicked ? $startDate.val() : '';
+                if (!startDate) {
+                    // Step a saved two-week schedule by two weeks, so it stays on its own weeks.
+                    startDate = AIPS.scheduleBuilderStored
+                        ? AIPS.scheduleBuilderSavedDate
+                        : AIPS.getNextFreeDate(
+                            AIPS.scheduleBuilderSavedDate || siteToday,
+                            startTimeOfDay,
+                            AIPS.scheduleBuilderSavedDate && finalFrequency === 'bi_weekly' ? 14 : 1
+                        );
+                    // Leave the input alone while the user is typing a date in it.
+                    if (!AIPS.scheduleBuilderStartDatePicked) {
+                        $startDate.val(startDate);
+                    }
+                }
+                var startParts = startDate.split('-');
                 heading = $advanced.find('option:selected').text() || finalFrequency;
-                subtext = 'First run: ' + dateStr + ' at ' + formattedTime;
-                startTimeFormatted = nextExecDate.getFullYear() + '-' + pad(nextExecDate.getMonth() + 1) + '-' + pad(nextExecDate.getDate()) + 'T' + pad(hours) + ':' + pad(minutes);
+                subtext = 'First run: ' + monthNames[startParts[1] - 1] + ' ' + (+startParts[2]) + ', ' + startParts[0] + ' at ' + formattedTime;
+                startTimeFormatted = startDate + 'T' + startTimeOfDay;
             }
 
             // Editing other fields must not move the schedule or change its cadence.
@@ -2652,6 +2828,13 @@
         },
 
         /**
+         * Counts each time the schedule form is loaded, like templateFormSession.
+         *
+         * @type {number}
+         */
+        scheduleFormSession: 0,
+
+        /**
          * Open the schedule modal in "Add New" mode.
          *
          * @param {Event} e - Click event from an `.aips-add-schedule-btn` element.
@@ -2663,6 +2846,8 @@
             AIPS.bindScheduleEvents();
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
+                AIPS.scheduleFormSession++;
+                $('#aips-schedule-form .aips-unavailable-option').remove();
                 $('#aips-schedule-form')[0].reset();
                 subjectPolicy('#schedule_subject_policy', {});
                 $('#schedule_id').val('');
@@ -2670,6 +2855,7 @@
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', 0);
                 AIPS.initScheduleBuilder('weekly', null);
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 updateScheduleTemplateSnapshot();
                 updateScheduleSubjectSummary();
                 var $schedModal = $('#aips-schedule-modal');
@@ -2710,17 +2896,22 @@
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
+                AIPS.scheduleFormSession++;
+                $('#aips-schedule-form .aips-unavailable-option').remove();
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val(scheduleId);
                 $('#schedule_title').val(scheduleTitle || '');
-                $('#schedule_template').val(templateId);
+                AIPS.setSavedSelectValue('#schedule_template', templateId);
                 subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
                 AIPS.initScheduleBuilder(frequency, nextRun, nextRunLocal);
                 $('#schedule_topic').val(topic || '');
-                $('#article_structure_id').val(articleStructureId || '');
+                AIPS.setSavedSelectValue('#article_structure_id', articleStructureId);
                 $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 $('#rotation_pattern').val(rotationPattern || '');
+                // A run uses the saved structure when both are set, unless it was switched off.
+                keepOneStructureChoice($('#article_structure_id .aips-unavailable-option').length ? '#rotation_pattern' : '#article_structure_id');
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#schedule_is_active').prop('checked', isActive == 1);
                 $('#schedule_run_now_after_save').prop('checked', false);
@@ -2780,17 +2971,21 @@
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
+                AIPS.scheduleFormSession++;
+                $('#aips-schedule-form .aips-unavailable-option').remove();
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val('');
                 $('#schedule_title').val(scheduleTitle || '');
-                $('#schedule_template').val(templateId);
+                AIPS.setSavedSelectValue('#schedule_template', templateId);
                 subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
                 AIPS.initScheduleBuilder(frequency, null);
                 $('#schedule_topic').val(topic);
-                $('#article_structure_id').val(articleStructureId);
+                AIPS.setSavedSelectValue('#article_structure_id', articleStructureId);
                 $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 updateScheduleCampaignRotationGuard();
-                $('#rotation_pattern').val(rotationPattern);
+                updateScheduleCampaignNotice();
+                $('#rotation_pattern').val(rotationPattern || '');
+                keepOneStructureChoice($('#article_structure_id .aips-unavailable-option').length ? '#rotation_pattern' : '#article_structure_id');
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
                 $('#schedule_run_now_after_save').prop('checked', false);
                 subjectPolicy('#schedule_subject_policy');
@@ -2842,6 +3037,7 @@
             var frequency = $('#schedule_frequency').val() || 'weekly';
             var startTime = $('#schedule_start_time').val() || '';
 
+            var formSession = AIPS.scheduleFormSession;
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -2865,7 +3061,10 @@
                     if (response.success) {
                         var savedId = (response.data && (response.data.schedule_id || response.data.id)) || existingId;
                         AIPS.Utilities.showToast(response.data.message || 'Schedule saved successfully', 'success');
-                        $modal.hide();
+                        // Keep the modal open if another schedule was opened while saving.
+                        if (formSession === AIPS.scheduleFormSession) {
+                            $modal.hide();
+                        }
 
                         var refreshSchedules = function() {
                             AIPS.refreshContentPanel('.aips-schedules-table', '', function() {
@@ -4607,6 +4806,13 @@
         },
 
         /**
+         * Show the pinned offer only while affiliate links are on, because it is ignored otherwise.
+         */
+        toggleAffiliateOffer: function() {
+            $('#template_affiliate_link_override_row').toggle($('#affiliate_links_enabled').is(':checked'));
+        },
+
+        /**
          * Show the correct image source sub-panel based on the current
          * value of the image source select within the group.
          *
@@ -4653,15 +4859,17 @@
         },
 
         /**
-         * Show/hide the Categories and Tags rows based on whether the
-         * currently-selected template post type supports those taxonomies.
+         * Show the Categories and Tags rows when the selected post type supports
+         * those taxonomies, and otherwise a note that none are set.
          */
         toggleTemplatePostTypeFields: function() {
             var postType = $('#template_post_type').val();
             var support = (aipsTemplatesL10n.postTypeTaxonomySupport || {})[postType] || {};
 
             $('#post_category_row').toggle(!!support.supports_category);
+            $('#post_category_unavailable').toggle(!support.supports_category);
             $('#post_tags_row').toggle(!!support.supports_post_tag);
+            $('#post_tags_unavailable').toggle(!support.supports_post_tag);
         },
 
         /**
@@ -5757,6 +5965,7 @@
 
                 subjectPolicy('#schedule_subject_policy');
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 updateScheduleTemplateSnapshot();
                 updateScheduleSubjectSummary();
                 $legacyModal.data('wizard-mode', 'add');
@@ -5836,12 +6045,12 @@
 
             if (step === totalSteps) {
                 $modal.find('.aips-wizard-next').hide();
-                $modal.find('.aips-wizard-save-btn').removeClass('button-secondary').addClass('button-primary');
+                $modal.find('.aips-wizard-save-btn').removeClass('aips-btn-secondary').addClass('aips-btn-primary');
                 // Populate the summary step
                 AIPS.updateWizardSummary($modal);
             } else {
                 $modal.find('.aips-wizard-next').show();
-                $modal.find('.aips-wizard-save-btn').removeClass('button-primary').addClass('button-secondary');
+                $modal.find('.aips-wizard-save-btn').removeClass('aips-btn-primary').addClass('aips-btn-secondary');
             }
 
             // Store the current step on the modal element so each wizard tracks
@@ -5968,6 +6177,38 @@
                     return { step: rule.step, selector: rule.selector, message: L10n[rule.messageKey] };
                 }
             }
+            return AIPS.getWizardChoiceError(modalId);
+        },
+
+        /**
+         * Check the wizard choices that are only required in combination with others.
+         *
+         * @param  {string} modalId - ID of the wizard modal.
+         * @return {{step: number, selector: string, message: string}|null} First problem, or null.
+         */
+        getWizardChoiceError: function(modalId) {
+            if (modalId === 'aips-schedule-modal') {
+                return AIPS.getScheduleStartError();
+            }
+            return modalId === 'aips-template-modal' ? AIPS.getFeaturedImageError() : null;
+        },
+
+        /**
+         * Check that a featured image source has something to choose an image from.
+         *
+         * @return {{step: number, selector: string, message: string}|null} Error, or null.
+         */
+        getFeaturedImageError: function() {
+            if (!$('#generate_featured_image').is(':checked')) {
+                return null;
+            }
+            var source = $('#featured_image_source').val();
+            if (source === 'unsplash' && !($('#featured_image_unsplash_keywords').val() || '').trim()) {
+                return { step: 3, selector: '#featured_image_unsplash_keywords', message: aipsTemplatesL10n.unsplashKeywordsRequired };
+            }
+            if (source === 'media_library' && !$('#featured_image_media_ids').val()) {
+                return { step: 3, selector: '#featured_image_media_select', message: aipsTemplatesL10n.mediaImagesRequired };
+            }
             return null;
         },
 
@@ -6003,6 +6244,13 @@
                     $(rule.selector).focus();
                     return false;
                 }
+            }
+
+            var choiceError = AIPS.getWizardChoiceError(modalId);
+            if (choiceError && choiceError.step === step) {
+                AIPS.Utilities.showToast(choiceError.message, 'error');
+                $(choiceError.selector).focus();
+                return false;
             }
             return true;
         },

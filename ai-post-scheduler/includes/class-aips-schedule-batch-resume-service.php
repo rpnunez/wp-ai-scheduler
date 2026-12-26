@@ -107,6 +107,12 @@ class AIPS_Schedule_Batch_Resume_Service {
                 continue;
             }
 
+            // Run Now also works while the campaign is paused.
+            if (empty($run_state['is_manual']) && AIPS_Campaigns_Repository::instance()->is_on_hold($schedule->campaign_id ?? 0)) {
+                $summary['skipped']++;
+                continue;
+            }
+
             $outcome = $this->resume_schedule($schedule, $run_state);
             $summary[$outcome]++;
         }

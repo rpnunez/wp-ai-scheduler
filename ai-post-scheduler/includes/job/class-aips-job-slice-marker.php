@@ -11,7 +11,7 @@
  * taken over must stop, because another one is working on the same items.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.1
+ * @since 3.12.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

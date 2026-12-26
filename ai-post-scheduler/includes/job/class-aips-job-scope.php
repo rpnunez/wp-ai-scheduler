@@ -9,7 +9,7 @@
  * without passing the job ID through every generator.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.1
+ * @since 3.12.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

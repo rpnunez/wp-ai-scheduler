@@ -7,7 +7,7 @@
  * - the entries of its activity record (see AIPS_Job_Activity_Recorder).
  *
  * @package AI_Post_Scheduler
- * @since 3.12.1
+ * @since 3.12.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -42,7 +42,7 @@ class AIPS_Job_Timeline_Service {
 	 *         failed, so entries may be missing.
 	 */
 	public function get_timeline( string $job_id ): array {
-		// Nothing is linked to jobs until the 3.12.1 upgrade has finished.
+		// Nothing is linked to jobs until the 3.12.2 upgrade has finished.
 		if ( ! AIPS_Job_Repository::has_link_columns() ) {
 			return array(
 				'items'    => array(),

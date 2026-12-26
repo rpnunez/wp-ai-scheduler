@@ -1619,7 +1619,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	/**
-	 * While the 3.12.1 upgrade keeps failing, history and jobs are saved without
+	 * While the 3.12.2 upgrade keeps failing, history and jobs are saved without
 	 * the new columns, and the upgrade is retried until it works.
 	 */
 	public function test_failed_job_link_migration_retries_and_does_not_block_history_or_jobs() {
@@ -1627,7 +1627,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		AIPS_DB_Manager::install_tables();
 		$history    = $wpdb->prefix . 'aips_history';
 		$jobs       = $wpdb->prefix . 'aips_jobs';
-		$migrate    = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_1' );
+		$migrate    = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_2' );
 		$migrate->setAccessible( true );
 		$fail_alter = static function ( $query ) {
 			return preg_match( '/^ALTER TABLE .*(job_id|origin_json|slice_until)/s', $query ) ? 'INVALID job link fixture' : $query;
@@ -1641,7 +1641,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		try {
 			$wpdb->query( "ALTER TABLE {$history} DROP COLUMN job_id" );
 			$wpdb->query( "ALTER TABLE {$jobs} DROP COLUMN origin_json, DROP COLUMN slice_until" );
-			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.0' );
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.1' );
 			add_filter( 'query', $fail_alter );
 
 			$logger     = new class() extends AIPS_Logger {
@@ -1674,7 +1674,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			}
 
 			AIPS_DB_Migrations::check_and_run();
-			$this->assertSame( '3.12.0', get_option( 'aips_db_version' ) );
+			$this->assertSame( '3.12.1', get_option( 'aips_db_version' ) );
 
 			$job_id    = ( new AIPS_Job_Manager() )->dispatch( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, array(), array( 'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_PLANNER ) ) );
 			$job_ids[] = $job_id;
@@ -1689,7 +1689,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		} finally {
 			remove_filter( 'query', $fail_alter );
 			// Recover the schema even if an assertion above fails.
-			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.0' );
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.1' );
 			$recovered = $migrate->invoke( new AIPS_DB_Migrations() );
 			AIPS_DB_Migrations::check_and_run();
 			$wpdb->suppress_errors( $previous );
@@ -1719,7 +1719,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$has_index = static function () use ( $wpdb, $history ) {
 			return null !== $wpdb->get_row( "SHOW INDEX FROM {$history} WHERE Key_name = 'job_id'" );
 		};
-		$migrate   = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_1' );
+		$migrate   = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_2' );
 		$migrate->setAccessible( true );
 
 		$wpdb->query( "ALTER TABLE {$history} DROP INDEX job_id" );
