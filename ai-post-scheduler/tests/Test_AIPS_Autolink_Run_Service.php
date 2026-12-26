@@ -354,4 +354,71 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->service->process_tick( $job_id );
 		$this->assertSame( 5, $this->job_repo->find( $job_id )->get_processed() );
 	}
+
+	public function test_resumed_run_waits_for_a_batch_whose_lock_was_lost() {
+		$job_id   = $this->start_run_of_missing_posts( 12 );
+		$previous = new AIPS_Job_Slice_Marker( $this->job_repo, $job_id, 300 );
+		$this->assertTrue( $previous->take() );
+
+		$this->service->process_tick( $job_id );
+		$this->assertSame( 0, $this->job_repo->find( $job_id )->get_processed() );
+		$this->assertGreaterThan( time(), (int) wp_next_scheduled( AIPS_Autolink_Run_Service::TICK_HOOK, array( $job_id ) ) );
+
+		$previous->release();
+		$this->service->process_tick( $job_id );
+		$this->assertSame( 5, $this->job_repo->find( $job_id )->get_processed() );
+	}
+
+	/**
+	 * Service that finds one link per target, which the policy approves.
+	 *
+	 * @param callable $apply Replaces AIPS_Inbound_Links_Service::apply().
+	 * @return AIPS_Autolink_Run_Service
+	 */
+	private function service_with_links( callable $apply ): AIPS_Autolink_Run_Service {
+		$inbound = $this->createMock( AIPS_Inbound_Links_Service::class );
+		$inbound->method( 'generate_for_target' )->willReturn(
+			array( 'suggestions' => array( array( 'id' => 5, 'source_id' => 77, 'status' => 'pending', 'confidence' => 90, 'anchor' => 'text' ) ) )
+		);
+		$inbound->method( 'apply' )->willReturnCallback( $apply );
+		$policy = $this->createMock( AIPS_Autolink_Policy::class );
+		$policy->method( 'evaluate' )->willReturn( array( 'decision' => AIPS_Autolink_Policy::DECISION_APPLY ) );
+
+		return new AIPS_Autolink_Run_Service( $inbound, null, null, $policy, null, $this->job_repo );
+	}
+
+	private function allow_links(): void {
+		$config         = AIPS_Config::get_instance();
+		$state          = $config->get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+		$state['apply'] = true;
+		$config->set_option( AIPS_Autolink_Run_Service::CURRENT_OPTION, $state, false );
+	}
+
+	public function test_links_that_could_not_be_added_are_in_the_summary() {
+		$job_id = $this->start_run_of_missing_posts( 2 );
+		$this->allow_links();
+
+		$this->service_with_links( static function () {
+			return new WP_Error( 'conflict', 'The post changed.' );
+		} )->process_tick( $job_id );
+
+		$items = ( new AIPS_Job_Timeline_Service() )->get_timeline( $job_id )['items'];
+		$this->assertSame( 'completed', $items[0]['status'] );
+		$this->assertStringContainsString( 'Skipped: 0. Errors: 2.', $items[0]['title'] );
+	}
+
+	public function test_batch_saves_its_position_after_each_post() {
+		$job_id = $this->start_run_of_missing_posts( 3 );
+		$this->allow_links();
+		$seen = array();
+
+		$this->service_with_links( function () use ( &$seen, $job_id ) {
+			$state  = AIPS_Config::get_instance()->get_option( AIPS_Autolink_Run_Service::CURRENT_OPTION );
+			$seen[] = array( $this->job_repo->find( $job_id )->get_processed(), $state['applied'] );
+			return true;
+		} )->process_tick( $job_id );
+
+		$this->assertSame( array( array( 0, 0 ), array( 1, 1 ), array( 2, 2 ) ), $seen );
+		$this->assertSame( 3, $this->service->get_current()['applied'] );
+	}
 }

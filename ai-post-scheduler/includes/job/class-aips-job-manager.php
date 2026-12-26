@@ -515,7 +515,8 @@ class AIPS_Job_Manager {
 	 *
 	 * A slice holds a lock until it has exited. Without it, pausing and resuming
 	 * a job during a slice would start a second one on the same items, because
-	 * the cursor only moves when a slice ends.
+	 * the cursor only moves when an item or a slice ends. The marker does the
+	 * same when the lock is lost together with the database connection.
 	 *
 	 * @param string $job_id
 	 * @return void
@@ -527,9 +528,15 @@ class AIPS_Job_Manager {
 			return;
 		}
 
+		$marker = new AIPS_Job_Slice_Marker( $this->repository, $job_id, $this->stalled_seconds() );
 		try {
-			$this->run_slice( $job_id );
+			if ( $marker->take() ) {
+				$this->run_slice( $job_id, $marker );
+			} else {
+				$this->postpone_tick( $job_id );
+			}
 		} finally {
+			$marker->release();
 			AIPS_Lock::release_connection( $lock );
 		}
 	}
@@ -563,16 +570,16 @@ class AIPS_Job_Manager {
 	}
 
 	/**
-	 * Mark a job completed after its last slice.
+	 * End a job whose slice must not be repeated.
 	 *
-	 * The work is done, so this also ends a job that was paused, or paused and
-	 * resumed, during that slice. Leaving it open would repeat the slice later.
+	 * This also ends a job that was paused, or paused and resumed, during that
+	 * slice. Leaving it open would repeat the slice later.
 	 *
 	 * @param string $job_id Job ID.
 	 * @param array  $fields Columns to set.
 	 * @return int|false Rows updated, or false on a database error.
 	 */
-	private function write_completion( string $job_id, array $fields ) {
+	private function write_final_status( string $job_id, array $fields ) {
 		foreach ( array( AIPS_Job_Record::STATUS_RUNNING, AIPS_Job_Record::STATUS_PAUSED, AIPS_Job_Record::STATUS_PENDING ) as $status ) {
 			$written = $this->repository->update_if_status( $job_id, $status, $fields );
 			if ( false === $written || $written > 0 ) {
@@ -584,12 +591,13 @@ class AIPS_Job_Manager {
 	}
 
 	/**
-	 * Run one slice of a job. The caller holds the job's lock.
+	 * Run one slice of a job. The caller holds the job's lock and marker.
 	 *
-	 * @param string $job_id Job ID.
+	 * @param string                $job_id Job ID.
+	 * @param AIPS_Job_Slice_Marker $marker The slice's marker.
 	 * @return void
 	 */
-	private function run_slice( string $job_id ): void {
+	private function run_slice( string $job_id, AIPS_Job_Slice_Marker $marker ): void {
 		$record = $this->repository->find( $job_id );
 		if ( ! $record ) {
 			return;
@@ -618,6 +626,7 @@ class AIPS_Job_Manager {
 		}
 
 		$context = new AIPS_Job_Context( $record, $this->logger );
+		$context->attach_slice( $this->repository, $marker );
 
 		if ( 0 === $record->get_started_at() ) {
 			$this->activity->record( $job_id, $record->get_job_type(), AIPS_Job_Activity_Recorder::EVENT_STARTED, __( 'Started.', 'ai-post-scheduler' ) );
@@ -649,12 +658,20 @@ class AIPS_Job_Manager {
 					)
 					: AIPS_Job_Slice_Result::complete() );
 
-			$this->repository->increment_progress(
-				$job_id,
+			if ( ! $marker->refresh() ) {
+				// The slice that took over owns the job's position and status.
+				return;
+			}
+
+			$saved = $context->save_progress(
 				$slice_result->get_processed_count(),
 				$slice_result->get_failed_count(),
 				$slice_result->should_update_cursor() ? $slice_result->get_next_cursor() : null
 			);
+			if ( ! $saved && ! $slice_result->is_complete() && ! $slice_result->is_failed() ) {
+				$this->fail_unsaved_job( $job_id, $record->get_job_type(), $type_spec );
+				return;
+			}
 
 			$fresh_record = $this->repository->find( $job_id );
 			if ( $fresh_record && $fresh_record->is_cancelled() ) {
@@ -698,7 +715,7 @@ class AIPS_Job_Manager {
 			}
 
 			if ( $slice_result->is_complete() ) {
-				$written = $this->write_completion(
+				$written = $this->write_final_status(
 					$job_id,
 					array(
 						'status'      => AIPS_Job_Record::STATUS_COMPLETED,
@@ -760,8 +777,41 @@ class AIPS_Job_Manager {
 			$context->log( sprintf( 'Yielded slice; next tick scheduled at %d', $next_tick ) );
 			$this->record_yield( $record, $fresh_record ?: $record, $delay, $next_tick );
 		} catch ( Throwable $exception ) {
+			if ( ! $marker->refresh() ) {
+				$context->log( 'Slice failed after another one took over: ' . $exception->getMessage(), 'error' );
+				return;
+			}
 			$this->handle_tick_failure( $job_id, $record, $type_spec, $exception );
 		}
+	}
+
+	/**
+	 * Stop a job whose position could not be saved.
+	 *
+	 * Its next slice would start from the old position and repeat finished items.
+	 *
+	 * @param string        $job_id    Job ID.
+	 * @param string        $job_type  Job type slug.
+	 * @param AIPS_Job_Type $type_spec Job type.
+	 * @return void
+	 */
+	private function fail_unsaved_job( string $job_id, string $job_type, AIPS_Job_Type $type_spec ): void {
+		$message = __( 'The job was stopped because its position could not be saved. Retrying it can repeat the last items.', 'ai-post-scheduler' );
+		$written = $this->write_final_status(
+			$job_id,
+			array(
+				'status'        => AIPS_Job_Record::STATUS_FAILED,
+				'error_message' => $message,
+				'finished_at'   => AIPS_DateTime::now()->timestamp(),
+			)
+		);
+		if ( ! $written ) {
+			$this->logger->log( sprintf( 'Job %s: the position could not be saved and the job could not be stopped.', $job_id ), 'error' );
+			return;
+		}
+
+		$this->cron_backend->unschedule( $type_spec->get_hook(), array( $job_id ) );
+		$this->record_failure( $job_id, $job_type, $message );
 	}
 
 	/**
@@ -849,7 +899,7 @@ class AIPS_Job_Manager {
 	 */
 	public function recover_stalled_jobs(): int {
 		$now       = AIPS_DateTime::now()->timestamp();
-		$silence   = max( $this->claim_stale_seconds(), (int) apply_filters( 'aips_job_stalled_seconds', 15 * MINUTE_IN_SECONDS ) );
+		$silence   = $this->stalled_seconds();
 		$recovered = 0;
 
 		foreach ( $this->repository->get_stalled_jobs( $now - $silence ) as $record ) {
@@ -897,6 +947,15 @@ class AIPS_Job_Manager {
 		}
 
 		return $recovered;
+	}
+
+	/**
+	 * How long a job may stay silent before its worker is considered dead.
+	 *
+	 * @return int
+	 */
+	private function stalled_seconds(): int {
+		return max( $this->claim_stale_seconds(), (int) apply_filters( 'aips_job_stalled_seconds', 15 * MINUTE_IN_SECONDS ) );
 	}
 
 	/**

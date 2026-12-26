@@ -2,7 +2,7 @@
 
 ## Job history link (3.12.1)
 
-`migrate_to_3_12_1()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, and `aips_jobs.origin_json` (`text NULL`). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_Job_History_Link.php`.
+`migrate_to_3_12_1()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, `aips_jobs.origin_json` (`text NULL`) and `aips_jobs.slice_until` (`bigint unsigned`, default 0: until when a running slice is considered alive). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_DB_Migrations.php`, `tests/Test_AIPS_Job_History_Link.php`.
 
 ## Subject and title resolution (3.12.0)
 

@@ -678,6 +678,9 @@ class AIPS_Bulk_Generator_Service {
 			}
 
 			$cursor++;
+			if ( ! $context->checkpoint( $processed, $failed, $cursor ) ) {
+				break;
+			}
 		}
 
 		if ( $failed > 0 ) {
@@ -778,6 +781,9 @@ class AIPS_Bulk_Generator_Service {
 			}
 
 			$cursor++;
+			if ( ! $context->checkpoint( $processed, $failed, $cursor ) ) {
+				break;
+			}
 		}
 
 		if ( $failed > 0 ) {

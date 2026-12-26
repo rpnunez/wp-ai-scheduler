@@ -91,9 +91,10 @@ class AIPS_Job_Repository {
 	}
 
 	/**
-	 * Whether the 3.12.1 upgrade has added aips_history.job_id and aips_jobs.origin_json.
+	 * Whether the 3.12.1 upgrade has added aips_history.job_id, and origin_json
+	 * and slice_until on aips_jobs.
 	 *
-	 * They only describe a job, so an upgrade that is still waiting or keeps
+	 * Jobs work without them, so an upgrade that is still waiting or keeps
 	 * failing must not stop jobs or history from being saved.
 	 *
 	 * @return bool
@@ -244,6 +245,53 @@ class AIPS_Job_Repository {
 		);
 
 		return is_int( $result ) && $result > 0;
+	}
+
+	/**
+	 * Mark a job as being worked on, unless another slice's marker is still valid.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param int    $until  When the marker expires.
+	 * @param int    $now    Current timestamp.
+	 * @return int|false 1 when taken, 0 when another slice holds it, false on a database error.
+	 */
+	public function take_slice_marker( string $job_id, int $until, int $now ): int|false {
+		$result = $this->wpdb->query(
+			$this->wpdb->prepare(
+				"UPDATE {$this->table_name} SET slice_until = %d WHERE job_id = %s AND slice_until <= %d",
+				$until,
+				$job_id,
+				$now
+			)
+		);
+
+		return false === $result ? false : (int) $result;
+	}
+
+	/**
+	 * Change a slice's marker, only if it still has the value that slice wrote.
+	 *
+	 * A new expiry also counts as a sign of life, so a long slice is not taken
+	 * for a stalled one. Clearing the marker does not.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param int    $from   Value the marker must still have.
+	 * @param int    $to     New expiry, or 0 to clear the marker.
+	 * @return int|false 1 when changed, 0 when another slice holds it, false on a database error.
+	 */
+	public function move_slice_marker( string $job_id, int $from, int $to ): int|false {
+		$result = $this->wpdb->query(
+			$this->wpdb->prepare(
+				"UPDATE {$this->table_name} SET slice_until = %d, last_tick_at = IF(%d > 0, %d, last_tick_at) WHERE job_id = %s AND slice_until = %d",
+				$to,
+				$to,
+				AIPS_DateTime::now()->timestamp(),
+				$job_id,
+				$from
+			)
+		);
+
+		return false === $result ? false : (int) $result;
 	}
 
 	/**

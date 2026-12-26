@@ -64,6 +64,12 @@ class AIPS_Autolink_Run_Service {
 	 */
 	const TICK_TIME_BUDGET = 20;
 
+	/**
+	 * Seconds without progress after which a batch is considered dead. Recovery
+	 * fails a run that is silent for 15 minutes, so this must be shorter.
+	 */
+	const BATCH_TTL = 300;
+
 	/** @var AIPS_Job_Activity_Recorder|null */
 	private $activity = null;
 
@@ -235,28 +241,46 @@ class AIPS_Autolink_Run_Service {
 		$job_id = (string) $job_id;
 		$lock   = AIPS_Job_Manager::get_slice_lock($job_id);
 
-		if (!AIPS_Lock::acquire_connection($lock, 0, 3 * MINUTE_IN_SECONDS)) {
-			$job = $this->job_repo->find($job_id);
-			if ($job && $job->status === AIPS_Job_Record::STATUS_RUNNING) {
-				$this->schedule_tick($job_id, AIPS_Job_Manager::WAIT_SECONDS);
-			}
+		if (!AIPS_Lock::acquire_connection($lock, 0, self::BATCH_TTL)) {
+			$this->postpone_tick($job_id);
 			return;
 		}
 
+		// The lock is lost when the database connection drops; the marker is not.
+		$marker = new AIPS_Job_Slice_Marker($this->job_repo, $job_id, self::BATCH_TTL);
 		try {
-			$this->process_batch($job_id);
+			if ($marker->take()) {
+				$this->process_batch($job_id, $marker);
+			} else {
+				$this->postpone_tick($job_id);
+			}
 		} finally {
+			$marker->release();
 			AIPS_Lock::release_connection($lock);
 		}
 	}
 
 	/**
-	 * Process one batch of target posts. The caller holds the run's lock.
+	 * Try a running run again later, because its previous batch is still working.
 	 *
 	 * @param string $job_id Run ID.
 	 * @return void
 	 */
-	private function process_batch(string $job_id): void {
+	private function postpone_tick(string $job_id): void {
+		$job = $this->job_repo->find($job_id);
+		if ($job && $job->status === AIPS_Job_Record::STATUS_RUNNING) {
+			$this->schedule_tick($job_id, AIPS_Job_Manager::WAIT_SECONDS);
+		}
+	}
+
+	/**
+	 * Process one batch of target posts. The caller holds the run's lock and marker.
+	 *
+	 * @param string                $job_id Run ID.
+	 * @param AIPS_Job_Slice_Marker $marker The batch's marker.
+	 * @return void
+	 */
+	private function process_batch(string $job_id, AIPS_Job_Slice_Marker $marker): void {
 		$state = $this->get_raw_current();
 		if (!$state || $job_id !== $state['job_id']) {
 			return;
@@ -285,6 +309,10 @@ class AIPS_Autolink_Run_Service {
 				$this->process_target((int) $target_id, $state);
 				$done++;
 
+				if (!$marker->refresh() || !$this->save_position($state, $offset + $done)) {
+					break;
+				}
+
 				if ((microtime(true) - $started) > self::TICK_TIME_BUDGET) {
 					break;
 				}
@@ -292,6 +320,11 @@ class AIPS_Autolink_Run_Service {
 		} finally {
 			remove_filter('aips_content_indexer_skip_post_save', '__return_true');
 			wp_set_current_user($previous_user);
+		}
+
+		if ($marker->is_lost()) {
+			// The batch that took over owns the run's position and status.
+			return;
 		}
 
 		$processed          = $offset + $done;
@@ -334,6 +367,31 @@ class AIPS_Autolink_Run_Service {
 			}
 			$this->schedule_tick($state['job_id'], min(600, max(0, (int) $this->config->get_option('aips_link_index_batch_delay', 20))));
 		}
+	}
+
+	/**
+	 * Save the position and counts after a target post, so an interrupted batch
+	 * repeats at most the post it was working on.
+	 *
+	 * @param array $state     Run state.
+	 * @param int   $processed Target posts checked so far.
+	 * @return bool False when the position could not be saved.
+	 */
+	private function save_position(array $state, int $processed): bool {
+		if (!$this->job_repo->update($state['job_id'], array('processed' => $processed))) {
+			(new AIPS_Logger())->log(sprintf('Auto-link run %s: the position could not be saved.', $state['job_id']), 'error');
+			return false;
+		}
+
+		// cancel() has already saved and archived a stopped run.
+		$job = $this->job_repo->find($state['job_id']);
+		if ($job && in_array($job->status, self::active_statuses(), true)) {
+			$state['processed'] = $processed;
+			$state['status']    = $job->status;
+			$this->save_current($state);
+		}
+
+		return true;
 	}
 
 	/**
@@ -663,6 +721,16 @@ class AIPS_Autolink_Run_Service {
 				$applied = $this->inbound->apply($suggestion['id'], $state['job_id']);
 				if (is_wp_error($applied)) {
 					$state['errors']++;
+					(new AIPS_Logger())->log(
+						sprintf(
+							'Auto-link run %s: the link from post %d to post %d could not be added: %s',
+							$state['job_id'],
+							$source_id,
+							$target_id,
+							$applied->get_error_message()
+						),
+						'warning'
+					);
 					continue;
 				}
 				$state['applied']++;
@@ -730,11 +798,13 @@ class AIPS_Autolink_Run_Service {
 	 */
 	private function describe_counts(array $state): string {
 		return sprintf(
-			/* translators: 1: posts checked, 2: links added, 3: suggestions left for review. */
-			__('Posts checked: %1$s. Links added: %2$s. Left for review: %3$s.', 'ai-post-scheduler'),
+			/* translators: 1: posts checked, 2: links added, 3: suggestions left for review, 4: posts or suggestions skipped, 5: links that could not be added. */
+			__('Posts checked: %1$s. Links added: %2$s. Left for review: %3$s. Skipped: %4$s. Errors: %5$s.', 'ai-post-scheduler'),
 			number_format_i18n((int) $state['processed']),
 			number_format_i18n((int) $state['applied']),
-			number_format_i18n((int) $state['review'])
+			number_format_i18n((int) $state['review']),
+			number_format_i18n((int) $state['skipped']),
+			number_format_i18n((int) $state['errors'])
 		);
 	}
 

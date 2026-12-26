@@ -622,4 +622,21 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 		$this->assertStringContainsString( 'schedule makes no posts', $this->controller->get_job_details( $job_id )['status_note'] );
 	}
+
+	public function test_resume_fails_when_the_ai_budget_cannot_be_lifted() {
+		$paused     = $this->insert_job(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			AIPS_Job_Record::STATUS_PAUSED,
+			array( 'payload' => array( 'ai_budget' => 5 ), 'processed' => 5, 'total' => 20 )
+		);
+		$repository = new class() extends AIPS_Job_Repository {
+			public function update( string $job_id, array $fields ): bool {
+				return false;
+			}
+		};
+		$processes  = new AIPS_Background_Processes_Controller( $this->manager, $repository );
+
+		$this->assertFalse( $processes->resume_job( $this->repository->find( $paused ) ) );
+		$this->assertTrue( $this->repository->find( $paused )->is_paused() );
+	}
 }

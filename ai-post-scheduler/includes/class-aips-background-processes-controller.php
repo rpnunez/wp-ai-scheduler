@@ -1367,7 +1367,10 @@ class AIPS_Background_Processes_Controller {
 		if ( self::has_used_ai_budget( $job ) ) {
 			$payload              = $job->get_payload();
 			$payload['ai_budget'] = 0;
-			$this->job_repo->update( $job->get_job_id(), array( 'payload' => $payload ) );
+			if ( ! $this->job_repo->update( $job->get_job_id(), array( 'payload' => $payload ) ) ) {
+				( new AIPS_Logger() )->log( sprintf( 'Job %s was not resumed: its AI call limit could not be cleared.', $job->get_job_id() ), 'error' );
+				return false;
+			}
 		}
 
 		return $this->job_manager->resume( $job->get_job_id() );

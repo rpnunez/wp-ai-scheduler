@@ -16,7 +16,11 @@
 
 ### Fixed - Pausing and resuming background jobs
 - Pausing a job during its last batch no longer leaves it paused with that batch done, so resuming it cannot make the same posts again and a schedule is not held back.
-- Resuming a job or an auto-link run while its previous batch is still running waits for that batch instead of starting a second one on the same items.
+- Resuming a job or an auto-link run while its previous batch is still running waits for that batch instead of starting a second one on the same items. This also holds when the database connection drops during a long AI call (`aips_jobs.slice_until`).
+- Bulk post generation, bulk publishing, author topic embeddings and auto-link runs save their position after each item, so an interrupted batch repeats at most one item.
+- A job stops with an error when its position cannot be saved, instead of repeating finished items.
+- Resuming a job that used up its AI call limit reports an error when the limit cannot be cleared, instead of pausing again.
+- The summary of an auto-link run includes skipped posts and links that could not be added, and each failed link is logged.
 - Pause, Resume, Cancel and Retry no longer overwrite a status that changed in the meantime.
 - Escape or a click outside closes only the front dialog on the plugin's pages.
 - The topic similarity check no longer starts a new Author Topic Embeddings job while one is paused.

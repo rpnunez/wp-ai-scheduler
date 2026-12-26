@@ -951,6 +951,7 @@ class AIPS_DB_Manager {
             max_retries int(11) NOT NULL DEFAULT 3,
             next_run_at bigint(20) unsigned NOT NULL DEFAULT 0,
             last_tick_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            slice_until bigint(20) unsigned NOT NULL DEFAULT 0,
             started_at bigint(20) unsigned NOT NULL DEFAULT 0,
             finished_at bigint(20) unsigned NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL DEFAULT 0,

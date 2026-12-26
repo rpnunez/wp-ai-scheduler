@@ -3298,8 +3298,8 @@ class AIPS_DB_Migrations {
 	/**
 	 * Migration for version 3.12.1.
 	 *
-	 * Adds aips_history.job_id with its index, and aips_jobs.origin_json. Existing
-	 * rows keep NULL: which job created an old history record is not known.
+	 * Adds aips_history.job_id with its index, and origin_json and slice_until on
+	 * aips_jobs. Existing history rows keep NULL: their job is not known.
 	 *
 	 * Idempotent: every change is made only when SHOW COLUMNS / SHOW INDEX does
 	 * not find it. A missing table is skipped, dbDelta creates it complete.
@@ -3310,10 +3310,11 @@ class AIPS_DB_Migrations {
 		global $wpdb;
 
 		$columns = array(
-			'aips_history' => array( 'job_id', 'ADD COLUMN `job_id` varchar(36) DEFAULT NULL AFTER `correlation_id`' ),
-			'aips_jobs'    => array( 'origin_json', 'ADD COLUMN `origin_json` text DEFAULT NULL AFTER `result_json`' ),
+			array( 'aips_history', 'job_id', 'ADD COLUMN `job_id` varchar(36) DEFAULT NULL AFTER `correlation_id`' ),
+			array( 'aips_jobs', 'origin_json', 'ADD COLUMN `origin_json` text DEFAULT NULL AFTER `result_json`' ),
+			array( 'aips_jobs', 'slice_until', 'ADD COLUMN `slice_until` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_tick_at`' ),
 		);
-		foreach ( $columns as $name => list( $column, $add_clause ) ) {
+		foreach ( $columns as list( $name, $column, $add_clause ) ) {
 			$table = $wpdb->prefix . $name;
 			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
 				continue;

@@ -1630,7 +1630,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$migrate    = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_1' );
 		$migrate->setAccessible( true );
 		$fail_alter = static function ( $query ) {
-			return preg_match( '/^ALTER TABLE .*(job_id|origin_json)/s', $query ) ? 'INVALID job link fixture' : $query;
+			return preg_match( '/^ALTER TABLE .*(job_id|origin_json|slice_until)/s', $query ) ? 'INVALID job link fixture' : $query;
 		};
 		$repository = new AIPS_History_Repository();
 		$old_id     = $repository->create( array( 'creation_method' => 'manual' ) );
@@ -1640,7 +1640,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 		try {
 			$wpdb->query( "ALTER TABLE {$history} DROP COLUMN job_id" );
-			$wpdb->query( "ALTER TABLE {$jobs} DROP COLUMN origin_json" );
+			$wpdb->query( "ALTER TABLE {$jobs} DROP COLUMN origin_json, DROP COLUMN slice_until" );
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.0' );
 			add_filter( 'query', $fail_alter );
 
@@ -1655,6 +1655,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			} );
 			$row_ids[] = $record_id;
 			$this->assertGreaterThan( 0, $record_id );
+			$this->assertTrue( ( new AIPS_Job_Slice_Marker( new AIPS_Job_Repository(), $job_id, 60 ) )->take(), 'A slice runs without the column.' );
 			$this->assertTrue( ( new AIPS_Job_Manager() )->pause( $job_id ) );
 			$this->assertSame( array(), ( new AIPS_Job_Timeline_Service() )->get_timeline( $job_id )['items'] );
 		} finally {
@@ -1680,5 +1681,6 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$this->assertSame( 'job_id', $wpdb->get_var( "SHOW COLUMNS FROM {$history} LIKE 'job_id'" ) );
 		$this->assertNotNull( $wpdb->get_row( "SHOW INDEX FROM {$history} WHERE Key_name = 'job_id'" ) );
 		$this->assertSame( 'origin_json', $wpdb->get_var( "SHOW COLUMNS FROM {$jobs} LIKE 'origin_json'" ) );
+		$this->assertSame( 'slice_until', $wpdb->get_var( "SHOW COLUMNS FROM {$jobs} LIKE 'slice_until'" ) );
 	}
 }
