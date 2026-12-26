@@ -23,6 +23,38 @@
 - Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
 - Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.
 
+### Changed - Background Processes: Jobs (3.12.2)
+- The Jobs table says what started each job ("Initiated by: Author: Jane Doe · Manual"), puts the actions on one line, and has Pause and Resume for each job that can be controlled here. A pending or paused job is cancelled rather than stopped. The page buttons are hidden when there is only one page.
+- Job details show the metadata in two columns, then status and progress with the reason a job is waiting, then a timeline of the job's history, newest first. Payload and result are no longer shown.
+- History records are linked to the background job that created them (`aips_history.job_id`), and jobs store what started them (`aips_jobs.origin_json`). Jobs that generate no posts keep an activity record of their own, which is not shown on the History page and is deleted with the job.
+- Jobs created before this version may have an incomplete timeline.
+- Resume and Retry are refused while another job of a type that runs one at a time is open.
+- History and jobs are still saved while the 3.12.2 database upgrade is unfinished.
+- The Jobs table and the job timeline load names and posts together instead of one query for each.
+
+### Fixed - Pausing and resuming background jobs
+- Pausing a job during its last batch no longer leaves it paused with that batch done, so resuming it cannot make the same posts again and a schedule is not held back.
+- Resuming a job or an auto-link run while its previous batch is still running waits for that batch instead of starting a second one on the same items. This also holds when the database connection drops during a long AI call (`aips_jobs.slice_until`).
+- Bulk post generation, bulk publishing, author topic embeddings and auto-link runs save their position after each item, so an interrupted batch repeats at most one item.
+- A job stops with an error when its position cannot be saved, instead of repeating finished items.
+- Resuming a job that used up its AI call limit reports an error when the limit cannot be cleared, instead of pausing again.
+- The summary of an auto-link run includes skipped posts and links that could not be added, and each failed link is logged.
+- Pause, Resume, Cancel and Retry no longer overwrite a status that changed in the meantime.
+- Escape or a click outside closes only the front dialog on the plugin's pages.
+- The topic similarity check no longer starts a new Author Topic Embeddings job while one is paused.
+- Two requests at the same moment can no longer start, resume or retry two jobs of a type that runs one at a time. A link scan also cannot start while an older one that was retried is still open.
+- The timeline no longer misses entries when two requests write a job's first entries at the same time.
+- History created during an auto-link run is linked to the run.
+- Timeline entries of the same second are always shown in the same order.
+- Bulk runs started without a signed-in user, such as from WP-CLI, are shown as Manual.
+- A job that cannot be loaded because of a database error is no longer reported as removed, and scheduling and database failures of background jobs are logged.
+- Job details say when the history could not be loaded, instead of showing an empty timeline.
+- The Job details dialog is no longer partly covered by the admin menu on medium screens.
+- The Jobs table refreshes after Pause, Resume, Cancel or Retry gets no answer, because the change may still have been made.
+- A database error no longer adds repeated "Waiting" entries to a job's timeline.
+- The log says which step of the 3.12.2 database upgrade failed, and when timeline entries, their cleanup or an Author Topic Embeddings job could not be saved.
+- Deleting history records stops and reports an error when their log entries cannot be deleted, instead of leaving those entries behind.
+
 ### Fixed - Persona Run Now
 - Run Now on a Persona or Blueprint schedule with "Use the next scheduled run" now moves a future next run forward one interval, so the slot no longer runs twice. A failed run leaves the slot in place.
 
@@ -97,10 +129,10 @@
 - Partial-generation reconciliation runs once per post state instead of twice per `wp_update_post()` (`save_post` and `wp_after_insert_post`).
 - Orphan analysis starts the link index backfill in the background (at most once an hour) when the index is unbuilt, so the slow content-scan fallback goes away on its own.
 - Cache system: new default driver `auto` (WP object cache when a persistent backend is installed, otherwise request-scoped; saved choices are kept); slow-result transients are retired by a global epoch bumped on any repository mutation; expired rows in the DB cache table are pruned by the automated prune; the WP object-cache driver shares flush generations between instances and `delete_group()` now works.
-- History: generated, indexed `aips_history.has_context` column (migration 3.12.2, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
-- Schema 3.12.2: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
-- Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.12.2. Large sites should expect the upgrade request to build these indexes.
-- Schema 3.12.2: history `post_status` also covers `record_kind`, so the draft count in the admin menu reads only the index; dropped history `campaign_id` and link index `link_type`, which `campaign_cover` and `link_summary` cover.
+- History: generated, indexed `aips_history.has_context` column (migration 3.12.3, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
+- Schema 3.12.3: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
+- Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.12.3. Large sites should expect the upgrade request to build these indexes.
+- Schema 3.12.3: history `post_status` also covers `record_kind`, so the draft count in the admin menu reads only the index; dropped history `campaign_id` and link index `link_type`, which `campaign_cover` and `link_summary` cover.
 
 ### Fixed - review of the performance audit (#2576)
 - Pruning no longer ends in a fatal error after deleting rows.

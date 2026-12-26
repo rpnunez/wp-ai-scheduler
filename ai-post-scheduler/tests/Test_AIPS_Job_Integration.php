@@ -42,7 +42,7 @@ class Test_AIPS_Job_Integration extends WP_UnitTestCase {
 
 	private function clear_tables_and_hooks() {
 		global $wpdb;
-		$wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}aips_jobs" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
 		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 		remove_all_filters( 'aips_registered_jobs' );
 	}

@@ -42,7 +42,7 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 
 	private function clear_tables_and_hooks() {
 		global $wpdb;
-		$wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}aips_jobs" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
 		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
 	}
 
@@ -518,29 +518,403 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 	}
 
-	public function test_pause_during_slice_is_not_overwritten_by_completion() {
-		$repository = $this->repository;
+	/**
+	 * Manager with one job type whose slices run the given callback.
+	 *
+	 * @param callable                 $handler    Receives the job context.
+	 * @param AIPS_Job_Repository|null $repository Job storage.
+	 * @return string ID of a queued job of that type.
+	 */
+	private function dispatch_with_handler( callable $handler, ?AIPS_Job_Repository $repository = null ): string {
 		add_filter(
 			'aips_registered_jobs',
-			function ( $defs ) use ( $repository ) {
-				$defs['mock_pause_job'] = array(
-					'label'   => 'Pause Job',
+			static function ( $defs ) use ( $handler ) {
+				$defs['mock_control_job'] = array(
+					'label'   => 'Control Job',
 					'hook'    => AIPS_Job_Registry::DEFAULT_TICK_HOOK,
-					'handler' => function ( AIPS_Job_Context $context ) use ( $repository ) {
-						$repository->update( $context->get_job_id(), array( 'status' => AIPS_Job_Record::STATUS_PAUSED ) );
-						return AIPS_Job_Slice_Result::complete( 1 );
-					},
+					'handler' => $handler,
 				);
 				return $defs;
 			}
 		);
+		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $repository ?: $this->repository, $this->cron_manager );
 
-		$this->manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager );
-		$job_id        = $this->manager->dispatch( 'mock_pause_job' );
+		return $this->manager->dispatch( 'mock_control_job' );
+	}
+
+	public function test_pause_during_the_last_slice_does_not_keep_the_job_open() {
+		$slices = 0;
+		$job_id = $this->dispatch_with_handler( function ( AIPS_Job_Context $context ) use ( &$slices ) {
+			++$slices;
+			$this->assertTrue( $this->manager->pause( $context->get_job_id() ) );
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_completed() );
+		$this->assertSame( 1, $record->get_processed() );
+		$this->assertFalse( $this->manager->resume( $job_id ), 'Resuming would repeat the finished slice.' );
+		$this->manager->handle_tick( $job_id );
+		$this->assertSame( 1, $slices );
+	}
+
+	public function test_pause_during_an_unfinished_slice_keeps_the_job_paused() {
+		$job_id = $this->dispatch_with_handler( function ( AIPS_Job_Context $context ) {
+			$this->manager->pause( $context->get_job_id() );
+			return AIPS_Job_Slice_Result::continue( 1, 7 );
+		} );
 		$this->manager->handle_tick( $job_id );
 
 		$record = $this->manager->get_job( $job_id );
 		$this->assertTrue( $record->is_paused() );
-		$this->assertSame( 1, $record->get_processed() );
+		$this->assertSame( 7, $record->get_cursor_id() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_pause_and_resume_during_the_last_slice_completes_the_job() {
+		$job_id = $this->dispatch_with_handler( function ( AIPS_Job_Context $context ) {
+			$this->manager->pause( $context->get_job_id() );
+			$this->assertTrue( $this->manager->resume( $context->get_job_id() ) );
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertTrue( $this->manager->get_job( $job_id )->is_completed() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_resumed_job_waits_for_its_previous_slice_to_exit() {
+		$slices = 0;
+		$job_id = $this->dispatch_with_handler( static function () use ( &$slices ) {
+			++$slices;
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+
+		// The previous slice works in another request, so on another connection.
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock  = AIPS_Job_Manager::get_slice_lock( $job_id );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+		try {
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+			$this->manager->handle_tick( $job_id );
+
+			$this->assertSame( 0, $slices );
+			$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $this->manager->get_status( $job_id ) );
+			$this->assertGreaterThan( time(), (int) $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+		} finally {
+			$other->close();
+		}
+
+		// Closing a connection frees its locks shortly afterwards.
+		$this->assertTrue( AIPS_Lock::acquire_connection( $lock, 5 ) );
+		AIPS_Lock::release_connection( $lock );
+		$this->manager->handle_tick( $job_id );
+		$this->assertSame( 1, $slices );
+		$this->assertTrue( $this->manager->get_job( $job_id )->is_completed() );
+	}
+
+	/**
+	 * Another request changes the job right after this one has read it.
+	 *
+	 * @dataProvider provide_outdated_actions
+	 */
+	public function test_action_does_not_overwrite_a_newer_status( string $action, string $read, string $now ) {
+		$repository = new class() extends AIPS_Job_Repository {
+			public $newer_status = '';
+
+			public function find( string $job_id ): ?AIPS_Job_Record {
+				$record = parent::find( $job_id );
+				if ( '' !== $this->newer_status ) {
+					$status             = $this->newer_status;
+					$this->newer_status = '';
+					$this->update( $job_id, array( 'status' => $status ) );
+				}
+				return $record;
+			}
+		};
+		$job_id = $this->dispatch_with_handler( '__return_null', $repository );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		$repository->update( $job_id, array( 'status' => $read ) );
+		$repository->newer_status = $now;
+
+		$this->assertFalse( $this->manager->$action( $job_id ) );
+		$this->assertSame( $now, $this->manager->get_status( $job_id ) );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+		$this->assertSame( array(), ( new AIPS_Job_Timeline_Service() )->get_timeline( $job_id )['items'] );
+	}
+
+	public static function provide_outdated_actions(): array {
+		return array(
+			'pause after completion' => array( 'pause', 'running', 'completed' ),
+			'resume after cancel'    => array( 'resume', 'paused', 'cancelled' ),
+			'cancel after completion' => array( 'cancel', 'running', 'completed' ),
+			'second retry'           => array( 'retry', 'failed', 'running' ),
+		);
+	}
+
+	public function test_pause_works_when_a_slice_starts_in_the_meantime() {
+		$job_id = $this->dispatch_with_handler( '__return_null' );
+		$stale  = $this->repository->find( $job_id );
+		$this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_RUNNING ) );
+
+		$method = new ReflectionMethod( AIPS_Job_Manager::class, 'change_status' );
+		$method->setAccessible( true );
+		$this->assertTrue( $method->invoke( $this->manager, $stale, array( 'pending', 'running' ), array( 'status' => 'paused' ) ) );
+	}
+
+	/**
+	 * @dataProvider provide_failed_writes
+	 */
+	public function test_action_reports_a_failed_write( string $action, string $status ) {
+		$repository = new class() extends AIPS_Job_Repository {
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				return false;
+			}
+		};
+		$job_id = $this->dispatch_with_handler( '__return_null', $repository );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		$repository->update( $job_id, array( 'status' => $status ) );
+
+		$this->assertFalse( $this->manager->$action( $job_id ) );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+		$this->assertSame( array(), ( new AIPS_Job_Timeline_Service() )->get_timeline( $job_id )['items'] );
+	}
+
+	public static function provide_failed_writes(): array {
+		return array( 'resume' => array( 'resume', 'paused' ), 'retry' => array( 'retry', 'failed' ) );
+	}
+
+	// -------------------------------------------------------------------------
+	// Slice marker and saved position
+	// -------------------------------------------------------------------------
+
+	private function get_marker( string $job_id ): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT slice_until FROM {$wpdb->prefix}aips_jobs WHERE job_id = %s", $job_id ) );
+	}
+
+	/**
+	 * The previous slice lost its connection, and its lock with it.
+	 */
+	public function test_resumed_job_waits_for_a_slice_whose_lock_was_lost() {
+		$slices = 0;
+		$job_id = $this->dispatch_with_handler( static function () use ( &$slices ) {
+			++$slices;
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+		$previous = new AIPS_Job_Slice_Marker( $this->repository, $job_id, 900 );
+		$this->assertTrue( $previous->take() );
+
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertSame( 0, $slices );
+		$this->assertGreaterThan( time(), (int) $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+		$this->assertGreaterThan( time(), $this->get_marker( $job_id ), 'The waiting tick must not clear the marker.' );
+
+		$previous->release();
+		$this->manager->handle_tick( $job_id );
+		$this->assertSame( 1, $slices );
+	}
+
+	public function test_marker_is_held_during_a_slice_and_cleared_after_it() {
+		$during = 0;
+		$job_id = $this->dispatch_with_handler( function ( AIPS_Job_Context $context ) use ( &$during ) {
+			$during = $this->get_marker( $context->get_job_id() );
+			throw new RuntimeException( 'Boom' );
+		} );
+
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertGreaterThan( time(), $during );
+		$this->assertSame( 0, $this->get_marker( $job_id ) );
+	}
+
+	public function test_marker_of_a_killed_slice_expires() {
+		$slices = 0;
+		$job_id = $this->dispatch_with_handler( static function () use ( &$slices ) {
+			++$slices;
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+		$this->repository->update( $job_id, array( 'slice_until' => time() - 1 ) );
+
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertSame( 1, $slices );
+	}
+
+	public function test_slice_that_was_taken_over_writes_nothing() {
+		$job_id = $this->dispatch_with_handler( function ( AIPS_Job_Context $context ) {
+			$this->repository->update( $context->get_job_id(), array( 'slice_until' => time() + 5000, 'processed' => 7 ) );
+			// Expiries have a resolution of one second.
+			sleep( 1 );
+			$this->assertFalse( $context->checkpoint( 1, 0, 1 ) );
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $record->get_status() );
+		$this->assertSame( 7, $record->get_processed() );
+		$this->assertGreaterThan( time() + 4000, $this->get_marker( $job_id ), 'The marker belongs to the other slice.' );
+	}
+
+	public function test_checkpoint_saves_the_position_and_counts_items_once() {
+		$seen   = null;
+		$job_id = $this->dispatch_with_handler( function ( AIPS_Job_Context $context ) use ( &$seen ) {
+			$context->checkpoint( 1, 0, 1 );
+			$context->checkpoint( 1, 1, 2 );
+			$seen = $this->repository->find( $context->get_job_id() );
+			return AIPS_Job_Slice_Result::continue( 2, 3, 1 );
+		} );
+
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertSame( array( 1, 1, 2 ), array( $seen->get_processed(), $seen->get_failed(), $seen->get_cursor_id() ) );
+		$record = $this->manager->get_job( $job_id );
+		$this->assertSame( array( 2, 1, 3 ), array( $record->get_processed(), $record->get_failed(), $record->get_cursor_id() ) );
+	}
+
+	public function test_failed_slice_retries_from_the_saved_position() {
+		$cursors = array();
+		$job_id  = $this->dispatch_with_handler( static function ( AIPS_Job_Context $context ) use ( &$cursors ) {
+			$cursors[] = $context->get_cursor_id();
+			if ( 1 === count( $cursors ) ) {
+				$context->checkpoint( 1, 0, 1 );
+				throw new RuntimeException( 'Boom' );
+			}
+			return AIPS_Job_Slice_Result::complete( 1 );
+		} );
+
+		$this->manager->handle_tick( $job_id );
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertSame( array( 0, 1 ), $cursors );
+		$this->assertSame( 2, $this->manager->get_job( $job_id )->get_processed() );
+	}
+
+	private function repository_that_cannot_save_progress(): AIPS_Job_Repository {
+		return new class() extends AIPS_Job_Repository {
+			public function increment_progress( string $job_id, int $processed_inc, int $failed_inc = 0, ?int $cursor_id = null ): bool {
+				return false;
+			}
+		};
+	}
+
+	public function test_job_stops_when_its_position_cannot_be_saved() {
+		$job_id = $this->dispatch_with_handler(
+			static function () {
+				return AIPS_Job_Slice_Result::continue( 1, 1 );
+			},
+			$this->repository_that_cannot_save_progress()
+		);
+
+		$this->manager->handle_tick( $job_id );
+
+		$record = $this->manager->get_job( $job_id );
+		$this->assertTrue( $record->is_failed() );
+		$this->assertStringContainsString( 'position could not be saved', $record->get_error_message() );
+		$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
+	}
+
+	public function test_finished_or_idle_slice_survives_an_unsaved_position() {
+		$results = array( AIPS_Job_Slice_Result::continue( 0, 0 ), AIPS_Job_Slice_Result::complete( 1 ) );
+		$job_id  = $this->dispatch_with_handler(
+			static function () use ( &$results ) {
+				return array_shift( $results );
+			},
+			$this->repository_that_cannot_save_progress()
+		);
+
+		$this->manager->handle_tick( $job_id );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $this->manager->get_status( $job_id ), 'Nothing was done, so nothing can repeat.' );
+		$this->manager->handle_tick( $job_id );
+		$this->assertTrue( $this->manager->get_job( $job_id )->is_completed() );
+	}
+
+	public function test_bulk_generation_saves_its_position_after_each_post() {
+		$seen = array();
+		AIPS_Bulk_Generator_Service::register_strategy( 'checkpoint_strat', function ( $item, $job_id ) use ( &$seen ) {
+			$record = $this->repository->find( $job_id );
+			$seen[] = array( $item, $record->get_cursor_id(), $record->get_processed() );
+			return $item;
+		} );
+		try {
+			$job_id = $this->manager->dispatch(
+				AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+				array( 'items' => array( 10, 20, 30 ), 'strategy' => 'checkpoint_strat' ),
+				array( 'total' => 3 )
+			);
+			$this->manager->handle_tick( $job_id );
+		} finally {
+			AIPS_Bulk_Generator_Service::reset_strategies();
+		}
+
+		$this->assertSame( array( array( 10, 0, 0 ), array( 20, 1, 1 ), array( 30, 2, 2 ) ), $seen );
+		$this->assertSame( 3, $this->manager->get_job( $job_id )->get_processed() );
+	}
+
+	/**
+	 * Logger that keeps its messages.
+	 */
+	private function create_logger(): AIPS_Logger {
+		return new class() extends AIPS_Logger {
+			public $messages = array();
+
+			public function log( $message, $level = 'info', $context = array() ) {
+				$this->messages[] = $level . ': ' . $message;
+			}
+		};
+	}
+
+	public function test_a_tick_that_cannot_be_scheduled_is_logged() {
+		$logger = $this->create_logger();
+		$job_id = $this->dispatch_with_handler( static function () {
+			return new AIPS_Job_Slice_Result( 1, 0, 1, false );
+		} );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		$manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager, $logger );
+
+		add_filter( 'pre_schedule_event', '__return_false' );
+		$manager->handle_tick( $job_id );
+		remove_filter( 'pre_schedule_event', '__return_false' );
+
+		$this->assertContains( "error: Job {$job_id}: its next tick could not be scheduled.", $logger->messages );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $manager->get_status( $job_id ) );
+	}
+
+	public function test_dispatch_sync_says_why_a_job_was_not_saved() {
+		$logger     = $this->create_logger();
+		$repository = new class() extends AIPS_Job_Repository {
+			public function insert( array $data ): bool {
+				return false;
+			}
+		};
+		$manager    = new AIPS_Job_Manager( $this->registry, $repository, $this->cron_manager, $logger );
+
+		$record = $manager->dispatch_sync( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+
+		$this->assertTrue( $record->is_failed() );
+		$this->assertSame( 'The background job could not be saved.', $record->get_error_message() );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertStringContainsString( $record->get_job_id(), $logger->messages[0] );
+	}
+
+	public function test_recovery_logs_a_failed_write() {
+		$logger     = $this->create_logger();
+		$repository = new class() extends AIPS_Job_Repository {
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				return false;
+			}
+		};
+		$job_id     = wp_generate_uuid4();
+		$repository->insert( array( 'job_id' => $job_id, 'job_type' => AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, 'status' => 'running', 'updated_at' => time() - DAY_IN_SECONDS ) );
+
+		$manager = new AIPS_Job_Manager( $this->registry, $repository, $this->cron_manager, $logger );
+
+		$this->assertSame( 0, $manager->recover_stalled_jobs() );
+		$this->assertSame( array( "error: Stalled job {$job_id} could not be changed to pending: the database write failed." ), $logger->messages );
 	}
 }

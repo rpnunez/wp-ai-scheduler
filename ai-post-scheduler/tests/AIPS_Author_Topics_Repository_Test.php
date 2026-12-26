@@ -383,4 +383,19 @@ class AIPS_Author_Topics_Repository_Test extends WP_UnitTestCase {
 		$wpdb->delete( $table, array( 'id' => $p_id ), array( '%d' ) );
 		$wpdb->delete( $table, array( 'id' => $na_id ), array( '%d' ) );
 	}
+
+	public function test_get_author_ids_returns_each_author_once() {
+		$other_id = $this->authors_repository->create( array( 'name' => 'Other Author', 'field_niche' => 'Testing', 'is_active' => 1 ) );
+		$add      = function ( int $author_id, string $title ): int {
+			return (int) $this->repository->create( array( 'author_id' => $author_id, 'topic_title' => $title, 'status' => 'approved' ) );
+		};
+		$first    = $add( $this->author_id, 'First topic' );
+		$second   = $add( $this->author_id, 'Second topic' );
+		$third    = $add( $other_id, 'Third topic' );
+
+		$this->assertSame( array( (int) $this->author_id ), $this->repository->get_author_ids( array( $first, $second, $first ) ) );
+		$this->assertEqualsCanonicalizing( array( (int) $this->author_id, (int) $other_id ), $this->repository->get_author_ids( array( $first, $second, $third ) ) );
+		$this->assertSame( array(), $this->repository->get_author_ids( array() ) );
+		$this->assertSame( array(), $this->repository->get_author_ids( array( 0, '' ) ) );
+	}
 }

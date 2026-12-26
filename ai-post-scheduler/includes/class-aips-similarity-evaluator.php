@@ -1589,7 +1589,7 @@ class AIPS_Similarity_Evaluator {
 			// The content-scan fallback is slow and inexact. Build the index in the
 			// background (at most once an hour) so later runs use it.
 			set_transient('aips_link_index_autostart', 1, HOUR_IN_SECONDS);
-			$link_service->start_backfill(AIPS_Link_Index_Service::MODE_MISSING);
+			$link_service->start_backfill(AIPS_Link_Index_Service::MODE_MISSING, 30, AIPS_Job_Origin::SOURCE_POST_CLUSTERS, AIPS_Generation_Trigger::METHOD_AUTOMATIC);
 		}
 		$link_counts    = $use_link_index ? $link_index->get_counts_for_posts(array_keys($posts)) : array();
 
@@ -1723,7 +1723,7 @@ class AIPS_Similarity_Evaluator {
 	}
 
 	/**
-	 * Enqueue author topics embedding background process if not already running.
+	 * Queue the author topic embeddings job unless one is already open.
 	 *
 	 * @param int $author_id Author ID (0 for all authors).
 	 * @return void
@@ -1731,24 +1731,42 @@ class AIPS_Similarity_Evaluator {
 	private function enqueue_missing_topic_embeddings(int $author_id = 0): void {
 		$container = AIPS_Container::get_instance();
 		if ( $container->has( AIPS_Job_Manager::class ) ) {
-			$repo = $container->get_job_repository();
-			$active = $repo->get_active_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS );
-			if ( empty( $active ) ) {
-				$service   = new AIPS_Author_Embeddings_Service();
-				$remaining = $service->count_remaining( $author_id );
-				if ( $remaining > 0 && ! is_wp_error( $service->can_run() ) ) {
+			$logger = $this->get_logger();
+			// The result does not matter: when another request holds the lock, it is
+			// already opening this job.
+			AIPS_Job_Type_Lock::run(
+				AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+				static function () use ( $container, $author_id, $logger ) {
+					// Paused counts as open: a new job here would undo the pause.
+					if ( ! empty( $container->get_job_repository()->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ) ) ) {
+						return;
+					}
+
+					$service   = new AIPS_Author_Embeddings_Service();
+					$remaining = $service->count_remaining( $author_id );
+					if ( $remaining <= 0 || is_wp_error( $service->can_run() ) ) {
+						return;
+					}
+
 					try {
 						$container->get_job_manager()->dispatch(
 							AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
 							array( 'author_id' => $author_id ),
-							array( 'total' => $remaining )
+							array(
+								'total'  => $remaining,
+								'origin' => array(
+									'source'    => AIPS_Job_Origin::SOURCE_SIMILARITY_CHECK,
+									'method'    => AIPS_Generation_Trigger::METHOD_AUTOMATIC,
+									'author_id' => $author_id,
+								),
+							)
 						);
 					} catch ( RuntimeException $e ) {
 						// Optional background work: the next evaluation queues it again.
-						return;
+						$logger->log( 'The Author Topic Embeddings job could not be queued: ' . $e->getMessage() . ' ' . $container->get_job_repository()->get_last_error(), 'error' );
 					}
 				}
-			}
+			);
 		}
 	}
 

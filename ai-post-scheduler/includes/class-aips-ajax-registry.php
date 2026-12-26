@@ -367,6 +367,8 @@ class AIPS_Ajax_Registry {
 		// Background Jobs Controller (Jobs panel on Diagnostics → Background Processes)
 		'aips_jobs_query'  => 'AIPS_Background_Jobs_Controller',
 		'aips_jobs_get'    => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_pause'  => 'AIPS_Background_Jobs_Controller',
+		'aips_jobs_resume' => 'AIPS_Background_Jobs_Controller',
 		'aips_jobs_cancel' => 'AIPS_Background_Jobs_Controller',
 		'aips_jobs_retry'  => 'AIPS_Background_Jobs_Controller',
 
