@@ -432,6 +432,14 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		// Links history records to the background job that created them and stores
+		// what started each job.
+		if ( version_compare( $from_version, '3.12.2', '<' ) && ! $this->migrate_to_3_12_2() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Job history link migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -3327,6 +3335,89 @@ class AIPS_DB_Migrations {
 
 		AIPS_Schedule_Repository::instance()->flush_cache();
 		$this->logger->log( sprintf( 'migrate_to_3_12_1: %d schedule(s) are now held back by their paused campaign', $updated ), 'info' );
+		return true;
+	}
+
+	/**
+	 * Migration for version 3.12.2.
+	 *
+	 * Adds aips_history.job_id with its index, and origin_json and slice_until on
+	 * aips_jobs. Existing history rows keep NULL: their job is not known.
+	 *
+	 * install_tables() has already run dbDelta, so this normally changes nothing;
+	 * it covers columns and the index that dbDelta failed to add. A missing table
+	 * is skipped.
+	 *
+	 * Idempotent: every change is made only when SHOW COLUMNS / SHOW INDEX does
+	 * not find it.
+	 *
+	 * @return bool False when a change could not be applied, so the upgrade retries.
+	 */
+	private function migrate_to_3_12_2(): bool {
+		global $wpdb;
+
+		$columns = array(
+			array( 'aips_history', 'job_id', 'ADD COLUMN `job_id` varchar(36) DEFAULT NULL AFTER `correlation_id`' ),
+			array( 'aips_jobs', 'origin_json', 'ADD COLUMN `origin_json` text DEFAULT NULL AFTER `result_json`' ),
+			array( 'aips_jobs', 'slice_until', 'ADD COLUMN `slice_until` bigint(20) unsigned NOT NULL DEFAULT 0 AFTER `last_tick_at`' ),
+		);
+		foreach ( $columns as list( $name, $column, $add_clause ) ) {
+			$table = $wpdb->prefix . $name;
+			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+			if ( $this->job_link_step_failed( "find table {$table}" ) ) {
+				return false;
+			}
+			if ( $found !== $table ) {
+				continue;
+			}
+
+			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $this->job_link_step_failed( "look for column {$table}.{$column}" ) ) {
+				return false;
+			}
+			if ( ! $exists ) {
+				$altered = $wpdb->query( "ALTER TABLE `{$table}` {$add_clause}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				if ( $this->job_link_step_failed( "add column {$table}.{$column}", $altered ) ) {
+					return false;
+				}
+			}
+
+			if ( 'job_id' !== $column ) {
+				continue;
+			}
+			$index = $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'job_id'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $this->job_link_step_failed( "look for index {$table}.job_id" ) ) {
+				return false;
+			}
+			if ( ! $index ) {
+				$altered = $wpdb->query( "ALTER TABLE `{$table}` ADD KEY job_id (job_id)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				if ( $this->job_link_step_failed( "add index {$table}.job_id", $altered ) ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether the last query of the 3.12.2 migration failed; logs which one.
+	 *
+	 * A failed SHOW returns nothing, like a missing table or column, so only
+	 * the database error tells the two apart.
+	 *
+	 * @param string          $step   What the query was for.
+	 * @param int|bool|string $result Result of $wpdb->query(), when it was one.
+	 * @return bool
+	 */
+	private function job_link_step_failed( string $step, $result = true ): bool {
+		global $wpdb;
+
+		if ( false !== $result && '' === (string) $wpdb->last_error ) {
+			return false;
+		}
+
+		$this->logger->log( sprintf( 'Migration 3.12.2: could not %s: %s', $step, $wpdb->last_error ), 'error' );
 		return true;
 	}
 }

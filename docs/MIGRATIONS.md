@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Job history link (3.12.2)
+
+`migrate_to_3_12_2()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, `aips_jobs.origin_json` (`text NULL`) and `aips_jobs.slice_until` (`bigint unsigned`, default 0: until when a running slice is considered alive). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_DB_Migrations.php`, `tests/Test_AIPS_Job_History_Link.php`.
+
 ## Paused campaigns hold back their schedules (3.12.1)
 
 There is no schema change. Pausing or archiving a campaign used to set `is_active = 0` on its schedules, and resuming set it back to 1 on all of them. Now `aips_campaigns.is_active` and `is_archived` hold the schedules back, and their own `is_active` is left alone.

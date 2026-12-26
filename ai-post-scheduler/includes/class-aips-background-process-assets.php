@@ -119,8 +119,8 @@ class AIPS_Background_Process_Assets {
 			'nonce'          => wp_create_nonce(AIPS_Background_Jobs_Controller::NONCE_ACTION),
 			'processes'      => $jobs->get_process_directory(),
 			'statusFilters'  => AIPS_Background_Jobs_Controller::get_status_filter_labels(),
-			/* translators: %s: background process name, e.g. "Bulk Post Generation". */
-			'partOf'         => __('Part of: %s', 'ai-post-scheduler'),
+			/* translators: %s: what started the job, e.g. "Author: Jane Doe · Manual". */
+			'initiatedBy'    => __('Initiated by: %s', 'ai-post-scheduler'),
 			/* translators: %s: background process name, e.g. "Bulk Post Generation". */
 			'showingProcess' => __('Showing jobs for %s', 'ai-post-scheduler'),
 			/* translators: %s: number of items that failed. */
@@ -140,14 +140,15 @@ class AIPS_Background_Process_Assets {
 			'noProcessJobs'  => __('This process has no jobs to list.', 'ai-post-scheduler'),
 			'loadFailed'     => __('Could not load jobs. Please try again.', 'ai-post-scheduler'),
 			'requestFailed'  => __('Request failed. Please try again.', 'ai-post-scheduler'),
-			'cancelHeading'  => __('Stop job', 'ai-post-scheduler'),
-			'confirmCancel'  => __('Stop this job? Work already done is kept, but the job will not continue.', 'ai-post-scheduler'),
-			'cancelJob'      => __('Stop job', 'ai-post-scheduler'),
-			'keepJob'        => __('Keep running', 'ai-post-scheduler'),
+			'stop'           => __('Stop', 'ai-post-scheduler'),
+			'cancel'         => __('Cancel', 'ai-post-scheduler'),
+			'stopHeading'    => __('Stop job', 'ai-post-scheduler'),
+			'confirmStop'    => __('Stop this job? Work already done is kept, but the job cannot be resumed.', 'ai-post-scheduler'),
+			'cancelHeading'  => __('Cancel job', 'ai-post-scheduler'),
+			'confirmCancel'  => __('Cancel this job? Work already done is kept, but the job cannot be resumed.', 'ai-post-scheduler'),
+			'keepJob'        => __('Keep job', 'ai-post-scheduler'),
 			'sessionExpired' => __('Your session has expired. Reload the page and try again.', 'ai-post-scheduler'),
 			'statusLabels'   => AIPS_Background_Jobs_Controller::get_status_labels(),
-			'copied'         => __('Job ID copied.', 'ai-post-scheduler'),
-			'copyFailed'     => __('Could not copy. Select the ID and copy it manually.', 'ai-post-scheduler'),
 		));
 	}
 }

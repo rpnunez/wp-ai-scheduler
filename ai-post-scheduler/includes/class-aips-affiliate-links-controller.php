@@ -449,28 +449,41 @@ class AIPS_Affiliate_Links_Controller {
 		$job_repo    = $container->get_job_repository();
 		$job_manager = $container->get_job_manager();
 
-		$active_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN );
-		if ( ! empty( $active_jobs ) ) {
-			AIPS_Ajax_Response::error( array( 'message' => __( 'A retroactive affiliate scan is already in progress or paused.', 'ai-post-scheduler' ) ) );
+		$started = AIPS_Job_Type_Lock::run(
+			AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+			static function () use ( $job_repo, $job_manager ) {
+				if ( ! empty( $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN ) ) ) {
+					return new WP_Error( 'aips_affiliate_scan_open', __( 'A retroactive affiliate scan is already in progress or paused.', 'ai-post-scheduler' ) );
+				}
+
+				$total = ( new AIPS_Affiliate_Scan_Process() )->count_remaining();
+
+				try {
+					$job_id = $job_manager->dispatch(
+						AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+						array(),
+						array(
+							'total'  => $total,
+							'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_AFFILIATE_LINKS ),
+						)
+					);
+				} catch ( Throwable $e ) {
+					return new WP_Error( 'aips_affiliate_scan_not_started', $e->getMessage() );
+				}
+
+				return array(
+					'job_id'  => $job_id,
+					'total'   => $total,
+					'message' => __( 'Retroactive affiliate scan started in the background.', 'ai-post-scheduler' ),
+				);
+			}
+		);
+
+		if ( is_wp_error( $started ) ) {
+			AIPS_Ajax_Response::error( array( 'message' => $started->get_error_message() ) );
 		}
 
-		$total = ( new AIPS_Affiliate_Scan_Process() )->count_remaining();
-
-		try {
-			$job_id = $job_manager->dispatch(
-				AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
-				array(),
-				array( 'total' => $total )
-			);
-		} catch ( Throwable $e ) {
-			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );
-		}
-
-		AIPS_Ajax_Response::success( array(
-			'job_id'  => $job_id,
-			'total'   => $total,
-			'message' => __( 'Retroactive affiliate scan started in the background.', 'ai-post-scheduler' ),
-		) );
+		AIPS_Ajax_Response::success( $started );
 	}
 
 	/**
@@ -496,7 +509,10 @@ class AIPS_Affiliate_Links_Controller {
 					'old_url' => $old_url,
 					'new_url' => $new_url,
 				),
-				array( 'total' => $total )
+				array(
+					'total'  => $total,
+					'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_AFFILIATE_LINKS ),
+				)
 			);
 		} catch ( Throwable $e ) {
 			AIPS_Ajax_Response::error( array( 'message' => $e->getMessage() ) );

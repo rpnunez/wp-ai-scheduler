@@ -119,6 +119,24 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
     }
     
     /**
+     * Titles of several rows, loaded with one query.
+     *
+     * @param int[] $ids IDs.
+     * @return array<int,string> Keyed by ID; IDs that do not exist are left out.
+     */
+    public function get_names( array $ids ): array {
+        $ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+        if ( empty( $ids ) ) {
+            return array();
+        }
+
+        $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+        $rows         = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT id, title FROM {$this->schedule_table} WHERE id IN ($placeholders)", $ids ) );
+
+        return array_map( 'strval', wp_list_pluck( (array) $rows, 'title', 'id' ) );
+    }
+
+    /**
      * Get schedules that are due to run.
      *
      * Results are cached at request scope only. The timestamp parameter
