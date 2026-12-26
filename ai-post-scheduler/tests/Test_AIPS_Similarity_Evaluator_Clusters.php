@@ -291,4 +291,19 @@ class Test_AIPS_Similarity_Evaluator_Clusters extends WP_UnitTestCase {
 		AIPS_Similarity_Evaluator::reset_fallback_budget();
 		$this->evaluator->get_orphan_posts(0.9, 'links');
 	}
+
+	public function test_posts_beyond_the_scan_budget_are_reported_as_unmeasured() {
+		delete_post_meta_by_key(AIPS_Link_Index_Service::HASH_META_KEY);
+		$this->relationships_repo->method('count_incoming_internal_links')->willReturn(0);
+		$scans = new ReflectionProperty(AIPS_Similarity_Evaluator::class, 'fallback_scans');
+		$scans->setAccessible(true);
+		$scans->setValue(null, AIPS_Similarity_Evaluator::FALLBACK_SCAN_BUDGET - 1);
+
+		$orphans    = $this->evaluator->get_orphan_posts(0.9, 'links');
+		$unmeasured = $this->evaluator->get_last_unmeasured_link_count();
+		AIPS_Similarity_Evaluator::reset_fallback_budget();
+
+		$this->assertCount(1, $orphans, 'Only the scanned post is flagged.');
+		$this->assertSame(2, $unmeasured);
+	}
 }

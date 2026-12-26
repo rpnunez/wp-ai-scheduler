@@ -97,6 +97,11 @@
 - Slow-result transients keep one key per query, so old rows no longer pile up in `wp_options`.
 - Object-cache group deletes and flushes persist when the backend returns integers as strings.
 - A History page number past the end shows the last page.
+- The generation limiter counts posts directly from the database when it reserves a slot, so overlapping runs cannot pass the limit on an old cached count.
+- A failed database query no longer switches off automatic source fetching; scheduling is retried on the next request.
+- Results of failed queries are no longer cached (slow totals, draft count, embedding totals, Monetized Posts, inbound-link counts).
+- Post Clusters says how many posts were not checked for inbound links instead of showing a partial number as final.
+- The performance seeder's `cleanup` deletes only the rows it inserted.
 - The History button in the Posts list AI Insights popover opens the post's latest generation run again, and no longer logs PHP warnings.
 
 ## 3.12.0

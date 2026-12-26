@@ -191,6 +191,7 @@ trait AIPS_Cacheable_Repository {
 	 * @return mixed
 	 */
 	private function handle_cache_miss( $cache, $observer, $callback, $operation_id, $key_hash, $tier, $tags, $key, $policy, $allow_stale ) {
+		$query_errors  = AIPS_Repository_Cache_Config::query_error_count();
 		$rebuild_start = microtime( true );
 		$value         = $callback();
 		$rebuild_ms    = $this->elapsed_ms( $rebuild_start );
@@ -210,6 +211,11 @@ trait AIPS_Cacheable_Repository {
 		);
 
 		if (null === $value && empty( $policy['cache_null'] )) {
+			return $value;
+		}
+
+		// A failed query reads as zero or empty; do not keep that as the answer.
+		if (AIPS_Repository_Cache_Config::query_error_count() !== $query_errors) {
 			return $value;
 		}
 

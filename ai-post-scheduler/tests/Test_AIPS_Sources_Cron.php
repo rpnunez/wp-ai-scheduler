@@ -178,4 +178,28 @@ class Test_AIPS_Sources_Cron extends WP_UnitTestCase {
 		$this->assertNotFalse( wp_next_scheduled( AIPS_Sources_Cron::HOOK ) );
 		$this->repo->delete( $id );
 	}
+
+	public function test_failed_query_keeps_the_event_and_is_retried() {
+		global $wpdb;
+		$this->source( 'hourly', time() + 500 );
+		$cron = new AIPS_Sources_Cron( $this->repo );
+		$cron->schedule();
+		$event = wp_next_scheduled( AIPS_Sources_Cron::HOOK );
+		$this->assertNotFalse( $event );
+
+		$break = static function ( $sql ) {
+			return false !== strpos( $sql, 'MIN(COALESCE(next_fetch_at' ) ? 'SELECT * FROM aips_missing_table' : $sql;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors( true );
+		$cron->schedule();
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertSame( $event, wp_next_scheduled( AIPS_Sources_Cron::HOOK ), 'A failed query must not clear the event.' );
+		$this->assertSame( '', get_option( AIPS_Sources_Cron::STATE_OPTION, '' ), 'No state is recorded, so the next request retries.' );
+
+		new AIPS_Sources_Cron( $this->repo );
+		$this->assertSame( AIPS_VERSION . ':active', get_option( AIPS_Sources_Cron::STATE_OPTION ) );
+	}
 }

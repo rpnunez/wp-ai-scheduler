@@ -81,6 +81,15 @@ class AIPS_Post_Generation_Limiter {
 	 */
 	private $in_memory_counts = array();
 
+	/**
+	 * Count from the database instead of the shared transients. Set while a slot is
+	 * being reserved: this process may still hold an old cache version, and the count
+	 * stored under it misses posts that other processes have finished since.
+	 *
+	 * @var bool
+	 */
+	private $bypass_count_cache = false;
+
 	/** @var string|null Reservation held by the current request. */
 	private $reservation_id = null;
 
@@ -300,7 +309,7 @@ class AIPS_Post_Generation_Limiter {
 		}
 
 		$transient_key = $this->get_transient_key($period, $target_types, $statuses);
-		$cached        = get_transient($transient_key);
+		$cached        = $this->bypass_count_cache ? false : get_transient($transient_key);
 
 		if (false !== $cached && is_numeric($cached)) {
 			$this->in_memory_counts[$cache_key] = (int) $cached;
@@ -545,6 +554,7 @@ class AIPS_Post_Generation_Limiter {
 		try {
 			$reservations = $this->get_active_reservations();
 			$this->in_memory_counts = array();
+			$this->bypass_count_cache = true;
 			$base_check = $this->check_limits(false, $context, $post_type);
 			if (is_wp_error($base_check)) {
 				return $base_check;
@@ -588,6 +598,7 @@ class AIPS_Post_Generation_Limiter {
 			update_option(self::RESERVATIONS_OPTION, $reservations, false);
 			return true;
 		} finally {
+			$this->bypass_count_cache = false;
 			delete_option(self::RESERVATION_LOCK_OPTION);
 		}
 	}
@@ -771,7 +782,7 @@ class AIPS_Post_Generation_Limiter {
 
 		// One write instead of 4 x (1 + N) transient deletes: counts are keyed by
 		// this version, so bumping it orphans every cached count at once (they
-		// expire on their own within 60 s).
+		// expire on their own within 15 minutes).
 		update_option(self::CACHE_VERSION_OPTION, (string) microtime(true), true);
 	}
 }

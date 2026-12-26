@@ -170,7 +170,15 @@ class AIPS_Sources_Cron {
 
 	/** Re-read due state while the caller holds the shared worker lease. */
 	public function reconcile_owned( $after_run = false ): void {
-		$next = $this->sources_repo->get_next_fetch_at();
+		try {
+			$next = $this->sources_repo->get_next_fetch_at();
+		} catch ( RuntimeException $e ) {
+			// Unknown is not "no sources": keep the events and forget the state, so
+			// the next request tries again instead of leaving fetching switched off.
+			$this->invalidate_state();
+			$this->logger->log( $e->getMessage() . ' Source scheduling will be retried.', 'warning' );
+			return;
+		}
 		$now = AIPS_DateTime::now()->timestamp();
 		$this->record_state( null !== $next );
 		if ( null === $next ) {

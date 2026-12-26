@@ -385,9 +385,17 @@ class AIPS_Sources_Repository {
 	// Scheduled-fetch helpers (Phase 1.4 / 2.4.0)
 	// -------------------------------------------------------------------------
 
-	/** Earliest active automatically scheduled source; NULL due times are immediately due. */
+	/**
+	 * Earliest active automatically scheduled source; NULL due times are immediately due.
+	 *
+	 * @return int|null Null when no source is eligible.
+	 * @throws RuntimeException When the query fails, so a failure is not read as "no sources".
+	 */
 	public function get_next_fetch_at(): ?int {
 		$value = $this->wpdb->get_var( "SELECT MIN(COALESCE(next_fetch_at, 0)) FROM {$this->table_name} WHERE is_active = 1 AND fetch_interval IS NOT NULL AND fetch_interval != ''" );
+		if ( null === $value && '' !== (string) $this->wpdb->last_error ) {
+			throw new RuntimeException( 'Could not read the next source fetch time: ' . $this->wpdb->last_error );
+		}
 		return null === $value ? null : (int) $value;
 	}
 

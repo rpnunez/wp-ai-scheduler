@@ -281,4 +281,26 @@ class Test_AIPS_Cache_Improvements extends WP_UnitTestCase {
 		$this->assertCount(2, $keys);
 		$this->assertCount(1, array_unique($keys));
 	}
+
+	public function test_slow_result_of_a_failed_query_is_not_stored() {
+		global $wpdb;
+		$sql  = 'SELECT COUNT(*) FROM aips_missing_table';
+		$read = static function () use (&$sql, $wpdb) {
+			return AIPS_Repository_Cache_Config::remember_if_slow('aips_test_failed_query', 60, static function () use (&$sql, $wpdb) {
+				$value = (int) $wpdb->get_var($sql);
+				$wpdb->get_var('SELECT 1'); // A later success must not hide the failure.
+				return $value;
+			}, 0);
+		};
+
+		$suppress = $wpdb->suppress_errors(true);
+		$failed   = $read();
+		$wpdb->suppress_errors($suppress);
+		$sql = 'SELECT 7';
+
+		$this->assertSame(0, $failed);
+		$this->assertSame(7, $read(), 'The failed result must not be reused.');
+		$sql = 'SELECT 8';
+		$this->assertSame(7, $read(), 'A successful result is stored.');
+	}
 }

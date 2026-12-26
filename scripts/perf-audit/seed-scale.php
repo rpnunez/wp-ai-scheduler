@@ -3,12 +3,14 @@
  * Scale seeder for AIPS performance audits (dev only).
  *
  *   wp --allow-root eval-file seed-scale.php 30        # grow every table to 30x its "1x unit"
- *   wp --allow-root eval-file seed-scale.php cleanup   # delete everything added by this script
+ *   wp --allow-root eval-file seed-scale.php cleanup   # delete the rows this script inserted
  *   wp --allow-root eval-file seed-scale.php status
  *
  * Idempotent and incremental: seeding to 10 and then 30 only inserts the difference.
- * The first run records per-table baselines (max id / row count) in the option
- * `aips_perf_seed_baseline`, which `cleanup` uses to remove only seeded rows.
+ * The option `aips_perf_seed_baseline` records per-table baselines (max id / row count)
+ * and the id range of every insert. `cleanup` deletes only those ranges, so posts and
+ * plugin rows you create between or after the runs are kept. Rows the plugin itself adds
+ * for seeded posts (e.g. a link scan) are not tracked. Do not use the site while it seeds.
  * Data is synthetic. It exercises query plans and volume, not business semantics.
  */
 
@@ -34,6 +36,7 @@ $unit = array(
 );
 $post_units = array('draft' => 120, 'publish' => 200);
 $pk_varchar = array('jobs' => 'job_id', 'bulk_batch_jobs' => 'job_id');
+$GLOBALS['aips_seed_varchar_pk'] = $pk_varchar; // eval-file does not run in the global scope.
 
 $baseline = get_option('aips_perf_seed_baseline');
 
@@ -42,21 +45,28 @@ if ($arg === 'cleanup') {
 		echo "Nothing to clean (no baseline recorded).\n";
 		return;
 	}
+	if (!isset($baseline['ranges'])) {
+		echo "Not cleaned: this data was seeded by an older version that did not record which rows it added.\n";
+		return;
+	}
 	foreach ($baseline['tables'] as $t => $b) {
 		$full = $wpdb->prefix . 'aips_' . $t;
 		if (isset($pk_varchar[$t])) {
 			$wpdb->query("DELETE FROM `$full` WHERE `{$pk_varchar[$t]}` LIKE 'qa7-%'");
 		} else {
-			$wpdb->query($wpdb->prepare("DELETE FROM `$full` WHERE id > %d", $b['max_id']));
+			foreach ($baseline['ranges'][$t] ?? array() as $range) {
+				$wpdb->query($wpdb->prepare("DELETE FROM `$full` WHERE id > %d AND id <= %d", $range[0], $range[1]));
+			}
 		}
 		$wpdb->query("OPTIMIZE TABLE `$full`");
 		echo "cleaned $t\n";
 	}
-	$pm = (int) $baseline['posts_max_id'];
-	$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->postmeta} WHERE post_id > %d", $pm));
-	$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->posts} WHERE ID > %d", $pm));
+	foreach ($baseline['ranges']['posts'] ?? array() as $range) {
+		$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->postmeta} WHERE post_id > %d AND post_id <= %d", $range[0], $range[1]));
+		$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->posts} WHERE ID > %d AND ID <= %d", $range[0], $range[1]));
+	}
 	delete_option('aips_perf_seed_baseline');
-	echo "cleaned posts > $pm\n";
+	echo "cleaned posts\n";
 	return;
 }
 
@@ -71,7 +81,7 @@ if ($arg === 'status') {
 $mult = max(1, (int) $arg);
 
 if (!is_array($baseline)) {
-	$baseline = array('tables' => array(), 'posts_max_id' => (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts}"));
+	$baseline = array('ranges' => array(), 'tables' => array(), 'posts_max_id' => (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts}"));
 	foreach (array_keys($unit) as $t) {
 		$full = $wpdb->prefix . 'aips_' . $t;
 		$col = isset($pk_varchar[$t]) ? null : 'id';
@@ -81,6 +91,24 @@ if (!is_array($baseline)) {
 		);
 	}
 	update_option('aips_perf_seed_baseline', $baseline, false);
+}
+if (!isset($baseline['ranges'])) {
+	echo "Not seeded: this site was seeded by an older version that did not record which rows it added.\n";
+	return;
+}
+
+/** Run one INSERT and record the ids it added, so cleanup can delete exactly those. */
+function aips_seed_insert($key, $full, $sql) {
+	global $wpdb;
+	$before = (int) $wpdb->get_var("SELECT COALESCE(MAX(id), 0) FROM `$full`");
+	$result = $wpdb->query($sql);
+	$after  = (int) $wpdb->get_var("SELECT COALESCE(MAX(id), 0) FROM `$full`");
+	if ($after > $before) {
+		$baseline = get_option('aips_perf_seed_baseline');
+		$baseline['ranges'][$key][] = array($before, $after);
+		update_option('aips_perf_seed_baseline', $baseline, false);
+	}
+	return $result;
 }
 
 /** Insert rows $from..$to (inclusive) into $table using column overrides ({s} = sequence number). */
@@ -128,7 +156,7 @@ function aips_seed_table($table, $from, $to, array $over, $chunk = 100000, $igno
 	for ($a = $from; $a <= $to; $a += $chunk) {
 		$b = min($to, $a + $chunk - 1);
 		$sql = "INSERT " . ($ignore ? "IGNORE " : "") . "INTO `$full` (" . implode(',', $names) . ") SELECT $sel FROM seq_{$a}_to_{$b} s";
-		$r = $wpdb->query($sql);
+		$r = isset($GLOBALS['aips_seed_varchar_pk'][$table]) ? $wpdb->query($sql) : aips_seed_insert($table, $full, $sql);
 		if ($r === false) {
 			echo "FAILED $table: {$wpdb->last_error}\n";
 			return $total;
@@ -143,7 +171,7 @@ $ts = "($now - ({s} % 365) * 86400 - ({s} % 86400))";
 
 // ---- Posts (drafts and published), needed for history/draft counts/embeddings/internal links ----
 $post_target = array('draft' => $post_units['draft'] * $mult, 'publish' => $post_units['publish'] * $mult);
-$seeded_posts_have = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID > %d AND post_type='post'", $baseline['posts_max_id']));
+$seeded_posts_have = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID > %d AND post_name LIKE 'qa7-post-%%'", $baseline['posts_max_id']));
 $base_drafts = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID <= %d AND post_type='post' AND post_status='draft'", $baseline['posts_max_id']));
 $want_drafts = max(0, $post_target['draft'] - $base_drafts);
 $want_pub = $post_target['publish'];
@@ -151,14 +179,16 @@ $want_posts = $want_drafts + $want_pub;
 if ($want_posts > $seeded_posts_have) {
 	$from = $seeded_posts_have + 1;
 	$to = $want_posts;
-	$wpdb->query(
+	aips_seed_insert(
+		'posts',
+		$wpdb->posts,
 		"INSERT INTO {$wpdb->posts} (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status, post_name, post_modified, post_modified_gmt, post_type, to_ping, pinged, post_content_filtered, guid)
 		 SELECT 1, FROM_UNIXTIME($now - (s.seq % 365)*86400), FROM_UNIXTIME($now - (s.seq % 365)*86400), CONCAT('Synthetic body ', s.seq, ' ', REPEAT('lorem ipsum ', 60)), CONCAT('QA7 Post ', s.seq), '',
 		        IF(s.seq % 8 < 3, 'draft', 'publish'), 'closed', 'closed', CONCAT('qa7-post-', s.seq), NOW(), NOW(), 'post', '', '', '', CONCAT('http://localhost/?qa7=', s.seq)
 		 FROM seq_{$from}_to_{$to} s"
 	);
 	$wpdb->query($wpdb->prepare(
-		"INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) SELECT ID, '_aips_generated', '1' FROM {$wpdb->posts} WHERE ID > %d AND post_type='post' AND NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} pm WHERE pm.post_id = {$wpdb->posts}.ID AND pm.meta_key='_aips_generated')",
+		"INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) SELECT ID, '_aips_generated', '1' FROM {$wpdb->posts} WHERE ID > %d AND post_name LIKE 'qa7-post-%%' AND NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} pm WHERE pm.post_id = {$wpdb->posts}.ID AND pm.meta_key='_aips_generated')",
 		$baseline['posts_max_id']
 	));
 }

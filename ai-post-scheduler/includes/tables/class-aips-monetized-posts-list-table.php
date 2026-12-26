@@ -357,6 +357,7 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		$matches = array();
 		$last_id = 0;
 		$batch   = 300;
+		$errors  = AIPS_Repository_Cache_Config::query_error_count();
 
 		do {
 			$sql  = "SELECT p.ID, p.post_title, p.post_date, p.post_content FROM {$this->wpdb->posts} p WHERE {$where_sql} AND p.ID > %d ORDER BY p.ID ASC LIMIT %d";
@@ -385,7 +386,10 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		});
 
 		$ids = array_column($matches, 'id');
-		set_transient($cache_key, array('version' => $version, 'ids' => $ids), 10 * MINUTE_IN_SECONDS);
+		// A failed batch ends the loop early: show what was found, but scan again next time.
+		if (AIPS_Repository_Cache_Config::query_error_count() === $errors) {
+			set_transient($cache_key, array('version' => $version, 'ids' => $ids), 10 * MINUTE_IN_SECONDS);
+		}
 
 		return $ids;
 	}

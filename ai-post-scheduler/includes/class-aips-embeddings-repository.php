@@ -1118,6 +1118,7 @@ class AIPS_Embeddings_Repository {
 			);
 		}
 
+		$errors           = AIPS_Repository_Cache_Config::query_error_count();
 		$total_embeddings = $this->count();
 		$post_embeddings  = $this->count('post');
 		$topic_embeddings = $this->count('topic');
@@ -1151,7 +1152,9 @@ class AIPS_Embeddings_Repository {
 			'by_post_type' => $post_type_map,
 			'models'       => $models,
 		);
-		wp_cache_set($this->table, $stats, self::STATS_CACHE_GROUP, 5 * MINUTE_IN_SECONDS);
+		if (AIPS_Repository_Cache_Config::query_error_count() === $errors) {
+			wp_cache_set($this->table, $stats, self::STATS_CACHE_GROUP, 5 * MINUTE_IN_SECONDS);
+		}
 
 		return $stats;
 	}

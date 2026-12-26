@@ -255,7 +255,8 @@ class AIPS_Post_Review_Repository {
 		$posts_table = $this->wpdb->posts;
 		$latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('post_status' => 'draft'));
 		
-		$count = $this->wpdb->get_var("
+		$errors = AIPS_Repository_Cache_Config::query_error_count();
+		$count  = $this->wpdb->get_var("
 			SELECT COUNT(*) 
 			FROM {$this->table_name} h
 			INNER JOIN {$latest_run} latest ON latest.latest_history_id = h.id
@@ -263,7 +264,9 @@ class AIPS_Post_Review_Repository {
 			WHERE p.post_status = 'draft'
 		");
 		
-		set_transient(self::DRAFT_COUNT_TRANSIENT, (int) $count, self::DRAFT_COUNT_TTL);
+		if (AIPS_Repository_Cache_Config::query_error_count() === $errors) {
+			set_transient(self::DRAFT_COUNT_TRANSIENT, (int) $count, self::DRAFT_COUNT_TTL);
+		}
 
 		return (int) $count;
 	}

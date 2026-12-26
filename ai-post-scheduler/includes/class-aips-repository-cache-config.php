@@ -160,12 +160,26 @@ class AIPS_Repository_Cache_Config {
 	}
 
 	/**
+	 * Number of database errors so far in this request.
+	 *
+	 * Compare it before and after a read to see whether any of its queries failed.
+	 * $wpdb->last_error only describes the most recent query; wpdb adds every error
+	 * to this list, also while errors are suppressed.
+	 *
+	 * @return int
+	 */
+	public static function query_error_count(): int {
+		return isset( $GLOBALS['EZSQL_ERROR'] ) && is_array( $GLOBALS['EZSQL_ERROR'] ) ? count( $GLOBALS['EZSQL_ERROR'] ) : 0;
+	}
+
+	/**
 	 * Cache a result in a transient, but only when computing it was slow.
 	 *
 	 * The default repository cache driver is per-request, so aggregate queries over
 	 * large tables re-run on every page load. A transient fixes that for the
 	 * expensive ones; results that were cheap to compute are never stored, so small
-	 * sites and tests always read live data.
+	 * sites and tests always read live data. A result is not stored when one of its
+	 * queries failed: a timeout is slow too, and would be kept as a zero or empty list.
 	 *
 	 * @param string   $key       Transient key (<= 150 chars).
 	 * @param int      $ttl       Seconds to keep a slow result.
@@ -183,9 +197,10 @@ class AIPS_Repository_Cache_Config {
 			return $cached['v'];
 		}
 
-		$start = microtime( true );
-		$value = $callback();
-		if (( microtime( true ) - $start ) * 1000 >= $threshold) {
+		$errors = self::query_error_count();
+		$start  = microtime( true );
+		$value  = $callback();
+		if (( microtime( true ) - $start ) * 1000 >= $threshold && self::query_error_count() === $errors) {
 			set_transient( $key, array( 'e' => $epoch, 'v' => $value ), $ttl );
 			self::$slow_result_accessed_since_bump = true;
 		}

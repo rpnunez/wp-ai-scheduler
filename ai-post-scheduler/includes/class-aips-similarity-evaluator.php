@@ -77,6 +77,13 @@ class AIPS_Similarity_Evaluator {
 	);
 
 	/**
+	 * Posts whose inbound links the most recent orphan analysis could not count.
+	 *
+	 * @var int
+	 */
+	private int $last_unmeasured_links = 0;
+
+	/**
 	 * Default minimum similarity score for internal links suggestions.
 	 *
 	 * @var float
@@ -1478,6 +1485,8 @@ class AIPS_Similarity_Evaluator {
 	 * @return array List of orphan post records with classification tags.
 	 */
 	public function get_orphan_posts(?float $threshold = null, string $sensitivity = 'hybrid', ?array $clustered_ids = null): array {
+		$this->last_unmeasured_links = 0;
+
 		if ($threshold === null) {
 			$threshold = (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65);
 		}
@@ -1600,8 +1609,12 @@ class AIPS_Similarity_Evaluator {
 			$incoming_links = $use_link_index
 				? (isset($link_counts[$pid]) ? $link_counts[$pid]['inbound'] : 0)
 				: $this->count_incoming_internal_links($pid);
-			// null means "not measured yet" (fallback budget spent): never flag as unlinked.
+			// null means "not measured yet" (fallback budget spent): never flag as unlinked,
+			// but count it so the screen does not present the result as complete.
 			$is_unlinked = ($incoming_links === 0);
+			if ($incoming_links === null) {
+				$this->last_unmeasured_links++;
+			}
 
 			$qualifies = false;
 			$orphan_type = '';
@@ -1696,6 +1709,17 @@ class AIPS_Similarity_Evaluator {
 	 */
 	public function get_last_cluster_meta(): array {
 		return $this->last_cluster_meta;
+	}
+
+	/**
+	 * Number of posts the last get_orphan_posts() call could not check for inbound links.
+	 *
+	 * Above zero, the number of unlinked posts it returned is a minimum.
+	 *
+	 * @return int
+	 */
+	public function get_last_unmeasured_link_count(): int {
+		return $this->last_unmeasured_links;
 	}
 
 	/**
@@ -2004,7 +2028,7 @@ class AIPS_Similarity_Evaluator {
 	 * Count incoming internal links to a post across published content.
 	 *
 	 * @param int $post_id
-	 * @return int|null Null when the per-request scan budget is spent (unknown).
+	 * @return int|null Null when unknown: the per-request scan budget is spent or the scan failed.
 	 */
 	private function count_incoming_internal_links(int $post_id): ?int {
 		// Read the version before scanning, so a post saved meanwhile retires the result.
@@ -2030,7 +2054,11 @@ class AIPS_Similarity_Evaluator {
 		$search_term = !empty($path) ? $path : $permalink;
 
 		self::$fallback_scans++;
-		$count = $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
+		$errors = AIPS_Repository_Cache_Config::query_error_count();
+		$count  = $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
+		if (AIPS_Repository_Cache_Config::query_error_count() !== $errors) {
+			return null;
+		}
 		set_transient($cache_key, array('version' => $version, 'count' => (int) $count), HOUR_IN_SECONDS);
 
 		return $count;
