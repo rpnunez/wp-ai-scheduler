@@ -241,7 +241,16 @@ class AIPS_Config {
         if (in_array($option_name, self::$persistent_cache_options) && AIPS_Cache_Factory::instance()->is_available()) {
             AIPS_Cache_Factory::instance()->delete($option_name);
         }
-        return update_option($option_name, $value, $autoload);
+        $result = update_option($option_name, $value, $autoload);
+        if (!$result && $value === false && !$this->has_option($option_name)) {
+            // WordPress's update_option() short-circuits when both the missing-option
+            // default (false) and the requested value are false, leaving the row absent
+            // so AIPS_Config::get_option() falls back to the authoritative default (which
+            // may be true). Persist 0 via add_option() so explicit false overrides it.
+            $autoload_arg = ($autoload === null) ? 'yes' : ($autoload ? 'yes' : 'no');
+            $result = add_option($option_name, 0, '', $autoload_arg);
+        }
+        return $result;
     }
 
     /**

@@ -19,12 +19,20 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		AIPS_DB_Manager::install_tables();
+		update_option( 'aips_embeddings_enabled', 1 );
+		delete_option( 'aips_pending_index_queue' );
+		delete_option( 'aips_pending_topic_index_queue' );
+		delete_option( 'aips_indexer_paused_until' );
+		delete_option( 'aips_indexer_pause_reason' );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$this->embeddings_repo    = new AIPS_Embeddings_Repository();
 		$this->relationships_repo = new AIPS_Relationships_Repository();
 
 		// Mock AI Service returning deterministic unit vectors
 		$mock_ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
+		$mock_ai_service->method( 'is_available' )->willReturn( true );
+		$mock_ai_service->method( 'supports_embeddings' )->willReturn( true );
 		$mock_ai_service->method( 'generate_embedding' )->willReturnCallback( function( $text ) {
 			if ( false !== strpos( strtolower( $text ), 'alpha' ) ) {
 				return array( 1.0, 0.0 );
@@ -93,6 +101,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$embeddings_repo->method( 'upsert' )->willReturn( false );
 
 		$embeddings_service = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
 		$embeddings_service->method( 'generate_embedding' )->willReturn( array( 1.0, 0.0 ) );
 
 		$history_container = new class {
@@ -149,6 +158,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$embeddings_repo->method( 'get_by_post_id' )->willReturn( null );
 
 		$embeddings_service = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
 		$embeddings_service->method( 'generate_embedding' )->willReturn(
 			new WP_Error( 'embedding_failed', 'Embedding request failed.' )
 		);
@@ -201,6 +211,7 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		$embeddings_repo->method( 'upsert' )->willReturn( 1 );
 
 		$embeddings_service = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings_service->method( 'is_enabled' )->willReturn( true );
 		$embeddings_service->method( 'generate_embedding' )->willReturn( array( 1.0, 0.0 ) );
 
 		$history_container = new class {
@@ -426,6 +437,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 
 		// Create mock AI service that fails on the second call with rate_limit_exceeded
 		$mock_ai_service = $this->createMock( AIPS_AI_Service_Interface::class );
+		$mock_ai_service->method( 'is_available' )->willReturn( true );
+		$mock_ai_service->method( 'supports_embeddings' )->willReturn( true );
 		$calls = 0;
 		$mock_ai_service->method( 'generate_embedding' )->willReturnCallback( function() use ( &$calls ) {
 			$calls++;
