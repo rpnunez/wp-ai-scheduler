@@ -23,6 +23,10 @@
 - Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
 - Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.
 
+### Added - Delay between AI background jobs
+- New setting under Settings > Resilience > Batch Pacing: "Delay Between AI Background Jobs (s)", 0 to 3600, off by default. When set, AI-backed background jobs (indexing, topic embeddings, bulk and scheduled generation) and the Content Indexer Queue take turns, with at least that many seconds between the end of one slice and the start of the next. Waiting does not use up a job's retries.
+- Author topic and author post runs are spaced at least that far apart when they are queued.
+
 ### Changed - Background Processes: Jobs (3.12.2)
 - The Jobs table says what started each job ("Initiated by: Author: Jane Doe · Manual"), puts the actions on one line, and has Pause and Resume for each job that can be controlled here. A pending or paused job is cancelled rather than stopped. The page buttons are hidden when there is only one page.
 - Job details show the metadata in two columns, then status and progress with the reason a job is waiting, then a timeline of the job's history, newest first. Payload and result are no longer shown.

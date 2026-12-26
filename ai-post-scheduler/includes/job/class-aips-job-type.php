@@ -33,6 +33,9 @@ class AIPS_Job_Type {
 	/** @var int */
 	private $batch_size;
 
+	/** @var bool */
+	private $uses_ai;
+
 	/** @var string|callable */
 	private $handler;
 
@@ -48,6 +51,7 @@ class AIPS_Job_Type {
 		$this->max_retries       = isset( $definition['max_retries'] ) ? (int) $definition['max_retries'] : 3;
 		$this->retry_backoff_sec = isset( $definition['retry_backoff_sec'] ) ? (int) $definition['retry_backoff_sec'] : 60;
 		$this->batch_size        = isset( $definition['batch_size'] ) ? (int) $definition['batch_size'] : 10;
+		$this->uses_ai           = ! empty( $definition['uses_ai'] );
 		$this->handler           = isset( $definition['handler'] ) ? $definition['handler'] : '';
 	}
 
@@ -80,6 +84,15 @@ class AIPS_Job_Type {
 	}
 
 	/**
+	 * Whether slices of this type call the AI provider, and so are paced by AIPS_AI_Job_Pacer.
+	 *
+	 * @return bool
+	 */
+	public function uses_ai(): bool {
+		return $this->uses_ai;
+	}
+
+	/**
 	 * @return string|callable Handler class name or callable.
 	 */
 	public function get_handler() {
@@ -95,6 +108,7 @@ class AIPS_Job_Type {
 			'max_retries'       => $this->max_retries,
 			'retry_backoff_sec' => $this->retry_backoff_sec,
 			'batch_size'        => $this->batch_size,
+			'uses_ai'           => $this->uses_ai,
 			'handler'           => is_string( $this->handler ) ? $this->handler : 'callable',
 		);
 	}

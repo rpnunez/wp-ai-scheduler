@@ -3151,6 +3151,20 @@ class AIPS_Settings_Registry {
 				},
 			),
 			array(
+				'key'          => 'aips_ai_job_delay_seconds',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 0,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_batch_section',
+				'label'        => __( 'Delay Between AI Background Jobs (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'Minimum wait after one AI background job slice finishes before the next one starts, across all jobs. Use it to work through a large backlog slowly. A slice can make several AI calls. 0 turns it off.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 0, 'max' => 3600, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 3600, max( 0, (int) $v ) );
+				},
+			),
+			array(
 				'key'          => 'aips_batch_resume_cooldown_minutes',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
 				'default'      => 5,

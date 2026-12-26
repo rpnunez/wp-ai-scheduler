@@ -560,6 +560,12 @@ class AIPS_Background_Jobs_Controller {
 				return sprintf( __( 'Waiting: %1$s Next try: %2$s.', 'ai-post-scheduler' ), $cooldown['reason'], $when );
 			}
 
+			$pacing = AIPS_Config::get_instance()->get_ai_job_delay_seconds();
+			if ( $pacing > 0 && $next_run <= AIPS_DateTime::now()->timestamp() + $pacing + 1 ) {
+				/* translators: %s: date and time. */
+				return sprintf( __( 'Waiting for the delay between AI background jobs. Next try: %s.', 'ai-post-scheduler' ), $when );
+			}
+
 			/* translators: %s: date and time. */
 			return sprintf( __( 'Waiting for the embeddings quota. Next try: %s.', 'ai-post-scheduler' ), $when );
 		}

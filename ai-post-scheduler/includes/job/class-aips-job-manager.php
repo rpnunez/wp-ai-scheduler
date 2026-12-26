@@ -176,7 +176,7 @@ class AIPS_Job_Manager {
 			return $this->get_unsaved_record( $job_id, $job_type, __( 'The background job could not be saved.', 'ai-post-scheduler' ) );
 		}
 
-		$this->handle_tick( $job_id );
+		$this->run_tick( $job_id, false );
 
 		return $this->repository->find( $job_id )
 			?: $this->get_unsaved_record( $job_id, $job_type, __( 'The result of the background job could not be read.', 'ai-post-scheduler' ) );
@@ -564,6 +564,17 @@ class AIPS_Job_Manager {
 	 * @return void
 	 */
 	public function handle_tick( string $job_id ): void {
+		$this->run_tick( $job_id, true );
+	}
+
+	/**
+	 * Run one slice of a job under its lock and marker.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param bool   $paced  Whether AI-backed types wait for their turn (see AIPS_AI_Job_Pacer).
+	 * @return void
+	 */
+	private function run_tick( string $job_id, bool $paced ): void {
 		$lock = self::get_slice_lock( $job_id );
 		if ( ! AIPS_Lock::acquire_connection( $lock, 0, $this->claim_stale_seconds() ) ) {
 			$this->postpone_tick( $job_id );
@@ -573,7 +584,7 @@ class AIPS_Job_Manager {
 		$marker = new AIPS_Job_Slice_Marker( $this->repository, $job_id, $this->stalled_seconds() );
 		try {
 			if ( $marker->take() ) {
-				$this->run_slice( $job_id, $marker );
+				$this->run_slice( $job_id, $marker, $paced );
 			} else {
 				$this->postpone_tick( $job_id );
 			}
@@ -639,9 +650,10 @@ class AIPS_Job_Manager {
 	 *
 	 * @param string                $job_id Job ID.
 	 * @param AIPS_Job_Slice_Marker $marker The slice's marker.
+	 * @param bool                  $paced  Whether AI-backed types wait for their turn.
 	 * @return void
 	 */
-	private function run_slice( string $job_id, AIPS_Job_Slice_Marker $marker ): void {
+	private function run_slice( string $job_id, AIPS_Job_Slice_Marker $marker, bool $paced ): void {
 		$record = $this->find_for_tick( $job_id );
 		if ( ! $record ) {
 			return;
@@ -676,6 +688,13 @@ class AIPS_Job_Manager {
 			return;
 		}
 
+		$pacer = $paced && $type_spec->uses_ai() ? new AIPS_AI_Job_Pacer() : null;
+		$wait  = $pacer ? $pacer->begin() : 0;
+		if ( $wait > 0 ) {
+			$this->defer_claimed_tick( $record, $type_spec, $wait );
+			return;
+		}
+
 		$context = new AIPS_Job_Context( $record, $this->logger );
 		$context->attach_slice( $this->repository, $marker );
 
@@ -696,6 +715,9 @@ class AIPS_Job_Manager {
 					return call_user_func( $handler, $context );
 				}
 			);
+			if ( $pacer ) {
+				$pacer->end();
+			}
 
 			$slice_result = ( $result instanceof AIPS_Job_Slice_Result )
 				? $result
@@ -796,7 +818,7 @@ class AIPS_Job_Manager {
 			}
 
 			$delay     = $slice_result->get_retry_delay() > 0 ? $slice_result->get_retry_delay() : 5;
-			$next_tick = AIPS_DateTime::now()->timestamp() + $delay;
+			$next_tick = AIPS_DateTime::now()->timestamp() + ( $pacer ? $pacer->next_slice_delay( $delay ) : $delay );
 			$written   = $this->repository->update_if_status(
 				$job_id,
 				AIPS_Job_Record::STATUS_RUNNING,
@@ -823,12 +845,50 @@ class AIPS_Job_Manager {
 			$context->log( sprintf( 'Yielded slice; next tick scheduled at %d', $next_tick ) );
 			$this->record_yield( $record, $fresh_record ?: $record, $delay, $next_tick );
 		} catch ( Throwable $exception ) {
+			if ( $pacer ) {
+				$pacer->end();
+			}
 			if ( ! $marker->refresh() ) {
 				$context->log( 'Slice failed after another one took over: ' . $exception->getMessage(), 'error' );
 				return;
 			}
 			$this->handle_tick_failure( $job_id, $record, $type_spec, $exception );
 		}
+	}
+
+	/**
+	 * Hand back a claimed job that must wait for its turn to call the AI provider.
+	 *
+	 * Waiting is not a failure, so attempts stay as they are.
+	 *
+	 * @param AIPS_Job_Record $record    Job as it was before the claim.
+	 * @param AIPS_Job_Type   $type_spec Job type.
+	 * @param int             $wait      Seconds to wait.
+	 * @return void
+	 */
+	private function defer_claimed_tick( AIPS_Job_Record $record, AIPS_Job_Type $type_spec, int $wait ): void {
+		$job_id    = $record->get_job_id();
+		$next_tick = AIPS_DateTime::now()->timestamp() + $wait;
+		$written   = $this->repository->update_if_status(
+			$job_id,
+			AIPS_Job_Record::STATUS_RUNNING,
+			array(
+				'status'      => AIPS_Job_Record::STATUS_PENDING,
+				'next_run_at' => $next_tick,
+				'started_at'  => $record->get_started_at(),
+			)
+		);
+		if ( false === $written ) {
+			$this->schedule_recovery_tick( $job_id, $type_spec, $next_tick );
+			return;
+		}
+		if ( $written < 1 ) {
+			// Stopped or paused since the claim.
+			return;
+		}
+
+		$this->schedule_tick( $job_id, $next_tick, $type_spec->get_hook(), $type_spec->get_group() );
+		$this->logger->log( sprintf( 'Job %s waits %d seconds for the delay between AI jobs.', $job_id, $wait ), 'info' );
 	}
 
 	/**
@@ -868,7 +928,7 @@ class AIPS_Job_Manager {
 	 *
 	 * @param AIPS_Job_Record $before    Job before the slice.
 	 * @param AIPS_Job_Record $after     Job after the slice.
-	 * @param int             $delay     Seconds until the next slice.
+	 * @param int             $delay     Seconds the slice itself asked to wait, without the delay between AI jobs.
 	 * @param int             $next_tick When the next slice runs.
 	 * @return void
 	 */
