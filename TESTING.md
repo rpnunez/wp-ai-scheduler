@@ -75,6 +75,7 @@ You do not need to run `./start-dev.sh` every time: once the stack exists, `make
 
 ```bash
 make test-coverage
+make coverage-report   # per-file table, files with the most missed lines first, plus a CSV
 ```
 
 Equivalent:
@@ -87,20 +88,29 @@ bash scripts/run-docker-test.sh --coverage-filter includes --coverage-html cover
 - `--coverage-html coverage` writes the HTML report to `ai-post-scheduler/coverage/` on your machine (the plugin directory is bind-mounted). Open `ai-post-scheduler/coverage/index.html` (or `dashboard.html`). The folder is gitignored.
 - `--coverage-text` prints a per-class summary in the terminal.
 - Passing a `--coverage*` argument also sets `XDEBUG_MODE=coverage` for that run (an environment variable overrides the runtime `xdebug.mode = off`).
+- `make coverage-report` writes `ai-post-scheduler/.artifacts/clover.xml`, then `bin/coverage-report.php` prints total line coverage and the files with the most missed lines (with how many of their methods never ran) and writes `.artifacts/coverage-by-file.csv`. Run the script yourself on any Clover file: `php bin/coverage-report.php .artifacts/clover.xml --limit=0 --min=70` (`--min` exits non-zero below that line percentage).
+- Lines that can never run under PHPUnit are marked `@codeCoverageIgnore`: the `if (!defined('ABSPATH')) { exit; }` guard at the top of each file, and the `exit` inside `AIPS_Request_Terminator`. Do not use the markers to hide code that a test could reach.
 - Other formats work the same way, e.g. `--coverage-clover .artifacts/clover.xml`. Note that relative output paths are resolved inside the plugin directory (the only bind-mounted folder), so that file lands at `ai-post-scheduler/.artifacts/clover.xml` (gitignored), not in the repo-root `.artifacts/`.
 
 **Let the report finish.** PHPUnit prints the test summary first, then prints `Generating code coverage report in HTML format ...` and renders every page. The stylesheets, scripts and icons (`_css/`, `_js/`, `_icons/`) are copied as the **last** step. If you interrupt (Ctrl+C) while it is generating, you get HTML pages with no styling. Coverage runs are noticeably slower than normal runs; a long quiet period is not a hang.
 
 ## Baseline run
 
-A full coverage run of the whole suite on the dev stack (2026-10-09) finished with:
+A full coverage run of the whole suite on a fresh `wp_tests` database (2026-12-26, WordPress 7.1, PHP 8.3, pcov) finished with:
 
 ```
-ERRORS!
-Tests: 2127, Assertions: 5968, Errors: 22, Failures: 114, Warnings: 1, Skipped: 68.
+OK, but incomplete, skipped, or risky tests!
+Tests: 3984, Assertions: 16865, Skipped: 25.
+Lines: 68.62% (53373/77775)
 ```
 
-These failures have **not been triaged**; treat them as the starting baseline, not a statement that those tests should fail. Compare your own run against it, and when you fix tests, update this number. (Run time was not recorded.)
+The suite is expected to pass. A new failure is a regression, not baseline noise. When coverage changes, update the Lines figure (`make coverage-report` prints it). Run time was about 3 minutes without coverage and 11 minutes with it.
+
+### Keeping tests isolated
+
+Each test runs inside a transaction that is rolled back afterwards. MySQL ends that transaction early on `TRUNCATE`, on schema changes (`ALTER`, `CREATE`, `DROP`) and on the plugin's own `START TRANSACTION` / `COMMIT` / `ROLLBACK`, and any rows the test wrote before that point then leak into later tests. `tests/bootstrap.php` handles the first and last cases for you (TRUNCATE becomes DELETE and plugin transactions become savepoints). Tests that run migrations should take a snapshot with `_aips_snapshot_plugin_row_ids()` in `setUp()` and call `_aips_delete_rows_added_since()` after `parent::tearDown()` (see `Test_AIPS_DB_Migrations`).
+
+Code that ends the request after a download, export or redirect calls `AIPS_Request_Terminator::terminate()` instead of `exit`. The bootstrap turns termination off, so those calls throw `AIPS_Request_Terminated_Exception` and the test can assert on the output before it.
 
 ## CI-style host runner
 
