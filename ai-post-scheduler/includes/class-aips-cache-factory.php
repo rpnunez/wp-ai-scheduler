@@ -92,11 +92,15 @@ class AIPS_Cache_Factory {
 			$driver_name = get_option( 'aips_cache_driver', 'auto' );
 		}
 
+		// 'auto' is a deliberate choice, not a legacy value: resolve it without the
+		// "driver migrated" notice below.
+		$driver_name = self::resolve_driver_name( $driver_name );
+
 		$raw_driver_name = (string) $driver_name;
 		$driver_name     = self::normalize_driver_name( $raw_driver_name );
 
 		if ($driver_name !== $raw_driver_name) {
-			if ($driver_name !== get_option( 'aips_cache_driver', 'array' )) {
+			if ($driver_name !== get_option( 'aips_cache_driver', 'auto' )) {
 				update_option( 'aips_cache_driver', $driver_name );
 			}
 
@@ -136,6 +140,7 @@ class AIPS_Cache_Factory {
 	public static function reset() {
 		self::$instance = null;
 		self::$named    = array();
+		AIPS_Cache_Wp_Object_Cache_Driver::reset_generation_cache();
 	}
 
 	// -----------------------------------------------------------------------
@@ -198,6 +203,29 @@ class AIPS_Cache_Factory {
 	// -----------------------------------------------------------------------
 	// Internal helpers
 	// -----------------------------------------------------------------------
+
+	/**
+	 * Resolve the 'auto' driver choice to a concrete driver name.
+	 *
+	 * 'auto' uses the WP object cache only when a persistent backend (Redis,
+	 * Memcached...) is installed, because the built-in object cache is
+	 * request-scoped and would behave exactly like the array driver. Any other
+	 * value is returned unchanged.
+	 *
+	 * @param mixed $driver_name Raw driver name.
+	 * @return string
+	 */
+	public static function resolve_driver_name( $driver_name ) {
+		$driver_name = is_scalar( $driver_name ) ? strtolower( trim( (string) $driver_name ) ) : '';
+
+		if ('auto' === $driver_name || '' === $driver_name) {
+			return ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() )
+				? 'wp_object_cache'
+				: 'array';
+		}
+
+		return $driver_name;
+	}
 
 	/**
 	 * Normalize any persisted driver value to the currently supported set.

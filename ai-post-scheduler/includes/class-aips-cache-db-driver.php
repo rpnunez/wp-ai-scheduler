@@ -254,12 +254,18 @@ class AIPS_Cache_Db_Driver implements AIPS_Cache_Driver {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'aips_cache';
-		return $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$deleted = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
 				"DELETE FROM `{$table}` WHERE expires_at > 0 AND expires_at < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				AIPS_DateTime::now()->timestamp()
 			)
 		);
+
+		if ( false === $deleted ) {
+			( new AIPS_Logger() )->error( 'purge_expired: could not delete expired cache rows', array( 'db_error' => $wpdb->last_error ) );
+		}
+
+		return $deleted;
 	}
 
 	/**

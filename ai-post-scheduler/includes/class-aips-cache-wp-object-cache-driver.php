@@ -57,6 +57,12 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 	 */
 	private $meta_group = 'aips__flush_meta';
 
+	/** @var array<string,int> Flush generation per base group, shared by every instance in this request. */
+	private static $generations = array();
+
+	/** @var array<string,int> Delete-group generation per base group and cache group. */
+	private static $group_generations = array();
+
 	/**
 	 * Constructor.
 	 *
@@ -66,8 +72,7 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 		$this->base_group = !empty( $base_group ) ? (string) $base_group : 'aips';
 		// Load the persisted generation so persistent-cache drop-ins carry the
 		// generation across requests correctly.
-		$stored           = wp_cache_get( $this->base_group, $this->meta_group );
-		$this->generation = ( false !== $stored && is_int( $stored ) ) ? $stored : 0;
+		$this->generation = self::load_generation( $this->base_group, $this->meta_group );
 	}
 
 	public function is_available() {
@@ -150,14 +155,18 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 	 * calling wp_cache_flush() which would wipe unrelated plugin/WP data.
 	 */
 	public function flush() {
-		$this->generation++;
-		wp_cache_set( $this->base_group, $this->generation, $this->meta_group );
+		// Re-read before bumping so a flush by a sibling instance (or another
+		// request) is never overwritten with a lower number.
+		$stored = self::read_generation( $this->base_group, $this->meta_group );
+		$next   = max( $this->generation, self::$generations[ $this->base_group ] ?? 0, $stored ) + 1;
+
+		$this->generation                        = $next;
+		self::$generations[ $this->base_group ] = $next;
+		wp_cache_set( $this->base_group, $next, $this->meta_group );
+
 		return true;
 	}
 
-	/**
-	 * {@inheritdoc}
-	 */
 	public function has( $key, $group = 'default' ) {
 		$found = false;
 		wp_cache_get( $key, $this->resolve_group( $group ), false, $found );
@@ -185,16 +194,94 @@ class AIPS_Cache_Wp_Object_Cache_Driver implements AIPS_Cache_Driver {
 			? $this->base_group
 			: $this->base_group . '_' . $group;
 
-		return $this->generation > 0 ? $base . '_g' . $this->generation : $base;
+		// Instances of the same base group share one generation within a request,
+		// so a flush through one is immediately visible to the others.
+		$generation = max( $this->generation, self::$generations[ $this->base_group ] ?? 0 );
+		$base       = $generation > 0 ? $base . '_g' . $generation : $base;
+
+		$group_generation = $this->get_group_generation( (string) $group );
+
+		return $group_generation > 0 ? $base . '_s' . $group_generation : $base;
 	}
 
 	/**
-	 * WP Object Cache does not support flushing by logical group.
+	 * Delete a whole cache group by bumping its generation, which makes every
+	 * existing entry in it unreachable (the object cache API has no group flush).
 	 *
 	 * @param string $group Cache group name.
-	 * @return bool Always false.
+	 * @return bool
 	 */
 	public function delete_group( $group ) {
-		return false;
+		$group = (string) $group;
+		if ( '' === $group || 'default' === $group ) {
+			$group = 'default';
+		}
+
+		$key     = $this->base_group . ':' . $group;
+		$stored  = self::read_generation( $key, $this->meta_group );
+		$current = $this->get_group_generation( $group );
+		$next    = max( $current, $stored ) + 1;
+
+		self::$group_generations[ $key ] = $next;
+
+		return (bool) wp_cache_set( $key, $next, $this->meta_group );
+	}
+
+	/**
+	 * @param string $group Cache group name.
+	 * @return int
+	 */
+	private function get_group_generation( string $group ): int {
+		if ( '' === $group || 'default' === $group ) {
+			$group = 'default';
+		}
+
+		$key = $this->base_group . ':' . $group;
+		if ( ! isset( self::$group_generations[ $key ] ) ) {
+			self::$group_generations[ $key ] = self::read_generation( $key, $this->meta_group );
+		}
+
+		return self::$group_generations[ $key ];
+	}
+
+	/**
+	 * Read a persisted generation counter.
+	 *
+	 * Some persistent drop-ins (Redis stores integers unserialized) return the
+	 * number as a string, so any numeric value counts.
+	 *
+	 * @param string $key        Counter key.
+	 * @param string $meta_group Meta group.
+	 * @return int
+	 */
+	private static function read_generation( string $key, string $meta_group ): int {
+		$stored = wp_cache_get( $key, $meta_group );
+
+		return is_numeric( $stored ) ? max( 0, (int) $stored ) : 0;
+	}
+
+	/**
+	 * Load (once per request) the persisted flush generation for a base group.
+	 *
+	 * @param string $base_group Base group.
+	 * @param string $meta_group Meta group.
+	 * @return int
+	 */
+	private static function load_generation( string $base_group, string $meta_group ): int {
+		if ( ! isset( self::$generations[ $base_group ] ) ) {
+			self::$generations[ $base_group ] = self::read_generation( $base_group, $meta_group );
+		}
+
+		return self::$generations[ $base_group ];
+	}
+
+	/**
+	 * Reset the per-request generation memo (tests and forced re-init).
+	 *
+	 * @return void
+	 */
+	public static function reset_generation_cache() {
+		self::$generations       = array();
+		self::$group_generations = array();
 	}
 }

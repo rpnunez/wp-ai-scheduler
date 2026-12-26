@@ -34,7 +34,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     /**
      * How many (id, method, sort value) rows to scan per query when planning a collapsed page.
      */
-    const COLLAPSE_SCAN_BATCH = 5000;
+    const COLLAPSE_SCAN_BATCH = 2000;
+
+    /** Extra batches scanned past the requested page to size the pager before giving up on an exact total. */
+    const COLLAPSE_LOOKAHEAD_BATCHES = 2;
 
     /**
      * Get the shared singleton instance.
@@ -235,7 +238,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             $where_clauses[] = AIPS_History_Sql::kind_condition(array(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::JOB), 'h');
         }
         // Keep excluding legacy orphaned containers that have no contextual linkage.
-        $where_clauses[] = "NOT (h.creation_method IS NULL AND h.template_id IS NULL AND h.topic_id IS NULL AND h.post_id IS NULL AND h.author_id IS NULL)";
+        $where_clauses[] = AIPS_History_Sql::has_context_condition('h');
 
         if (!empty($args['status'])) {
             if ($args['status'] === 'completed') {
@@ -267,7 +270,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         if (!empty($args['creation_method'])) {
             // Legacy rows may have an empty creation_method; they still match any type.
-            $where_clauses[] = "(h.creation_method = %s OR COALESCE(h.creation_method, '') = '')";
+            // Same rows as COALESCE(h.creation_method, '') = '', written so the
+            // (record_kind, creation_method, created_at) index can serve the filter.
+            $where_clauses[] = "(h.creation_method = %s OR h.creation_method = '' OR h.creation_method IS NULL)";
             $where_args[] = (string) $args['creation_method'];
         }
 
@@ -439,6 +444,13 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             // Entry-based pagination: a page is `per_page` display entries (collapsed groups or single rows),
             // so the rows to hydrate are picked by the planner rather than by LIMIT/OFFSET.
             $collapse_plan = $this->plan_collapsed_page($where_sql, $where_args, $orderby, $order, $args);
+            // The scan reached the end, so the total is exact: show the last real page
+            // when the requested one is past it.
+            $last_page = max(1, (int) ceil($collapse_plan['total_entries'] / $args['per_page']));
+            if (empty($collapse_plan['estimated']) && $args['page'] > $last_page) {
+                $args['page']  = $last_page;
+                $collapse_plan = $this->plan_collapsed_page($where_sql, $where_args, $orderby, $order, $args);
+            }
             $page_ids = $collapse_plan['ids'];
 			if ($lazy) {
 				$results = $this->get_page_summaries($page_ids, $args['group_max_rows']);
@@ -480,13 +492,21 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         }
 
         if ($collapse_plan !== null) {
+            $pages = (int) ceil($collapse_plan['total_entries'] / $args['per_page']);
+            if (!empty($collapse_plan['estimated'])) {
+                // The entries counted so far are a minimum: keep offering "next" until
+                // the scan reaches the end.
+                $pages = max($pages, $args['page'] + 1);
+            }
+
             return array(
                 'items' => $results,
                 'total' => $collapse_plan['total_rows'],
                 'total_entries' => $collapse_plan['total_entries'],
-                'pages' => (int) ceil($collapse_plan['total_entries'] / $args['per_page']),
+                'pages' => $pages,
                 'current_page' => $args['page'],
                 'group_max_rows' => (int) $args['group_max_rows'],
+                'total_estimated' => !empty($collapse_plan['estimated']),
             );
         }
 
@@ -745,6 +765,8 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
 		// Exact entry totals require the entire filtered sequence. Seek past the
 		// last tuple instead of repeatedly skipping an increasing OFFSET.
+		$truncated        = false;
+		$lookahead_left   = self::COLLAPSE_LOOKAHEAD_BATCHES;
 		do {
 			$select = "SELECT h.id, COALESCE(NULLIF(h.creation_method, ''), 'post_generation') AS method_key, h.{$orderby}
 				FROM {$this->table_name} h
@@ -774,6 +796,16 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 }
             }
 
+			// Once the requested page is filled, scan only a bounded lookahead. On a
+			// large history an exact total would read every row on every page load.
+			if ($row_count === $batch && $total_entries >= $last_entry) {
+				if ($lookahead_left <= 0) {
+					$truncated = true;
+					break;
+				}
+				$lookahead_left--;
+			}
+
 			if ($row_count === $batch) {
 				$last = $rows[$row_count - 1];
 				$cursor = "AND (h.{$orderby} {$comparison} {$value_format}
@@ -788,6 +820,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'ids'           => $page_ids,
             'total_rows'    => $total_rows,
             'total_entries' => $total_entries,
+            'estimated'     => $truncated,
         );
     }
 
@@ -909,8 +942,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $templates_table = $this->wpdb->prefix . 'aips_templates';
         $posts_table = $this->wpdb->posts;
         $postmeta_table = $this->wpdb->postmeta;
-        // Newest generation run per post: event rows are always newer than the run they describe.
-        $latest_run = AIPS_History_Sql::latest_generation_run_subquery();
+        // Newest generation run per partial-flagged post: drives from wp_postmeta
+        // instead of grouping the entire history table.
+        $latest_run = AIPS_History_Sql::latest_generation_run_subquery(array('partial_meta_only' => true));
 
         $query = "SELECT
                 h.*,
@@ -973,6 +1007,32 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'total' => (int) $total,
             'pages' => $use_limit ? (int) ceil($total / $args['per_page']) : ($total > 0 ? 1 : 0),
             'current_page' => $args['page'],
+        );
+    }
+
+    /**
+     * Count posts that have active or historical partial-generation state without
+     * hydrating history rows.
+     *
+     * @return int
+     */
+    public function count_partial_generations() {
+        return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+            'aips_hist_partial_count',
+            30,
+            function () {
+                $posts_table = $this->wpdb->posts;
+                $latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('partial_meta_only' => true));
+
+                return (int) $this->wpdb->get_var(
+                    "SELECT COUNT(*)
+                    FROM {$this->table_name} h
+                    INNER JOIN {$latest_run} latest ON latest.latest_history_id = h.id
+                    INNER JOIN {$posts_table} p ON h.post_id = p.ID
+                    WHERE h.status IN ('completed', 'partial')
+                      AND h.post_id IS NOT NULL"
+                );
+            }
         );
     }
 

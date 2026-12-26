@@ -12,7 +12,8 @@ if (!defined('ABSPATH')) {
  * only per-provider source. It starts counting when first incremented; the
  * `since` timestamp is stored so the UI can say so.
  *
- * Stored in one non-autoloaded option. The read-modify-write is not atomic, so
+ * Increments are buffered in memory and persisted once on shutdown (or on the
+ * next read). Stored in one non-autoloaded option. The read-modify-write is not atomic, so
  * truly concurrent calls can occasionally drop an increment — acceptable for a
  * diagnostics figure.
  *
@@ -25,6 +26,12 @@ class AIPS_AI_Call_Counter {
 	 * Option name holding the counter payload.
 	 */
 	const OPTION = 'aips_ai_call_counters';
+
+	/** @var array<string, array<string, array{total:int, failed:int}>> Buffered increments. */
+	private static $pending = array();
+
+	/** @var bool */
+	private static $shutdown_registered = false;
 
 	/**
 	 * Record one AI call.
@@ -42,29 +49,53 @@ class AIPS_AI_Call_Counter {
 			return;
 		}
 
-		$data   = self::get_counts();
+		if (!isset(self::$pending[$provider_id][$type])) {
+			self::$pending[$provider_id][$type] = array('total' => 0, 'failed' => 0);
+		}
+		self::$pending[$provider_id][$type]['total']++;
+		if (!$success) {
+			self::$pending[$provider_id][$type]['failed']++;
+		}
+
+		// One option write per request, however many AI calls it made.
+		if (!self::$shutdown_registered) {
+			self::$shutdown_registered = true;
+			add_action('shutdown', array(__CLASS__, 'flush'), 5);
+		}
+	}
+
+	/**
+	 * Persist buffered increments with a single read and write.
+	 *
+	 * @return void
+	 */
+	public static function flush() {
+		if (empty(self::$pending)) {
+			return;
+		}
+
+		$pending       = self::$pending;
+		self::$pending = array();
+
+		$data   = self::read_stored();
 		$exists = get_option(self::OPTION, null) !== null;
 
 		if (empty($data['since'])) {
 			$data['since'] = time();
 		}
 
-		if (!isset($data['providers'][$provider_id]) || !is_array($data['providers'][$provider_id])) {
-			$data['providers'][$provider_id] = array(
-				'total'   => 0,
-				'failed'  => 0,
-				'by_type' => array(),
-			);
+		foreach ($pending as $provider_id => $types) {
+			if (!isset($data['providers'][$provider_id]) || !is_array($data['providers'][$provider_id])) {
+				$data['providers'][$provider_id] = array('total' => 0, 'failed' => 0, 'by_type' => array());
+			}
+			$entry = &$data['providers'][$provider_id];
+			foreach ($types as $type => $n) {
+				$entry['total']          = (int) $entry['total'] + $n['total'];
+				$entry['failed']         = (int) $entry['failed'] + $n['failed'];
+				$entry['by_type'][$type] = (isset($entry['by_type'][$type]) ? (int) $entry['by_type'][$type] : 0) + $n['total'];
+			}
+			unset($entry);
 		}
-
-		$entry = &$data['providers'][$provider_id];
-		$entry['total'] = (int) $entry['total'] + 1;
-		$entry['by_type'][$type] = (isset($entry['by_type'][$type]) ? (int) $entry['by_type'][$type] : 0) + 1;
-
-		if (!$success) {
-			$entry['failed'] = (int) $entry['failed'] + 1;
-		}
-		unset($entry);
 
 		if ($exists) {
 			update_option(self::OPTION, $data, false);
@@ -74,11 +105,20 @@ class AIPS_AI_Call_Counter {
 	}
 
 	/**
-	 * Get the stored counts.
+	 * Drop buffered increments without persisting (tests).
 	 *
-	 * @return array{since:int, providers:array<string, array{total:int, failed:int, by_type:array<string,int>}>}
+	 * @return void
 	 */
-	public static function get_counts() {
+	public static function reset_pending() {
+		self::$pending = array();
+	}
+
+	/**
+	 * Read the persisted payload only.
+	 *
+	 * @return array{since:int, providers:array}
+	 */
+	private static function read_stored() {
 		$data = get_option(self::OPTION, array());
 
 		if (!is_array($data)) {
@@ -89,5 +129,17 @@ class AIPS_AI_Call_Counter {
 			'since'     => isset($data['since']) ? (int) $data['since'] : 0,
 			'providers' => isset($data['providers']) && is_array($data['providers']) ? $data['providers'] : array(),
 		);
+	}
+
+	/**
+	 * Get the stored counts.
+	 *
+	 * @return array{since:int, providers:array<string, array{total:int, failed:int, by_type:array<string,int>}>}
+	 */
+	public static function get_counts() {
+		// Reads see calls made earlier in this request.
+		self::flush();
+
+		return self::read_stored();
 	}
 }

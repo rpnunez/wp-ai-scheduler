@@ -3530,7 +3530,7 @@ class AIPS_Settings_Registry {
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array(
 					'options' => array(
-						'auto'            => __( 'Auto (WP Object Cache when active, else Array) (default)', 'ai-post-scheduler' ),
+						'auto'            => __( 'Automatic (WP Object Cache when a persistent cache is installed, otherwise request-scoped) (default)', 'ai-post-scheduler' ),
 						'array'           => __( 'Array (in-memory, request-scoped)', 'ai-post-scheduler' ),
 						'wp_object_cache' => __( 'WP Object Cache (uses wp_cache_* functions)', 'ai-post-scheduler' ),
 						'db'              => __( 'Database (persistent, uses plugin DB table)', 'ai-post-scheduler' ),
@@ -3602,6 +3602,46 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_database_retention_section',
 				'label'        => __( 'History Log Retention Unit', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
+				'control_options' => array(
+					'options' => array(
+						'days'   => __( 'Days', 'ai-post-scheduler' ),
+						'weeks'  => __( 'Weeks', 'ai-post-scheduler' ),
+						'months' => __( 'Months', 'ai-post-scheduler' ),
+					),
+				),
+				'sanitize_callback' => 'sanitize_key',
+			),
+			array(
+				'key'          => 'aips_history_retention_enabled',
+				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
+				'default'      => false,
+				'tab'          => 'settings-cache',
+				'section'      => 'aips_database_retention_section',
+				'label'        => __( 'Prune Old History Runs', 'ai-post-scheduler' ),
+				'description'  => __( 'Deletes finished History runs older than the period below when automated pruning is on. Runs whose post still exists are kept. Lifetime totals go down as runs are deleted, and deleted runs cannot be restored.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_history_retention_value',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 365,
+				'tab'          => 'settings-cache',
+				'section'      => 'aips_database_retention_section',
+				'label'        => __( 'History Run Retention Value', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to keep finished runs. Only used when Prune Old History Runs is on.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'sanitize_callback' => 'absint',
+			),
+			array(
+				'key'          => 'aips_history_retention_unit',
+				'type'         => AIPS_Setting_Definition::TYPE_STRING,
+				'default'      => 'days',
+				'tab'          => 'settings-cache',
+				'section'      => 'aips_database_retention_section',
+				'label'        => __( 'History Run Retention Unit', 'ai-post-scheduler' ),
+				'description'  => __( 'Days, weeks or months for the value above.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array(
 					'options' => array(

@@ -13,10 +13,15 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
+if (!trait_exists('AIPS_History_Cacheable_Repository')) {
+	require_once __DIR__ . '/trait-aips-history-cacheable-repository.php';
+}
+
 /**
  * Class AIPS_DB_Prune_Repository
  */
 class AIPS_DB_Prune_Repository {
+	use AIPS_History_Cacheable_Repository;
 
 	/**
 	 * @var AIPS_DB_Prune_Repository|null Singleton instance.
@@ -294,6 +299,9 @@ class AIPS_DB_Prune_Repository {
 		}
 
 		self::invalidate_tables_status_cache();
+		if (false !== $result) {
+			AIPS_DB_Manager::notify_data_replaced();
+		}
 
 		return false !== $result;
 	}
@@ -389,6 +397,58 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
+		}
+
+		return $total_deleted;
+	}
+
+	/**
+	 * Prune finished history runs older than a cutoff.
+	 *
+	 * Only terminal rows (completed, partial, failed, indexed) are removed, and
+	 * rows whose post still exists are kept so the post keeps its provenance.
+	 * Their log rows are cleaned up afterwards as orphans.
+	 *
+	 * @param int $cutoff_timestamp Rows created before this Unix timestamp are eligible.
+	 * @param int $batch_size       Maximum rows to delete per iteration.
+	 * @param int $max_batches      Upper bound on iterations per call, so one cron tick stays short.
+	 * @return int Total rows deleted.
+	 */
+	public function prune_history_rows($cutoff_timestamp, $batch_size = 1000, $max_batches = 20) {
+		$table         = $this->wpdb->prefix . 'aips_history';
+		$batch_size    = max(1, min(5000, (int) $batch_size));
+		$total_deleted = 0;
+
+		for ($i = 0; $i < max(1, (int) $max_batches); $i++) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$deleted = $this->wpdb->query(
+				$this->wpdb->prepare(
+					"DELETE FROM `{$table}`
+					 WHERE `created_at` < %d
+					   AND `status` IN ('completed', 'partial', 'failed', 'indexed')
+					   AND (`post_id` IS NULL OR `post_id` = 0
+					        OR NOT EXISTS (SELECT 1 FROM {$this->wpdb->posts} p WHERE p.ID = `{$table}`.`post_id`))
+					 LIMIT %d",
+					(int) $cutoff_timestamp,
+					$batch_size
+				)
+			);
+
+			if (false === $deleted) {
+				$this->log_db_error('prune_history_rows: failed to delete history batch', array('table' => $table));
+				break;
+			}
+
+			$total_deleted += (int) $deleted;
+			if ((int) $deleted < $batch_size) {
+				break;
+			}
+		}
+
+		if ($total_deleted > 0) {
+			self::invalidate_tables_status_cache();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -435,6 +495,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -484,6 +545,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			$this->invalidate_cache_domain('history', array(), 'history_pruned');
 		}
 
 		return $total_deleted;
@@ -585,6 +647,8 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Embeddings_Repository::flush_stats_cache();
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;
@@ -660,6 +724,7 @@ class AIPS_DB_Prune_Repository {
 
 		if ($total_deleted > 0) {
 			self::invalidate_tables_status_cache();
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
 		}
 
 		return $total_deleted;

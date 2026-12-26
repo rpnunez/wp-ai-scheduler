@@ -53,4 +53,33 @@ class Test_AIPS_DB_Prune_Repository extends WP_UnitTestCase {
 		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE id = %d", $live_log_id ) );
 		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$history}` WHERE id = %d", $parent_id ) );
 	}
+
+	/**
+	 * Each prune used to call a cache method that does not exist once it had deleted a row.
+	 */
+	public function test_every_prune_completes_after_deleting_rows() {
+		global $wpdb;
+		$p    = $wpdb->prefix;
+		$old  = 1000000000;
+		$repo = new AIPS_DB_Prune_Repository();
+
+		$wpdb->insert( $p . 'aips_history', array( 'status' => 'completed', 'record_kind' => 'event', 'created_at' => $old, 'completed_at' => $old ) );
+		$wpdb->insert( $p . 'aips_history_log', array( 'history_id' => (int) $wpdb->insert_id, 'timestamp' => $old ) );
+		$this->assertGreaterThanOrEqual( 1, $repo->prune_history_logs( $old + 10 ) );
+		$this->assertGreaterThanOrEqual( 1, $repo->prune_history_rows( $old + 10 ) );
+
+		$wpdb->insert( $p . 'aips_author_topics', array( 'author_id' => 1, 'topic_title' => 'Old', 'status' => 'rejected', 'generated_at' => $old ) );
+		$this->assertGreaterThanOrEqual( 1, $repo->clean_expired_topics( $old + 10 ) );
+	}
+
+	public function test_cleaning_orphaned_embeddings_refreshes_the_cached_totals() {
+		$embeddings = new AIPS_Embeddings_Repository();
+		$embeddings->upsert( 'post', 987654321, array( 0.1, 0.2 ), 'test-model', 2, 'hash', 'post' );
+		$before = $embeddings->get_stats();
+
+		$deleted = ( new AIPS_DB_Prune_Repository() )->clean_orphaned_embeddings();
+
+		$this->assertGreaterThanOrEqual( 1, $deleted );
+		$this->assertSame( $before['total'] - $deleted, $embeddings->get_stats()['total'] );
+	}
 }

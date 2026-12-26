@@ -34,6 +34,13 @@ class AIPS_Sources_Cron {
 	const RUN_BUDGET = 20;
 
 	/**
+	 * Autoloaded option recording the last reconciled scheduling state for this plugin
+	 * version ("<version>:idle" = no eligible sources, "<version>:active" = event expected).
+	 * Lets ordinary requests skip the lease and the database reconcile.
+	 */
+	const STATE_OPTION = 'aips_sources_cron_state';
+
+	/**
 	 * Maximum sources processed per cron run to prevent timeouts.
 	 *
 	 * @var int
@@ -95,35 +102,49 @@ class AIPS_Sources_Cron {
 		$this->cron_manager = $cron_manager ?: ( $container->has( AIPS_Cron_Manager::class ) ? $container->make( AIPS_Cron_Manager::class ) : new AIPS_Cron_Manager() );
 		add_action( self::HOOK, array( $this, 'run' ) );
 		add_action( self::CONTINUATION_HOOK, array( $this, 'run' ) );
+		add_action( 'aips_sources_changed', array( $this, 'invalidate_state' ) );
 
-		// Scheduling is reconciled when sources change (AIPS_Sources_Controller),
-		// after each run, and by maybe_reconcile() on admin page loads. Calling
-		// schedule() here cost a lease INSERT/DELETE on every request (#2572).
+		// Reconcile only when scheduling may be out of date. Taking the shared lease and
+		// querying sources on every request wrote to wp_options on every page load.
+		if ( $this->needs_reconcile() ) {
+			$this->schedule();
+		}
 	}
 
 	/**
-	 * Cheap drift check for admin page loads.
+	 * Cheap, query-free check (autoloaded option plus the in-memory cron array).
 	 *
-	 * Reads only the in-memory cron array, plus one SELECT when no event is
-	 * scheduled. Takes the lease only when there is something to reconcile:
-	 * a missing event while sources are due, or a legacy recurring event.
+	 * @return bool
+	 */
+	private function needs_reconcile(): bool {
+		$state = (string) get_option( self::STATE_OPTION, '' );
+		$event = wp_get_scheduled_event( self::HOOK );
+
+		if ( $event && false !== $event->schedule ) {
+			return true; // Legacy recurring dispatcher still registered.
+		}
+		if ( AIPS_VERSION . ':idle' === $state ) {
+			return false;
+		}
+		if ( AIPS_VERSION . ':active' === $state ) {
+			return ! $event && ! wp_next_scheduled( self::CONTINUATION_HOOK );
+		}
+		return true; // Unknown state: first request after install/upgrade or after a source change.
+	}
+
+	/**
+	 * Forget the recorded state so the next request reconciles.
 	 *
 	 * @return void
 	 */
-	public function maybe_reconcile(): void {
-		$event = wp_get_scheduled_event( self::HOOK );
-		if ( $event && false === $event->schedule ) {
-			return;
+	public function invalidate_state(): void {
+		if ( '' !== (string) get_option( self::STATE_OPTION, '' ) ) {
+			delete_option( self::STATE_OPTION );
 		}
-		if ( ! $event ) {
-			if ( $this->cron_manager->next_scheduled( self::CONTINUATION_HOOK ) ) {
-				return;
-			}
-			if ( null === $this->sources_repo->get_next_fetch_at() ) {
-				return;
-			}
-		}
-		$this->schedule();
+	}
+
+	private function record_state( bool $has_eligible_sources ): void {
+		update_option( self::STATE_OPTION, AIPS_VERSION . ( $has_eligible_sources ? ':active' : ':idle' ), true );
 	}
 
 	/**
@@ -149,8 +170,17 @@ class AIPS_Sources_Cron {
 
 	/** Re-read due state while the caller holds the shared worker lease. */
 	public function reconcile_owned( $after_run = false ): void {
-		$next = $this->sources_repo->get_next_fetch_at();
+		try {
+			$next = $this->sources_repo->get_next_fetch_at();
+		} catch ( RuntimeException $e ) {
+			// Unknown is not "no sources": keep the events and forget the state, so
+			// the next request tries again instead of leaving fetching switched off.
+			$this->invalidate_state();
+			$this->logger->log( $e->getMessage() . ' Source scheduling will be retried.', 'warning' );
+			return;
+		}
 		$now = AIPS_DateTime::now()->timestamp();
+		$this->record_state( null !== $next );
 		if ( null === $next ) {
 			$this->cron_manager->clear_hook( self::HOOK );
 			$this->cron_manager->clear_hook( self::CONTINUATION_HOOK );

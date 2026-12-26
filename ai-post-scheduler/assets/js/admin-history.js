@@ -1708,7 +1708,8 @@
 						}
 					}
 
-					// Keep the URL in sync.
+					// Keep the URL in sync. The server returns the last page when the requested one is past it.
+					paged = parseInt(response.data.paged, 10) || paged;
 					var url = new URL(window.location.href);
 					if (paged > 1) {
 						url.searchParams.set('paged', paged);
@@ -1770,9 +1771,12 @@
 		onPageInputChange: function (e) {
 			var $input = $(e.currentTarget);
 			var page = parseInt($input.val(), 10);
-			var maxPage = parseInt($input.attr('max'), 10) || 1;
+			var rawMax = $input.attr('max');
+			var maxPage = rawMax !== undefined ? parseInt(rawMax, 10) : NaN;
 			if (!isNaN(page) && page >= 1) {
-				page = Math.min(page, maxPage);
+				if (!isNaN(maxPage) && maxPage >= 1) {
+					page = Math.min(page, maxPage);
+				}
 				this.reload(page);
 			}
 		},

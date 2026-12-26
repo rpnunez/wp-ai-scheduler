@@ -310,6 +310,8 @@ class AIPS_Cron_Registry {
 			'aips_index_posts_batch'                          => __( 'Internal Links Index Batch', 'ai-post-scheduler' ),
 			'aips_process_pending_indexer_queue'              => __( 'Pending Indexer Queue', 'ai-post-scheduler' ),
 			'aips_rebuild_related_posts'                      => __( 'Rebuild Related Posts', 'ai-post-scheduler' ),
+			'aips_migrate_history_has_context'                => __( 'History Column Upgrade', 'ai-post-scheduler' ),
+			AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK      => __( 'History Index Upgrade Retry', 'ai-post-scheduler' ),
 		);
 	}
 

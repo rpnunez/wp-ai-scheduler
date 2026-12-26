@@ -14,6 +14,13 @@ class AIPS_Data_Management_Repository {
 	private $wpdb;
 
 	/**
+	 * Generated column names per table, looked up once per instance.
+	 *
+	 * @var array<string,string[]>
+	 */
+	private $generated_columns = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
@@ -42,13 +49,49 @@ class AIPS_Data_Management_Repository {
 	}
 
 	/**
-	 * Fetch all rows for a validated plugin table.
+	 * Names of the generated (computed) columns of a validated plugin table.
+	 *
+	 * MySQL computes these itself and rejects any INSERT that names them, so
+	 * they must never appear in a backup, an export or an import.
+	 *
+	 * @param string $full_table_name Table name including prefix.
+	 * @return string[]
+	 */
+	private function get_generated_columns($full_table_name) {
+		if (!isset($this->generated_columns[$full_table_name])) {
+			$names   = array();
+			$columns = $this->wpdb->get_results('SHOW COLUMNS FROM `' . esc_sql($full_table_name) . '`', ARRAY_A);
+			foreach ((array) $columns as $column) {
+				// "VIRTUAL GENERATED", "STORED GENERATED" or, on older MariaDB, "PERSISTENT".
+				// MySQL 8 "DEFAULT_GENERATED" marks an ordinary column and must not match.
+				if (preg_match('/\b(VIRTUAL|STORED|PERSISTENT)\b/i', (string) ($column['Extra'] ?? ''))) {
+					$names[] = (string) $column['Field'];
+				}
+			}
+			$this->generated_columns[$full_table_name] = $names;
+		}
+
+		return $this->generated_columns[$full_table_name];
+	}
+
+	/**
+	 * Fetch all rows for a validated plugin table, without generated columns.
 	 *
 	 * @param string $full_table_name Table name including prefix.
 	 * @return array
 	 */
 	public function get_table_rows($full_table_name) {
-		return $this->wpdb->get_results('SELECT * FROM `' . esc_sql($full_table_name) . '`', ARRAY_A);
+		$rows      = (array) $this->wpdb->get_results('SELECT * FROM `' . esc_sql($full_table_name) . '`', ARRAY_A);
+		$generated = array_flip($this->get_generated_columns($full_table_name));
+		if (empty($generated)) {
+			return $rows;
+		}
+
+		foreach ($rows as $index => $row) {
+			$rows[$index] = array_diff_key($row, $generated);
+		}
+
+		return $rows;
 	}
 
 	/**
@@ -108,13 +151,15 @@ class AIPS_Data_Management_Repository {
 	}
 
 	/**
-	 * Insert one row into a validated plugin table.
+	 * Insert one row into a validated plugin table, ignoring generated columns.
 	 *
 	 * @param string $full_table_name Table name including prefix.
 	 * @param array  $row             Row payload.
 	 * @return bool
 	 */
 	public function insert_row($full_table_name, $row) {
+		$row = array_diff_key((array) $row, array_flip($this->get_generated_columns($full_table_name)));
+
 		return false !== $this->wpdb->insert($full_table_name, $row);
 	}
 }

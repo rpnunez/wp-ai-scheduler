@@ -2323,8 +2323,17 @@
 
 					// Posts with no inbound internal links are a link problem, not a topic one.
 					var $unlinkedNote = $('#aips-unlinked-note');
-					if (stats.unlinked_posts > 0) {
-						$unlinkedNote.text(stats.unlinked_posts + ' posts have no inbound internal links. See the Link Report to fix them.').removeClass('aips-hidden').show();
+					var unlinked = parseInt(stats.unlinked_posts, 10) || 0;
+					var unmeasured = parseInt(stats.unmeasured_links, 10) || 0;
+					var unlinkedText = [];
+					if (unlinked > 0) {
+						unlinkedText.push((unmeasured > 0 ? aipsContentIndexerL10n.unlinkedAtLeast : aipsContentIndexerL10n.unlinkedPosts).replace('%d', unlinked));
+					}
+					if (unmeasured > 0) {
+						unlinkedText.push(aipsContentIndexerL10n.unmeasuredLinks.replace('%d', unmeasured));
+					}
+					if (unlinkedText.length) {
+						$unlinkedNote.text(unlinkedText.join(' ')).removeClass('aips-hidden').show();
 					} else {
 						$unlinkedNote.addClass('aips-hidden').hide();
 					}

@@ -67,6 +67,8 @@ class Test_AIPS_Sources_Controller extends WP_Ajax_UnitTestCase {
 	}
 
 	public function test_manual_fetch_exception_records_attempt_reconciles_schedule_and_releases_lease() {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_sources" ); // A source left by another test could be due sooner.
 		$repo = new AIPS_Sources_Repository();
 		$id = $repo->create( array( 'url' => 'https://example.com/manual-error' ) );
 		$repo->set_fetch_schedule( $id, 'hourly' );

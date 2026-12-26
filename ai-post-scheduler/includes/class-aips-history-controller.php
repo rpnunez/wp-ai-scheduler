@@ -331,7 +331,7 @@ class AIPS_History_Controller {
 			'items_html'      => $items_html,
 			'timeline_html'   => $lazy ? '' : $this->renderer->render_timeline_html($history['items']),
 			'pagination_html' => $pagination_html,
-			'paged'           => $filters->page,
+			'paged'           => (int) ($history['current_page'] ?? $filters->page), // May be clamped to the last page.
 			'stats'           => $this->analytics->get_stats($filters->stats_filters()),
 		));
 	}

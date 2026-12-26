@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.12.2
+ * Version: 3.12.3
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.12.2');
+    define('AIPS_VERSION', '3.12.3');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -923,6 +923,17 @@ final class AI_Post_Scheduler {
             AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_generated($post_id);
         }, 20);
 
+        AIPS_Post_Review_Repository::register_cache_hooks();
+        AIPS_Repository_Cache_Config::register_posts_version_hook();
+
+        add_action('aips_migrate_history_has_context', function () {
+            (new AIPS_DB_Migrations())->migrate_to_3_11_3();
+        });
+
+        add_action(AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK, function () {
+            (new AIPS_DB_Migrations())->migrate_performance_audit_indexes();
+        });
+
         // Re-qualify a post for generation-time linking on its next save, once
         // an earlier pass's "already linked" flag is cleared (see on_run_undone()
         // below) — a plain save doesn't fire transition_post_status when the
@@ -1127,13 +1138,11 @@ final class AI_Post_Scheduler {
         // enable/disable/connect transitions are handled by the event-driven
         // reconcile hooks registered in boot_common().
         AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->reconcile_admin_schedules();
-        AIPS_Sources_Cron::instance()->maybe_reconcile();
 
-        // Internal Links controller must be available globally so the admin-menu
-        // render callback can call $controller->render_page() without reconstructing
-        // the object (which would double-register all AJAX hooks).
-        global $aips_internal_links_controller;
-        $aips_internal_links_controller = new AIPS_Internal_Links_Controller();
+        // AIPS_Internal_Links_Controller is constructed lazily in
+        // AIPS_Automations_Controller when its admin tab renders (and on demand
+        // via boot_ajax() for AJAX requests), avoiding 7 service/repo
+        // instantiations on unrelated core admin pages.
 
         // Ensure Seeder admin hooks are registered when developer mode is enabled
         // so the Seeder JS will be enqueued on the Dev Tools diagnostics tab.

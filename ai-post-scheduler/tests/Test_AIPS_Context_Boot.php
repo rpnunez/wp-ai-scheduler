@@ -511,4 +511,55 @@ class Test_AIPS_Context_Boot extends WP_UnitTestCase {
 			'AIPS_Embeddings_Cron::$instance must be null after admin boot'
 		);
 	}
+
+	/**
+	 * AIPS_Related_Posts_Frontend must resolve AIPS_Related_Posts_Service lazily
+	 * so booting common hooks does not eagerly build Embeddings + AI Service.
+	 */
+	public function test_related_posts_frontend_does_not_eagerly_resolve_service() {
+		$frontend = new AIPS_Related_Posts_Frontend();
+		$prop     = new ReflectionProperty( AIPS_Related_Posts_Frontend::class, 'related_service' );
+		$prop->setAccessible( true );
+
+		$this->assertNull( $prop->getValue( $frontend ), 'Related posts service must remain lazy until rendered.' );
+	}
+
+	/**
+	 * AIPS_Settings::maybe_register_settings() skips full Settings API registration
+	 * on unrelated core admin screens (like plugins.php) while keeping runtime hooks,
+	 * and registers settings on options.php and AIPS admin pages.
+	 */
+	public function test_settings_skips_full_registration_on_unrelated_admin_screens() {
+		global $pagenow, $wp_settings_fields;
+
+		$prev_pagenow = $pagenow;
+		$prev_get     = $_GET;
+		$prev_fields  = isset( $wp_settings_fields['aips-settings'] ) ? $wp_settings_fields['aips-settings'] : null;
+
+		try {
+			unset( $wp_settings_fields['aips-settings'] );
+			$pagenow = 'plugins.php';
+			$_GET    = array();
+
+			$settings = new AIPS_Settings();
+			$settings->maybe_register_settings();
+
+			$this->assertArrayNotHasKey( 'aips-settings', (array) $wp_settings_fields, 'plugins.php must not register AIPS settings fields.' );
+			$this->assertNotEmpty( has_action( 'update_option_aips_enable_cache_system' ), 'Runtime option hooks must still be registered.' );
+
+			$pagenow = 'admin.php';
+			$_GET    = array( 'page' => 'aips-settings' );
+			$settings->maybe_register_settings();
+
+			$this->assertArrayHasKey( 'aips-settings', (array) $wp_settings_fields, 'AIPS settings page must register AIPS settings fields.' );
+		} finally {
+			$pagenow = $prev_pagenow;
+			$_GET    = $prev_get;
+			if ( null === $prev_fields ) {
+				unset( $wp_settings_fields['aips-settings'] );
+			} else {
+				$wp_settings_fields['aips-settings'] = $prev_fields;
+			}
+		}
+	}
 }

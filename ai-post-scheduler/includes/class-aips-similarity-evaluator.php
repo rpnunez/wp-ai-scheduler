@@ -18,6 +18,17 @@ if (!defined('ABSPATH')) {
  */
 class AIPS_Similarity_Evaluator {
 
+	/** Max uncached content-scan lookups per request while the link index is unbuilt. */
+	const FALLBACK_SCAN_BUDGET = 5;
+
+	/** @var int Content-scan lookups spent in this request. */
+	private static $fallback_scans = 0;
+
+	/** Reset the per-request fallback budget (tests). */
+	public static function reset_fallback_budget(): void {
+		self::$fallback_scans = 0;
+	}
+
 	/**
 	 * @var AIPS_Config
 	 */
@@ -64,6 +75,13 @@ class AIPS_Similarity_Evaluator {
 		'analyzed_candidates' => 0,
 		'max_candidates'      => 0,
 	);
+
+	/**
+	 * Posts whose inbound links the most recent orphan analysis could not count.
+	 *
+	 * @var int
+	 */
+	private int $last_unmeasured_links = 0;
 
 	/**
 	 * Default minimum similarity score for internal links suggestions.
@@ -1467,6 +1485,8 @@ class AIPS_Similarity_Evaluator {
 	 * @return array List of orphan post records with classification tags.
 	 */
 	public function get_orphan_posts(?float $threshold = null, string $sensitivity = 'hybrid', ?array $clustered_ids = null): array {
+		$this->last_unmeasured_links = 0;
+
 		if ($threshold === null) {
 			$threshold = (float) $this->config->get_option('aips_indexer_post_cluster_threshold', 0.65);
 		}
@@ -1559,9 +1579,18 @@ class AIPS_Similarity_Evaluator {
 		}
 
 		// Prefer the link index (real <a href> links, one batched query); fall back
-		// to the content LIKE scan only while the index has not been built.
-		$link_index     = new AIPS_Link_Index_Repository();
-		$use_link_index = (new AIPS_Link_Index_Service($link_index))->is_built();
+		// to the content LIKE scan while the index is missing or incomplete: a source
+		// that is not scanned yet would read as "no inbound links".
+		$link_index      = new AIPS_Link_Index_Repository();
+		$link_service    = new AIPS_Link_Index_Service($link_index);
+		$use_link_index  = $link_service->is_complete();
+		$allow_autostart = (bool) apply_filters('aips_link_index_autostart_enabled', !defined('WP_TESTS_DOMAIN'));
+		if ($allow_autostart && !$use_link_index && $link_service->is_enabled() && false === get_transient('aips_link_index_autostart')) {
+			// The content-scan fallback is slow and inexact. Build the index in the
+			// background (at most once an hour) so later runs use it.
+			set_transient('aips_link_index_autostart', 1, HOUR_IN_SECONDS);
+			$link_service->start_backfill(AIPS_Link_Index_Service::MODE_MISSING, 30, AIPS_Job_Origin::SOURCE_POST_CLUSTERS, AIPS_Generation_Trigger::METHOD_AUTOMATIC);
+		}
 		$link_counts    = $use_link_index ? $link_index->get_counts_for_posts(array_keys($posts)) : array();
 
 		// Map each clustered post to its cluster name so an orphan can show the
@@ -1580,7 +1609,12 @@ class AIPS_Similarity_Evaluator {
 			$incoming_links = $use_link_index
 				? (isset($link_counts[$pid]) ? $link_counts[$pid]['inbound'] : 0)
 				: $this->count_incoming_internal_links($pid);
+			// null means "not measured yet" (fallback budget spent): never flag as unlinked,
+			// but count it so the screen does not present the result as complete.
 			$is_unlinked = ($incoming_links === 0);
+			if ($incoming_links === null) {
+				$this->last_unmeasured_links++;
+			}
 
 			$qualifies = false;
 			$orphan_type = '';
@@ -1675,6 +1709,17 @@ class AIPS_Similarity_Evaluator {
 	 */
 	public function get_last_cluster_meta(): array {
 		return $this->last_cluster_meta;
+	}
+
+	/**
+	 * Number of posts the last get_orphan_posts() call could not check for inbound links.
+	 *
+	 * Above zero, the number of unlinked posts it returned is a minimum.
+	 *
+	 * @return int
+	 */
+	public function get_last_unmeasured_link_count(): int {
+		return $this->last_unmeasured_links;
 	}
 
 	/**
@@ -2001,9 +2046,23 @@ class AIPS_Similarity_Evaluator {
 	 * Count incoming internal links to a post across published content.
 	 *
 	 * @param int $post_id
-	 * @return int
+	 * @return int|null Null when unknown: the per-request scan budget is spent or the scan failed.
 	 */
-	private function count_incoming_internal_links(int $post_id): int {
+	private function count_incoming_internal_links(int $post_id): ?int {
+		// Read the version before scanning, so a post saved meanwhile retires the result.
+		$version   = AIPS_Repository_Cache_Config::posts_version();
+		$cache_key = 'aips_inlinks_' . $post_id;
+		$cached    = get_transient($cache_key);
+		if (is_array($cached) && isset($cached['version'], $cached['count']) && $version === $cached['version']) {
+			return (int) $cached['count'];
+		}
+
+		// Each uncached lookup is a full wp_posts content scan. Bound them per
+		// request; the rest are measured on later loads (results are cached).
+		if (self::$fallback_scans >= self::FALLBACK_SCAN_BUDGET) {
+			return null;
+		}
+
 		$permalink = get_permalink($post_id);
 		if (empty($permalink)) {
 			return 0;
@@ -2012,6 +2071,14 @@ class AIPS_Similarity_Evaluator {
 		$path = wp_parse_url($permalink, PHP_URL_PATH);
 		$search_term = !empty($path) ? $path : $permalink;
 
-		return $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
+		self::$fallback_scans++;
+		$errors = AIPS_Repository_Cache_Config::query_error_count();
+		$count  = $this->get_relationships_repository()->count_incoming_internal_links($post_id, $search_term);
+		if (AIPS_Repository_Cache_Config::query_error_count() !== $errors) {
+			return null;
+		}
+		set_transient($cache_key, array('version' => $version, 'count' => (int) $count), HOUR_IN_SECONDS);
+
+		return $count;
 	}
 }

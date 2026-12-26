@@ -46,13 +46,14 @@ class AIPS_Related_Posts_Frontend {
 	 *
 	 * @return AIPS_Related_Posts_Service
 	 */
-	private function get_related_service() {
+	private function get_related_service(): AIPS_Related_Posts_Service {
 		if (null === $this->related_service) {
 			$container             = AIPS_Container::get_instance();
 			$this->related_service = $container->has(AIPS_Related_Posts_Service::class)
 				? $container->make(AIPS_Related_Posts_Service::class)
 				: new AIPS_Related_Posts_Service();
 		}
+
 		return $this->related_service;
 	}
 

@@ -47,6 +47,10 @@ class Test_AIPS_Authors_List_Table_Query_Count extends WP_UnitTestCase {
 	public function test_authors_list_table_query_count_is_bounded() {
 		$measurements = array();
 
+		// The first render looks up slow-result transients that WordPress then remembers as missing.
+		$this->seed_authors_and_topics(1);
+		(new AIPS_Authors_List_Table())->prepare_items();
+
 		foreach (array(10, 100, 500) as $n) {
 			$this->seed_authors_and_topics($n);
 

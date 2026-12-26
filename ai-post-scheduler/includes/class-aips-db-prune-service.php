@@ -128,6 +128,63 @@ class AIPS_DB_Prune_Service {
 	}
 
 	/**
+	 * Delete expired rows from the database cache table.
+	 *
+	 * The DB cache driver only removes an expired row when that exact key is read
+	 * again, so entries that are never re-requested accumulate forever.
+	 *
+	 * @return array<string, mixed> Operation outcome details, with 'error' when the delete failed.
+	 */
+	public function prune_expired_cache() {
+		$deleted = (new AIPS_Cache_Db_Driver())->purge_expired();
+
+		if (false === $deleted) {
+			// The driver has logged the database error.
+			return array(
+				'deleted' => 0,
+				'error'   => 'Expired cache rows could not be deleted.',
+			);
+		}
+
+		return array(
+			'deleted' => (int) $deleted,
+		);
+	}
+
+	/**
+	 * Get the configured history run cutoff timestamp.
+	 *
+	 * @return int UTC cutoff timestamp.
+	 */
+	public function get_history_rows_cutoff() {
+		$value = (int) $this->config->get_option('aips_history_retention_value', 365);
+		$unit  = (string) $this->config->get_option('aips_history_retention_unit', 'days');
+
+		return $this->calculate_cutoff($value, $unit);
+	}
+
+	/**
+	 * Prune finished history runs older than the cutoff (opt-in; rows tied to an existing post are kept).
+	 *
+	 * @param int|null $cutoff Optional explicit cutoff timestamp. If null, uses configured retention.
+	 * @return array<string, mixed> Operation outcome details.
+	 */
+	public function prune_history_rows($cutoff = null) {
+		if (null === $cutoff) {
+			$cutoff = $this->get_history_rows_cutoff();
+		}
+
+		$deleted  = $this->prune_repository->prune_history_rows($cutoff);
+		$orphaned = $deleted > 0 ? $this->prune_repository->purge_orphaned_history_logs() : 0;
+
+		return array(
+			'deleted'  => $deleted,
+			'orphaned' => $orphaned,
+			'cutoff'   => $cutoff,
+		);
+	}
+
+	/**
 	 * Get the configured AI error log cutoff timestamp.
 	 *
 	 * @return int UTC cutoff timestamp.
@@ -253,8 +310,13 @@ class AIPS_DB_Prune_Service {
 		}
 
 		$tasks = array(
-			'history_logs' => array($this, 'prune_history_logs'),
+			'history_logs'  => array($this, 'prune_history_logs'),
+			'expired_cache' => array($this, 'prune_expired_cache'),
 		);
+
+		if ((bool) $this->config->get_option('aips_history_retention_enabled', false)) {
+			$tasks['history_rows'] = array($this, 'prune_history_rows');
+		}
 
 		if ((bool) $this->config->get_option('aips_clean_orphaned_embeddings', true)) {
 			$tasks['orphaned_embeddings'] = array($this, 'clean_orphaned_embeddings');

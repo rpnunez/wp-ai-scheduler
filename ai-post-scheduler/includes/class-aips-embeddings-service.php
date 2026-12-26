@@ -20,6 +20,9 @@ if (!defined('ABSPATH')) {
  * Service for generating and working with text embeddings.
  */
 class AIPS_Embeddings_Service {
+
+	/** Seconds during which an identical embedding failure is logged only once. */
+	const FAILURE_LOG_WINDOW = 60;
 	
 	/**
 	 * @var AIPS_AI_Service_Interface AI Service instance
@@ -246,12 +249,30 @@ class AIPS_Embeddings_Service {
 				$this->logger->log('Generated embedding for text: ' . substr($text, 0, 50) . '...', 'debug');
 			},
 			function ($error) {
-				$this->logger->log('Embedding generation failed: ' . $error->get_error_message(), 'error');
+				$this->log_embedding_failure($error->get_error_message());
 			},
 			1
 		);
 
 		return $embedding;
+	}
+
+	/**
+	 * Log an embedding failure at most once per window per distinct message.
+	 *
+	 * While the provider is paused or throttled, every post in a batch fails with
+	 * the same error; one ERROR line per window is enough to diagnose it.
+	 *
+	 * @param string $message Error message.
+	 * @return void
+	 */
+	private function log_embedding_failure(string $message): void {
+		$key = 'aips_emb_err_' . md5($message);
+		if (false !== get_transient($key)) {
+			return;
+		}
+		set_transient($key, 1, self::FAILURE_LOG_WINDOW);
+		$this->logger->log('Embedding generation failed: ' . $message, 'error');
 	}
 
 	/**

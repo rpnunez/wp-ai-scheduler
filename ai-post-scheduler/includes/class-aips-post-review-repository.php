@@ -33,10 +33,15 @@ class AIPS_Post_Review_Repository {
 	/**
 	 * Initialize the repository.
 	 */
+	/** Transient caching the draft count (it is rendered in the menu on every admin page). */
+	const DRAFT_COUNT_TRANSIENT = 'aips_draft_count';
+	const DRAFT_COUNT_TTL       = 60;
+
 	public function __construct() {
 		global $wpdb;
 		$this->wpdb = $wpdb;
 		$this->table_name = $wpdb->prefix . 'aips_history';
+		self::register_cache_hooks();
 	}
 	
 	/**
@@ -242,10 +247,16 @@ class AIPS_Post_Review_Repository {
 	 * @return int Number of draft posts.
 	 */
 	public function get_draft_count() {
+		$cached = get_transient(self::DRAFT_COUNT_TRANSIENT);
+		if (false !== $cached) {
+			return (int) $cached;
+		}
+
 		$posts_table = $this->wpdb->posts;
 		$latest_run  = AIPS_History_Sql::latest_generation_run_subquery(array('post_status' => 'draft'));
 		
-		$count = $this->wpdb->get_var("
+		$errors = AIPS_Repository_Cache_Config::query_error_count();
+		$count  = $this->wpdb->get_var("
 			SELECT COUNT(*) 
 			FROM {$this->table_name} h
 			INNER JOIN {$latest_run} latest ON latest.latest_history_id = h.id
@@ -253,6 +264,38 @@ class AIPS_Post_Review_Repository {
 			WHERE p.post_status = 'draft'
 		");
 		
+		if (AIPS_Repository_Cache_Config::query_error_count() === $errors) {
+			set_transient(self::DRAFT_COUNT_TRANSIENT, (int) $count, self::DRAFT_COUNT_TTL);
+		}
+
 		return (int) $count;
+	}
+
+	/**
+	 * Drop the cached draft count (post status changed, post generated or deleted).
+	 *
+	 * @return void
+	 */
+	public static function flush_draft_count_cache() {
+		delete_transient(self::DRAFT_COUNT_TRANSIENT);
+	}
+
+	/**
+	 * Ensure invalidation hooks are registered (idempotent and safe across hook resets).
+	 *
+	 * @return void
+	 */
+	public static function register_cache_hooks() {
+		$callback = array(__CLASS__, 'flush_draft_count_cache');
+
+		if (!has_action('transition_post_status', $callback)) {
+			add_action('transition_post_status', $callback, 10, 0);
+		}
+		if (!has_action('deleted_post', $callback)) {
+			add_action('deleted_post', $callback, 10, 0);
+		}
+		if (!has_action('aips_post_generated', $callback)) {
+			add_action('aips_post_generated', $callback, 10, 0);
+		}
 	}
 }

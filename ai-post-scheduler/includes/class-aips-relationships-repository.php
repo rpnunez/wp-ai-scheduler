@@ -98,7 +98,7 @@ class AIPS_Relationships_Repository {
 		);
 
 		if ($existing) {
-			return $this->wpdb->update(
+			$result = $this->wpdb->update(
 				$this->table,
 				array(
 					'similarity' => $similarity,
@@ -108,9 +108,12 @@ class AIPS_Relationships_Repository {
 				array('%f', '%d'),
 				array('%d')
 			);
+			AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+			return $result;
 		}
 
-		return $this->wpdb->insert(
+		$result = $this->wpdb->insert(
 			$this->table,
 			array(
 				'source_type'   => $source_type,
@@ -123,6 +126,9 @@ class AIPS_Relationships_Repository {
 			),
 			array('%s', '%d', '%s', '%d', '%f', '%s', '%d')
 		);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -174,6 +180,7 @@ class AIPS_Relationships_Repository {
 				array('%s', '%d', '%s', '%d', '%f', '%s', '%d')
 			);
 		}
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 	}
 
 	/**
@@ -466,7 +473,10 @@ class AIPS_Relationships_Repository {
 			$formats[]              = '%s';
 		}
 
-		return $this->wpdb->delete($this->table, $where, $formats);
+		$result = $this->wpdb->delete($this->table, $where, $formats);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 
@@ -485,10 +495,10 @@ class AIPS_Relationships_Repository {
 		$type = sanitize_key($type);
 		$id   = absint($id);
 
-		return $this->wpdb->query(
+		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
-				"DELETE FROM {$this->table} 
-				WHERE (source_type = %s AND source_id = %d) 
+				"DELETE FROM {$this->table}
+				WHERE (source_type = %s AND source_id = %d)
 				   OR (target_type = %s AND target_id = %d)",
 				$type,
 				$id,
@@ -496,6 +506,9 @@ class AIPS_Relationships_Repository {
 				$id
 			)
 		);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -510,14 +523,17 @@ class AIPS_Relationships_Repository {
 		}
 
 		if (!empty($relation_type)) {
-			return $this->wpdb->delete(
+			$result = $this->wpdb->delete(
 				$this->table,
 				array('relation_type' => sanitize_key($relation_type)),
 				array('%s')
 			);
+		} else {
+			$result = $this->wpdb->query("TRUNCATE TABLE {$this->table}");
 		}
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 
-		return $this->wpdb->query("TRUNCATE TABLE {$this->table}");
+		return $result;
 	}
 
 	/**
@@ -575,7 +591,16 @@ class AIPS_Relationships_Repository {
 	public function count_source_post_ids($post_types = array('post'), $post_status = 'publish', $only_missing = true) {
 		list($from_sql, $params) = $this->build_source_query($post_types, $post_status, 0, $only_missing);
 
-		return (int) $this->wpdb->get_var($this->wpdb->prepare("SELECT COUNT(*) {$from_sql}", ...$params));
+		$sql = $this->wpdb->prepare("SELECT COUNT(*) {$from_sql}", ...$params);
+
+		return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+			'aips_rel_src_' . md5($sql),
+			5 * MINUTE_IN_SECONDS,
+			function () use ($sql) {
+				return (int) $this->wpdb->get_var($sql);
+			},
+			100
+		);
 	}
 
 	/**

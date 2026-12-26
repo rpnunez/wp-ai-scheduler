@@ -309,6 +309,16 @@ class AIPS_History_Analytics_Repository {
 	 * @return array
 	 */
 	public function get_stats($filters = array()) {
+		return $this->compute_stats($filters);
+	}
+
+	/**
+	 * Run the aggregate queries behind get_stats().
+	 *
+	 * @param array $filters Same filters as get_stats().
+	 * @return array
+	 */
+	private function compute_stats($filters) {
 		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
 		// absint() makes the ID safe to inline, the same way AIPS_History_Sql scopes campaigns.
 		$campaign_sql   = $campaign_id ? " AND campaign_id = {$campaign_id}" : '';
@@ -363,21 +373,29 @@ class AIPS_History_Analytics_Repository {
 				$stats['resolved']     = AIPS_Outcome_Rate::resolved($stats['completed'], $stats['failed'], $stats['partial']);
 				$stats['success_rate'] = AIPS_Outcome_Rate::success_rate($stats['completed'], $stats['failed'], $stats['partial']);
 
-				$durations = $this->wpdb->get_col(
-					"SELECT completed_at - created_at
-					 FROM {$this->table_name}
-					 WHERE completed_at > 0
+				// Median without shipping every duration to PHP: count the finished
+				// runs, then fetch only the one or two middle rows.
+				$duration_where = "completed_at > 0
 					   AND completed_at >= created_at
-					   AND {$run_condition}
-					 ORDER BY completed_at - created_at ASC"
-				);
-				$duration_count = count($durations);
+					   AND {$run_condition}";
+				$duration_count = (int) $this->wpdb->get_var("SELECT COUNT(*) FROM {$this->table_name} WHERE {$duration_where}");
 				$stats['median_duration'] = null;
 				if ($duration_count > 0) {
 					$middle = intdiv($duration_count, 2);
-					$stats['median_duration'] = $duration_count % 2
-						? (int) $durations[$middle]
-						: (int) round(((int) $durations[$middle - 1] + (int) $durations[$middle]) / 2);
+					$take   = ($duration_count % 2) ? 1 : 2;
+					$offset = ($duration_count % 2) ? $middle : $middle - 1;
+					$mids   = $this->wpdb->get_col(
+						"SELECT completed_at - created_at
+						 FROM {$this->table_name}
+						 WHERE {$duration_where}
+						 ORDER BY completed_at - created_at ASC
+						 LIMIT {$take} OFFSET {$offset}"
+					);
+					if (!empty($mids)) {
+						$stats['median_duration'] = count($mids) === 1
+							? (int) $mids[0]
+							: (int) round(((int) $mids[0] + (int) $mids[1]) / 2);
+					}
 				}
 
 				// Activity: runs started in the last 24h versus the 24h before that.
@@ -413,41 +431,62 @@ class AIPS_History_Analytics_Repository {
 
 		// Whether an in-progress run is Stalled depends on the current time and no write
 		// marks the moment it goes idle, so the split is computed live, outside the cache.
+		// Query both kinds in one GROUP BY pass so stalled_condition() runs at most once.
+		$kinds_to_check = array();
 		if ($stats['processing'] > 0) {
-			$stalled = $this->count_stalled_rows(AIPS_History_Sql::generation_run_condition('h') . $campaign_sql_h);
-
-			$stats['stalled']     = min($stalled, $stats['processing']);
-			$stats['processing'] -= $stats['stalled'];
+			$kinds_to_check[] = AIPS_History_Record_Kind::GENERATION;
+		}
+		if ($stats['jobs']['processing'] > 0) {
+			$kinds_to_check[] = AIPS_History_Record_Kind::JOB;
 		}
 
-		if ($stats['jobs']['processing'] > 0) {
-			$job_stalled = $this->count_stalled_rows(AIPS_History_Sql::background_job_condition('h') . $campaign_sql_h);
+		if (!empty($kinds_to_check)) {
+			$stalled_by_kind = $this->count_stalled_rows_by_kind($kinds_to_check, $campaign_sql_h);
 
-			$stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
-			$stats['jobs']['processing'] -= $stats['jobs']['stalled'];
+			if ($stats['processing'] > 0) {
+				$stalled              = $stalled_by_kind[AIPS_History_Record_Kind::GENERATION] ?? 0;
+				$stats['stalled']     = min($stalled, $stats['processing']);
+				$stats['processing'] -= $stats['stalled'];
+			}
+
+			if ($stats['jobs']['processing'] > 0) {
+				$job_stalled                  = $stalled_by_kind[AIPS_History_Record_Kind::JOB] ?? 0;
+				$stats['jobs']['stalled']     = min($job_stalled, $stats['jobs']['processing']);
+				$stats['jobs']['processing'] -= $stats['jobs']['stalled'];
+			}
 		}
 
 		return $stats;
 	}
 
 	/**
-	 * Count in-progress rows matching a condition that have gone idle past their threshold.
+	 * Count in-progress rows that have gone idle past their threshold, grouped by record_kind.
 	 *
-	 * @param string $row_condition SQL condition on the `h` alias.
-	 * @return int
+	 * @param string[] $kinds        Record kinds to include.
+	 * @param string   $campaign_sql Optional leading " AND h.campaign_id = N" clause.
+	 * @return array<string,int>
 	 */
-	private function count_stalled_rows($row_condition) {
+	private function count_stalled_rows_by_kind(array $kinds, string $campaign_sql = ''): array {
 		list($stalled_sql, $stalled_args) = AIPS_History_Sql::stalled_condition('h');
+		$kind_condition                   = AIPS_History_Sql::kind_condition($kinds, 'h');
 
-		return (int) $this->wpdb->get_var(
+		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT COUNT(*)
+				"SELECT h.record_kind, COUNT(*) AS stalled_count
 				 FROM {$this->table_name} h
 				 WHERE {$stalled_sql}
-				   AND {$row_condition}",
+				   AND {$kind_condition}{$campaign_sql}
+				 GROUP BY h.record_kind",
 				$stalled_args
 			)
 		);
+
+		$counts = array();
+		foreach ((array) $rows as $row) {
+			$counts[(string) $row->record_kind] = (int) $row->stalled_count;
+		}
+
+		return $counts;
 	}
 
 	/**
@@ -518,6 +557,21 @@ class AIPS_History_Analytics_Repository {
 	 * @return array Associative array of template ID => count.
 	 */
 	public function get_all_template_stats() {
+		return AIPS_Repository_Cache_Config::remember_if_slow(
+			'aips_hist_template_stats',
+			5 * MINUTE_IN_SECONDS,
+			function () {
+				return $this->query_all_template_stats();
+			}
+		);
+	}
+
+	/**
+	 * Query per-template generation counts.
+	 *
+	 * @return array<int|string,int>
+	 */
+	private function query_all_template_stats() {
 		$generation_cond = AIPS_History_Sql::generation_run_condition();
 		$results = $this->wpdb->get_results("
 			SELECT template_id, COUNT(*) as count

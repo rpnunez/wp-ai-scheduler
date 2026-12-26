@@ -27,6 +27,7 @@ class AIPS_Job_Origin {
 	const SOURCE_SIMILARITY_CHECK = 'similarity_check';
 	const SOURCE_SCHEDULE         = 'schedule';
 	const SOURCE_LINK_REPORT      = 'link_report';
+	const SOURCE_POST_CLUSTERS    = 'post_clusters';
 	const SOURCE_AFFILIATE_LINKS  = 'affiliate_links';
 	const SOURCE_OFFER_CHECK      = 'offer_check';
 
@@ -279,6 +280,7 @@ class AIPS_Job_Origin {
 			self::SOURCE_SIMILARITY_CHECK => __( 'Topic similarity check', 'ai-post-scheduler' ),
 			self::SOURCE_SCHEDULE         => __( 'Scheduled run', 'ai-post-scheduler' ),
 			self::SOURCE_LINK_REPORT      => __( 'Link Report', 'ai-post-scheduler' ),
+			self::SOURCE_POST_CLUSTERS    => __( 'Post Clusters', 'ai-post-scheduler' ),
 			self::SOURCE_AFFILIATE_LINKS  => __( 'Affiliate Links', 'ai-post-scheduler' ),
 			self::SOURCE_OFFER_CHECK      => __( 'Hourly offer check', 'ai-post-scheduler' ),
 		);

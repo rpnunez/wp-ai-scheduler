@@ -61,8 +61,19 @@ class AIPS_System_Totals_Repository {
 		return $this->cache_read(
 			self::CACHE_OPERATION,
 			array(),
-			function () {
-				return $this->query_totals();
+			function () use ($bypass_cache) {
+				if ($bypass_cache) {
+					return $this->query_totals();
+				}
+
+				return AIPS_Repository_Cache_Config::remember_if_slow(
+					'aips_system_totals_slow',
+					10 * MINUTE_IN_SECONDS,
+					function () {
+						return $this->query_totals();
+					},
+					300
+				);
 			},
 			$options
 		);

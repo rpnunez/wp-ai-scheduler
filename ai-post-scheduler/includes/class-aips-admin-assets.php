@@ -2705,6 +2705,12 @@ class AIPS_Admin_Assets {
                 'editSource'            => __('Edit Source', 'ai-post-scheduler'),
                 'editTarget'            => __('Edit Target', 'ai-post-scheduler'),
                 'cannibalizationRisk'   => __('Cannibalization Risk', 'ai-post-scheduler'),
+                /* translators: %d: number of posts */
+                'unlinkedPosts'         => __('%d posts have no inbound internal links. See the Link Report to fix them.', 'ai-post-scheduler'),
+                /* translators: %d: number of posts */
+                'unlinkedAtLeast'       => __('At least %d posts have no inbound internal links. See the Link Report to fix them.', 'ai-post-scheduler'),
+                /* translators: %d: number of posts */
+                'unmeasuredLinks'       => __('%d posts have not been checked for inbound links yet. Run a full link scan in the Link Report for a complete count.', 'ai-post-scheduler'),
             )
         );
     }

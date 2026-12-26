@@ -540,9 +540,21 @@ class AIPS_System_Info_Provider {
 	private function get_database_info(): array {
 		global $wpdb;
 
-		$tables          = AIPS_DB_Manager::get_expected_columns();
-		$database_tables = $wpdb->get_col('SHOW TABLES');
-		$table_lookup    = array_fill_keys(array_map('strtolower', (array) $database_tables), true);
+		$tables = AIPS_DB_Manager::get_expected_columns();
+
+		// One information_schema query replaces SHOW TABLES plus one SHOW COLUMNS per plugin table
+		// (86 queries on the Diagnostics page). A table with no rows here does not exist.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s',
+				$wpdb->esc_like($wpdb->prefix . 'aips_') . '%'
+			),
+			ARRAY_A
+		);
+		$columns_by_table = array();
+		foreach ((array) $rows as $row) {
+			$columns_by_table[strtolower((string) $row['table_name'])][] = (string) $row['column_name'];
+		}
 
 		$total_tables   = count($tables);
 		$ok_count       = 0;
@@ -550,19 +562,14 @@ class AIPS_System_Info_Provider {
 		$missing_cols   = array();
 
 		foreach ($tables as $table_name => $columns) {
-			$full_table_name = $wpdb->prefix . $table_name;
-			$table_exists    = isset($table_lookup[strtolower($full_table_name)]);
+			$key = strtolower($wpdb->prefix . $table_name);
 
-			if (!$table_exists) {
+			if (!isset($columns_by_table[$key])) {
 				$missing_tables[] = $table_name;
 				continue;
 			}
 
-			$escaped_table   = str_replace('`', '``', $full_table_name);
-			$db_columns      = $wpdb->get_results("SHOW COLUMNS FROM `{$escaped_table}`", ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$db_column_names = is_array($db_columns) ? array_column($db_columns, 'Field') : array();
-
-			$col_diff = array_diff($columns, $db_column_names);
+			$col_diff = array_diff($columns, $columns_by_table[$key]);
 			if (!empty($col_diff)) {
 				$missing_cols[$table_name] = $col_diff;
 			} else {

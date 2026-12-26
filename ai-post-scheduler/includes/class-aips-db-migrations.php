@@ -59,7 +59,7 @@ class AIPS_DB_Migrations {
 	public static function check_and_run() {
 		$current_version = AIPS_Config::get_instance()->get_option( 'aips_db_version' );
 
-		if ( empty( $current_version ) || version_compare( $current_version, AIPS_VERSION, '<' ) || ! self::critical_tables_exist() ) {
+		if ( empty( $current_version ) || version_compare( $current_version, AIPS_VERSION, '<' ) || ! self::critical_tables_verified() ) {
 			global $wpdb;
 			// Admin and cron requests may see the old version at the same time.
 			// Use a connection lock so an interrupted migration can retry.
@@ -86,6 +86,59 @@ class AIPS_DB_Migrations {
 				AIPS_Lock::release_connection($key);
 			}
 		}
+	}
+
+	/**
+	 * Option holding "<AIPS_VERSION>|<unix time>" of the last successful critical-table check.
+	 */
+	const TABLES_VERIFIED_OPTION = 'aips_critical_tables_verified';
+	const HAS_CONTEXT_LOCK_OPTION = 'aips_history_has_context_lock';
+	const HAS_CONTEXT_ATTEMPTS_OPTION = 'aips_history_has_context_attempts';
+	const HAS_CONTEXT_MAX_ATTEMPTS = 3;
+
+	/**
+	 * Failed attempts at the batched aips_history index change. Absent once it succeeded.
+	 */
+	const HISTORY_INDEX_ATTEMPTS_OPTION = 'aips_history_index_attempts';
+	const HISTORY_INDEX_MAX_ATTEMPTS    = 3;
+	const HISTORY_INDEX_RETRY_HOOK      = 'aips_retry_history_indexes';
+
+	/**
+	 * Re-verify critical tables at most once a day per plugin version.
+	 *
+	 * The raw check costs two SHOW TABLES queries, which used to run on every
+	 * request. A positive result is cached in an autoloaded option (no query on
+	 * ordinary requests); a missing table still self-heals within a day, and
+	 * immediately after any version change.
+	 *
+	 * @return bool
+	 */
+	public static function critical_tables_verified(): bool {
+		$cached = (string) get_option( self::TABLES_VERIFIED_OPTION, '' );
+		if ( '' !== $cached ) {
+			$parts = explode( '|', $cached, 2 );
+			if ( AIPS_VERSION === $parts[0] && isset( $parts[1] ) && ( time() - (int) $parts[1] ) < DAY_IN_SECONDS ) {
+				return true;
+			}
+		}
+
+		if ( ! self::critical_tables_exist() ) {
+			delete_option( self::TABLES_VERIFIED_OPTION );
+			return false;
+		}
+
+		// Optimisation columns are created by migrations that run once per version. If
+		// one lost a race or hit a lock timeout, retry it on the daily verification.
+		if (
+			'1' !== (string) get_option( self::HISTORY_CONTEXT_OPTION, '0' )
+			&& (int) get_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, 0 ) < self::HAS_CONTEXT_MAX_ATTEMPTS
+			&& ! wp_next_scheduled( 'aips_migrate_history_has_context' )
+		) {
+			wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
+		}
+
+		update_option( self::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . time(), true );
+		return true;
 	}
 
 	/**
@@ -140,6 +193,8 @@ class AIPS_DB_Migrations {
 	 * @return void
 	 */
 	private function run_upgrade( $from_version ) {
+		global $wpdb;
+
 		if ( version_compare( $from_version, '2.3.1', '<' ) ) {
 			$this->migrate_to_2_3_1();
 		}
@@ -158,6 +213,14 @@ class AIPS_DB_Migrations {
 
 		if ( version_compare( $from_version, '3.4.2', '<' ) ) {
 			$this->migrate_to_3_4_2();
+		}
+
+		// Batch the performance-audit index changes (3.12.3) into one ALTER
+		// TABLE before dbDelta runs so large existing sites scan aips_history once.
+		// It must run first: dbDelta cannot change the columns of an existing index.
+		// Fresh installs have no table yet and get every index in CREATE TABLE.
+		if ( version_compare( $from_version, '3.12.3', '<' ) ) {
+			$this->migrate_performance_audit_indexes();
 		}
 
 		// Apply Layer-1 schema changes (new tables / new columns) so that plugin
@@ -426,6 +489,7 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		// Runs once only: a second run would turn on schedules the user paused since.
 		if ( version_compare( $from_version, '3.12.1', '<' ) && ! $this->migrate_to_3_12_1() ) {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Paused campaign migration failed; database upgrade will retry.', 'error' );
@@ -438,6 +502,24 @@ class AIPS_DB_Migrations {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
 			$this->logger->log( 'Job history link migration failed; database upgrade will retry.', 'error' );
 			return;
+		}
+
+		// migrate_to_3_11_3() (gated at 3.12.3) adds the generated
+		// aips_history.has_context column and its index. It is an optimisation only
+		// (queries fall back to the long expression), so a database that cannot create
+		// it never blocks the upgrade.
+		if ( version_compare( $from_version, '3.12.3', '<' ) ) {
+			if ( ! wp_next_scheduled( 'aips_migrate_history_has_context' ) ) {
+				wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
+			}
+		}
+
+		// Indexes that the wider 3.12.3 indexes made redundant. Runs after dbDelta,
+		// which adds the covering index where it was missing. An index that cannot be
+		// dropped only costs space, so a failure never blocks the upgrade.
+		if ( version_compare( $from_version, '3.12.3', '<' ) ) {
+			$this->drop_redundant_index( $wpdb->prefix . 'aips_history', 'campaign_id', 'campaign_cover' );
+			$this->drop_redundant_index( $wpdb->prefix . 'aips_link_index', 'link_type', 'link_summary' );
 		}
 
 		// Use AIPS_Config::set_option() so the per-request option cache is
@@ -3298,6 +3380,267 @@ class AIPS_DB_Migrations {
 		);
 
 		$this->logger->log( 'migrate_to_3_11_1: dropped redundant indexes and ensured autoloaded redirect index', 'info' );
+		return true;
+	}
+
+	/**
+	 * Batch the performance-audit index changes on aips_history into a single
+	 * ALTER TABLE before dbDelta() runs, avoiding up to 9 separate table scans on
+	 * large sites: add the missing indexes, widen post_status with record_kind (the
+	 * draft count reads only the index then) and drop campaign_id, a prefix of
+	 * campaign_cover.
+	 *
+	 * When aips_history lacks a target column (older upgrades), dbDelta() adds the
+	 * columns and indexes instead. The narrow post_status is dropped first in that
+	 * case, because dbDelta() cannot change an existing index.
+	 *
+	 * The upgrade goes on when this fails, so a failure is logged and retried from
+	 * cron, HISTORY_INDEX_MAX_ATTEMPTS times in all.
+	 *
+	 * @return bool True when indexes are ready or skipped cleanly.
+	 */
+	public function migrate_performance_audit_indexes(): bool {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return true;
+		}
+
+		$existing = array_flip( (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		$post_status_columns = (array) $wpdb->get_col( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'post_status'", 4 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$widen_post_status   = $post_status_columns && ! in_array( 'record_kind', $post_status_columns, true );
+
+		$columns = array_flip( (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		foreach ( array( 'record_kind', 'created_at', 'status', 'creation_method', 'template_id', 'campaign_id', 'author_id', 'post_id' ) as $required_col ) {
+			if ( ! isset( $columns[ $required_col ] ) ) {
+				$ok = ! $widen_post_status || false !== $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `post_status`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->record_history_index_result( $ok, $ok ? '' : $wpdb->last_error );
+				return $ok;
+			}
+		}
+
+		$wanted   = array(
+			'kind_created_status'  => 'ADD KEY `kind_created_status` (`record_kind`, `created_at`, `status`)',
+			'kind_status_template' => 'ADD KEY `kind_status_template` (`record_kind`, `status`, `template_id`)',
+			'method_created'       => 'ADD KEY `method_created` (`creation_method`, `created_at`)',
+			'campaign_cover'       => 'ADD KEY `campaign_cover` (`campaign_id`, `record_kind`, `status`, `post_id`)',
+			'status_method'        => 'ADD KEY `status_method` (`status`, `creation_method`)',
+			'kind_status_author'   => 'ADD KEY `kind_status_author` (`record_kind`, `status`, `author_id`, `post_id`)',
+			'kind_method_created'  => 'ADD KEY `kind_method_created` (`record_kind`, `creation_method`, `created_at`)',
+		);
+
+		$clauses = array();
+		foreach ( $wanted as $key_name => $clause ) {
+			if ( ! isset( $existing[ $key_name ] ) ) {
+				$clauses[] = $clause;
+			}
+		}
+
+		if ( $widen_post_status ) {
+			$clauses[] = 'DROP INDEX `post_status`';
+		}
+		if ( $widen_post_status || ! $post_status_columns ) {
+			$clauses[] = 'ADD KEY `post_status` (`post_id`, `status`, `record_kind`)';
+		}
+		if ( isset( $existing['campaign_id'] ) ) {
+			$clauses[] = 'DROP INDEX `campaign_id`';
+		}
+
+		if ( empty( $clauses ) ) {
+			$this->record_history_index_result( true );
+			return true;
+		}
+
+		$alter_body = implode( ', ', $clauses );
+		$suppress   = $wpdb->suppress_errors( true );
+		$ok         = false !== $wpdb->query( "ALTER TABLE `{$table}` {$alter_body}, ALGORITHM=INPLACE, LOCK=NONE" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $ok ) {
+			$ok = false !== $wpdb->query( "ALTER TABLE `{$table}` {$alter_body}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		$error = $ok ? '' : $wpdb->last_error;
+		$wpdb->suppress_errors( $suppress );
+		$this->record_history_index_result( $ok, $error );
+
+		if ( $ok ) {
+			$this->logger->log( sprintf( 'migrate_performance_audit_indexes: applied %d history index change(s) in one ALTER TABLE', count( $clauses ) ), 'info' );
+		}
+
+		return $ok;
+	}
+
+	/**
+	 * Log a failed history index change and schedule another attempt, or clear the record.
+	 *
+	 * @param bool   $ok    Whether the indexes are in place.
+	 * @param string $error Database error of the failed statement.
+	 * @return void
+	 */
+	private function record_history_index_result( bool $ok, string $error = '' ): void {
+		if ( $ok ) {
+			delete_option( self::HISTORY_INDEX_ATTEMPTS_OPTION );
+			return;
+		}
+
+		$attempts = (int) get_option( self::HISTORY_INDEX_ATTEMPTS_OPTION, 0 ) + 1;
+		update_option( self::HISTORY_INDEX_ATTEMPTS_OPTION, $attempts, false );
+
+		$retry = $attempts < self::HISTORY_INDEX_MAX_ATTEMPTS;
+		if ( $retry && ! wp_next_scheduled( self::HISTORY_INDEX_RETRY_HOOK ) ) {
+			wp_schedule_single_event( time() + HOUR_IN_SECONDS, self::HISTORY_INDEX_RETRY_HOOK );
+		}
+
+		$this->logger->log(
+			sprintf(
+				'migrate_performance_audit_indexes: attempt %1$d of %2$d failed: %3$s. %4$s',
+				$attempts,
+				self::HISTORY_INDEX_MAX_ATTEMPTS,
+				'' !== $error ? $error : 'unknown database error',
+				$retry ? 'It will be retried in about an hour.' : 'It will not be retried; History queries may be slower.'
+			),
+			'error'
+		);
+	}
+
+	/**
+	 * Option recording whether aips_history.has_context exists and is usable.
+	 */
+	const HISTORY_CONTEXT_OPTION = 'aips_history_has_context';
+
+	/**
+	 * Drop the "column is ready" record when the history table no longer has the column.
+	 *
+	 * Call after anything that may have recreated the table (install, reinstall,
+	 * SQL import). While the record is wrong, every default History query names a
+	 * missing column. Clearing it restores the plain expression at once, and the
+	 * scheduled migration adds the column again.
+	 *
+	 * @return void
+	 */
+	public static function sync_history_context_state(): void {
+		global $wpdb;
+
+		if ( '1' !== (string) get_option( self::HISTORY_CONTEXT_OPTION, '0' ) ) {
+			return;
+		}
+
+		$table    = $wpdb->prefix . 'aips_history';
+		$suppress = $wpdb->suppress_errors( true ); // A missing table counts as a missing column.
+		$column   = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->suppress_errors( $suppress );
+		if ( $column ) {
+			return;
+		}
+
+		delete_option( self::HISTORY_CONTEXT_OPTION );
+		delete_option( self::HAS_CONTEXT_LOCK_OPTION );
+		delete_option( self::HAS_CONTEXT_ATTEMPTS_OPTION );
+
+		if ( ! wp_next_scheduled( 'aips_migrate_history_has_context' ) ) {
+			wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
+		}
+	}
+
+	/**
+	 * History "has context" flag (3.12.3).
+	 *
+	 * The default History list hides rows with no linkage by testing five nullable
+	 * columns, which no index can serve. A STORED generated column computes the
+	 * same test, and an index over (record_kind, has_context, created_at) lets the
+	 * list filter and sort from the index. STORED (rather than VIRTUAL) is used
+	 * because MariaDB 10.6 InnoDB has a bug where range + filesort + LEFT JOIN over
+	 * an indexed VIRTUAL column can silently return zero rows. Not part of
+	 * get_schema(): dbDelta cannot parse generated columns, and older databases
+	 * that lack support keep the plain expression (see AIPS_History_Sql::has_context_condition()).
+	 *
+	 * Runs from the aips_migrate_history_has_context cron event. One lock covers both
+	 * ALTERs, and every started run counts as an attempt until one succeeds, so a
+	 * failed or timed-out rebuild is tried at most HAS_CONTEXT_MAX_ATTEMPTS times.
+	 *
+	 * @return bool True when the column and index are ready.
+	 */
+	public function migrate_to_3_11_3(): bool {
+		$attempts = (int) get_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, 0 );
+		if ( $attempts >= self::HAS_CONTEXT_MAX_ATTEMPTS ) {
+			return false;
+		}
+
+		$now = time();
+		if ( ! add_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + HOUR_IN_SECONDS ), '', false ) ) {
+			$expires = (int) get_option( self::HAS_CONTEXT_LOCK_OPTION, 0 );
+			if ( $expires > $now ) {
+				return false;
+			}
+			update_option( self::HAS_CONTEXT_LOCK_OPTION, (string) ( $now + HOUR_IN_SECONDS ), false );
+		}
+
+		try {
+			update_option( self::HAS_CONTEXT_ATTEMPTS_OPTION, $attempts + 1, false );
+			$ready = $this->build_history_context_column();
+			if ( $ready ) {
+				delete_option( self::HAS_CONTEXT_ATTEMPTS_OPTION );
+			}
+			return $ready;
+		} finally {
+			delete_option( self::HAS_CONTEXT_LOCK_OPTION );
+		}
+	}
+
+	/**
+	 * Add the has_context column and its index. The caller holds the lock.
+	 *
+	 * @return bool True when both are ready, or when there is no history table.
+	 */
+	private function build_history_context_column(): bool {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aips_history';
+
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return true;
+		}
+
+		$col_info = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( $col_info && false !== stripos( (string) ( $col_info->Extra ?? '' ), 'VIRTUAL' ) ) {
+			$suppress = $wpdb->suppress_errors( true );
+			if ( $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			}
+			$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `has_context`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->suppress_errors( $suppress );
+			$col_info = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		if ( ! $col_info ) {
+			$suppress = $wpdb->suppress_errors( true );
+			$added    = $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `has_context` TINYINT(1) GENERATED ALWAYS AS (creation_method IS NOT NULL OR template_id IS NOT NULL OR topic_id IS NOT NULL OR post_id IS NOT NULL OR author_id IS NOT NULL) STORED" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$error    = $wpdb->last_error; // The checks below reset it.
+			$wpdb->suppress_errors( $suppress );
+
+			// A concurrent request may have added it first; only a column that still
+			// does not exist means the change failed.
+			if ( false === $added && ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->logger->log( 'migrate_to_3_11_3: could not add has_context (' . $error . '); History list keeps the expression fallback.', 'warning' );
+				return false;
+			}
+		}
+
+		$has_index = $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $has_index ) {
+			$suppress = $wpdb->suppress_errors( true );
+			$indexed  = $wpdb->query( "ALTER TABLE `{$table}` ADD KEY `kind_context_created` (`record_kind`, `has_context`, `created_at`)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$error    = $wpdb->last_error; // The check below resets it.
+			$wpdb->suppress_errors( $suppress );
+
+			if ( false === $indexed && ! $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->logger->log( 'migrate_to_3_11_3: could not index has_context (' . $error . '); History list keeps the expression fallback.', 'warning' );
+				return false;
+			}
+		}
+
+		update_option( self::HISTORY_CONTEXT_OPTION, '1', true );
+		$this->logger->log( 'migrate_to_3_11_3: history has_context column ready', 'info' );
+
 		return true;
 	}
 

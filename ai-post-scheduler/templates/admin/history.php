@@ -44,8 +44,9 @@ if (is_object($history)) {
 }
 
 $summary_items = array();
+$total_estimated = is_array($history) && !empty($history['total_estimated']);
 if ($total_items > 0) {
-	$summary_items[] = array('label' => __('Logged Sessions', 'ai-post-scheduler'), 'value' => $total_items, 'type' => 'neutral', 'icon' => 'dashicons-backup');
+	$summary_items[] = array('label' => __('Logged Sessions', 'ai-post-scheduler'), 'value' => $total_estimated ? $total_items . '+' : $total_items, 'type' => 'neutral', 'icon' => 'dashicons-backup');
 }
 
 $is_embedded = !empty($is_embedded) || !empty($is_campaign_detail);
@@ -218,7 +219,7 @@ $page_context = AIPS_Admin_Page_Context::resolve(
                         <?php if (isset($history_renderer)): ?>
                             <?php $history_renderer->render_pagination_html($history, $status_filter, $search_query); ?>
                         <?php elseif ($total_items > 0): ?>
-                            <span class="aips-history-pagination-info"><?php printf(esc_html__('%d items', 'ai-post-scheduler'), $total_items); ?></span>
+                            <span class="aips-history-pagination-info"><?php printf($total_estimated ? esc_html__('%d+ items', 'ai-post-scheduler') : esc_html__('%d items', 'ai-post-scheduler'), $total_items); ?></span>
                         <?php endif; ?>
                     </div>
                 </div>

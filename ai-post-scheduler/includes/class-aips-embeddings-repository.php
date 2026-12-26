@@ -47,6 +47,9 @@ class AIPS_Embeddings_Repository {
 	 */
 	private static array $table_exists_cache = array();
 
+	/** Object-cache group memoizing get_stats() (the Content screen asked for it six times per request). */
+	private const STATS_CACHE_GROUP = 'aips_embeddings_stats';
+
 	/**
 	 * Initialize the repository.
 	 *
@@ -626,6 +629,7 @@ class AIPS_Embeddings_Repository {
 				array('%s', '%s', '%d', '%s', '%s', '%d'),
 				array('%s', '%d')
 			);
+			$this->flush_aggregates();
 			if (false !== $res) {
 				$this->invalidate_cached_vector($object_type, $object_id);
 			}
@@ -640,6 +644,7 @@ class AIPS_Embeddings_Repository {
 			$data,
 			array('%s', '%s', '%d', '%s', '%s', '%d', '%s', '%d')
 		);
+		$this->flush_aggregates();
 		if (false !== $res) {
 			$this->invalidate_cached_vector($object_type, $object_id);
 		}
@@ -662,6 +667,7 @@ class AIPS_Embeddings_Repository {
 			),
 			array('%s', '%d')
 		);
+		$this->flush_aggregates();
 		if (false !== $res) {
 			$this->invalidate_cached_vector($object_type, $object_id);
 		}
@@ -708,14 +714,39 @@ class AIPS_Embeddings_Repository {
 		$this->flush_embeddings_cache();
 
 		if (!empty($object_type)) {
-			return $this->wpdb->delete(
+			$res = $this->wpdb->delete(
 				$this->table,
 				array('object_type' => sanitize_key($object_type)),
 				array('%s')
 			);
+		} else {
+			$res = $this->wpdb->query("TRUNCATE TABLE {$this->table}");
 		}
+		$this->flush_aggregates();
 
-		return $this->wpdb->query("TRUNCATE TABLE {$this->table}");
+		return $res;
+	}
+
+	/**
+	 * Drop cached totals. Call after a write: clearing before it lets a concurrent
+	 * read store the old totals again.
+	 *
+	 * @return void
+	 */
+	private function flush_aggregates(): void {
+		self::flush_stats_cache();
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+	}
+
+	/**
+	 * Forget the memoized get_stats() result, for code that changes the
+	 * embeddings table without going through this repository.
+	 *
+	 * @return void
+	 */
+	public static function flush_stats_cache(): void {
+		global $wpdb;
+		wp_cache_delete($wpdb->prefix . 'aips_embeddings', self::STATS_CACHE_GROUP);
 	}
 
 	/**
@@ -1072,6 +1103,11 @@ class AIPS_Embeddings_Repository {
 	 * @return array Index statistics breakdown.
 	 */
 	public function get_stats() {
+		$memo = wp_cache_get($this->table, self::STATS_CACHE_GROUP);
+		if (is_array($memo)) {
+			return $memo;
+		}
+
 		if (!$this->table_exists()) {
 			return array(
 				'total'        => 0,
@@ -1082,6 +1118,7 @@ class AIPS_Embeddings_Repository {
 			);
 		}
 
+		$errors           = AIPS_Repository_Cache_Config::query_error_count();
 		$total_embeddings = $this->count();
 		$post_embeddings  = $this->count('post');
 		$topic_embeddings = $this->count('topic');
@@ -1108,13 +1145,18 @@ class AIPS_Embeddings_Repository {
 			}
 		}
 
-		return array(
+		$stats = array(
 			'total'        => $total_embeddings,
 			'posts'        => $post_embeddings,
 			'topics'       => $topic_embeddings,
 			'by_post_type' => $post_type_map,
 			'models'       => $models,
 		);
+		if (AIPS_Repository_Cache_Config::query_error_count() === $errors) {
+			wp_cache_set($this->table, $stats, self::STATS_CACHE_GROUP, 5 * MINUTE_IN_SECONDS);
+		}
+
+		return $stats;
 	}
 
 	/**
@@ -1293,26 +1335,39 @@ class AIPS_Embeddings_Repository {
 			return 0;
 		}
 
-		$topics_table = $this->wpdb->prefix . 'aips_author_topics';
-		$author_sql   = '';
-		$params       = array();
+		$author_id = absint($author_id);
+		$query     = function () use ($author_id): int {
+			$topics_table = $this->wpdb->prefix . 'aips_author_topics';
+			$author_sql   = '';
+			$params       = array();
 
-		if ($author_id > 0) {
-			$author_sql = 'AND t.author_id = %d';
-			$params[]   = absint($author_id);
+			if ($author_id > 0) {
+				$author_sql = 'AND t.author_id = %d';
+				$params[]   = $author_id;
+			}
+
+			$sql = "SELECT COUNT(*) 
+				 FROM {$topics_table} t
+				 LEFT JOIN {$this->table} e ON t.id = e.object_id AND e.object_type = 'topic'
+				 WHERE e.id IS NULL 
+				   AND t.status IN ('pending', 'approved', 'used')
+				   {$author_sql}";
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $this->wpdb->get_var(empty($params) ? $sql : $this->wpdb->prepare($sql, ...$params));
+
+			return absint($count);
+		};
+
+		if ($author_id === 0) {
+			return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+				'aips_emb_unindexed_topics',
+				2 * MINUTE_IN_SECONDS,
+				$query
+			);
 		}
 
-		$sql = "SELECT COUNT(*) 
-			 FROM {$topics_table} t
-			 LEFT JOIN {$this->table} e ON t.id = e.object_id AND e.object_type = 'topic'
-			 WHERE e.id IS NULL 
-			   AND t.status IN ('pending', 'approved', 'used')
-			   {$author_sql}";
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$count = $this->wpdb->get_var(empty($params) ? $sql : $this->wpdb->prepare($sql, ...$params));
-
-		return absint($count);
+		return $query();
 	}
 
 	/**

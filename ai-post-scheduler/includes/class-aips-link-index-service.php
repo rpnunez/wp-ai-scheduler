@@ -186,6 +186,41 @@ class AIPS_Link_Index_Service {
 	}
 
 	/**
+	 * Whether every published in-scope post has been scanned.
+	 *
+	 * Only then does a missing inbound link mean the post really has none. False
+	 * while a first scan is pending, running or paused, and after one that was
+	 * cancelled or failed part-way.
+	 *
+	 * @return bool
+	 */
+	public function is_complete(): bool {
+		if (!$this->is_built()) {
+			return false;
+		}
+
+		$unscanned = get_posts(array(
+			'post_type'              => $this->get_post_types(),
+			'post_status'            => 'publish',
+			'posts_per_page'         => 1,
+			'fields'                 => 'ids',
+			'orderby'                => 'none',
+			'meta_query'             => array(
+				array(
+					'key'     => self::HASH_META_KEY,
+					'compare' => 'NOT EXISTS',
+				),
+			),
+			'no_found_rows'          => true,
+			'suppress_filters'       => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		));
+
+		return empty($unscanned);
+	}
+
+	/**
 	 * Whether a post's links belong in the index (published, indexed type).
 	 *
 	 * @param WP_Post $post Post.
@@ -385,9 +420,10 @@ class AIPS_Link_Index_Service {
 	 * @param string $mode MODE_MISSING, MODE_RECENT or MODE_ALL.
 	 * @param int    $days Look-back window for MODE_RECENT (1 - 3650).
 	 * @param string $source Screen that started the scan (AIPS_Job_Origin::SOURCE_*).
+	 * @param string $method Manual or automatic start (AIPS_Generation_Trigger::METHOD_*); empty to detect it.
 	 * @return array{job_id:string, total:int, mode:string}|WP_Error
 	 */
-	public function start_backfill(string $mode = self::MODE_MISSING, int $days = 30, string $source = AIPS_Job_Origin::SOURCE_LINK_REPORT) {
+	public function start_backfill(string $mode = self::MODE_MISSING, int $days = 30, string $source = AIPS_Job_Origin::SOURCE_LINK_REPORT, string $method = '') {
 		if (!in_array($mode, array(self::MODE_MISSING, self::MODE_RECENT, self::MODE_ALL), true)) {
 			$mode = self::MODE_MISSING;
 		}
@@ -395,7 +431,7 @@ class AIPS_Link_Index_Service {
 
 		return AIPS_Job_Type_Lock::run(
 			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
-			function () use ($mode, $days, $source) {
+			function () use ($mode, $days, $source, $method) {
 				$current = $this->get_backfill_status();
 				$is_open = $current && in_array($current['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, self::STATUS_PAUSED), true);
 				// An older scan that was retried from the Jobs table is not the current one.
@@ -424,7 +460,7 @@ class AIPS_Link_Index_Service {
 						array(
 							'total'  => count( $post_ids ),
 							'group'  => AIPS_Job_Registry::GROUP_INDEXER,
-							'origin' => array( 'source' => $source ),
+							'origin' => array( 'source' => $source, 'method' => $method ),
 						)
 					);
 				} catch (RuntimeException $e) {

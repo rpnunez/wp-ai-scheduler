@@ -701,4 +701,58 @@ class Test_Partial_Generation_State_Reconciler extends WP_UnitTestCase {
 			$GLOBALS['current_screen'] = $prev_screen;
 		}
 	}
+
+	/**
+	 * F-12: wp_update_post() fires save_post and wp_after_insert_post for the same
+	 * post state — the second pass must be skipped when unchanged, but must still
+	 * run when _thumbnail_id is updated between hooks (block-editor REST flow).
+	 */
+	public function test_duplicate_reconcile_is_skipped_when_unchanged_but_runs_when_thumbnail_changes() {
+		$post_id = $this->factory->post->create(array(
+			'post_title'   => 'REST Thumbnail Reconcile Post',
+			'post_excerpt' => 'Excerpt text',
+			'post_content' => 'Body content',
+			'post_status'  => 'draft',
+		));
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_COMPONENT_STATUSES, wp_json_encode(array(
+			'post_title'     => true,
+			'post_excerpt'   => true,
+			'featured_image' => false,
+			'post_content'   => true,
+		)));
+		update_post_meta($post_id, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+
+		$reconcile_sources = array();
+		$listener = function ($pid, $statuses, $source) use ($post_id, &$reconcile_sources) {
+			if ((int) $pid === (int) $post_id) {
+				$reconcile_sources[] = $source;
+			}
+		};
+		add_action('aips_partial_generation_state_reconciled', $listener, 10, 3);
+
+		try {
+			$post = get_post($post_id);
+			$this->reconciler->on_save_post($post_id, $post, true);
+			$this->reconciler->on_after_insert_post($post_id, $post, true, $post);
+
+			$this->assertSame(array('save_post'), $reconcile_sources, 'Unchanged second pass must be skipped.');
+
+			// Simulate block-editor REST flow setting _thumbnail_id between save_post and wp_after_insert_post.
+			$attachment_id = $this->factory->post->create(array(
+				'post_type'      => 'attachment',
+				'post_mime_type' => 'image/jpeg',
+			));
+			update_post_meta($post_id, '_thumbnail_id', $attachment_id);
+
+			$this->reconciler->on_after_insert_post($post_id, $post, true, $post);
+
+			$this->assertSame(
+				array('save_post', 'wp_after_insert_post'),
+				$reconcile_sources,
+				'Changing _thumbnail_id must trigger the second reconcile pass.'
+			);
+		} finally {
+			remove_action('aips_partial_generation_state_reconciled', $listener, 10);
+		}
+	}
 }

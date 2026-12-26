@@ -108,6 +108,59 @@
 - Structure rotation on a new schedule starts from the first structure instead of counting posts the template made before.
 - Saving the first template or schedule updates the list without reloading the page.
 
+### Performance - audit fixes (#2576)
+- Source scheduling no longer takes the fetch lease or queries sources on every request; it reconciles only when sources change, the event is missing, or the plugin version changes (`aips_sources_cron_state`, `aips_sources_changed`). Removes an `wp_options` INSERT and DELETE from every admin page load.
+- The critical-table check (`SHOW TABLES` x2) is cached for a day per plugin version (`aips_critical_tables_verified`).
+- Background-process toolbar summary is served stale-while-revalidate (60 s fresh, refreshed once after the response, never more than 5 minutes old) instead of rebuilding about 39 queries on a 15 s timer.
+- Draft-post count shown in the menu on every admin page is cached for 60 s and flushed on post status changes.
+- Diagnostics "Plugin Database Schema" uses one `information_schema` query instead of 86 `SHOW COLUMNS` queries.
+- Monetized Posts list matches affiliate URLs in one cached PHP pass instead of an OR of two `LIKE '%url%'` terms per offer.
+- Dashboard "executed schedules" limits history rows before joining schedules.
+- `AIPS_Embeddings_Repository::get_stats()` is memoized in the object cache and invalidated by writes.
+- WP AI connector health is not rewritten on every successful call (at most every 5 minutes while healthy).
+- AI call counter buffers increments in memory and writes the option once per request (on `shutdown`, or on the next read).
+- Generation limiter `clear_cache()` bumps one version option instead of deleting 4 x (1 + N) transients per generated post.
+- Orphan detection's content-scan fallback (used while the link index is unbuilt) caches results for an hour and is capped at 5 uncached lookups per request; unmeasured posts are not flagged as unlinked.
+- Repeated identical embedding failures (provider paused) are logged once per minute instead of once per post.
+- Stress Test page asks the provider for availability once instead of twice.
+- History at scale (re-scan after #2571): the collapsed list scans a bounded lookahead past the requested page instead of the whole filtered history (`total_estimated` flags a lower-bound total); the `creation_method` filter is index-friendly; stalled-run detection prefilters on `created_at`; the dashboard median duration fetches only the middle rows; the draft-posts "latest run" subquery drives from draft posts; the campaign metrics query probes per campaign.
+- Slow aggregates (>150 ms) are kept in a short transient when the repository cache driver is the per-request default, so Dashboard, Diagnostics, Studio and Automations totals are not recomputed on every page load. Fast results are never stored.
+- Opt-in history run retention (`aips_history_retention_enabled`, off by default; `aips_history_retention_value` 365, `aips_history_retention_unit` days). The automated prune deletes finished runs older than the window unless their post still exists; their log rows are cleaned up as orphans. Lifetime totals shrink with the pruned rows.
+- Partial-generation reconciliation runs once per post state instead of twice per `wp_update_post()` (`save_post` and `wp_after_insert_post`).
+- Orphan analysis starts the link index backfill in the background (at most once an hour) when the index is unbuilt, so the slow content-scan fallback goes away on its own.
+- Cache system: new default driver `auto` (WP object cache when a persistent backend is installed, otherwise request-scoped; saved choices are kept); slow-result transients are retired by a global epoch bumped on any repository mutation; expired rows in the DB cache table are pruned by the automated prune; the WP object-cache driver shares flush generations between instances and `delete_group()` now works.
+- History: generated, indexed `aips_history.has_context` column (migration 3.12.3, with a fallback to the old expression) replaces the five-column orphan guard on the default list.
+- Schema 3.12.3: history `status_method`, `kind_status_author`, `kind_method_created`; history log `history_ts`.
+- Schema: new history indexes (`kind_created_status`, `kind_method`, `kind_status_template`, `method_created`, `campaign_cover`) and `aips_link_index.link_summary`; version 3.12.3. Large sites should expect the upgrade request to build these indexes.
+- Schema 3.12.3: history `post_status` also covers `record_kind`, so the draft count in the admin menu reads only the index; dropped history `campaign_id` and link index `link_type`, which `campaign_cover` and `link_summary` cover.
+
+### Fixed - review of the performance audit (#2576)
+- Pruning no longer ends in a fatal error after deleting rows.
+- Reinstalling or importing tables resets the `aips_history_has_context` record and re-adds the column; generated columns are left out of backups, exports and inserts, so history rows are restored. Reinstall DB reports rows it could not restore.
+- Monetized Posts works with hundreds of offers (the URL regex is split below PCRE's size limit).
+- The Monetized Posts list and inbound-link counts stay cached between requests on sites without a persistent object cache (`aips_posts_version`).
+- Orphan analysis uses the link index only once every published post has been scanned.
+- Sources added by an import, restore or reinstall are scheduled for fetching.
+- The slow-result cache is always retired after the last write of a burst, and by relationship and link index writes. Embedding totals are cleared after each write and expire after 5 minutes.
+- The `has_context` migration holds its lock until the index is built, and failed index builds count toward its three attempts.
+- Slow-result transients keep one key per query, so old rows no longer pile up in `wp_options`.
+- Object-cache group deletes and flushes persist when the backend returns integers as strings.
+- A History page number past the end shows the last page.
+- The generation limiter counts posts directly from the database when it reserves a slot, so overlapping runs cannot pass the limit on an old cached count.
+- A failed database query no longer switches off automatic source fetching; scheduling is retried on the next request.
+- Results of failed queries are no longer cached (slow totals, draft count, embedding totals, Monetized Posts, inbound-link counts).
+- Post Clusters says how many posts were not checked for inbound links instead of showing a partial number as final.
+- The performance seeder's `cleanup` deletes only the rows it inserted.
+- A failed history index change during an upgrade is logged with the database error and retried up to twice from cron.
+- The log for a failed `has_context` migration gives the database error instead of always blaming an unsupported column type.
+- Missing plugin tables are noticed on the next request after an import, wipe or reinstall, not up to a day later.
+- A failed cleanup of expired cache rows is logged and reported as an error instead of 0 rows.
+- The Link Report's cached search count is reused between requests, and asking for uncached System Info totals now always recounts.
+- Deactivating the plugin clears its pending history upgrade events.
+- The "N+ entries" count in History no longer exceeds the real number.
+- The history run retention settings explain what they delete.
+- The History button in the Posts list AI Insights popover opens the post's latest generation run again, and no longer logs PHP warnings.
+
 ## 3.12.0
 
 - Restore manual and scheduled generation with blank subjects. Generate the headline before writing the article and bind both title aliases to it.

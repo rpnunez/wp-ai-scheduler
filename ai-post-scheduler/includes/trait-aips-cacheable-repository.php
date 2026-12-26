@@ -69,6 +69,21 @@ trait AIPS_Cacheable_Repository {
 			return $this->run_repository_cache_bypass( $operation_id, $args, $callback, $policy, $reason );
 		}
 
+		// The default driver is per-request, so a "persistent" tier gives no benefit
+		// across page loads. Keep slow results (and only those) in a short transient
+		// so expensive aggregates are not recomputed on every admin request.
+		$tier_config = AIPS_Repository_Cache_Config::get_tier_config( (string) ( $policy['tier'] ?? '' ) );
+		if (!empty( $tier_config['persistent_allowed'] ) && 'array' === $tier_config['driver_name'] && empty( $orig_opts['bypass_cache'] ) && empty( $orig_opts['force_refresh'] )) {
+			$inner = $callback;
+			$ttl   = min( 120, max( 30, (int) ( $policy['ttl'] ?? 120 ) ) );
+			$group = $this->repository_cache_group();
+			$key   = 'aips_rc_' . md5( $group . '|' . $operation_id . '|' . wp_json_encode( $args ) );
+
+			$callback = static function () use ( $inner, $ttl, $key ) {
+				return AIPS_Repository_Cache_Config::remember_if_slow( $key, $ttl, $inner, 150 );
+			};
+		}
+
 		return $this->handle_cache_resolution( $cache, $operation_id, $args, $callback, $policy, $orig_opts );
 	}
 
@@ -176,6 +191,7 @@ trait AIPS_Cacheable_Repository {
 	 * @return mixed
 	 */
 	private function handle_cache_miss( $cache, $observer, $callback, $operation_id, $key_hash, $tier, $tags, $key, $policy, $allow_stale ) {
+		$query_errors  = AIPS_Repository_Cache_Config::query_error_count();
 		$rebuild_start = microtime( true );
 		$value         = $callback();
 		$rebuild_ms    = $this->elapsed_ms( $rebuild_start );
@@ -195,6 +211,11 @@ trait AIPS_Cacheable_Repository {
 		);
 
 		if (null === $value && empty( $policy['cache_null'] )) {
+			return $value;
+		}
+
+		// A failed query reads as zero or empty; do not keep that as the answer.
+		if (AIPS_Repository_Cache_Config::query_error_count() !== $query_errors) {
 			return $value;
 		}
 
@@ -277,6 +298,9 @@ trait AIPS_Cacheable_Repository {
 		foreach ( $this->get_memoized_invalidation_caches() as $cache ) {
 			$cache->bump_tag_versions( $tags, $this->repository_cache_group() );
 		}
+
+		// Also retire slow-result transients kept for the per-request default driver.
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 
 		$this->record_repository_cache_invalidation(
 			$this->cached_repository_cache_observer(),

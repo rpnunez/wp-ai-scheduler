@@ -16,11 +16,30 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 		AIPS_Config::get_instance()->set_option('aips_db_version', null);
 		delete_option('aips_db_version');
+
+		// ALTER TABLE commits the test transaction, so the lock and attempt rows can
+		// outlive a test while their deletion is rolled back.
+		delete_option(AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION);
+		delete_option(AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION);
 	}
 
 	public function tearDown(): void {
 		parent::tearDown();
 		_aips_restore_db_version();
+	}
+
+	/**
+	 * Sites already on 3.12.0, 3.12.1 (paused campaigns) or 3.12.2 (job history link)
+	 * must still receive the performance audit schema.
+	 *
+	 * @dataProvider provide_versions_before_index_cleanup
+	 */
+	public function test_upgrade_schedules_history_context_migration( $from_version ) {
+		wp_clear_scheduled_hook('aips_migrate_history_has_context');
+		AIPS_Config::get_instance()->set_option('aips_db_version', $from_version);
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertSame(AIPS_VERSION, get_option('aips_db_version'));
+		$this->assertNotFalse(wp_next_scheduled('aips_migrate_history_has_context'));
 	}
 
 	public function test_schema_repair_cannot_complete_pending_subject_upgrade() {
@@ -73,6 +92,38 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			AIPS_DB_Migrations::critical_tables_exist(),
 			'critical_tables_exist() must be true once aips_embeddings and aips_jobs exist'
 		);
+	}
+
+	/**
+	 * The critical-table check is cached so ordinary requests run no SHOW TABLES.
+	 */
+	public function test_critical_tables_verified_caches_positive_result() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		delete_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION );
+
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		$this->assertStringStartsWith( AIPS_VERSION . '|', (string) get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
+
+		$before = $wpdb->num_queries;
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		$this->assertSame( $before, $wpdb->num_queries, 'A cached verification must not query the database.' );
+	}
+
+	/**
+	 * A stale or other-version marker forces a real check again (self-heal).
+	 */
+	public function test_critical_tables_verified_rechecks_when_marker_is_stale_or_other_version() {
+		AIPS_DB_Manager::install_tables();
+
+		update_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . ( time() - DAY_IN_SECONDS - 5 ), true );
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		list( , $stamp ) = explode( '|', (string) get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
+		$this->assertGreaterThan( time() - 60, (int) $stamp, 'A stale marker must be refreshed.' );
+
+		update_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION, '0.0.1|' . time(), true );
+		$this->assertTrue( AIPS_DB_Migrations::critical_tables_verified() );
+		$this->assertStringStartsWith( AIPS_VERSION . '|', (string) get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
 	}
 
 	/**
@@ -1616,6 +1667,266 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 				"Fresh install must include the {$column} column on aips_affiliate_links."
 			);
 		}
+	}
+
+	/**
+	 * Indexes added from the performance audit (#2576) must exist after install_tables().
+	 */
+	public function test_install_tables_creates_performance_audit_indexes() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+
+		$expected = array(
+			'aips_history'    => array(
+				'kind_created_status'  => array( 'record_kind', 'created_at', 'status' ),
+				'kind_method_created'  => array( 'record_kind', 'creation_method', 'created_at' ),
+				'kind_status_template' => array( 'record_kind', 'status', 'template_id' ),
+				'method_created'       => array( 'creation_method', 'created_at' ),
+				'campaign_cover'       => array( 'campaign_id', 'record_kind', 'status', 'post_id' ),
+				'post_status'          => array( 'post_id', 'status', 'record_kind' ),
+			),
+			'aips_link_index' => array(
+				'link_summary' => array( 'link_type', 'source_post_id', 'target_post_id' ),
+			),
+		);
+
+		foreach ( $expected as $table => $indexes ) {
+			$full = $wpdb->prefix . $table;
+			foreach ( $indexes as $name => $columns ) {
+				$actual = $wpdb->get_col( $wpdb->prepare( "SHOW INDEX FROM `{$full}` WHERE Key_name = %s", $name ), 4 );
+				$this->assertSame( $columns, $actual, "{$table}.{$name} must index " . implode( ', ', $columns ) );
+			}
+		}
+	}
+
+	/**
+	 * migrate_performance_audit_indexes() batches all missing aips_history audit
+	 * indexes into a single ALTER TABLE statement so large sites avoid 8 scans.
+	 */
+	public function test_migrate_performance_audit_indexes_batches_into_single_alter() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_method`, DROP INDEX `kind_method_created`" );
+
+		$alters = array();
+		$spy    = static function ( $query ) use ( $table, &$alters ) {
+			if ( false !== stripos( $query, 'ALTER TABLE' ) && false !== strpos( $query, $table ) ) {
+				$alters[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $spy );
+		try {
+			$ok = ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes();
+		} finally {
+			remove_filter( 'query', $spy );
+		}
+
+		$this->assertTrue( $ok );
+		$this->assertCount( 1, $alters, 'Missing audit indexes must be added in a single batched ALTER TABLE.' );
+		$this->assertStringContainsString( 'status_method', $alters[0] );
+		$this->assertStringContainsString( 'kind_method_created', $alters[0] );
+
+		$keys = $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 );
+		$this->assertContains( 'status_method', $keys );
+		$this->assertContains( 'kind_method_created', $keys );
+	}
+
+	/**
+	 * Upgrading widens post_status and drops the two indexes that wider ones cover,
+	 * from every version since 3.12.0.
+	 *
+	 * @dataProvider provide_versions_before_index_cleanup
+	 */
+	public function test_upgrade_widens_post_status_and_drops_redundant_indexes( $from_version ) {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$history = $wpdb->prefix . 'aips_history';
+		$links   = $wpdb->prefix . 'aips_link_index';
+
+		$wpdb->query( "ALTER TABLE `{$history}` DROP INDEX `post_status`, ADD KEY `post_status` (`post_id`, `status`), ADD KEY `campaign_id` (`campaign_id`)" );
+		$wpdb->query( "ALTER TABLE `{$links}` DROP INDEX `link_summary`, ADD KEY `link_type` (`link_type`)" );
+
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+		AIPS_DB_Migrations::check_and_run();
+
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertSame( array( 'post_id', 'status', 'record_kind' ), $wpdb->get_col( "SHOW INDEX FROM `{$history}` WHERE Key_name = 'post_status'", 4 ) );
+
+		$history_keys = $wpdb->get_col( "SHOW INDEX FROM `{$history}`", 2 );
+		$this->assertContains( 'campaign_cover', $history_keys );
+		$this->assertNotContains( 'campaign_id', $history_keys );
+
+		$link_keys = $wpdb->get_col( "SHOW INDEX FROM `{$links}`", 2 );
+		$this->assertContains( 'link_summary', $link_keys );
+		$this->assertNotContains( 'link_type', $link_keys );
+	}
+
+	public function provide_versions_before_index_cleanup() {
+		return array( array( '3.12.0' ), array( '3.12.1' ), array( '3.12.2' ) );
+	}
+
+	/**
+	 * A history table older than record_kind gets the wide post_status from dbDelta,
+	 * which cannot change an index that is still there.
+	 */
+	public function test_post_status_is_widened_when_record_kind_is_missing() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `post_status`, DROP INDEX `record_kind_status_post`, DROP INDEX `kind_created_status`, DROP INDEX `kind_status_template`, DROP INDEX `campaign_cover`, DROP INDEX `kind_status_author`, DROP INDEX `kind_method_created`, ADD KEY `post_status` (`post_id`, `status`)" );
+		if ( $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'kind_context_created'" ) ) {
+			$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" );
+		}
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `record_kind`" );
+		$this->assertNull( $wpdb->get_row( "SHOW COLUMNS FROM `{$table}` LIKE 'record_kind'" ) );
+
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes() );
+		AIPS_DB_Manager::install_tables();
+
+		$this->assertSame( array( 'post_id', 'status', 'record_kind' ), $wpdb->get_col( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'post_status'", 4 ) );
+	}
+
+	/**
+	 * migrate_to_3_11_3() creates a STORED (not VIRTUAL) has_context column and
+	 * kind_context_created index, and sets aips_history_has_context to '1'.
+	 */
+	public function test_migrate_to_3_11_3_creates_stored_has_context_column_and_index() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+
+		$ok = ( new AIPS_DB_Migrations() )->migrate_to_3_11_3();
+		$this->assertTrue( $ok );
+
+		$col = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) );
+		$this->assertNotEmpty( $col );
+		$this->assertStringNotContainsStringIgnoringCase( 'VIRTUAL', (string) $col->Extra, 'has_context must be STORED/PERSISTENT to avoid MariaDB 10.6 VIRTUAL range+filesort bug.' );
+
+		$keys = $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 );
+		$this->assertContains( 'kind_context_created', $keys );
+		$this->assertSame( '1', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION ) );
+	}
+
+	/**
+	 * A recreated history table has no has_context column, so the "ready" record must go.
+	 */
+	public function test_recreated_history_table_resets_has_context_and_reschedules() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+
+		AIPS_DB_Manager::install_tables();
+		$this->assertSame( '1', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION ), 'An intact column keeps the record.' );
+
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP COLUMN `has_context`" );
+		wp_clear_scheduled_hook( 'aips_migrate_history_has_context' );
+		update_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION, 3 );
+		AIPS_DB_Manager::install_tables();
+
+		$this->assertSame( '0', (string) get_option( AIPS_DB_Migrations::HISTORY_CONTEXT_OPTION, '0' ) );
+		$this->assertStringContainsString( 'IS NULL', AIPS_History_Sql::has_context_condition( 'h' ) );
+		$this->assertNotFalse( wp_next_scheduled( 'aips_migrate_history_has_context' ) );
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+	}
+
+	/**
+	 * The lock covers the index build, and failed index builds use up the attempts.
+	 */
+	public function test_has_context_index_failures_are_locked_and_capped() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION ), 'Success clears the attempts.' );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `kind_context_created`" );
+
+		$locked = array();
+		$break  = static function ( $sql ) use ( &$locked ) {
+			if ( false === strpos( $sql, 'ADD KEY `kind_context_created`' ) ) {
+				return $sql;
+			}
+			$locked[] = false !== get_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION );
+			return 'ALTER TABLE broken';
+		};
+		add_filter( 'query', $break );
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->assertFalse( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+		}
+		remove_filter( 'query', $break );
+
+		$this->assertSame( array( true, true, true ), $locked );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION ), 'The lock is released.' );
+
+		delete_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION );
+		add_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION, (string) ( time() + 60 ), '', false );
+		$this->assertFalse( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3(), 'A held lock blocks a second run.' );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HAS_CONTEXT_ATTEMPTS_OPTION ), 'A blocked run is not an attempt.' );
+		delete_option( AIPS_DB_Migrations::HAS_CONTEXT_LOCK_OPTION );
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+	}
+
+	/**
+	 * Generated columns stay out of backups and are ignored on insert.
+	 */
+	public function test_history_rows_survive_backup_and_restore_with_the_generated_column() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_to_3_11_3() );
+
+		$wpdb->insert( $table, array( 'uuid' => 'backup-roundtrip', 'status' => 'completed', 'creation_method' => 'manual', 'created_at' => 1700000000 ) );
+		$manager = new AIPS_DB_Manager();
+		$rows    = array_values( array_filter( $manager->backup_data()['aips_history'], static function ( $row ) {
+			return 'backup-roundtrip' === $row['uuid'];
+		} ) );
+		$this->assertCount( 1, $rows );
+		$this->assertArrayNotHasKey( 'has_context', $rows[0] );
+
+		$wpdb->delete( $table, array( 'uuid' => 'backup-roundtrip' ) );
+		$rows[0]['has_context'] = '1'; // As in an export made before the fix.
+		$this->assertSame( 0, $manager->restore_data( array( 'aips_history' => $rows ) ) );
+		$this->assertSame( '1', (string) $wpdb->get_var( "SELECT has_context FROM `{$table}` WHERE uuid = 'backup-roundtrip'" ) );
+		$wpdb->delete( $table, array( 'uuid' => 'backup-roundtrip' ) );
+	}
+
+	public function test_failed_history_index_change_is_retried_a_limited_number_of_times() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$hook  = AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK;
+		delete_option( AIPS_DB_Migrations::HISTORY_INDEX_ATTEMPTS_OPTION );
+		wp_clear_scheduled_hook( $hook );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_method`" );
+
+		$break = static function ( $sql ) use ( $table ) {
+			return 0 === strpos( $sql, "ALTER TABLE `{$table}`" ) ? 'ALTER TABLE aips_missing_table ADD KEY x (y)' : $sql;
+		};
+		add_filter( 'query', $break );
+		$this->assertFalse( ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes() );
+		$this->assertNotFalse( wp_next_scheduled( $hook ) );
+		$this->assertNotFalse( has_action( $hook ), 'The retry event needs a listener.' );
+
+		update_option( AIPS_DB_Migrations::HISTORY_INDEX_ATTEMPTS_OPTION, AIPS_DB_Migrations::HISTORY_INDEX_MAX_ATTEMPTS - 1 );
+		wp_clear_scheduled_hook( $hook );
+		( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes();
+		$this->assertFalse( wp_next_scheduled( $hook ), 'The last attempt schedules no further retry.' );
+		remove_filter( 'query', $break );
+
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes() );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HISTORY_INDEX_ATTEMPTS_OPTION ) );
+		$this->assertContains( 'status_method', $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) );
+	}
+
+	public function test_replacing_data_forces_a_new_critical_table_check() {
+		update_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . time(), true );
+		AIPS_DB_Manager::notify_data_replaced();
+		$this->assertFalse( get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
 	}
 
 	/**

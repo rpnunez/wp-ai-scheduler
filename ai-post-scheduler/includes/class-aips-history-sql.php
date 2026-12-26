@@ -83,6 +83,27 @@ class AIPS_History_Sql {
 	}
 
 	/**
+	 * SQL condition for rows that carry any linkage (method, template, topic, post or
+	 * author). The default History list excludes legacy orphaned containers without it.
+	 *
+	 * Uses the indexed virtual `has_context` column when the 3.12.3 migration created
+	 * it, otherwise the equivalent five-column expression.
+	 *
+	 * @param string $alias Optional table alias (without the dot).
+	 * @return string
+	 */
+	public static function has_context_condition($alias = '') {
+		global $wpdb;
+		$prefix = ($alias !== '') ? $alias . '.' : '';
+
+		if ($wpdb instanceof wpdb && '1' === (string) get_option('aips_history_has_context', '0')) {
+			return "{$prefix}has_context = 1";
+		}
+
+		return "NOT ({$prefix}creation_method IS NULL AND {$prefix}template_id IS NULL AND {$prefix}topic_id IS NULL AND {$prefix}post_id IS NULL AND {$prefix}author_id IS NULL)";
+	}
+
+	/**
 	 * Derived table holding the newest completed/partial generation run per post.
 	 *
 	 * Join on `latest_history_id = h.id`. Event rows are always newer than the run
@@ -106,16 +127,56 @@ class AIPS_History_Sql {
 	public static function latest_generation_run_subquery(array $filters = array()) {
 		global $wpdb;
 
-		$table       = $wpdb->prefix . 'aips_history';
-		$join        = '';
-		$post_status = isset($filters['post_status']) ? (string) $filters['post_status'] : '';
-		$campaign_id = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
-		$post_id     = isset($filters['post_id']) ? absint($filters['post_id']) : 0;
+		$table             = $wpdb->prefix . 'aips_history';
+		$join              = '';
+		$post_status       = isset($filters['post_status']) ? (string) $filters['post_status'] : '';
+		$campaign_id       = isset($filters['campaign_id']) ? absint($filters['campaign_id']) : 0;
+		$post_id           = isset($filters['post_id']) ? absint($filters['post_id']) : 0;
+		$partial_meta_only = !empty($filters['partial_meta_only']);
 		if ($post_status !== '') {
 			$join = "INNER JOIN {$wpdb->posts} p ON p.ID = r.post_id AND p.post_status = '" . esc_sql($post_status) . "'";
 		}
 		$campaign_sql = $campaign_id ? "AND r.campaign_id = {$campaign_id}" : '';
 		$post_sql     = $post_id ? "AND r.post_id = {$post_id}" : '';
+
+		if ($partial_meta_only) {
+			// Drive from the tiny set of posts carrying partial-generation meta instead
+			// of aggregating every generation run across the entire history table.
+			$incomplete_key  = esc_sql(AIPS_Post_Manager::META_GENERATION_INCOMPLETE);
+			$had_partial_key = esc_sql(AIPS_Post_Manager::META_GENERATION_HAD_PARTIAL);
+			$pm_post_where   = $post_id ? "AND post_id = {$post_id}" : '';
+
+			return "(SELECT pm.post_id,
+					(SELECT MAX(r.id)
+					 FROM {$table} r
+					 WHERE r.post_id = pm.post_id
+					   AND r.status IN ('completed', 'partial')
+					   {$campaign_sql}
+					   AND " . self::generation_run_condition('r') . ") AS latest_history_id
+				FROM (SELECT DISTINCT post_id
+					  FROM {$wpdb->postmeta}
+					  WHERE meta_key IN ('{$incomplete_key}', '{$had_partial_key}')
+					    AND meta_value = 'true'
+					    {$pm_post_where}) pm)";
+		}
+
+		if ($post_status !== '') {
+			// Drive from the (few) posts in this status and probe the newest run for
+			// each through the (post_id, status) index, instead of aggregating every
+			// generation run in the history table and discarding most of it.
+			$post_where = $post_id ? "AND p.ID = {$post_id}" : '';
+
+			return "(SELECT p.ID AS post_id,
+					(SELECT MAX(r.id)
+					 FROM {$table} r
+					 WHERE r.post_id = p.ID
+					   AND r.status IN ('completed', 'partial')
+					   {$campaign_sql}
+					   AND " . self::generation_run_condition('r') . ") AS latest_history_id
+				FROM {$wpdb->posts} p
+				WHERE p.post_status = '" . esc_sql($post_status) . "'
+				  {$post_where})";
+		}
 
 		return "(SELECT r.post_id, MAX(r.id) AS latest_history_id
 				FROM {$table} r
@@ -152,15 +213,18 @@ class AIPS_History_Sql {
 
 		$methods = $wpdb->get_col("SELECT DISTINCT COALESCE(creation_method, '') FROM {$history_table} WHERE status = 'processing'");
 
-		$cases = '';
-		$args  = array();
+		$cases   = '';
+		$args    = array();
+		$loosest = $now - AIPS_History_Stalled_Policy::threshold_seconds('');
 		foreach ((array) $methods as $method) {
 			if ($method === '') {
 				continue;
 			}
 			$cases .= ' WHEN %s THEN %d';
 			$args[] = (string) $method;
-			$args[] = $now - AIPS_History_Stalled_Policy::threshold_seconds($method);
+			$cutoff = $now - AIPS_History_Stalled_Policy::threshold_seconds($method);
+			$args[] = $cutoff;
+			$loosest = max($loosest, $cutoff);
 		}
 		$args[] = $now - AIPS_History_Stalled_Policy::threshold_seconds('');
 
@@ -170,7 +234,12 @@ class AIPS_History_Sql {
 			? '%d'
 			: "CASE COALESCE({$prefix}creation_method, ''){$cases} ELSE %d END";
 
-		return array("({$prefix}status = 'processing' AND {$last_activity} < {$threshold})", $args);
+		// Last activity is never earlier than created_at, so a row created after the
+		// loosest cutoff cannot be stalled. This lets the status_created index skip
+		// the per-row log lookup for recent rows.
+		array_unshift($args, $loosest);
+
+		return array("({$prefix}status = 'processing' AND {$prefix}created_at < %d AND {$last_activity} < {$threshold})", $args);
 	}
 
 	/**

@@ -65,7 +65,7 @@ class AIPS_History_Page {
 
 		// Variables read by templates/admin/history.php.
 		$history_renderer      = $this->renderer;
-		$current_page          = $filters->page;
+		$current_page          = (int) ($history['current_page'] ?? $filters->page);
 		$status_filter         = $filters->status;
 		$search_query          = $filters->search;
 		$domain_filter         = $filters->domain;

@@ -135,6 +135,7 @@ class AIPS_Data_Management_Import_JSON extends AIPS_Data_Management_Import {
 			}
 		} finally {
 			$this->repository->enable_foreign_key_checks();
+			AIPS_DB_Manager::notify_data_replaced();
 		}
 		
 		$upgraded = $this->upgrade_imported_data(array_keys(array_intersect_key($tables, $data['tables'])));

@@ -249,6 +249,8 @@ class AIPS_Data_Management_Import_MySQL extends AIPS_Data_Management_Import {
 		
 		$wpdb->query('SET FOREIGN_KEY_CHECKS = 1');
 
+		// The dump drops and recreates tables, possibly from an older schema.
+		AIPS_DB_Migrations::sync_history_context_state();
 		$imported = array();
 		foreach ($queries as $query) {
 			if (preg_match('/^(?:INSERT(?:\s+INTO)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|CREATE\s+TABLE)\s+[`\'"]?([A-Za-z0-9_]+)/i', trim($query), $matches)) {
@@ -256,6 +258,7 @@ class AIPS_Data_Management_Import_MySQL extends AIPS_Data_Management_Import {
 			}
 		}
 		$upgraded = $this->upgrade_imported_data($imported);
+		AIPS_DB_Manager::notify_data_replaced();
 		
 		if ($error_count > 0) {
 			return new WP_Error(

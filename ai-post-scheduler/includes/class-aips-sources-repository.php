@@ -119,7 +119,20 @@ class AIPS_Sources_Repository {
 
 		$result = $this->wpdb->insert($this->table_name, $insert_data, $format);
 
+		if ($result) {
+			$this->notify_changed();
+		}
+
 		return $result ? $this->wpdb->insert_id : false;
+	}
+
+	/**
+	 * Announce that source rows changed so scheduling state can be reconciled lazily.
+	 *
+	 * @return void
+	 */
+	private function notify_changed() {
+		do_action('aips_sources_changed');
 	}
 
 	/**
@@ -160,13 +173,19 @@ class AIPS_Sources_Repository {
 		$update_data['updated_at'] = AIPS_DateTime::now()->timestamp();
 		$format[]                  = '%d';
 
-		return $this->wpdb->update(
+		$ok = $this->wpdb->update(
 			$this->table_name,
 			$update_data,
 			array('id' => $id),
 			$format,
 			array('%d')
 		) !== false;
+
+		if ($ok) {
+			$this->notify_changed();
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -176,11 +195,17 @@ class AIPS_Sources_Repository {
 	 * @return bool True on success, false on failure.
 	 */
 	public function delete($id) {
-		return $this->wpdb->delete(
+		$ok = $this->wpdb->delete(
 			$this->table_name,
 			array('id' => $id),
 			array('%d')
 		) !== false;
+
+		if ($ok) {
+			$this->notify_changed();
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -360,9 +385,17 @@ class AIPS_Sources_Repository {
 	// Scheduled-fetch helpers (Phase 1.4 / 2.4.0)
 	// -------------------------------------------------------------------------
 
-	/** Earliest active automatically scheduled source; NULL due times are immediately due. */
+	/**
+	 * Earliest active automatically scheduled source; NULL due times are immediately due.
+	 *
+	 * @return int|null Null when no source is eligible.
+	 * @throws RuntimeException When the query fails, so a failure is not read as "no sources".
+	 */
 	public function get_next_fetch_at(): ?int {
 		$value = $this->wpdb->get_var( "SELECT MIN(COALESCE(next_fetch_at, 0)) FROM {$this->table_name} WHERE is_active = 1 AND fetch_interval IS NOT NULL AND fetch_interval != ''" );
+		if ( null === $value && '' !== (string) $this->wpdb->last_error ) {
+			throw new RuntimeException( 'Could not read the next source fetch time: ' . $this->wpdb->last_error );
+		}
 		return null === $value ? null : (int) $value;
 	}
 
@@ -432,13 +465,19 @@ class AIPS_Sources_Repository {
 		$data['updated_at'] = AIPS_DateTime::now()->timestamp();
 		$format[]           = '%d';
 
-		return $this->wpdb->update(
+		$ok = $this->wpdb->update(
 			$this->table_name,
 			$data,
 			array( 'id' => absint( $id ) ),
 			$format,
 			array( '%d' )
 		) !== false;
+
+		if ( $ok ) {
+			$this->notify_changed();
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -494,6 +533,7 @@ class AIPS_Sources_Repository {
 			$format,
 			array( '%d' )
 		);
+		$this->notify_changed();
 	}
 
 	/**
