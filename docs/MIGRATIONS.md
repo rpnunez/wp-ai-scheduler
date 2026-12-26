@@ -1,8 +1,19 @@
 # AI Post Scheduler - Database Schema Updates
 
-## Content sections (3.12.2)
+## Content sections (3.12.4)
 
-`aips_templates` gains `content_sections` (`text DEFAULT NULL`): the template's FAQ, table of contents, pros and cons, who should buy and formatting settings as one JSON object (see `AIPS_Content_Sections`). It is in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds it on upgrade; `migrate_to_3_12_2()` then confirms it with `SHOW COLUMNS` and adds it if missing. A failed check restores the previous version gate so the next request retries. Existing templates keep NULL, which reads as every section off, so they generate exactly as before. `install_tables()` also seeds the prompt sections `faq`, `pros_cons` and `who_should_buy` (only keys that do not exist yet), which hold the editable guidance for those sections.
+`aips_templates` gains `content_sections` (`text DEFAULT NULL`): the template's FAQ, table of contents, pros and cons, who should buy and formatting settings as one JSON object (see `AIPS_Content_Sections`). It is in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds it on upgrade; `migrate_to_3_12_4()` then confirms it with `SHOW COLUMNS` and adds it if missing. A failed check restores the previous version gate so the next request retries. Existing templates keep NULL, which reads as every section off, so they generate exactly as before. `install_tables()` also seeds the prompt sections `faq`, `pros_cons` and `who_should_buy` (only keys that do not exist yet), which hold the editable guidance for those sections.
+## Job history link (3.12.2)
+
+`migrate_to_3_12_2()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, `aips_jobs.origin_json` (`text NULL`) and `aips_jobs.slice_until` (`bigint unsigned`, default 0: until when a running slice is considered alive). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_DB_Migrations.php`, `tests/Test_AIPS_Job_History_Link.php`.
+
+## Paused campaigns hold back their schedules (3.12.1)
+
+There is no schema change. Pausing or archiving a campaign used to set `is_active = 0` on its schedules, and resuming set it back to 1 on all of them. Now `aips_campaigns.is_active` and `is_archived` hold the schedules back, and their own `is_active` is left alone.
+
+`migrate_to_3_12_1()` sets `is_active = 1` on schedules with `status = 'active'` in paused and archived campaigns, so they run again when the campaign resumes. They do not run before that. Schedules the user had paused individually in those campaigns cannot be told apart, so the first resume turns them on, as it did before. Failed and completed schedules stay off. The step is guarded by the version gate, so it runs once.
+
+For rollback, turn off the schedules of paused and archived campaigns before restoring the previous plugin: earlier versions ignore the campaign's state and would publish from them. Tests: `tests/Test_AIPS_Paused_Campaigns.php`.
 
 ## Subject and title resolution (3.12.0)
 

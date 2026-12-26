@@ -418,6 +418,7 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'AIPS_Schedule_Repository' => __DIR__ . '/../..' . '/includes/class-aips-schedule-repository.php',
         'AIPS_Schedule_Repository_Interface' => __DIR__ . '/../..' . '/includes/interface-aips-schedule-repository-interface.php',
         'AIPS_Schedule_Result_Handler' => __DIR__ . '/../..' . '/includes/class-aips-schedule-result-handler.php',
+        'AIPS_Schedule_Run_Preview' => __DIR__ . '/../..' . '/includes/class-aips-schedule-run-preview.php',
         'AIPS_Scheduler' => __DIR__ . '/../..' . '/includes/class-aips-scheduler.php',
         'AIPS_Schedules_List_Table' => __DIR__ . '/../..' . '/includes/tables/class-aips-schedules-list-table.php',
         'AIPS_Schema_Jsonld_Service' => __DIR__ . '/../..' . '/includes/class-aips-schema-jsonld-service.php',

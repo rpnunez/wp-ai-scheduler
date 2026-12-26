@@ -54,6 +54,21 @@ class Test_AIPS_Schedules_List_Table extends WP_UnitTestCase {
 		), $overrides);
 	}
 
+	public function test_schedule_in_a_campaign_that_is_off_gets_a_badge() {
+		$campaigns = AIPS_Campaigns_Repository::instance();
+		$ids       = array(
+			'active'   => (int) $campaigns->create_campaign(array('name' => 'Running', 'is_active' => 1)),
+			'paused'   => (int) $campaigns->create_campaign(array('name' => 'Stopped', 'is_active' => 0)),
+			'archived' => (int) $campaigns->create_campaign(array('name' => 'Old', 'is_active' => 1)),
+		);
+		$campaigns->archive_campaign($ids['archived']);
+		$this->table = new AIPS_Schedules_List_Table();
+
+		$this->assertStringNotContainsString('aips-sched-campaign-off', $this->call('column_title', array($this->make_item(array('campaign_id' => $ids['active'])))));
+		$this->assertStringContainsString('Campaign paused', $this->call('column_title', array($this->make_item(array('campaign_id' => $ids['paused'])))));
+		$this->assertStringContainsString('Campaign archived', $this->call('column_title', array($this->make_item(array('campaign_id' => $ids['archived'])))));
+	}
+
 	public function test_columns_drop_pipeline_activity_and_health() {
 		$columns = $this->table->get_columns();
 
@@ -164,6 +179,15 @@ class Test_AIPS_Schedules_List_Table extends WP_UnitTestCase {
 		$this->assertStringContainsString('aips-unified-run-now', $html);
 		$this->assertStringContainsString('aips-row-action-overflow-toggle', $html);
 		$this->assertStringContainsString('aips-row-action-menu', $html);
+	}
+
+	public function test_every_run_now_control_names_its_schedule() {
+		$item = $this->make_item(array('title' => 'R&D "Weekly"'));
+
+		foreach (array('column_title', 'column_actions') as $column) {
+			$html = $this->call($column, array($item));
+			$this->assertMatchesRegularExpression('/aips-unified-run-now"[^>]* data-name="R&amp;D &quot;Weekly&quot;"/', $html, $column);
+		}
 	}
 
 	public function test_title_flags_schedules_that_need_attention() {

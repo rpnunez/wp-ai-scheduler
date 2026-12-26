@@ -2,7 +2,7 @@
 /**
  * Service for Structured JSON-LD Schema Injection: Product, Offer and
  * AggregateRating from post custom fields, and FAQPage from the FAQ
- * accordion that content sections add to generated posts (3.12.2).
+ * accordion that content sections add to generated posts (3.12.4).
  *
  * Custom fields read from the post (all optional):
  *   price, currency, availability, sku, brand, affiliate_url, rating,
@@ -122,7 +122,7 @@ class AIPS_Schema_Jsonld_Service {
 		 * Return false to suppress it, or true to force it on for a post
 		 * whose content has an AIPS FAQ accordion.
 		 *
-		 * @since 3.12.2
+		 * @since 3.12.4
 		 *
 		 * @param bool $output  Default: true when the post opted in and no conflicting plugin is detected.
 		 * @param int  $post_id Post ID.
@@ -207,7 +207,7 @@ class AIPS_Schema_Jsonld_Service {
 		 *
 		 * Return null to emit nothing.
 		 *
-		 * @since 3.12.2
+		 * @since 3.12.4
 		 *
 		 * @param array $schema  FAQPage schema.
 		 * @param int   $post_id Post ID.

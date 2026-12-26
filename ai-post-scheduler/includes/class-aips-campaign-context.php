@@ -348,7 +348,10 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	 */
 	public function get_post_type() {
 		if (!empty($this->overrides['post_type'])) {
-			return sanitize_key($this->overrides['post_type']);
+			$post_type = sanitize_key($this->overrides['post_type']);
+			if ('' !== $post_type) {
+				return post_type_exists($post_type) ? $post_type : 'post';
+			}
 		}
 
 		return $this->inner_context->get_post_type();
@@ -366,7 +369,11 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 		}
 
 		if (!empty($this->campaign->default_categories)) {
-			return $this->campaign->default_categories;
+			// The campaign form takes category names as well as IDs.
+			$category_ids = AIPS_Template_Data::resolve_category_list($this->campaign->default_categories);
+			if ($category_ids) {
+				return $category_ids;
+			}
 		}
 
 		return $this->inner_context->get_post_category();
@@ -413,7 +420,8 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 
 	/**
 	 * Get effective article structure ID.
-	 * Precedence: Per-template override > Campaign default structure > Inner context structure.
+	 * Precedence: Per-template override > Schedule's own structure > Campaign default structure > Inner context structure.
+	 * AIPS_Generation_Context_Factory::wrap_in_campaign() passes the schedule's structure in as an override.
 	 *
 	 * @return int|null
 	 */
@@ -466,8 +474,7 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	public function get_voice() {
 		$voice_id = $this->get_voice_id();
 		if ($voice_id) {
-			$voices_repo = AIPS_Container::get_instance()->make(AIPS_Voices_Repository::class);
-			return $voices_repo->get_by_id($voice_id);
+			return AIPS_Voices_Repository::instance()->get_by_id($voice_id);
 		}
 
 		if (method_exists($this->inner_context, 'get_voice')) {
@@ -672,6 +679,7 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 		$data['campaign_name']       = $this->get_campaign_name();
 		$data['campaign_goal']       = $this->get_campaign_goal();
 		$data['campaign_directives'] = $this->get_campaign_directives();
+		$data['post_type']           = $this->get_post_type();
 		$data['post_status']         = $this->get_post_status();
 		$data['post_category']       = $this->get_post_category();
 		$data['post_tags']           = $this->get_post_tags();

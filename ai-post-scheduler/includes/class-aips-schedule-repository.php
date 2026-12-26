@@ -119,6 +119,24 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
     }
     
     /**
+     * Titles of several rows, loaded with one query.
+     *
+     * @param int[] $ids IDs.
+     * @return array<int,string> Keyed by ID; IDs that do not exist are left out.
+     */
+    public function get_names( array $ids ): array {
+        $ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+        if ( empty( $ids ) ) {
+            return array();
+        }
+
+        $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+        $rows         = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT id, title FROM {$this->schedule_table} WHERE id IN ($placeholders)", $ids ) );
+
+        return array_map( 'strval', wp_list_pluck( (array) $rows, 'title', 'id' ) );
+    }
+
+    /**
      * Get schedules that are due to run.
      *
      * Results are cached at request scope only. The timestamp parameter
@@ -140,22 +158,46 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             'schedules.get_due_schedules',
             array( 'current_time' => $current_time, 'limit' => $limit ),
             function() use ( $current_time, $limit ) {
-                // Use INNER JOIN to ensure we only get schedules with valid active templates.
                 // Select t.* first, then s.* to let schedule fields override template fields where they overlap,
                 // but alias s.id as schedule_id to avoid confusion with template id.
                 return $this->wpdb->get_results( $this->wpdb->prepare( "
                     SELECT t.*, s.*, s.id AS schedule_id,
                            COALESCE(NULLIF(s.ad_slot_profile_id, 0), t.ad_slot_profile_id, 0) AS ad_slot_profile_id
                     FROM {$this->schedule_table} s
-                    INNER JOIN {$this->templates_table} t ON s.template_id = t.id
+                    LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
                     WHERE s.is_active = 1
                     AND s.next_run <= %d
-                    AND t.is_active = 1
+                    AND {$this->runnable_template_sql()}
+                    AND {$this->not_on_hold_sql()}
                     ORDER BY s.next_run ASC
                     LIMIT %d
                 ", $current_time, $limit ) );
             }
         );
+    }
+
+    /**
+     * SQL condition for schedules that have a template to generate from.
+     *
+     * Schedules that run their campaign's templates do not need their own.
+     *
+     * @return string
+     */
+    private function runnable_template_sql() {
+        return $this->wpdb->prepare(
+            '(t.is_active = 1 OR (s.campaign_id > 0 AND s.rotation_pattern IN (%s, %s)))',
+            AIPS_Campaign_Schedule_Plan::ROTATE,
+            AIPS_Campaign_Schedule_Plan::ALL
+        );
+    }
+
+    /**
+     * SQL condition for schedules `s` whose campaign is not paused or archived.
+     *
+     * @return string
+     */
+    private function not_on_hold_sql(): string {
+        return AIPS_Campaigns_Repository::not_on_hold_sql('s.campaign_id');
     }
 
     /**
@@ -178,11 +220,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             SELECT t.*, s.*, s.id AS schedule_id,
                            COALESCE(NULLIF(s.ad_slot_profile_id, 0), t.ad_slot_profile_id, 0) AS ad_slot_profile_id
             FROM {$this->schedule_table} s
-            INNER JOIN {$this->templates_table} t ON s.template_id = t.id
+            LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
             WHERE s.id = %d
             AND s.is_active = 1
             AND s.next_run <= %d
-            AND t.is_active = 1
+            AND {$this->runnable_template_sql()}
+            AND {$this->not_on_hold_sql()}
             LIMIT 1
         ", (int) $id, (int) $current_time ) );
     }
@@ -199,6 +242,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             FROM {$this->schedule_table} s
             LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
             WHERE s.is_active = 1
+            AND {$this->not_on_hold_sql()}
             ORDER BY s.next_run ASC
             LIMIT %d
         ", $limit));
@@ -268,9 +312,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             'topic' => isset($data['topic']) ? sanitize_text_field($data['topic']) : '',
             'campaign_id' => !empty($data['campaign_id']) ? absint($data['campaign_id']) : null,
             'schedule_type' => isset($data['schedule_type']) ? sanitize_key($data['schedule_type']) : 'post_generation',
+            // Structure rotation counts posts made since this time.
+            'created_at' => AIPS_DateTime::now()->timestamp(),
         );
 
-        $format = array('%d', '%s', '%s', '%d', '%d', '%s', '%s', '%d', '%s');
+        $format = array('%d', '%s', '%s', '%d', '%d', '%s', '%s', '%d', '%s', '%d');
         
 		if (isset($data['schedule_subject_policy'])) {
 			$insert_data['schedule_subject_policy'] = wp_json_encode(AIPS_Subject_Run::clean($data['schedule_subject_policy']));
@@ -303,7 +349,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('post_type_rules', $data)) {
-            $insert_data['post_type_rules'] = !empty($data['post_type_rules']) ? wp_unslash($data['post_type_rules']) : null;
+            $insert_data['post_type_rules'] = !empty($data['post_type_rules']) ? $data['post_type_rules'] : null;
             $format[] = '%s';
         }
 
@@ -340,12 +386,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('run_state', $data)) {
-            $insert_data['run_state'] = !empty($data['run_state']) ? wp_unslash($data['run_state']) : null;
+            $insert_data['run_state'] = !empty($data['run_state']) ? $data['run_state'] : null;
             $format[] = '%s';
         }
 
         if (array_key_exists('batch_progress', $data)) {
-            $insert_data['batch_progress'] = !empty($data['batch_progress']) ? wp_unslash($data['batch_progress']) : null;
+            $insert_data['batch_progress'] = !empty($data['batch_progress']) ? $data['batch_progress'] : null;
             $format[] = '%s';
         }
         
@@ -406,6 +452,11 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         if (isset($data['is_active'])) {
             $update_data['is_active'] = $data['is_active'] ? 1 : 0;
             $format[] = '%d';
+
+            // Turning a schedule back on clears its old "failed" or "completed" status.
+            if ($data['is_active'] && !isset($data['status'])) {
+                $data['status'] = 'active';
+            }
         }
         
 		if (isset($data['schedule_subject_policy'])) {
@@ -423,12 +474,13 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             $format[] = '%d';
         }
         
-        if (isset($data['article_structure_id'])) {
+        // Null clears the saved value; an omitted key leaves it alone.
+        if (array_key_exists('article_structure_id', $data)) {
             $update_data['article_structure_id'] = !empty($data['article_structure_id']) ? absint($data['article_structure_id']) : null;
             $format[] = '%d';
         }
         
-        if (isset($data['rotation_pattern'])) {
+        if (array_key_exists('rotation_pattern', $data)) {
             $update_data['rotation_pattern'] = !empty($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null;
             $format[] = '%s';
         }
@@ -454,7 +506,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('post_type_rules', $data)) {
-            $update_data['post_type_rules'] = !empty($data['post_type_rules']) ? wp_unslash($data['post_type_rules']) : null;
+            $update_data['post_type_rules'] = !empty($data['post_type_rules']) ? $data['post_type_rules'] : null;
             $format[] = '%s';
         }
 
@@ -506,12 +558,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         if (array_key_exists('run_state', $data)) {
-            $update_data['run_state'] = !empty($data['run_state']) ? wp_unslash($data['run_state']) : null;
+            $update_data['run_state'] = !empty($data['run_state']) ? $data['run_state'] : null;
             $format[] = '%s';
         }
 
         if (array_key_exists('batch_progress', $data)) {
-            $update_data['batch_progress'] = !empty($data['batch_progress']) ? wp_unslash($data['batch_progress']) : null;
+            $update_data['batch_progress'] = !empty($data['batch_progress']) ? $data['batch_progress'] : null;
             $format[] = '%s';
         }
         
@@ -540,7 +592,8 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 	 * still has the expected due timestamp.
 	 *
 	 * This acts as a compare-and-swap lock for cron workers: only the first
-	 * worker that updates the matching row gets to process the schedule.
+	 * worker that updates the matching row gets to process the schedule. It also
+	 * fails when the schedule's campaign was paused after the row was read.
 	 *
 	 * @param int $id Schedule ID.
 	 * @param int $expected_next_run Previously-read next_run timestamp.
@@ -550,11 +603,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 	public function claim_due_schedule($id, $expected_next_run, $new_next_run) {
 		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
-				"UPDATE {$this->schedule_table}
-				SET next_run = %d
-				WHERE id = %d
-				AND is_active = 1
-				AND next_run = %d",
+				"UPDATE {$this->schedule_table} s
+				SET s.next_run = %d
+				WHERE s.id = %d
+				AND s.is_active = 1
+				AND s.next_run = %d
+				AND {$this->not_on_hold_sql()}",
 				(int) $new_next_run,
 				(int) $id,
 				(int) $expected_next_run
@@ -570,6 +624,38 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 		return false;
 	}
     
+	/**
+	 * Get the position of a schedule in its article structure rotation.
+	 *
+	 * The position shares its column with the campaign template rotation: a schedule
+	 * has one rotation pattern, so it only ever uses one of the two.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return int Number of posts created so far.
+	 */
+	public function get_structure_rotation_position(int $id): int {
+		return (int) $this->wpdb->get_var($this->wpdb->prepare("SELECT campaign_template_cursor FROM {$this->schedule_table} WHERE id = %d", $id));
+	}
+
+	/**
+	 * Move a schedule to the next article structure of its rotation.
+	 *
+	 * Called once for each post created. Does nothing for a schedule without an
+	 * ordered structure rotation.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return void
+	 */
+	public function advance_structure_rotation(int $id): void {
+		$this->wpdb->query($this->wpdb->prepare(
+			"UPDATE {$this->schedule_table}
+			SET campaign_template_cursor = campaign_template_cursor + 1
+			WHERE id = %d
+			AND rotation_pattern IN ('sequential', 'alternating')",
+			$id
+		));
+	}
+
     /**
      * Delete a schedule by ID.
      *
@@ -693,7 +779,101 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      * @return bool True on success, false on failure.
      */
     public function set_active($id, $is_active) {
-        return $this->update($id, array('is_active' => $is_active));
+        $data = array('is_active' => $is_active);
+        $existing = $is_active ? $this->get_by_id($id) : null;
+        if ($existing) {
+            $data = array_merge($data, $this->get_reactivation_data($existing));
+        }
+        return $this->update($id, $data);
+    }
+
+    /**
+     * Fields to change when a paused schedule is turned back on.
+     *
+     * A run date that passed while paused moves to the next occurrence the timing
+     * rules allow, so the schedule keeps its weekday and time of day. What is left
+     * of the old run is then dropped. A run whose date is still ahead is kept, so
+     * it can finish.
+     *
+     * @param object $schedule    Schedule row before the change.
+     * @param array  $changes     Other fields saved at the same time, such as a new run date.
+     * @param bool   $was_on_hold Whether a paused or archived campaign held back the schedule until now.
+     * @return array Empty when the schedule is already active, so a due run or a batch in progress is left alone.
+     */
+    public function get_reactivation_data($schedule, array $changes = array(), bool $was_on_hold = false): array {
+        if (!empty($schedule->is_active) && !$was_on_hold) {
+            return array();
+        }
+
+        // Slots that passed while the schedule was paused are not missed runs.
+        $data     = array('last_success_run' => 0);
+        $now      = AIPS_DateTime::now()->timestamp();
+        $old_run  = (int) $schedule->next_run;
+        $next_run = isset($changes['next_run']) ? (int) $changes['next_run'] : $old_run;
+        // The edit form sends dates without seconds.
+        $new_date = intdiv($next_run, MINUTE_IN_SECONDS) !== intdiv($old_run, MINUTE_IN_SECONDS);
+        $state    = !empty($schedule->run_state) ? json_decode((string) $schedule->run_state, true) : array();
+        $waiting  = AIPS_Schedule_Rules::postponed_run($schedule);
+        $merged   = (object) array_merge((array) $schedule, $changes);
+        $is_past  = $next_run <= ($new_date ? $now - MINUTE_IN_SECONDS : $now);
+
+        if ('once' !== $merged->frequency && $is_past) {
+            // An interrupted run has a short retry date; its regular date is kept in the run state.
+            $regular_run = (int) ($waiting['resume_next_run'] ?? $state['resume_next_run'] ?? 0);
+            if (!$new_date && $regular_run > 0) {
+                $next_run = $regular_run;
+            }
+            $next_run         = (int) AIPS_Interval_Calculator::instance()->calculate_next_occurrence_after(
+                $merged->frequency,
+                $next_run > 0 ? $next_run : $now,
+                $now + 1
+            );
+            $data['next_run'] = AIPS_Schedule_Rules::next_allowed($merged, $next_run);
+            $new_date         = true;
+        }
+
+        if ($new_date) {
+            // The next run is a different one, so it must not continue the old run's posts.
+            $data['run_state']      = null;
+            $data['batch_progress'] = null;
+        } elseif (!$waiting && empty($state['resumable']) && !in_array($state['status'] ?? '', array('yielded', 'deferred', 'batch_queued', 'batch_processing'), true)) {
+            $data['run_state'] = null;
+        }
+
+        if ($was_on_hold) {
+            $status = $state['status'] ?? '';
+            if (!empty($state['is_manual']) && in_array($status, array('batch_queued', 'batch_processing'), true)) {
+                // Run Now works while a campaign is paused; its batch may still be going.
+                unset($data['run_state'], $data['batch_progress']);
+            } elseif (array_key_exists('run_state', $data) && in_array($status, array('batch_queued', 'batch_processing', 'cancelled'), true)) {
+                // Slices still queued for the stopped run read this and skip themselves.
+                $data['run_state'] = wp_json_encode(array_merge($state, array('status' => 'cancelled')));
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * Fields to change on a schedule when its paused campaign resumes.
+     *
+     * A recurring schedule goes on from its next regular date. A one-time schedule
+     * whose date has passed has no next date, so it is turned off for the user to
+     * run or reschedule. A schedule the user paused is left alone.
+     *
+     * @param object $schedule Schedule row.
+     * @return array Empty when nothing changes.
+     */
+    public function get_campaign_resume_data($schedule): array {
+        if (empty($schedule->is_active)) {
+            return array();
+        }
+
+        if ('once' === $schedule->frequency) {
+            return (int) $schedule->next_run <= AIPS_DateTime::now()->timestamp() ? array('is_active' => 0) : array();
+        }
+
+        return $this->get_reactivation_data($schedule, array(), true);
     }
 
     /**
@@ -733,7 +913,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      * @param int   $id        Schedule ID.
      * @param int   $completed Number of posts successfully generated so far.
      * @param int   $total     Total posts expected for this batch.
-     * @param int   $last_index Zero-based index of the last successfully generated post.
+     * @param int   $last_index Zero-based index of the last post before the first missing one, or -1.
      * @param array $post_ids  IDs of all posts generated so far (prior runs + current session).
      * @return bool True on success, false on failure.
      */
@@ -741,7 +921,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $progress = wp_json_encode(array(
             'completed'  => absint($completed),
             'total'      => absint($total),
-            'last_index' => absint($last_index),
+            'last_index' => max(-1, (int) $last_index),
             'post_ids'   => array_values(array_map('absint', $post_ids)),
         ));
         $result = $this->wpdb->update(
@@ -828,7 +1008,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 
         $values = array();
         $placeholders = array();
-        $query = "INSERT INTO {$this->schedule_table} (template_id, frequency, next_run, is_active, topic, article_structure_id, rotation_pattern) VALUES ";
+        $query = "INSERT INTO {$this->schedule_table} (template_id, frequency, next_run, is_active, topic, article_structure_id, rotation_pattern, created_at) VALUES ";
 
         foreach ($schedules as $data) {
             array_push($values,
@@ -838,9 +1018,10 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
                 isset($data['is_active']) ? (int) $data['is_active'] : 0,
                 isset($data['topic']) ? sanitize_text_field($data['topic']) : '',
                 isset($data['article_structure_id']) ? absint($data['article_structure_id']) : null,
-                isset($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null
+                isset($data['rotation_pattern']) ? sanitize_text_field($data['rotation_pattern']) : null,
+                AIPS_DateTime::now()->timestamp()
             );
-            $placeholders[] = "(%d, %s, %d, %d, %s, %d, %s)";
+            $placeholders[] = "(%d, %s, %d, %d, %s, %d, %s, %d)";
         }
 
         $query .= implode(', ', $placeholders);
@@ -911,14 +1092,23 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         $is_active = $is_active ? 1 : 0;
         $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
         $query_args = array_merge(array($is_active), $ids);
+        $status_sql = $is_active ? ", status = 'active'" : '';
+        $paused     = $is_active
+            ? $this->wpdb->get_results(
+                $this->wpdb->prepare("SELECT * FROM {$this->schedule_table} WHERE is_active = 0 AND id IN ($placeholders)", $ids)
+            )
+            : array();
         $result = $this->wpdb->query(
             $this->wpdb->prepare(
-                "UPDATE {$this->schedule_table} SET is_active = %d WHERE id IN ($placeholders)",
+                "UPDATE {$this->schedule_table} SET is_active = %d{$status_sql} WHERE id IN ($placeholders)",
                 $query_args
             )
         );
 
         if ($result !== false) {
+            foreach ((array) $paused as $schedule) {
+                $this->update((int) $schedule->id, $this->get_reactivation_data($schedule));
+            }
             delete_transient('aips_pending_schedule_stats');
             $this->invalidate_cache_domain( 'schedule', array(), 'schedule_bulk_active_updated' );
         }
@@ -962,7 +1152,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
     }
 
     /**
-     * Get all active schedules.
+     * Get all active schedules, except those a paused or archived campaign holds back.
      *
      * Returns schedules with only the columns needed for schedule calculations
      * (template_id, next_run, frequency), ordered by template_id.
@@ -978,7 +1168,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             array(),
             function() {
                 return $this->wpdb->get_results(
-                    "SELECT template_id, next_run, frequency FROM {$this->schedule_table} WHERE is_active = 1 ORDER BY template_id"
+                    "SELECT s.template_id, s.next_run, s.frequency FROM {$this->schedule_table} s WHERE s.is_active = 1 AND {$this->not_on_hold_sql()} ORDER BY s.template_id"
                 );
             }
         );
@@ -1002,15 +1192,15 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      *
      * @return array {
      *     @type int $total  Total number of schedules.
-     *     @type int $active Number of active schedules.
+     *     @type int $active Number of active schedules that no paused or archived campaign holds back.
      * }
      */
     public function count_by_status() {
         $results = $this->wpdb->get_row("
             SELECT
                 COUNT(*) as total,
-                SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active
-            FROM {$this->schedule_table}
+                SUM(CASE WHEN s.is_active = 1 AND {$this->not_on_hold_sql()} THEN 1 ELSE 0 END) as active
+            FROM {$this->schedule_table} s
         ");
         
         return array(
@@ -1045,6 +1235,16 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         return 0;
+    }
+
+    /**
+     * Drop every cached schedule, for changes made outside this repository.
+     *
+     * @return void
+     */
+    public function flush_cache(): void {
+        delete_transient('aips_pending_schedule_stats');
+        $this->invalidate_cache_domain( 'schedule', array(), 'schedules_changed' );
     }
 
     /**

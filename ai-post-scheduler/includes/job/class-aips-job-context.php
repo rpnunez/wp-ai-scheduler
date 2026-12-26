@@ -29,6 +29,21 @@ class AIPS_Job_Context {
 	/** @var int */
 	private $memory_limit_bytes;
 
+	/** @var AIPS_Job_Repository|null Set by the job manager; null when a handler is called directly. */
+	private $repository = null;
+
+	/** @var AIPS_Job_Slice_Marker|null */
+	private $marker = null;
+
+	/** @var int Items of this slice already added to the job's processed count. */
+	private $saved_processed = 0;
+
+	/** @var int Items of this slice already added to the job's failed count. */
+	private $saved_failed = 0;
+
+	/** @var int|null Cursor saved last. */
+	private $saved_cursor = null;
+
 	/**
 	 * @param AIPS_Job_Record           $job_record
 	 * @param AIPS_Logger_Interface|null $logger
@@ -42,6 +57,71 @@ class AIPS_Job_Context {
 			? $time_budget_seconds
 			: (int) apply_filters( 'aips_job_time_budget_seconds', 20, $job_record->get_job_type() );
 		$this->memory_limit_bytes  = $this->calculate_memory_limit();
+	}
+
+	/**
+	 * Let this slice save its position while it runs.
+	 *
+	 * @param AIPS_Job_Repository   $repository Job repository.
+	 * @param AIPS_Job_Slice_Marker $marker     The slice's marker.
+	 * @return void
+	 */
+	public function attach_slice( AIPS_Job_Repository $repository, AIPS_Job_Slice_Marker $marker ): void {
+		$this->repository   = $repository;
+		$this->marker       = $marker;
+		$this->saved_cursor = $this->get_cursor_id();
+	}
+
+	/**
+	 * Save the position after an item, so an interrupted slice repeats at most
+	 * the item it was working on.
+	 *
+	 * Handlers still return the totals of the whole slice; what was saved here
+	 * is not counted twice.
+	 *
+	 * @param int $processed Items of this slice that succeeded so far.
+	 * @param int $failed    Items of this slice that failed so far.
+	 * @param int $cursor    Where the next item starts.
+	 * @return bool False when the slice must stop before the next item.
+	 */
+	public function checkpoint( int $processed, int $failed, int $cursor ): bool {
+		if ( null === $this->marker ) {
+			return true;
+		}
+
+		return $this->marker->refresh() && $this->save_progress( $processed, $failed, $cursor );
+	}
+
+	/**
+	 * Add what is not saved yet to the job's counts, and move its cursor.
+	 *
+	 * @param int      $processed Items of this slice that succeeded so far.
+	 * @param int      $failed    Items of this slice that failed so far.
+	 * @param int|null $cursor    New cursor, or null to leave it.
+	 * @return bool False when progress was made but could not be saved.
+	 */
+	public function save_progress( int $processed, int $failed, ?int $cursor ): bool {
+		if ( null === $this->repository ) {
+			return true;
+		}
+
+		$new_processed = max( 0, $processed - $this->saved_processed );
+		$new_failed    = max( 0, $failed - $this->saved_failed );
+		$has_progress  = $new_processed > 0 || $new_failed > 0 || ( null !== $cursor && $cursor !== $this->saved_cursor );
+
+		$saved = $this->repository->increment_progress( $this->get_job_id(), $new_processed, $new_failed, $cursor )
+			// A second try, because WordPress reconnects after a dropped connection.
+			|| $this->repository->increment_progress( $this->get_job_id(), $new_processed, $new_failed, $cursor );
+		if ( ! $saved ) {
+			$this->log( 'The position could not be saved.', 'error' );
+			return ! $has_progress;
+		}
+
+		$this->saved_processed += $new_processed;
+		$this->saved_failed    += $new_failed;
+		$this->saved_cursor     = null !== $cursor ? $cursor : $this->saved_cursor;
+
+		return true;
 	}
 
 	public function get_job(): AIPS_Job_Record {

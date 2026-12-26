@@ -112,8 +112,8 @@ class AIPS_Post_Images_Repository {
 				'image_type'        => sanitize_key($record['image_type']),
 				'image_order'       => (int) $record['image_order'],
 				'source'            => sanitize_key($record['source']),
-				'image_prompt'      => wp_kses_post($record['image_prompt']),
-				'unsplash_keywords' => sanitize_textarea_field($record['unsplash_keywords']),
+				'image_prompt'      => AIPS_Utilities::sanitize_prompt($record['image_prompt']),
+				'unsplash_keywords' => AIPS_Utilities::sanitize_prompt($record['unsplash_keywords']),
 				'media_ids'         => sanitize_text_field($record['media_ids']),
 				'placement'         => sanitize_text_field($record['placement']),
 				'caption'           => sanitize_text_field($record['caption']),
@@ -151,11 +151,11 @@ class AIPS_Post_Images_Repository {
 			$formats[] = '%d';
 		}
 		if (isset($data['image_prompt'])) {
-			$fields['image_prompt'] = wp_kses_post($data['image_prompt']);
+			$fields['image_prompt'] = AIPS_Utilities::sanitize_prompt($data['image_prompt']);
 			$formats[] = '%s';
 		}
 		if (isset($data['unsplash_keywords'])) {
-			$fields['unsplash_keywords'] = sanitize_textarea_field($data['unsplash_keywords']);
+			$fields['unsplash_keywords'] = AIPS_Utilities::sanitize_prompt($data['unsplash_keywords']);
 			$formats[] = '%s';
 		}
 		if (isset($data['media_ids'])) {

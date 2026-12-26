@@ -304,17 +304,20 @@ class AIPS_Post_Insights_Repository {
 	 *
 	 * @param string $title     Exact title to check.
 	 * @param string $post_type Post type.
+	 * @param int    $exclude_post_id Post to ignore, such as a draft being replaced.
 	 * @return bool True when a matching title exists.
 	 */
-	public function post_title_exists(string $title, string $post_type = 'post'): bool {
+	public function post_title_exists(string $title, string $post_type = 'post', int $exclude_post_id = 0): bool {
 		$existing_id = $this->wpdb->get_var($this->wpdb->prepare(
 			"SELECT ID FROM {$this->wpdb->posts}
 			WHERE post_type = %s
 			AND post_title = %s
 			AND post_status NOT IN ('trash', 'auto-draft', 'inherit')
+			AND ID <> %d
 			LIMIT 1",
 			$post_type,
-			$title
+			$title,
+			$exclude_post_id
 		));
 
 		return !empty($existing_id);

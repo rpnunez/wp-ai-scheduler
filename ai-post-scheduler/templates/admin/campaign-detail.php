@@ -194,6 +194,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 								<button type="button" class="aips-btn aips-btn-danger aips-delete-campaign" data-campaign-id="<?php echo esc_attr(absint($campaign->id)); ?>"><?php esc_html_e('Delete Campaign', 'ai-post-scheduler'); ?></button>
 							<?php endif; ?>
 						</div>
+						<p class="description"><?php esc_html_e('While a campaign is paused or archived, none of its schedules run, including ones you add or turn on later. Run Now still works. When you resume it, overdue schedules continue on their next regular date, and one-time schedules whose date has passed are turned off.', 'ai-post-scheduler'); ?></p>
 					</div>
 				</div>
 
@@ -428,11 +429,19 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 												</span>
 											</td>
 											<td><code><?php echo esc_html($sched->frequency ?? 'daily'); ?></code></td>
-											<td><?php echo esc_html($format_campaign_datetime($sched->next_run ?? null, __('Not scheduled', 'ai-post-scheduler'))); ?></td>
+											<td><?php echo esc_html($is_active_campaign && $sched_is_active ? $format_campaign_datetime($sched->next_run ?? null, __('Not scheduled', 'ai-post-scheduler')) : __('Paused', 'ai-post-scheduler')); ?></td>
 											<td><?php echo esc_html($format_campaign_datetime($sched->last_run ?? null, __('Never', 'ai-post-scheduler'))); ?></td>
 											<td>
-												<span class="aips-status-badge <?php echo $sched_is_active ? 'success' : 'neutral'; ?>">
-													<?php echo $sched_is_active ? esc_html__('Active', 'ai-post-scheduler') : esc_html__('Paused', 'ai-post-scheduler'); ?>
+												<span class="aips-status-badge <?php echo $sched_is_active && $is_active_campaign ? 'success' : 'neutral'; ?>">
+													<?php
+													if (!$sched_is_active) {
+														esc_html_e('Paused', 'ai-post-scheduler');
+													} elseif ($is_active_campaign) {
+														esc_html_e('Active', 'ai-post-scheduler');
+													} else {
+														echo (int) $campaign->is_archived === 1 ? esc_html__('Campaign archived', 'ai-post-scheduler') : esc_html__('Campaign paused', 'ai-post-scheduler');
+													}
+													?>
 												</span>
 											</td>
 											<td>
@@ -505,6 +514,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 											</option>
 										<?php endforeach; ?>
 									</select>
+									<p class="description"><?php esc_html_e('A structure chosen on a schedule or in a template\'s overrides is used instead.', 'ai-post-scheduler'); ?></p>
 								</div>
 
 								<!-- Default Post Status -->
@@ -549,6 +559,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 								<div class="aips-form-row">
 									<label for="default_categories"><strong><?php esc_html_e('Default Categories', 'ai-post-scheduler'); ?></strong></label>
 									<input type="text" id="default_categories" name="default_categories" class="regular-text aips-w-full" value="<?php echo esc_attr($campaign->default_categories ?? ''); ?>" placeholder="<?php esc_attr_e('e.g., Technology, Reviews', 'ai-post-scheduler'); ?>">
+									<p class="description"><?php esc_html_e('Existing category names or IDs, separated by commas. Names that do not exist are ignored.', 'ai-post-scheduler'); ?></p>
 								</div>
 
 								<!-- Default Tags -->

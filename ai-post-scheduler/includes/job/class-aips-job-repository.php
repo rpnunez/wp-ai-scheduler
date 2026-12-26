@@ -51,9 +51,20 @@ class AIPS_Job_Repository {
 	}
 
 	/**
+	 * Why the last query failed. find() and the lists return the same for a
+	 * failed query as for no rows, so ask right after calling them.
+	 *
+	 * @return string '' when it did not fail.
+	 */
+	public function get_last_error(): string {
+		return (string) $this->wpdb->last_error;
+	}
+
+	/**
 	 * Insert a new job record.
 	 *
-	 * @param array $data
+	 * @param array $data Column values; `payload`, `result` and `origin` as arrays.
+	 *                    `origin` is what started the job (see AIPS_Job_Origin).
 	 * @return bool
 	 */
 	public function insert( array $data ): bool {
@@ -70,6 +81,7 @@ class AIPS_Job_Repository {
 			'cursor_id'     => isset( $data['cursor_id'] ) ? (int) $data['cursor_id'] : 0,
 			'payload_json'  => isset( $data['payload_json'] ) ? (string) $data['payload_json'] : ( isset( $data['payload'] ) ? wp_json_encode( $data['payload'] ) : '{}' ),
 			'result_json'   => isset( $data['result_json'] ) ? (string) $data['result_json'] : ( isset( $data['result'] ) ? wp_json_encode( $data['result'] ) : '{}' ),
+			'origin_json'   => wp_json_encode( AIPS_Job_Origin::normalize( isset( $data['origin'] ) ? (array) $data['origin'] : array() ) ),
 			'error_message' => isset( $data['error_message'] ) ? (string) $data['error_message'] : null,
 			'attempts'      => isset( $data['attempts'] ) ? (int) $data['attempts'] : 0,
 			'max_retries'   => isset( $data['max_retries'] ) ? (int) $data['max_retries'] : 3,
@@ -81,8 +93,25 @@ class AIPS_Job_Repository {
 			'updated_at'    => isset( $data['updated_at'] ) ? (int) $data['updated_at'] : $now,
 		);
 
+		if ( ! self::has_link_columns() ) {
+			unset( $record['origin_json'] );
+		}
+
 		$result = $this->wpdb->insert( $this->table_name, $record );
 		return false !== $result;
+	}
+
+	/**
+	 * Whether the 3.12.2 upgrade has added aips_history.job_id, and origin_json
+	 * and slice_until on aips_jobs.
+	 *
+	 * Jobs work without them, so an upgrade that is still waiting or keeps
+	 * failing must not stop jobs or history from being saved.
+	 *
+	 * @return bool
+	 */
+	public static function has_link_columns(): bool {
+		return version_compare( (string) get_option( 'aips_db_version', '0.0.0' ), '3.12.2', '>=' );
 	}
 
 	/**
@@ -227,6 +256,83 @@ class AIPS_Job_Repository {
 		);
 
 		return is_int( $result ) && $result > 0;
+	}
+
+	/**
+	 * Mark a job as being worked on, unless another slice's marker is still valid.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param int    $until  When the marker expires.
+	 * @param int    $now    Current timestamp.
+	 * @return int|false 1 when taken, 0 when another slice holds it, false on a database error.
+	 */
+	public function take_slice_marker( string $job_id, int $until, int $now ): int|false {
+		$result = $this->wpdb->query(
+			$this->wpdb->prepare(
+				"UPDATE {$this->table_name} SET slice_until = %d WHERE job_id = %s AND slice_until <= %d",
+				$until,
+				$job_id,
+				$now
+			)
+		);
+
+		return false === $result ? false : (int) $result;
+	}
+
+	/**
+	 * Change a slice's marker, only if it still has the value that slice wrote.
+	 *
+	 * A new expiry also counts as a sign of life, so a long slice is not taken
+	 * for a stalled one. Clearing the marker does not.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param int    $from   Value the marker must still have.
+	 * @param int    $to     New expiry, or 0 to clear the marker.
+	 * @return int|false 1 when changed, 0 when another slice holds it, false on a database error.
+	 */
+	public function move_slice_marker( string $job_id, int $from, int $to ): int|false {
+		$result = $this->wpdb->query(
+			$this->wpdb->prepare(
+				"UPDATE {$this->table_name} SET slice_until = %d, last_tick_at = IF(%d > 0, %d, last_tick_at) WHERE job_id = %s AND slice_until = %d",
+				$to,
+				$to,
+				AIPS_DateTime::now()->timestamp(),
+				$job_id,
+				$from
+			)
+		);
+
+		return false === $result ? false : (int) $result;
+	}
+
+	/**
+	 * Jobs that should have ticked before a cutoff but did not.
+	 *
+	 * @param int $cutoff UTC Unix timestamp.
+	 * @return AIPS_Job_Record[]
+	 */
+	public function get_stalled_jobs( int $cutoff ): array {
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->table_name}
+				WHERE (status = %s AND next_run_at < %d)
+					OR (status = %s AND GREATEST(last_tick_at, started_at, updated_at) < %d)
+				ORDER BY created_at ASC
+				LIMIT 100",
+				AIPS_Job_Record::STATUS_PENDING,
+				$cutoff,
+				AIPS_Job_Record::STATUS_RUNNING,
+				$cutoff
+			),
+			ARRAY_A
+		);
+
+		return array_map(
+			static function ( $row ) {
+				return new AIPS_Job_Record( $row );
+			},
+			is_array( $rows ) ? $rows : array()
+		);
 	}
 
 	/**

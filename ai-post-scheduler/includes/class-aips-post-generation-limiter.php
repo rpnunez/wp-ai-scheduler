@@ -314,10 +314,14 @@ class AIPS_Post_Generation_Limiter {
 			INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
 			WHERE p.post_type IN ($type_placeholders)
 			AND p.post_status IN ($status_placeholders)
-			AND p.post_date_gmt >= %s
+			AND (
+				p.post_date_gmt >= %s
+				-- Drafts and pending posts have no GMT date until they are published.
+				OR (p.post_date_gmt = '0000-00-00 00:00:00' AND p.post_date >= %s)
+			)
 			AND pm.meta_key = %s
 			AND pm.meta_value = %s",
-			array_merge($target_types, $statuses, array($after_gmt, self::META_KEY_GENERATED, '1'))
+			array_merge($target_types, $statuses, array($after_gmt, get_date_from_gmt($after_gmt), self::META_KEY_GENERATED, '1'))
 		);
 
 		$count = (int) $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery

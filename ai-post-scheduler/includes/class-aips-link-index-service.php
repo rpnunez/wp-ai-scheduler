@@ -384,48 +384,61 @@ class AIPS_Link_Index_Service {
 	 *
 	 * @param string $mode MODE_MISSING, MODE_RECENT or MODE_ALL.
 	 * @param int    $days Look-back window for MODE_RECENT (1 - 3650).
+	 * @param string $source Screen that started the scan (AIPS_Job_Origin::SOURCE_*).
 	 * @return array{job_id:string, total:int, mode:string}|WP_Error
 	 */
-	public function start_backfill(string $mode = self::MODE_MISSING, int $days = 30) {
+	public function start_backfill(string $mode = self::MODE_MISSING, int $days = 30, string $source = AIPS_Job_Origin::SOURCE_LINK_REPORT) {
 		if (!in_array($mode, array(self::MODE_MISSING, self::MODE_RECENT, self::MODE_ALL), true)) {
 			$mode = self::MODE_MISSING;
 		}
 		$days = min(3650, max(1, $days));
 
-		$current = $this->get_backfill_status();
-		if ($current && in_array($current['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, self::STATUS_PAUSED), true)) {
-			return new WP_Error('aips_link_scan_in_progress', __('A link scan is already running or paused. Resume or cancel it first.', 'ai-post-scheduler'));
-		}
-
-		$post_ids = $this->get_scan_post_ids($mode, $days);
-		if (empty($post_ids)) {
-			$message = ($mode === self::MODE_MISSING)
-				? __('Every published post is already in the link index.', 'ai-post-scheduler')
-				: __('No published posts match this scan.', 'ai-post-scheduler');
-			return new WP_Error('aips_link_index_nothing_to_index', $message);
-		}
-
-		$job_id = $this->get_job_manager()->dispatch(
+		return AIPS_Job_Type_Lock::run(
 			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
-			array(
-				'items'   => array_values( $post_ids ),
-				'options' => array(
-					'mode' => $mode,
-					'days' => $days,
-				),
-			),
-			array(
-				'total' => count( $post_ids ),
-				'group' => AIPS_Job_Registry::GROUP_INDEXER,
-			)
-		);
+			function () use ($mode, $days, $source) {
+				$current = $this->get_backfill_status();
+				$is_open = $current && in_array($current['status'], array(AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, self::STATUS_PAUSED), true);
+				// An older scan that was retried from the Jobs table is not the current one.
+				if ($is_open || !empty($this->get_job_repo()->get_open_jobs(AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN))) {
+					return new WP_Error('aips_link_scan_in_progress', __('A link scan is already running or paused. Resume or cancel it first.', 'ai-post-scheduler'));
+				}
 
-		$this->config->set_option(self::BACKFILL_JOB_OPTION, $job_id);
+				$post_ids = $this->get_scan_post_ids($mode, $days);
+				if (empty($post_ids)) {
+					$message = ($mode === self::MODE_MISSING)
+						? __('Every published post is already in the link index.', 'ai-post-scheduler')
+						: __('No published posts match this scan.', 'ai-post-scheduler');
+					return new WP_Error('aips_link_index_nothing_to_index', $message);
+				}
 
-		return array(
-			'job_id' => $job_id,
-			'total'  => count($post_ids),
-			'mode'   => $mode,
+				try {
+					$job_id = $this->get_job_manager()->dispatch(
+						AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+						array(
+							'items'   => array_values( $post_ids ),
+							'options' => array(
+								'mode' => $mode,
+								'days' => $days,
+							),
+						),
+						array(
+							'total'  => count( $post_ids ),
+							'group'  => AIPS_Job_Registry::GROUP_INDEXER,
+							'origin' => array( 'source' => $source ),
+						)
+					);
+				} catch (RuntimeException $e) {
+					return new WP_Error('aips_link_index_dispatch_failed', $e->getMessage());
+				}
+
+				$this->config->set_option(self::BACKFILL_JOB_OPTION, $job_id);
+
+				return array(
+					'job_id' => $job_id,
+					'total'  => count($post_ids),
+					'mode'   => $mode,
+				);
+			}
 		);
 	}
 
@@ -495,7 +508,18 @@ class AIPS_Link_Index_Service {
 	 */
 	public function resume_backfill(): bool {
 		$job_id = $this->get_current_job_id();
-		return '' !== $job_id && $this->get_job_manager()->resume($job_id);
+		if ('' === $job_id) {
+			return false;
+		}
+
+		$resumed = AIPS_Job_Type_Lock::run(
+			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+			function () use ($job_id) {
+				return empty($this->get_job_repo()->get_active_jobs(AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN)) && $this->get_job_manager()->resume($job_id);
+			}
+		);
+
+		return true === $resumed;
 	}
 
 	/**

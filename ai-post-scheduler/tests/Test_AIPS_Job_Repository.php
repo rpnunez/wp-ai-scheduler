@@ -24,7 +24,7 @@ class Test_AIPS_Job_Repository extends WP_UnitTestCase {
 
 	private function clear_jobs_table() {
 		global $wpdb;
-		$wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}aips_jobs" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
 	}
 
 	public function test_insert_and_find_job_record() {

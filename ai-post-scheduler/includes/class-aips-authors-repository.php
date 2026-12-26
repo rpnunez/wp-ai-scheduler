@@ -119,6 +119,24 @@ class AIPS_Authors_Repository {
 	}
 	
 	/**
+	 * Names of several rows, loaded with one query.
+	 *
+	 * @param int[] $ids IDs.
+	 * @return array<int,string> Keyed by ID; IDs that do not exist are left out.
+	 */
+	public function get_names( array $ids ): array {
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) ) {
+			return array();
+		}
+
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$rows         = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT id, name FROM {$this->table_name} WHERE id IN ($placeholders)", $ids ) );
+
+		return array_map( 'strval', wp_list_pluck( (array) $rows, 'name', 'id' ) );
+	}
+
+	/**
 	 * Create a new author.
 	 *
 	 * @param array $data Author data.
@@ -157,6 +175,8 @@ class AIPS_Authors_Repository {
 	 * @return int|false The number of rows updated, or false on error.
 	 */
 	public function update($id, $data) {
+		$data = array_merge($data, $this->get_reactivation_data($id, $data));
+
 		if (!isset($data['updated_at'])) {
 			$data['updated_at'] = AIPS_DateTime::now()->timestamp();
 		}
@@ -174,6 +194,46 @@ class AIPS_Authors_Repository {
 		return $result;
 	}
 	
+	/**
+	 * New run dates for the stages a change turns back on.
+	 *
+	 * A run date that passed while a stage was off moves to its next regular time,
+	 * so turning it on does not run it at once. A stage that never ran keeps its date.
+	 *
+	 * @param int   $id      Author ID.
+	 * @param array $changes Fields about to be saved.
+	 * @return array Next-run columns to save with them.
+	 */
+	private function get_reactivation_data($id, array $changes): array {
+		$switches = array('is_active', 'topic_generation_is_active', 'post_generation_is_active');
+		if (!array_filter(array_intersect_key($changes, array_flip($switches)))) {
+			return array();
+		}
+
+		$author = $this->get_by_id($id);
+		if (!$author) {
+			return array();
+		}
+
+		$data   = array();
+		$now    = AIPS_DateTime::now()->timestamp();
+		$merged = (object) array_merge((array) $author, $changes);
+		foreach (array('topic_generation', 'post_generation') as $stage) {
+			// An unset stage switch counts as on.
+			$was_on   = !empty($author->is_active) && (int) ($author->{$stage . '_is_active'} ?? 1);
+			$is_on    = !empty($merged->is_active) && (int) ($merged->{$stage . '_is_active'} ?? 1);
+			$next_run = (int) ($merged->{$stage . '_next_run'} ?? 0);
+			if (!$was_on && $is_on && $next_run > 0 && $next_run <= $now && !empty($author->{$stage . '_last_run'})) {
+				$data[$stage . '_next_run'] = (int) AIPS_Interval_Calculator::instance()->calculate_next_run(
+					$merged->{$stage . '_frequency'},
+					$next_run
+				);
+			}
+		}
+
+		return $data;
+	}
+
 	/**
 	 * Delete an author.
 	 *
@@ -263,20 +323,7 @@ class AIPS_Authors_Repository {
 	 * @return int|false Rows updated or false on failure.
 	 */
 	public function update_topic_generation_active($author_id, $is_active) {
-		$result = $this->wpdb->update(
-			$this->table_name,
-			array(
-				'topic_generation_is_active' => (int) $is_active ? 1 : 0,
-				'updated_at' => AIPS_DateTime::now()->timestamp(),
-			),
-			array('id' => absint($author_id)),
-			array('%d', '%d'),
-			array('%d')
-		);
-		if ( $result !== false ) {
-			$this->invalidate_author_cache( $author_id, 'author_topic_generation_active_updated' );
-		}
-		return $result;
+		return $this->update(absint($author_id), array('topic_generation_is_active' => (int) $is_active ? 1 : 0));
 	}
 
 	/**
@@ -287,20 +334,7 @@ class AIPS_Authors_Repository {
 	 * @return int|false Rows updated or false on failure.
 	 */
 	public function update_post_generation_active($author_id, $is_active) {
-		$result = $this->wpdb->update(
-			$this->table_name,
-			array(
-				'post_generation_is_active' => (int) $is_active ? 1 : 0,
-				'updated_at' => AIPS_DateTime::now()->timestamp(),
-			),
-			array('id' => absint($author_id)),
-			array('%d', '%d'),
-			array('%d')
-		);
-		if ( $result !== false ) {
-			$this->invalidate_author_cache( $author_id, 'author_post_generation_active_updated' );
-		}
-		return $result;
+		return $this->update(absint($author_id), array('post_generation_is_active' => (int) $is_active ? 1 : 0));
 	}
 	
 	/**

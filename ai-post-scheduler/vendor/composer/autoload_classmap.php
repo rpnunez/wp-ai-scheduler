@@ -383,6 +383,7 @@ return array(
     'AIPS_Schedule_Repository' => $baseDir . '/includes/class-aips-schedule-repository.php',
     'AIPS_Schedule_Repository_Interface' => $baseDir . '/includes/interface-aips-schedule-repository-interface.php',
     'AIPS_Schedule_Result_Handler' => $baseDir . '/includes/class-aips-schedule-result-handler.php',
+    'AIPS_Schedule_Run_Preview' => $baseDir . '/includes/class-aips-schedule-run-preview.php',
     'AIPS_Scheduler' => $baseDir . '/includes/class-aips-scheduler.php',
     'AIPS_Schedules_List_Table' => $baseDir . '/includes/tables/class-aips-schedules-list-table.php',
     'AIPS_Schema_Jsonld_Service' => $baseDir . '/includes/class-aips-schema-jsonld-service.php',

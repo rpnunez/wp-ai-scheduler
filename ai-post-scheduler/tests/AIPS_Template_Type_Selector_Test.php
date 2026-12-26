@@ -193,4 +193,63 @@ class AIPS_Template_Type_Selector_Test extends WP_UnitTestCase {
 		$preview = $this->selector->preview_next_structure('sequential', 0);
 		$this->assertNull($preview);
 	}
+
+	/** Create a schedule and return the structures its next posts use. */
+	private function rotate(string $pattern, int $posts): array {
+		$repository = new AIPS_Schedule_Repository();
+		$id         = (int) $repository->create(array(
+			'template_id'      => 1,
+			'frequency'        => 'daily',
+			'next_run'         => time() + DAY_IN_SECONDS,
+			'is_active'        => 1,
+			'rotation_pattern' => $pattern,
+		));
+		$schedule = (object) array('id' => $id, 'article_structure_id' => null, 'rotation_pattern' => $pattern);
+		$used     = array();
+		for ($i = 0; $i < $posts; $i++) {
+			$used[] = (int) $this->selector->select_structure($schedule);
+			$repository->advance_structure_rotation($id);
+		}
+		return $used;
+	}
+
+	public function test_sequential_uses_every_structure_once_per_cycle() {
+		$count = count($this->structure_repo->get_all(true));
+		$used  = $this->rotate('sequential', $count + 1);
+
+		$this->assertCount($count, array_unique(array_slice($used, 0, $count)));
+		$this->assertSame($used[0], $used[$count]);
+	}
+
+	public function test_alternating_switches_between_two_structures() {
+		$used = $this->rotate('alternating', 4);
+
+		$this->assertNotSame($used[0], $used[1]);
+		$this->assertSame(array($used[0], $used[1]), array_slice($used, 2));
+	}
+
+	public function test_campaign_template_rotation_is_not_moved_by_structures() {
+		$repository = new AIPS_Schedule_Repository();
+		$id         = (int) $repository->create(array(
+			'template_id'      => 1,
+			'frequency'        => 'daily',
+			'next_run'         => time() + DAY_IN_SECONDS,
+			'is_active'        => 1,
+			'rotation_pattern' => 'campaign_rotate',
+		));
+		$repository->advance_structure_rotation($id);
+
+		$this->assertSame(0, $repository->get_structure_rotation_position($id));
+	}
+
+	public function test_own_structure_turns_rotation_off() {
+		$schedule = (object) array('id' => 1, 'article_structure_id' => $this->default_structure_id, 'rotation_pattern' => 'sequential');
+		$this->assertFalse($this->selector->rotates_structures($schedule));
+
+		$schedule->article_structure_id = null;
+		$this->assertTrue($this->selector->rotates_structures($schedule));
+
+		$schedule->rotation_pattern = 'campaign_all';
+		$this->assertFalse($this->selector->rotates_structures($schedule));
+	}
 }

@@ -8,11 +8,11 @@
  * paragraphs and a subheading at a regular interval.
  *
  * Stored as one JSON object in `aips_templates.content_sections`. Every
- * switch is off by default, so templates saved before 3.12.2 (NULL column)
+ * switch is off by default, so templates saved before 3.12.4 (NULL column)
  * generate exactly as before.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.2
+ * @since 3.12.4
  */
 
 if (!defined('ABSPATH')) {
@@ -198,7 +198,7 @@ class AIPS_Content_Sections {
 		 * post-processor recognises. The first entry of each list is the one
 		 * named in the prompt.
 		 *
-		 * @since 3.12.2
+		 * @since 3.12.4
 		 *
 		 * @param array<string,string[]> $headings Headings keyed by section.
 		 */

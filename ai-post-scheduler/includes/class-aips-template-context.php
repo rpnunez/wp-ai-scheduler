@@ -25,6 +25,11 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	private $voice;
 
 	/**
+	 * @var bool Whether the template's own voice has been looked up.
+	 */
+	private $voice_resolved;
+
+	/**
 	 * @var string|null Optional topic string.
 	 */
 	private $topic;
@@ -43,13 +48,15 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	 * Constructor.
 	 *
 	 * @param object      $template Template object.
-	 * @param object|null $voice    Optional voice object.
+	 * @param object|null $voice    Optional voice object. When omitted, the voice
+	 *                              saved on the template is used.
 	 * @param string|null $topic    Optional topic string.
 	 * @param string|null $creation_method Optional creation method.
 	 */
 	public function __construct($template, $voice = null, $topic = null, $creation_method = null) {
 		$this->template = $template;
 		$this->voice = $voice;
+		$this->voice_resolved = (null !== $voice);
 		$this->topic = $topic;
 		$this->creation_method = $creation_method;
 	}
@@ -96,8 +103,9 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	 * @return string Title prompt from voice or template.
 	 */
 	public function get_title_prompt() {
-		if ($this->voice && !empty($this->voice->title_prompt)) {
-			return $this->voice->title_prompt;
+		$voice = $this->get_voice();
+		if ($voice && !empty($voice->title_prompt)) {
+			return $voice->title_prompt;
 		}
 		return isset($this->template->title_prompt) ? $this->template->title_prompt : '';
 	}
@@ -108,8 +116,9 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	 * @return string Slug prompt from voice or template.
 	 */
 	public function get_slug_prompt() {
-		if ($this->voice && !empty($this->voice->slug_prompt)) {
-			return $this->voice->slug_prompt;
+		$voice = $this->get_voice();
+		if ($voice && !empty($voice->slug_prompt)) {
+			return $voice->slug_prompt;
 		}
 		return isset($this->template->slug_prompt) ? $this->template->slug_prompt : '';
 	}
@@ -237,10 +246,15 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	/**
 	 * Get post type.
 	 *
+	 * Falls back to 'post' when the template has no type or its type is no
+	 * longer registered, so callers see the type the post is created with.
+	 *
 	 * @return string Post type.
 	 */
 	public function get_post_type() {
-		return isset($this->template->post_type) ? sanitize_key($this->template->post_type) : 'post';
+		$post_type = isset($this->template->post_type) ? sanitize_key($this->template->post_type) : '';
+
+		return post_type_exists($post_type) ? $post_type : 'post';
 	}
 
 	/**
@@ -285,7 +299,8 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	 * @return int|null Voice ID or null.
 	 */
 	public function get_voice_id() {
-		return $this->voice ? $this->voice->id : null;
+		$voice = $this->get_voice();
+		return $voice ? $voice->id : null;
 	}
 
 	/**
@@ -309,9 +324,22 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	/**
 	 * Get the voice object if available.
 	 *
+	 * Uses the voice passed to the constructor, or loads the one saved on the
+	 * template, so every entry point generates with the template's voice.
+	 *
 	 * @return object|null Voice object or null.
 	 */
 	public function get_voice() {
+		if (!$this->voice_resolved) {
+			$this->voice_resolved = true;
+			$voice_id             = isset($this->template->voice_id) ? absint($this->template->voice_id) : 0;
+
+			if ($voice_id) {
+				$voice       = AIPS_Voices_Repository::instance()->get_by_id($voice_id);
+				$this->voice = $voice ? $voice : null;
+			}
+		}
+
 		return $this->voice;
 	}
 

@@ -26,7 +26,7 @@
  * returned unchanged.
  *
  * @package AI_Post_Scheduler
- * @since 3.12.2
+ * @since 3.12.4
  */
 
 if (!defined('ABSPATH')) {
@@ -778,7 +778,7 @@ class AIPS_Content_Sections_Service {
 		/**
 		 * Filter the fewest headings a post needs for a table of contents.
 		 *
-		 * @since 3.12.2
+		 * @since 3.12.4
 		 *
 		 * @param int $min Default 3.
 		 */

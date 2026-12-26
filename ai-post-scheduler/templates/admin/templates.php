@@ -302,10 +302,10 @@ foreach ((array) $templates as $failed_candidate) {
         <?php endif; ?>
 
 <!-- Keep the original modal markup below (not redesigned yet) -->
-    <div id="aips-template-modal" class="aips-modal aips-wizard-modal" style="display: none;" data-wizard-steps="4">
+    <div id="aips-template-modal" class="aips-modal aips-wizard-modal" role="dialog" aria-modal="true" aria-labelledby="aips-template-modal-title" style="display: none;" data-wizard-steps="4">
         <div class="aips-modal-content aips-modal-large">
             <div class="aips-modal-header">
-                <h2 class="aips-modal-title"><?php esc_html_e('Add New Template', 'ai-post-scheduler'); ?></h2>
+                <h2 id="aips-template-modal-title" class="aips-modal-title"><?php esc_html_e('Add New Template', 'ai-post-scheduler'); ?></h2>
                 <button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
             </div>
             
@@ -383,22 +383,59 @@ foreach ((array) $templates as $failed_candidate) {
                             <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Configure how AI generates titles and excerpts for your posts. The headline is generated before the article.', 'ai-post-scheduler'); ?>"></span>
                         </h3>
                         <p class="description"><?php esc_html_e('Configure how the AI generates titles and excerpts for your posts.', 'ai-post-scheduler'); ?></p>
-                        
-						<div class="aips-form-row">
-							<label for="subject_prompt"><?php esc_html_e('Subject Prompt (Optional)', 'ai-post-scheduler'); ?></label>
-							<textarea id="subject_prompt" name="subject_prompt" rows="3" class="large-text"></textarea>
-							<p class="description"><?php esc_html_e('Used only when no subject is supplied. Leave blank to infer a subject from the template. Use {{subject}} in the title prompt.', 'ai-post-scheduler'); ?></p>
+
+						<div class="aips-pipeline-flow" role="note" aria-label="<?php esc_attr_e('Generation pipeline order', 'ai-post-scheduler'); ?>">
+							<div class="aips-pipeline-stage is-active">
+								<span class="aips-pipeline-num">1</span>
+								<span><?php esc_html_e('Subject', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage is-active">
+								<span class="aips-pipeline-num">2</span>
+								<span><?php esc_html_e('Headline', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage">
+								<span class="aips-pipeline-num">3</span>
+								<span><?php esc_html_e('Content', 'ai-post-scheduler'); ?></span>
+							</div>
 						</div>
-						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
+
+						<?php
+						// Context variables offered as chips under several prompt fields.
+						$aips_context_vars = array(
+							'{{date}}'             => __('Current date', 'ai-post-scheduler'),
+							'{{year}}'             => __('Current year', 'ai-post-scheduler'),
+							'{{month}}'            => __('Current month', 'ai-post-scheduler'),
+							'{{day}}'              => __('Current day', 'ai-post-scheduler'),
+							'{{time}}'             => __('Current time', 'ai-post-scheduler'),
+							'{{site_name}}'        => __('Site title', 'ai-post-scheduler'),
+							'{{site_description}}' => __('Site tagline', 'ai-post-scheduler'),
+							'{{random_number}}'    => __('Random number', 'ai-post-scheduler'),
+						);
+						?>
                         <div class="aips-form-row">
                             <label for="title_prompt">
                                 <?php esc_html_e('Title Prompt', 'ai-post-scheduler'); ?>
                                 <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Optional. Instruct the AI how to generate titles. Leave empty to generate from the subject. Supports AI variables like {{Framework1}}.', 'ai-post-scheduler'); ?>"></span>
                             </label>
                             <input type="text" id="title_prompt" name="title_prompt" class="regular-text aips-ai-var-input" placeholder="<?php esc_attr_e('Leave empty to auto-generate from the subject', 'ai-post-scheduler'); ?>">
+							<div class="aips-var-chips-bar" data-target="#title_prompt" aria-label="<?php esc_attr_e('Insert variable into Title Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Post', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{subject}}" title="<?php esc_attr_e('The chosen or supplied article subject', 'ai-post-scheduler'); ?>">{{subject}}</button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
                             <p class="description">
                                 <?php esc_html_e('Supports AI Variables: Use custom variables like {{PHPFramework1Name}} that AI will dynamically resolve based on your content. Example: "PHP Framework Comparison: {{Framework1}} vs. {{Framework2}}"', 'ai-post-scheduler'); ?>
                             </p>
+                            <p class="description"><?php esc_html_e('Not used when the selected voice has its own title prompt.', 'ai-post-scheduler'); ?></p>
                         </div>
 
                         <!-- AI Variables Panel -->
@@ -430,7 +467,7 @@ foreach ((array) $templates as $failed_candidate) {
                                     <h4><?php esc_html_e('Examples:', 'ai-post-scheduler'); ?></h4>
                                     <ul>
                                         <li><code>{{Framework1}} vs {{Framework2}}</code> → <em>"Laravel vs Symfony"</em></li>
-                                        <li><code>Top {{Number}} {{Topic}} Tips</code> → <em>"Top 10 SEO Tips"</em></li>
+                                        <li><code>Top {{Number}} {{Keyword}} Tips</code> → <em>"Top 10 SEO Tips"</em></li>
                                         <li><code>{{ProductName}} Review: Is it worth it?</code> → <em>"iPhone 15 Pro Review: Is it worth it?"</em></li>
                                     </ul>
                                     <h4><?php esc_html_e('Tips:', 'ai-post-scheduler'); ?></h4>
@@ -442,6 +479,21 @@ foreach ((array) $templates as $failed_candidate) {
                                 </div>
                             </details>
                         </div>
+
+						<div class="aips-form-row">
+							<label for="subject_prompt"><?php esc_html_e('Subject Prompt (Optional)', 'ai-post-scheduler'); ?></label>
+							<textarea id="subject_prompt" name="subject_prompt" rows="3" class="large-text"></textarea>
+							<div class="aips-var-chips-bar" data-target="#subject_prompt" aria-label="<?php esc_attr_e('Insert variable into Subject Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
+							<p class="description"><?php esc_html_e('Used only when no subject is supplied. Leave blank to infer a subject from the template. Use {{subject}} in the title prompt.', 'ai-post-scheduler'); ?></p>
+						</div>
+						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
 
                         <hr style="margin: 20px 0;">
 
@@ -479,16 +531,47 @@ foreach ((array) $templates as $failed_candidate) {
                             <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Define the main content prompt that guides AI to generate your blog post content.', 'ai-post-scheduler'); ?>"></span>
                         </h3>
                         <p class="description"><?php esc_html_e('Define the content prompt that guides AI to generate your post content.', 'ai-post-scheduler'); ?></p>
-                        
+
+						<div class="aips-pipeline-flow" role="note" aria-label="<?php esc_attr_e('Generation pipeline order', 'ai-post-scheduler'); ?>">
+							<div class="aips-pipeline-stage is-done">
+								<span class="aips-pipeline-num">1</span>
+								<span><?php esc_html_e('Subject', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage is-done">
+								<span class="aips-pipeline-num">2</span>
+								<span><?php esc_html_e('Headline', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage is-active">
+								<span class="aips-pipeline-num">3</span>
+								<span><?php esc_html_e('Content', 'ai-post-scheduler'); ?></span>
+							</div>
+						</div>
+
                         <div class="aips-form-row">
                             <label for="prompt_template">
                                 <?php esc_html_e('Content Prompt', 'ai-post-scheduler'); ?> <span class="required">*</span>
                                 <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Required. Detailed instructions for the AI about what content to generate. Be specific about topic, style, length, and target audience.', 'ai-post-scheduler'); ?>"></span>
                             </label>
                             <textarea id="prompt_template" name="prompt_template" rows="8" required class="large-text" placeholder="<?php esc_attr_e('Write a detailed blog post about...', 'ai-post-scheduler'); ?>"></textarea>
-                            <p class="description">
-                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{subject}} (article subject), {{topic}} and {{title}} (final headline)', 'ai-post-scheduler'); ?>
-                            </p>
+							<div class="aips-var-chips-bar" data-target="#prompt_template" aria-label="<?php esc_attr_e('Insert variable into Content Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Post Variables', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{subject}}" title="<?php esc_attr_e('Article subject (supplied or auto-generated before the headline)', 'ai-post-scheduler'); ?>">{{subject}}</button>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{title}}" title="<?php esc_attr_e('Final generated headline for this post', 'ai-post-scheduler'); ?>">{{title}}</button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Alias', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-alias" data-var="{{topic}}" title="<?php esc_attr_e('Alias for {{title}} — resolves to the final generated headline', 'ai-post-scheduler'); ?>">{{topic}} <span class="aips-var-alias-note"><?php esc_html_e('alias', 'ai-post-scheduler'); ?></span></button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
                         </div>
                         
                         <div class="aips-form-row">
@@ -499,7 +582,7 @@ foreach ((array) $templates as $failed_candidate) {
                                 <select id="voice_id" name="voice_id" class="regular-text">
                                     <option value="0"><?php esc_html_e('No Voice (Use Default)', 'ai-post-scheduler'); ?></option>
                                 </select>
-                                <p class="description"><?php esc_html_e('Optional. A voice provides pre-configured title and content instructions.', 'ai-post-scheduler'); ?></p>
+                                <p class="description"><?php esc_html_e("Optional. A voice adds its content instructions to the Content Prompt. If it has a title prompt, that replaces this template's Title Prompt.", 'ai-post-scheduler'); ?></p>
                             </div>
                         </div>
                         
@@ -559,7 +642,8 @@ foreach ((array) $templates as $failed_candidate) {
                             <p class="description">
                                 <?php echo wp_kses(
                                     sprintf(
-                                        __( 'When enabled, affiliate link mappings matching this post tags will be injected. Manage mappings on the %s page.', 'ai-post-scheduler' ),
+                                        /* translators: %s: link to the Affiliate Links page */
+                                        __( 'When enabled, adds affiliate offers that match the post\'s tags, keywords or categories. If none match, global fallback offers are used. Manage offers on the %s page.', 'ai-post-scheduler' ),
                                         '<a href="' . esc_url( AIPS_Admin_Menu_Helper::get_page_url( 'affiliate_links' ) ) . '" target="_blank">' . esc_html__( 'Affiliate Links', 'ai-post-scheduler' ) . '</a>'
                                     ),
                                     array(
@@ -574,11 +658,19 @@ foreach ((array) $templates as $failed_candidate) {
 
                         <?php
                         $aips_affiliate_repo = AIPS_Container::get_instance()->make( AIPS_Affiliate_Links_Repository::class );
-                        $aips_affiliate_offers = $aips_affiliate_repo->get_all( false );
+                        $aips_affiliate_offers = array();
+                        $aips_disabled_offers  = array();
+                        foreach ( $aips_affiliate_repo->get_all( false ) as $offer ) {
+                            if ( empty( $offer->enabled ) ) {
+                                $aips_disabled_offers[ (int) $offer->id ] = ! empty( $offer->label ) ? $offer->label : $offer->tag;
+                            } else {
+                                $aips_affiliate_offers[] = $offer;
+                            }
+                        }
                         ?>
                         <div class="aips-form-row" id="template_affiliate_link_override_row" style="margin-top: 10px;">
                             <label for="template_affiliate_link_override_id"><strong><?php esc_html_e('Pinned Affiliate Offer (Optional):', 'ai-post-scheduler'); ?></strong></label>
-                            <select id="template_affiliate_link_override_id" name="affiliate_link_override_id" class="aips-form-select" style="max-width: 100%;">
+                            <select id="template_affiliate_link_override_id" name="affiliate_link_override_id" class="aips-form-select" data-unavailable="<?php echo esc_attr( wp_json_encode( (object) $aips_disabled_offers ) ); ?>" style="max-width: 100%;">
                                 <option value=""><?php esc_html_e('— None (Auto-match via tags/keywords/categories) —', 'ai-post-scheduler'); ?></option>
                                 <?php foreach ($aips_affiliate_offers as $offer): ?>
                                     <option value="<?php echo esc_attr($offer->id); ?>">
@@ -586,7 +678,7 @@ foreach ((array) $templates as $failed_candidate) {
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <p class="description"><?php esc_html_e('Pin a specific offer to always be prioritized for posts generated by this template.', 'ai-post-scheduler'); ?></p>
+                            <p class="description"><?php esc_html_e('Pin a specific offer to always be prioritized for posts generated by this template. Only enabled offers are listed; an offer you disable later is ignored.', 'ai-post-scheduler'); ?></p>
                         </div>
 
                         <?php
@@ -730,7 +822,7 @@ foreach ((array) $templates as $failed_candidate) {
                                 </div>
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Title Prompt:', 'ai-post-scheduler'); ?></strong>
-                                    <span id="summary_title_prompt"><?php esc_html_e('Auto-generate from content', 'ai-post-scheduler'); ?></span>
+                                    <span id="summary_title_prompt"><?php esc_html_e('Auto-generate from the subject', 'ai-post-scheduler'); ?></span>
                                 </div>
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Content Prompt:', 'ai-post-scheduler'); ?></strong>
@@ -777,6 +869,7 @@ foreach ((array) $templates as $failed_candidate) {
                                 </select>
                                 <p class="description"><?php esc_html_e('Hold Ctrl / Cmd to select multiple categories.', 'ai-post-scheduler'); ?></p>
                             </div>
+                            <p class="description" id="post_category_unavailable" style="display: none;"><?php esc_html_e('This post type has no categories, so none are set, including those of a campaign.', 'ai-post-scheduler'); ?></p>
                         </div>
                         
                         <div class="aips-form-row" id="post_tags_row">
@@ -784,6 +877,7 @@ foreach ((array) $templates as $failed_candidate) {
                             <input type="text" id="post_tags" name="post_tags" class="regular-text" placeholder="<?php esc_attr_e('tag1, tag2, tag3', 'ai-post-scheduler'); ?>">
                             <p class="description"><?php esc_html_e('Comma-separated list of tags', 'ai-post-scheduler'); ?></p>
                         </div>
+                        <p class="description" id="post_tags_unavailable" style="display: none;"><?php esc_html_e('This post type has no tags.', 'ai-post-scheduler'); ?></p>
                         
                         <div class="aips-form-row">
                             <label for="post_author"><?php esc_html_e('Author', 'ai-post-scheduler'); ?></label>
