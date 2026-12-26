@@ -100,8 +100,8 @@ A full coverage run of the whole suite on a fresh `wp_tests` database (2026-12-2
 
 ```
 OK, but incomplete, skipped, or risky tests!
-Tests: 3989, Assertions: 16882, Skipped: 25.
-Lines: 68.62% (53372/77775)
+Tests: 4158, Assertions: 17508, Skipped: 25.
+Lines: 69.36% (54759/78950)
 ```
 
 The suite is expected to pass. A new failure is a regression, not baseline noise. When coverage changes, update the Lines figure (`make coverage-report` prints it). Run time was about 3 minutes without coverage and 11 minutes with it.
