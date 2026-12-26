@@ -215,7 +215,7 @@ class AIPS_DB_Migrations {
 			$this->migrate_to_3_4_2();
 		}
 
-		// Batch the performance-audit index changes (3.12.1, 3.12.2) into one ALTER
+		// Batch the performance-audit index changes (3.12.2) into one ALTER
 		// TABLE before dbDelta runs so large existing sites scan aips_history once.
 		// It must run first: dbDelta cannot change the columns of an existing index.
 		// Fresh installs have no table yet and get every index in CREATE TABLE.
@@ -489,21 +489,28 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
-		// migrate_to_3_11_3() (gated at 3.12.1, above main's 3.12.0) adds the generated aips_history.has_context column and its
-		// index. It is an optimisation only (queries fall back to the long expression),
-		// so a database that cannot create it never blocks the upgrade.
-		if ( version_compare( $from_version, '3.12.1', '<' ) ) {
+		// migrate_to_3_11_3() (gated at 3.12.2) adds the generated
+		// aips_history.has_context column and its index. It is an optimisation only
+		// (queries fall back to the long expression), so a database that cannot create it never blocks the upgrade.
+		if ( version_compare( $from_version, '3.12.2', '<' ) ) {
 			if ( ! wp_next_scheduled( 'aips_migrate_history_has_context' ) ) {
 				wp_schedule_single_event( time() + 5, 'aips_migrate_history_has_context' );
 			}
 		}
 
-		// Indexes that the wider 3.12.1 indexes made redundant. Runs after dbDelta,
+		// Indexes that the wider 3.12.2 indexes made redundant. Runs after dbDelta,
 		// which adds the covering index where it was missing. An index that cannot be
 		// dropped only costs space, so a failure never blocks the upgrade.
 		if ( version_compare( $from_version, '3.12.2', '<' ) ) {
 			$this->drop_redundant_index( $wpdb->prefix . 'aips_history', 'campaign_id', 'campaign_cover' );
 			$this->drop_redundant_index( $wpdb->prefix . 'aips_link_index', 'link_type', 'link_summary' );
+		}
+
+		// Runs once only: a second run would turn on schedules the user paused since.
+		if ( version_compare( $from_version, '3.12.1', '<' ) && ! $this->migrate_to_3_12_1() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Paused campaign migration failed; database upgrade will retry.', 'error' );
+			return;
 		}
 
 		// Use AIPS_Config::set_option() so the per-request option cache is
@@ -3527,7 +3534,7 @@ class AIPS_DB_Migrations {
 	}
 
 	/**
-	 * History "has context" flag (3.12.1).
+	 * History "has context" flag (3.12.2).
 	 *
 	 * The default History list hides rows with no linkage by testing five nullable
 	 * columns, which no index can serve. A STORED generated column computes the
@@ -3625,6 +3632,43 @@ class AIPS_DB_Migrations {
 		update_option( self::HISTORY_CONTEXT_OPTION, '1', true );
 		$this->logger->log( 'migrate_to_3_11_3: history has_context column ready', 'info' );
 
+		return true;
+	}
+
+	/**
+	 * Turn the schedules of paused and archived campaigns back on.
+	 *
+	 * Pausing a campaign used to turn its schedules off and resuming turned them all
+	 * on. The campaign itself now holds them back, so without this nothing would run
+	 * after resuming a campaign that was paused before the upgrade. Failed and
+	 * completed schedules stay off.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_12_1(): bool {
+		global $wpdb;
+
+		$schedule_table  = $wpdb->prefix . 'aips_schedule';
+		$campaigns_table = $wpdb->prefix . 'aips_campaigns';
+
+		foreach ( array( $schedule_table, $campaigns_table ) as $table ) {
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+				return true;
+			}
+		}
+
+		$updated = $wpdb->query(
+			"UPDATE `{$schedule_table}` s
+			INNER JOIN `{$campaigns_table}` c ON c.id = s.campaign_id
+			SET s.is_active = 1
+			WHERE s.is_active = 0 AND s.status = 'active' AND (c.is_active = 0 OR c.is_archived = 1)"
+		); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( false === $updated ) {
+			return false;
+		}
+
+		AIPS_Schedule_Repository::instance()->flush_cache();
+		$this->logger->log( sprintf( 'migrate_to_3_12_1: %d schedule(s) are now held back by their paused campaign', $updated ), 'info' );
 		return true;
 	}
 }

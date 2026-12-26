@@ -871,6 +871,8 @@ class AIPS_Admin_Assets {
             'inactiveLabel'       => __('Inactive', 'ai-post-scheduler'),
             'defaultLabel'        => __('Default', 'ai-post-scheduler'),
             // Voice dropdown placeholder — referenced on both Voices and Templates pages
+            /* translators: %s: name of a saved choice, such as an author or a template */
+            'savedChoiceUnavailable' => __('%s (unavailable)', 'ai-post-scheduler'),
             'noVoiceDefault'      => __('No Voice (Use Default)', 'ai-post-scheduler'),
             // "None" placeholder for the *template* wizard summary (schedule wizard uses
             // aipsScheduleL10n.noneOption to keep schedule-page strings self-contained)
@@ -1499,9 +1501,14 @@ class AIPS_Admin_Assets {
             ));
 
             wp_localize_script('aips-admin-script', 'aipsTemplatesL10n', array(
+                // Template wizard modal titles
+                'addNewTemplate'          => __('Add New Template', 'ai-post-scheduler'),
+                'editTemplate'            => __('Edit Template', 'ai-post-scheduler'),
                 // Template wizard validation
                 'templateNameRequired'    => __('Template Name is required.', 'ai-post-scheduler'),
                 'contentPromptRequired'   => __('Content Prompt is required.', 'ai-post-scheduler'),
+                'unsplashKeywordsRequired' => __('Enter Unsplash keywords for the featured image, or choose another image source.', 'ai-post-scheduler'),
+                'mediaImagesRequired'     => __('Select at least one Media Library image for the featured image, or choose another image source.', 'ai-post-scheduler'),
                 // Draft save action
                 'draftSaved'              => __('Draft saved successfully.', 'ai-post-scheduler'),
                 'saveDraft'               => __('Save Draft', 'ai-post-scheduler'),
@@ -1573,6 +1580,7 @@ class AIPS_Admin_Assets {
                 'scheduleRunning'                => __('Running...', 'ai-post-scheduler'),
                 // Schedule wizard
                 'scheduleTemplateRequired'       => __('Please select a Template to continue.', 'ai-post-scheduler'),
+                'startDateInPast'                => __('That date and time have already passed. Choose a later one.', 'ai-post-scheduler'),
                 'addNewSchedule'                 => __('Add New Schedule', 'ai-post-scheduler'),
                 'editSchedule'                   => __('Edit Schedule', 'ai-post-scheduler'),
                 'cloneSchedule'                  => __('Clone Schedule', 'ai-post-scheduler'),

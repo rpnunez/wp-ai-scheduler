@@ -29,11 +29,14 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Sites already on 3.12.0 must still receive the performance audit schema.
+	 * Sites already on 3.12.0, or on 3.12.1 (the paused-campaign release), must
+	 * still receive the performance audit schema.
+	 *
+	 * @dataProvider provide_versions_before_index_cleanup
 	 */
-	public function test_upgrade_from_3_12_0_schedules_history_context_migration() {
+	public function test_upgrade_schedules_history_context_migration( $from_version ) {
 		wp_clear_scheduled_hook('aips_migrate_history_has_context');
-		AIPS_Config::get_instance()->set_option('aips_db_version', '3.12.0');
+		AIPS_Config::get_instance()->set_option('aips_db_version', $from_version);
 		AIPS_DB_Migrations::check_and_run();
 		$this->assertSame(AIPS_VERSION, get_option('aips_db_version'));
 		$this->assertNotFalse(wp_next_scheduled('aips_migrate_history_has_context'));
@@ -1733,7 +1736,7 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 	/**
 	 * Upgrading widens post_status and drops the two indexes that wider ones cover,
-	 * from main's 3.12.0 and from earlier builds of 3.12.1.
+	 * from 3.12.0 and from 3.12.1.
 	 *
 	 * @dataProvider provide_versions_before_index_cleanup
 	 */

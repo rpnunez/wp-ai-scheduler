@@ -86,7 +86,7 @@ class AIPS_History_Sql {
 	 * SQL condition for rows that carry any linkage (method, template, topic, post or
 	 * author). The default History list excludes legacy orphaned containers without it.
 	 *
-	 * Uses the indexed virtual `has_context` column when the 3.12.1 migration created
+	 * Uses the indexed virtual `has_context` column when the 3.12.2 migration created
 	 * it, otherwise the equivalent five-column expression.
 	 *
 	 * @param string $alias Optional table alias (without the dot).

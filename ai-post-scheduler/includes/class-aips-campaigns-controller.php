@@ -146,7 +146,7 @@ class AIPS_Campaigns_Controller {
 		$detail_notice_map = array(
 			'save' => __('Campaign updated.', 'ai-post-scheduler'),
 			'pause' => __('Campaign paused.', 'ai-post-scheduler'),
-			'resume' => __('Campaign resumed.', 'ai-post-scheduler'),
+			'resume' => $this->get_resumed_message(),
 			'archive' => __('Campaign archived.', 'ai-post-scheduler'),
 			'restore' => __('Campaign restored.', 'ai-post-scheduler'),
 		);
@@ -340,7 +340,7 @@ class AIPS_Campaigns_Controller {
 			);
 		}
 
-		if (empty($campaign_health['has_future_run']) && empty($campaign->is_archived)) {
+		if (empty($campaign_health['has_future_run']) && empty($campaign->is_archived) && (!isset($campaign->is_active) || (int) $campaign->is_active)) {
 			$warnings[] = array(
 				'type' => 'no_future_run',
 				'message' => __('No active campaign schedule has a future run time.', 'ai-post-scheduler'),
@@ -446,6 +446,15 @@ class AIPS_Campaigns_Controller {
 	}
 
 	/**
+	 * Message shown after resuming a campaign.
+	 *
+	 * @return string
+	 */
+	private function get_resumed_message() {
+		return __('Campaign resumed. Overdue schedules continue on their next regular date. One-time schedules whose date has passed were turned off; use Run Now or give them a new date.', 'ai-post-scheduler');
+	}
+
+	/**
 	 * AJAX: toggle campaign active state.
 	 */
 	public function ajax_toggle_campaign() {
@@ -465,7 +474,7 @@ class AIPS_Campaigns_Controller {
 
 		if ($result) {
 			$this->record_campaign_lifecycle_activity($campaign_id, $is_active ? 'campaign_resumed' : 'campaign_paused', $is_active ? __('resumed', 'ai-post-scheduler') : __('paused', 'ai-post-scheduler'));
-			$message = $is_active ? __('Campaign resumed.', 'ai-post-scheduler') : __('Campaign paused.', 'ai-post-scheduler');
+			$message = $is_active ? $this->get_resumed_message() : __('Campaign paused.', 'ai-post-scheduler');
 			AIPS_Ajax_Response::success(array('is_active' => $is_active), $message);
 		}
 
@@ -833,8 +842,9 @@ class AIPS_Campaigns_Controller {
 			AIPS_Ajax_Response::error(__('Campaign not found.', 'ai-post-scheduler'), 'campaign_not_found', 404);
 		}
 
-		if (!empty($campaign->is_archived) || (isset($campaign->is_active) && !(int) $campaign->is_active)) {
-			AIPS_Ajax_Response::error(__('Only active, unarchived campaigns can be run.', 'ai-post-scheduler'), 'campaign_not_runnable', 400);
+		// A paused campaign only holds back its schedules; this is a deliberate manual run.
+		if (!empty($campaign->is_archived)) {
+			AIPS_Ajax_Response::error(__('Restore this campaign before running its templates.', 'ai-post-scheduler'), 'campaign_not_runnable', 400);
 		}
 
 		$templates = $this->campaigns_repository->get_templates_by_campaign($campaign_id);

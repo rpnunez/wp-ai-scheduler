@@ -150,6 +150,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
                     WHERE s.is_active = 1
                     AND s.next_run <= %d
                     AND {$this->runnable_template_sql()}
+                    AND {$this->not_on_hold_sql()}
                     ORDER BY s.next_run ASC
                     LIMIT %d
                 ", $current_time, $limit ) );
@@ -170,6 +171,15 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             AIPS_Campaign_Schedule_Plan::ROTATE,
             AIPS_Campaign_Schedule_Plan::ALL
         );
+    }
+
+    /**
+     * SQL condition for schedules `s` whose campaign is not paused or archived.
+     *
+     * @return string
+     */
+    private function not_on_hold_sql(): string {
+        return AIPS_Campaigns_Repository::not_on_hold_sql('s.campaign_id');
     }
 
     /**
@@ -197,6 +207,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             AND s.is_active = 1
             AND s.next_run <= %d
             AND {$this->runnable_template_sql()}
+            AND {$this->not_on_hold_sql()}
             LIMIT 1
         ", (int) $id, (int) $current_time ) );
     }
@@ -213,6 +224,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             FROM {$this->schedule_table} s
             LEFT JOIN {$this->templates_table} t ON s.template_id = t.id
             WHERE s.is_active = 1
+            AND {$this->not_on_hold_sql()}
             ORDER BY s.next_run ASC
             LIMIT %d
         ", $limit));
@@ -562,7 +574,8 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 	 * still has the expected due timestamp.
 	 *
 	 * This acts as a compare-and-swap lock for cron workers: only the first
-	 * worker that updates the matching row gets to process the schedule.
+	 * worker that updates the matching row gets to process the schedule. It also
+	 * fails when the schedule's campaign was paused after the row was read.
 	 *
 	 * @param int $id Schedule ID.
 	 * @param int $expected_next_run Previously-read next_run timestamp.
@@ -572,11 +585,12 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 	public function claim_due_schedule($id, $expected_next_run, $new_next_run) {
 		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
-				"UPDATE {$this->schedule_table}
-				SET next_run = %d
-				WHERE id = %d
-				AND is_active = 1
-				AND next_run = %d",
+				"UPDATE {$this->schedule_table} s
+				SET s.next_run = %d
+				WHERE s.id = %d
+				AND s.is_active = 1
+				AND s.next_run = %d
+				AND {$this->not_on_hold_sql()}",
 				(int) $new_next_run,
 				(int) $id,
 				(int) $expected_next_run
@@ -592,6 +606,38 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 		return false;
 	}
     
+	/**
+	 * Get the position of a schedule in its article structure rotation.
+	 *
+	 * The position shares its column with the campaign template rotation: a schedule
+	 * has one rotation pattern, so it only ever uses one of the two.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return int Number of posts created so far.
+	 */
+	public function get_structure_rotation_position(int $id): int {
+		return (int) $this->wpdb->get_var($this->wpdb->prepare("SELECT campaign_template_cursor FROM {$this->schedule_table} WHERE id = %d", $id));
+	}
+
+	/**
+	 * Move a schedule to the next article structure of its rotation.
+	 *
+	 * Called once for each post created. Does nothing for a schedule without an
+	 * ordered structure rotation.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return void
+	 */
+	public function advance_structure_rotation(int $id): void {
+		$this->wpdb->query($this->wpdb->prepare(
+			"UPDATE {$this->schedule_table}
+			SET campaign_template_cursor = campaign_template_cursor + 1
+			WHERE id = %d
+			AND rotation_pattern IN ('sequential', 'alternating')",
+			$id
+		));
+	}
+
     /**
      * Delete a schedule by ID.
      *
@@ -731,12 +777,13 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      * of the old run is then dropped. A run whose date is still ahead is kept, so
      * it can finish.
      *
-     * @param object $schedule Schedule row before the change.
-     * @param array  $changes  Other fields saved at the same time, such as a new run date.
+     * @param object $schedule    Schedule row before the change.
+     * @param array  $changes     Other fields saved at the same time, such as a new run date.
+     * @param bool   $was_on_hold Whether a paused or archived campaign held back the schedule until now.
      * @return array Empty when the schedule is already active, so a due run or a batch in progress is left alone.
      */
-    public function get_reactivation_data($schedule, array $changes = array()): array {
-        if (!empty($schedule->is_active)) {
+    public function get_reactivation_data($schedule, array $changes = array(), bool $was_on_hold = false): array {
+        if (!empty($schedule->is_active) && !$was_on_hold) {
             return array();
         }
 
@@ -775,7 +822,40 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             $data['run_state'] = null;
         }
 
+        if ($was_on_hold) {
+            $status = $state['status'] ?? '';
+            if (!empty($state['is_manual']) && in_array($status, array('batch_queued', 'batch_processing'), true)) {
+                // Run Now works while a campaign is paused; its batch may still be going.
+                unset($data['run_state'], $data['batch_progress']);
+            } elseif (array_key_exists('run_state', $data) && in_array($status, array('batch_queued', 'batch_processing', 'cancelled'), true)) {
+                // Slices still queued for the stopped run read this and skip themselves.
+                $data['run_state'] = wp_json_encode(array_merge($state, array('status' => 'cancelled')));
+            }
+        }
+
         return $data;
+    }
+
+    /**
+     * Fields to change on a schedule when its paused campaign resumes.
+     *
+     * A recurring schedule goes on from its next regular date. A one-time schedule
+     * whose date has passed has no next date, so it is turned off for the user to
+     * run or reschedule. A schedule the user paused is left alone.
+     *
+     * @param object $schedule Schedule row.
+     * @return array Empty when nothing changes.
+     */
+    public function get_campaign_resume_data($schedule): array {
+        if (empty($schedule->is_active)) {
+            return array();
+        }
+
+        if ('once' === $schedule->frequency) {
+            return (int) $schedule->next_run <= AIPS_DateTime::now()->timestamp() ? array('is_active' => 0) : array();
+        }
+
+        return $this->get_reactivation_data($schedule, array(), true);
     }
 
     /**
@@ -1054,7 +1134,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
     }
 
     /**
-     * Get all active schedules.
+     * Get all active schedules, except those a paused or archived campaign holds back.
      *
      * Returns schedules with only the columns needed for schedule calculations
      * (template_id, next_run, frequency), ordered by template_id.
@@ -1070,7 +1150,7 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
             array(),
             function() {
                 return $this->wpdb->get_results(
-                    "SELECT template_id, next_run, frequency FROM {$this->schedule_table} WHERE is_active = 1 ORDER BY template_id"
+                    "SELECT s.template_id, s.next_run, s.frequency FROM {$this->schedule_table} s WHERE s.is_active = 1 AND {$this->not_on_hold_sql()} ORDER BY s.template_id"
                 );
             }
         );
@@ -1094,15 +1174,15 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
      *
      * @return array {
      *     @type int $total  Total number of schedules.
-     *     @type int $active Number of active schedules.
+     *     @type int $active Number of active schedules that no paused or archived campaign holds back.
      * }
      */
     public function count_by_status() {
         $results = $this->wpdb->get_row("
             SELECT
                 COUNT(*) as total,
-                SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active
-            FROM {$this->schedule_table}
+                SUM(CASE WHEN s.is_active = 1 AND {$this->not_on_hold_sql()} THEN 1 ELSE 0 END) as active
+            FROM {$this->schedule_table} s
         ");
         
         return array(
@@ -1137,6 +1217,16 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
         }
 
         return 0;
+    }
+
+    /**
+     * Drop every cached schedule, for changes made outside this repository.
+     *
+     * @return void
+     */
+    public function flush_cache(): void {
+        delete_transient('aips_pending_schedule_stats');
+        $this->invalidate_cache_domain( 'schedule', array(), 'schedules_changed' );
     }
 
     /**

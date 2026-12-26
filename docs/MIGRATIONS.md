@@ -2,11 +2,21 @@
 
 ## Wider `post_status`, two redundant indexes dropped (3.12.2)
 
-`aips_history.post_status` becomes `(post_id, status, record_kind)`. `dbDelta` cannot change an existing index, so `migrate_performance_audit_indexes()` drops and re-adds it in the same `ALTER TABLE` as the 3.12.1 indexes. `aips_history.campaign_id` and `aips_link_index.link_type` are dropped once `campaign_cover` and `link_summary`, which start with the same column, exist. The gate is 3.12.2 so that sites that ran a pre-release 3.12.1 build also get the change.
+`aips_history.post_status` becomes `(post_id, status, record_kind)`. `dbDelta` cannot change an existing index, so `migrate_performance_audit_indexes()` drops and re-adds it in the same `ALTER TABLE` as the other new indexes. `aips_history.campaign_id` and `aips_link_index.link_type` are dropped once `campaign_cover` and `link_summary`, which start with the same column, exist.
 
-## Performance audit indexes and `has_context` (3.12.1)
+## Performance audit indexes and `has_context` (3.12.2)
 
-For existing sites below 3.12.1, `migrate_performance_audit_indexes()` adds the new `aips_history` indexes in one `ALTER TABLE` before `dbDelta` runs. The `aips_migrate_history_has_context` cron event then adds the generated `aips_history.has_context` column and its index. The column is optional: queries use the longer expression until it exists. The gate is 3.12.1 so that sites already on 3.12.0 still run both steps.
+For existing sites below 3.12.2, `migrate_performance_audit_indexes()` adds the new `aips_history` indexes in one `ALTER TABLE` before `dbDelta` runs. The `aips_migrate_history_has_context` cron event then adds the generated `aips_history.has_context` column and its index. The column is optional: queries use the longer expression until it exists. The gate is 3.12.2 because 3.12.1 is the paused-campaign migration below, so sites already on 3.12.1 still run both steps.
+
+Development sites that ran a pre-release build of this change as 3.12.1 or 3.12.2 skip the paused-campaign migration. On those, turn the schedules of paused campaigns back on by hand.
+
+## Paused campaigns hold back their schedules (3.12.1)
+
+There is no schema change. Pausing or archiving a campaign used to set `is_active = 0` on its schedules, and resuming set it back to 1 on all of them. Now `aips_campaigns.is_active` and `is_archived` hold the schedules back, and their own `is_active` is left alone.
+
+`migrate_to_3_12_1()` sets `is_active = 1` on schedules with `status = 'active'` in paused and archived campaigns, so they run again when the campaign resumes. They do not run before that. Schedules the user had paused individually in those campaigns cannot be told apart, so the first resume turns them on, as it did before. Failed and completed schedules stay off. The step is guarded by the version gate, so it runs once.
+
+For rollback, turn off the schedules of paused and archived campaigns before restoring the previous plugin: earlier versions ignore the campaign's state and would publish from them. Tests: `tests/Test_AIPS_Paused_Campaigns.php`.
 
 ## Subject and title resolution (3.12.0)
 
