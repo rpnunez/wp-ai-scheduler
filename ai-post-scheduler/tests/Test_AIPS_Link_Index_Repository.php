@@ -232,9 +232,9 @@ class Test_AIPS_Link_Index_Repository extends WP_UnitTestCase {
 			return $query;
 		};
 		add_filter( 'query', $log );
-		add_filter( 'pre_get_option', $spy, 10, 2 );
+		add_filter( 'pre_option', $spy, 10, 2 );
 		$this->repo->get_report_count( array( 'post_types' => array( 'post' ), 'search' => 'needle' ) );
-		remove_filter( 'pre_get_option', $spy, 10 );
+		remove_filter( 'pre_option', $spy, 10 );
 		remove_filter( 'query', $log );
 
 		$count_sql = array_values( array_filter( $sql, static function ( $query ) {
