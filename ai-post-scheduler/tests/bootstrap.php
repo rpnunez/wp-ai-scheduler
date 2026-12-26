@@ -144,8 +144,9 @@ add_filter('wp_die_ajax_handler', '_aips_use_full_wp_ajax_die_handler', 0);
  * into later tests (source counts, cron events, options). While tests run,
  * plain single-table TRUNCATE becomes DELETE, and the plugin's own
  * transaction statements become a savepoint inside the test transaction.
- * The test case's own statements (`START TRANSACTION;`, `COMMIT;` and the
- * tear-down `ROLLBACK`) pass through unchanged.
+ * Statements that WP_UnitTestCase itself issues (found from the call stack)
+ * pass through unchanged, and so does everything before the first test
+ * transaction starts.
  *
  * @param string $query SQL query.
  * @return string
@@ -159,11 +160,27 @@ function _aips_test_keep_queries_in_transaction($query) {
 		return 'DELETE FROM ' . $matches[1];
 	}
 
-	$statement = strtoupper($trimmed);
+	static $test_transactions = false;
 
-	if ('START TRANSACTION;' === $statement) {
-		// WP_UnitTestCase::start_transaction(): a fresh test transaction.
+	$statement = rtrim(strtoupper($trimmed), "; \t\n\r");
+	if (!in_array($statement, array('START TRANSACTION', 'BEGIN', 'COMMIT', 'ROLLBACK'), true)) {
+		return $query;
+	}
+
+	if (_aips_test_query_is_from_test_case()) {
+		// WP_UnitTestCase's own start, commit or tear-down rollback. Its
+		// start_transaction() also turns autocommit off for the connection, so
+		// from then on a savepoint always has an open transaction to live in,
+		// even after DDL has committed the test transaction implicitly.
+		if ('START TRANSACTION' === $statement) {
+			$test_transactions = true;
+		}
 		$depth = 0;
+		return $query;
+	}
+
+	if (!$test_transactions) {
+		// No test transaction yet (autocommit may still be on): run as written.
 		return $query;
 	}
 
@@ -176,12 +193,8 @@ function _aips_test_keep_queries_in_transaction($query) {
 		return 'RELEASE SAVEPOINT aips_test_tx_' . $depth--;
 	}
 
-	if ($depth > 0 && 'ROLLBACK' === $statement && !_aips_test_query_is_from_test_case()) {
+	if ($depth > 0 && 'ROLLBACK' === $statement) {
 		return 'ROLLBACK TO SAVEPOINT aips_test_tx_' . $depth--;
-	}
-
-	if ('ROLLBACK' === $statement) {
-		$depth = 0;
 	}
 
 	return $query;

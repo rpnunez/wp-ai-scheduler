@@ -248,10 +248,11 @@ class AIPS_Config {
         // to an option that was never stored is a silent no-op (unless a
         // register_setting() default happens to be active in this request).
         // Add it explicitly so a stored "off" overrides the registered default.
-        if (!$this->has_option($option_name)) {
-            return add_option($option_name, $value, '', $autoload);
+        if (!$this->has_option($option_name) && add_option($option_name, $value, '', $autoload)) {
+            return true;
         }
 
+        // The option exists, or another request added it after the check.
         return update_option($option_name, $value, $autoload);
     }
 

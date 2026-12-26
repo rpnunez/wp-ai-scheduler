@@ -205,8 +205,15 @@ test-coverage: ## Run all tests with coverage: text summary + HTML in ai-post-sc
 
 coverage-report: ## Coverage by file, worst first: .artifacts/clover.xml + .artifacts/coverage-by-file.csv in ai-post-scheduler/
 	@echo "$(BLUE)Running coverage (Clover) and the per-file report...$(NC)"
-	-bash ./scripts/run-docker-test.sh --coverage-filter includes --coverage-clover .artifacts/clover.xml $(ARGS)
-	docker compose exec -T web php /var/www/html/wp-content/plugins/ai-post-scheduler/bin/coverage-report.php /var/www/html/wp-content/plugins/ai-post-scheduler/.artifacts/clover.xml --csv=/var/www/html/wp-content/plugins/ai-post-scheduler/.artifacts/coverage-by-file.csv
+	@rm -f ai-post-scheduler/.artifacts/clover.xml
+	@status=0; bash ./scripts/run-docker-test.sh --coverage-filter includes --coverage-clover .artifacts/clover.xml $(ARGS) || status=$$?; \
+	if [ -f ai-post-scheduler/.artifacts/clover.xml ]; then \
+		docker compose exec -T web php /var/www/html/wp-content/plugins/ai-post-scheduler/bin/coverage-report.php /var/www/html/wp-content/plugins/ai-post-scheduler/.artifacts/clover.xml --csv=/var/www/html/wp-content/plugins/ai-post-scheduler/.artifacts/coverage-by-file.csv || status=$$?; \
+	else \
+		echo "$(YELLOW)No coverage file was written; see the PHPUnit output above.$(NC)"; \
+	fi; \
+	if [ $$status -ne 0 ]; then echo "$(YELLOW)Tests or the report failed (exit $$status); the coverage numbers may be incomplete.$(NC)"; fi; \
+	exit $$status
 
 test-session: ## Run tests, then stop the services this run started (PREFERRED for agents; ARGS="tests/A.php tests/B.php")
 	@echo "$(BLUE)Running tests (session: stops what it started)...$(NC)"

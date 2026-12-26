@@ -54,7 +54,7 @@ if (false === $xml) {
 	exit(2);
 }
 
-$plugin_dir = dirname(__DIR__) . '/';
+$plugin_dir = str_replace('\\', '/', dirname(__DIR__)) . '/';
 $files      = array();
 
 foreach ($xml->xpath('//file') as $file) {
@@ -74,7 +74,8 @@ foreach ($xml->xpath('//file') as $file) {
 		}
 	}
 
-	$name = (string) $file['name'];
+	// Normalize Windows separators from host-side runs.
+	$name = str_replace('\\', '/', (string) $file['name']);
 	// Clover paths are absolute and differ between the container and the host.
 	$position = strpos($name, '/includes/');
 	if (false !== $position) {
