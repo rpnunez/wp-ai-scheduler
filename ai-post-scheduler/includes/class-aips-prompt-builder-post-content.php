@@ -96,11 +96,11 @@ class AIPS_Prompt_Builder_Post_Content {
 			$structured_prompt = $this->article_structure_section_builder->build($article_structure_id, $topic);
 
 			if (!is_wp_error($structured_prompt)) {
-				// A generated subject must not cause a schedule's structure to discard
-				// the template instructions that previously ran with a blank subject.
-				$processed_prompt = AIPS_Subject_Run::current() && '' === trim((string) $context->get_topic())
-					? $processed_prompt . "\n\n" . $structured_prompt
-					: $structured_prompt;
+				// The structure adds to a template's own instructions, with or without a fixed
+				// subject. An author topic has no template, so its structure is the whole prompt.
+				$keeps_prompt     = 'template' === $context->get_type() || (AIPS_Subject_Run::current() && '' === trim((string) $context->get_topic()));
+				$template_prompt  = $keeps_prompt ? trim($this->template_processor->process((string) $processed_prompt, $topic)) : '';
+				$processed_prompt = '' !== $template_prompt ? $template_prompt . "\n\n" . $structured_prompt : $structured_prompt;
 				$used_structured_prompt = true;
 			}
 		}

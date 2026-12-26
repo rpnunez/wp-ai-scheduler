@@ -204,6 +204,16 @@ class AIPS_Templates_Controller {
             $data['post_quantity'] = 1;
         }
 
+        // A draft may be incomplete; an active template would hold every post back as a draft.
+        if ($data['is_active'] && $data['generate_featured_image']) {
+            if ('unsplash' === $data['featured_image_source'] && '' === trim($data['featured_image_unsplash_keywords'])) {
+                AIPS_Ajax_Response::error(__('Enter Unsplash keywords for the featured image, or choose another image source.', 'ai-post-scheduler'));
+            }
+            if ('media_library' === $data['featured_image_source'] && !array_filter(array_map('absint', explode(',', $data['featured_image_media_ids'])))) {
+                AIPS_Ajax_Response::error(__('Select at least one Media Library image for the featured image, or choose another image source.', 'ai-post-scheduler'));
+            }
+        }
+
         // A dropdown with nothing selected posts an empty value; never store that.
         $data['post_status'] = sanitize_key($data['post_status']);
         if (!in_array($data['post_status'], get_post_stati(), true)) {

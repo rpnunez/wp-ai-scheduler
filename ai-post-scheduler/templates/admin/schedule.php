@@ -241,7 +241,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							<option value="<?php echo esc_attr($co->id); ?>" <?php selected($preselect_campaign_id, $co->id); ?>><?php echo esc_html($co->name); ?></option>
 							<?php endforeach; ?>
 						</select>
-						<p class="description"><?php esc_html_e('Assigning a schedule to a campaign groups it under that campaign container.', 'ai-post-scheduler'); ?></p>
+						<p class="description"><?php esc_html_e("Groups the schedule under the campaign and applies the campaign to every post: its content directives are added to the prompts, and any status, author, voice, categories, tags or article structure set on the campaign, or on this template within it, replace the template's own.", 'ai-post-scheduler'); ?></p>
 					</div>
 					<div class="aips-form-row">
 						<label for="schedule_template"><?php esc_html_e('Template', 'ai-post-scheduler'); ?> <span class="required">*</span></label>
@@ -391,6 +391,9 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 									<option value="<?php echo esc_attr($advanced_key); ?>" <?php selected('bi_weekly', $advanced_key); ?>><?php echo esc_html($advanced_label); ?></option>
 									<?php endforeach; ?>
 								</select>
+								<label class="aips-pane-field-label" for="schedule_builder_start_date"><?php esc_html_e('Start Date', 'ai-post-scheduler'); ?></label>
+								<input type="date" id="schedule_builder_start_date" class="regular-text aips-cadence-date-input">
+								<p class="description"><?php esc_html_e('The first run. Later runs are counted from this date and time.', 'ai-post-scheduler'); ?></p>
 							</div>
 						</div>
 
@@ -464,6 +467,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							<option value="<?php echo esc_attr($structure->id); ?>"><?php echo esc_html($structure->name); ?></option>
 							<?php endforeach; ?>
 						</select>
+						<p class="description"><?php esc_html_e("Uses one structure for every post, in addition to the template's Content Prompt. Choosing one turns off Article Structure Rotation.", 'ai-post-scheduler'); ?></p>
 					</div>
 					<div class="aips-form-row">
 						<label for="rotation_pattern"><?php esc_html_e('Rotation Pattern (Optional)', 'ai-post-scheduler'); ?></label>
@@ -480,6 +484,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							</optgroup>
 						</select>
 						<p class="description" id="aips-rotation-campaign-note" style="display: none;"><?php esc_html_e('Select a Campaign on Step 1 to enable Campaign Execution Modes.', 'ai-post-scheduler'); ?></p>
+						<p class="description"><?php esc_html_e("Article Structure Rotation gives each post the next structure, instead of the one above or the campaign's default. A structure set for this template within the campaign still applies.", 'ai-post-scheduler'); ?></p>
 						<p class="description"><?php esc_html_e('For "Run All Campaign Templates", the template post quantity is generated for each active linked template.', 'ai-post-scheduler'); ?></p>
 					</div>
 					<div class="aips-form-row">
@@ -559,7 +564,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							<input type="checkbox" id="schedule_run_now_after_save" value="1">
 							<?php esc_html_e('Run Now after saving', 'ai-post-scheduler'); ?>
 						</label>
-						<p class="description"><?php esc_html_e('Immediately triggers one run after the schedule is saved.', 'ai-post-scheduler'); ?></p>
+						<p class="description"><?php esc_html_e('Runs the schedule as soon as it is saved. This replaces its next scheduled run: a one-time schedule is then completed, and a recurring one skips to the run after that. To run it as an extra, use Run Now in the schedule list.', 'ai-post-scheduler'); ?></p>
 					</div>
 				</div>
 			</form>

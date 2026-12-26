@@ -588,7 +588,8 @@ class AIPS_Schedule_Generation_Service {
 		$resume_index       = $this->first_missing_index( $done, $total_quantity );
 
 		// Contexts are built once per template; a campaign_all run switches template
-		// as the post index crosses each template's block of posts.
+		// as the post index crosses each template's block of posts. A structure
+		// rotation needs a new context for every post.
 		$slice_contexts = array();
 		$creation_method = $is_manual_batch ? 'manual' : 'scheduled';
 		$context_for     = function ( $post_index ) use ( &$slice_contexts, $campaign_plan, $campaign_rows, $actual_template_model, $schedule, $total_quantity, $slot_time, $creation_method ) {
@@ -606,7 +607,7 @@ class AIPS_Schedule_Generation_Service {
 				return null;
 			}
 
-			if ( ! isset( $slice_contexts[ $key ] ) ) {
+			if ( ! isset( $slice_contexts[ $key ] ) || $this->template_type_selector->rotates_structures( $schedule ) ) {
 				$slice_contexts[ $key ] = $this->build_slice_context( $row, $schedule, $template_id, $total_quantity, $slot_time, $creation_method );
 			}
 
@@ -1679,7 +1680,7 @@ class AIPS_Schedule_Generation_Service {
 			}
 
 			$key = AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index );
-			if ( ! isset( $contexts[ $key ] ) ) {
+			if ( ! isset( $contexts[ $key ] ) || $this->template_type_selector->rotates_structures( $raw_schedule ) ) {
 				$row                 = AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $rows[ $template_id ], $index );
 				$merged              = AIPS_Template_Entry::merge_schedule( $row, $raw_schedule );
 				$merged->schedule_id = (int) $schedule->schedule_id;
@@ -1740,7 +1741,20 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $merged ) );
 
-		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row, $this->template_type_selector->get_own_structure( $schedule ) );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), $template_id, $template_row, $this->get_schedule_structure( $schedule, $article_structure_id ) );
+	}
+
+	/**
+	 * Article structure that wins over the campaign's default one.
+	 *
+	 * @param object   $schedule           Schedule row.
+	 * @param int|null $selected_structure Structure selected for the post.
+	 * @return int The rotated or chosen structure, or 0 when the schedule asks for neither.
+	 */
+	private function get_schedule_structure( $schedule, $selected_structure ): int {
+		return $this->template_type_selector->rotates_structures( $schedule )
+			? (int) $selected_structure
+			: $this->template_type_selector->get_own_structure( $schedule );
 	}
 
 	/**
@@ -1767,7 +1781,7 @@ class AIPS_Schedule_Generation_Service {
 		$context = new AIPS_Template_Context( $template, null, $topic, $creation_method );
 		$context->set_trigger_context( $this->build_schedule_trigger_context( $schedule ) );
 
-		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row, $this->template_type_selector->get_own_structure( $schedule ) );
+		return AIPS_Generation_Context_Factory::wrap_in_campaign( $context, absint( $schedule->campaign_id ?? 0 ), (int) $schedule->template_id, $template_row, $this->get_schedule_structure( $schedule, $article_structure_id ) );
 	}
 
 	/**
@@ -1912,8 +1926,14 @@ class AIPS_Schedule_Generation_Service {
 			if ( is_array( $campaign_plan ) ) {
 				list( $overall_result, $batch_finished ) = $this->execute_campaign_run( $schedule, $campaign_plan, $is_manual );
 			} else {
-				$context = $this->build_run_context( $schedule, $post_quantity, $article_structure_id, $is_manual, null );
-				list( $overall_result, $batch_finished ) = $this->execute_batch_progress( $schedule, $context, $post_quantity, $is_manual );
+				$context           = $this->build_run_context( $schedule, $post_quantity, $article_structure_id, $is_manual, null );
+				$context_for_index = $this->template_type_selector->rotates_structures( $schedule )
+					? function () use ( $schedule, $post_quantity, $is_manual ) {
+						// Each post takes the next structure, so posts of one run differ too.
+						return $this->build_run_context( $schedule, $post_quantity, $this->template_type_selector->select_structure( $schedule ), $is_manual, null );
+					}
+					: null;
+				list( $overall_result, $batch_finished ) = $this->execute_batch_progress( $schedule, $context, $post_quantity, $is_manual, $context_for_index );
 			}
 
 			if ( ! $is_manual && is_wp_error( $overall_result ) && 'batch_interrupted_timeout' === $overall_result->get_error_code() ) {

@@ -316,4 +316,46 @@ class Test_AIPS_Wizard_Field_Persistence extends WP_UnitTestCase {
 		$this->assertSame( 'a b', AIPS_Utilities::sanitize_prompt( "a\r\n\tb", true ) );
 		$this->assertSame( '', AIPS_Utilities::sanitize_prompt( array( 'a' ) ) );
 	}
+
+	/** @return array{0: callable, 1: string} Schedule endpoint and a date that has passed. */
+	private function past_date(): array {
+		return array( array( new AIPS_Schedule_Controller(), 'ajax_save_schedule' ), wp_date( 'Y-m-d\\TH:i', time() - 2 * DAY_IN_SECONDS ) );
+	}
+
+	public function test_a_new_one_time_schedule_cannot_start_in_the_past() {
+		list( $endpoint, $past ) = $this->past_date();
+		$fields = array( 'template_id' => (string) $this->save_template( $this->template_fields() ), 'start_time' => $past, 'is_active' => '1' );
+
+		$this->assertFalse( $this->post( $endpoint, $fields + array( 'frequency' => 'once' ) )['success'] );
+		// A recurring schedule moves on to its next slot instead.
+		$this->assertTrue( $this->post( $endpoint, $fields + array( 'frequency' => 'daily' ) )['success'] );
+	}
+
+	public function test_a_one_time_schedule_cannot_be_moved_into_the_past() {
+		list( $endpoint, $past ) = $this->past_date();
+		$fields = array( 'template_id' => (string) $this->save_template( $this->template_fields() ), 'frequency' => 'once', 'is_active' => '0' );
+		$id     = $this->save_schedule( $fields + array( 'start_time' => wp_date( 'Y-m-d\\TH:i', time() + DAY_IN_SECONDS ) ) );
+		$fields['schedule_id'] = (string) $id;
+
+		$this->assertFalse( $this->post( $endpoint, $fields + array( 'start_time' => $past ) )['success'] );
+
+		// The date passed on its own: other fields can still be edited.
+		( new AIPS_Schedule_Repository() )->update( $id, array( 'next_run' => AIPS_DateTime::fromSiteLocal( $past )->toUtc()->timestamp() ) );
+		$this->assertTrue( $this->post( $endpoint, $fields + array( 'start_time' => $past, 'schedule_title' => 'Renamed' ) )['success'] );
+		$this->assertSame( 'Renamed', $this->row( 'aips_schedule', $id )['title'] );
+	}
+
+	public function test_a_featured_image_source_needs_something_to_choose_from() {
+		$endpoint = array( new AIPS_Templates_Controller(), 'ajax_save_template' );
+		AIPS_Config::get_instance()->set_option( 'aips_unsplash_access_key', 'test' );
+
+		foreach ( array( 'unsplash' => 'featured_image_unsplash_keywords', 'media_library' => 'featured_image_media_ids' ) as $source => $field ) {
+			$fields = $this->template_fields( array( 'generate_featured_image' => '1', 'featured_image_source' => $source ) );
+			$this->assertFalse( $this->post( $endpoint, $fields )['success'], $source );
+			$this->assertTrue( $this->post( $endpoint, array_merge( $fields, array( 'is_active' => '0' ) ) )['success'], "$source draft" );
+			$this->assertTrue( $this->post( $endpoint, $fields + array( $field => '5' ) )['success'], "$source filled" );
+		}
+
+		$this->save_template( $this->template_fields( array( 'generate_featured_image' => '1', 'featured_image_source' => 'ai_prompt', 'image_prompt' => '' ) ) );
+	}
 }

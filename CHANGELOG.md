@@ -8,6 +8,13 @@
 - The Third-Party Plugin Integrations panel in the Template Wizard loads again, so field mappings can be saved, and it no longer shows another template's fields.
 - Template prompts are saved exactly as typed. Text such as "Q&A", "a < b" or "<placeholder>" was changed or removed before it reached the AI.
 - Editing a template or schedule keeps its author, post status, article structure and template when that choice is no longer offered. Saving used to clear them, and a schedule with an inactive template could not be saved.
+- A schedule Subject no longer makes posts with an Article Structure ignore the template's Content Prompt. **Behavior change:** these posts now follow both.
+- Sequential and alternating Article Structure Rotation move on with every post, including several posts in one run and partial posts, and are used instead of the campaign's default structure. **Behavior change:** each rotation starts again from its first structure after updating.
+- Changing the time of an "Every 2 Weeks" schedule keeps its date, and Advanced schedules have a Start Date. New dates for one-time schedules can no longer be in the past.
+- The Schedule Wizard keeps either an Article Structure or a structure rotation, and explains what a campaign overrides and what Run Now after saving does to the next run.
+- A featured image with a blank Image Prompt is made from the post title. Active templates that use Unsplash or the Media Library need keywords or an image, because their posts were all held as drafts.
+- Custom AI variables such as `{{audience}}` are filled in integration field instructions.
+- The Template Wizard explains voice title prompts, affiliate matching and post types without categories or tags. It offers a pinned offer only while affiliate links are on, and shows image variables with the correct double braces.
 - Saving a schedule updates the Schedules list in place, and the wizards are no longer partly covered by the admin menu on medium screens.
 - Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
 - Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.

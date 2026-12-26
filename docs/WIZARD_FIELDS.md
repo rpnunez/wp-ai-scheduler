@@ -29,26 +29,26 @@ Form: `templates/admin/templates.php`. Save: `aips_save_template` →
 | 12 | Slug Prompt | `#slug_prompt` | `slug_prompt` | Checked | |
 | 13 | Content Prompt | `#prompt_template` | `prompt_template` | Checked | Required |
 | 14 | Voice search | `#voice_search` | none | n/a | Filters the Voice list |
-| 15 | Voice | `#voice_id` | `voice_id` | Checked | |
+| 15 | Voice | `#voice_id` | `voice_id` | Checked | Its title prompt, when set, replaces the Title Prompt |
 | 16 | Number of posts | `#post_quantity` | `post_quantity` | Checked | Minimum 1 |
 | 17 | Include Sources | `#include_sources` | `include_sources` | Not reviewed | Handled in PR 2583 |
 | 18 | Source Groups | `.aips-template-source-group-cb` | `source_group_ids` (JSON) | Not reviewed | Handled in PR 2583 |
 | 19 | Inject Affiliate Links | `#affiliate_links_enabled` | `affiliate_links_enabled` | Checked | Checkbox, always posts 1 or 0 |
-| 20 | Pinned Affiliate Offer | `#template_affiliate_link_override_id` | `affiliate_link_override_id` | Checked | |
+| 20 | Pinned Affiliate Offer | `#template_affiliate_link_override_id` | `affiliate_link_override_id` | Checked | Shown and used only while affiliate links are on; lists enabled offers |
 | 21 | Ad-slot profile | `#template_ad_slot_profile_id` | `ad_slot_profile_id` | Checked | |
 | 22 | Generate featured image | `#generate_featured_image` | `generate_featured_image` | Checked | Checkbox, always posts 1 or 0 |
 | 23 | Featured image source | `#featured_image_source` | `featured_image_source` | Checked | A source turned off in Settings is replaced by the first allowed one |
-| 24 | Image Prompt | `#image_prompt` | `image_prompt` | Checked | |
-| 25 | Unsplash keywords | `#featured_image_unsplash_keywords` | `featured_image_unsplash_keywords` | Checked | |
-| 26 | Media Library images | `#featured_image_media_ids` | `featured_image_media_ids` | Checked | Stored value only; the media picker was not used |
+| 24 | Image Prompt | `#image_prompt` | `image_prompt` | Checked | Blank uses the post title |
+| 25 | Unsplash keywords | `#featured_image_unsplash_keywords` | `featured_image_unsplash_keywords` | Checked | Required for this source on an active template |
+| 26 | Media Library images | `#featured_image_media_ids` | `featured_image_media_ids` | Checked | Required for this source on an active template. Stored value only; the media picker was not used |
 | 27 | Post image: placement | `.aips-image-placement-select` | `aips_post_images.placement` | Checked | One row per image card |
 | 28 | Post image: source | `.aips-image-source-select` | `aips_post_images.source` | Checked | |
 | 29 | Post image: prompt | `.aips-image-prompt-textarea` | `aips_post_images.image_prompt` | Checked | |
 | 30 | Post image: Unsplash keywords | `.aips-unsplash-keywords-input` | `aips_post_images.unsplash_keywords` | Checked | |
 | 31 | Post image: media | `.aips-media-ids-input` | `aips_post_images.media_ids` | Checked | Stored value only |
 | 32 | Post status | `#post_status` | `post_status` | Checked | |
-| 33 | Categories | `#post_category` | `post_category` (JSON) | Checked | Shown when the post type uses categories |
-| 34 | Tags | `#post_tags` | `post_tags` | Checked | Shown when the post type uses tags |
+| 33 | Categories | `#post_category` | `post_category` (JSON) | Checked | Shown when the post type uses categories, otherwise a note |
+| 34 | Tags | `#post_tags` | `post_tags` | Checked | Shown when the post type uses tags, otherwise a note |
 | 35 | Author | `#post_author` | `post_author` | Checked | |
 | 36 | Template is active | `#is_active` | `is_active` | Checked | Checkbox; Save Draft always stores 0 |
 
@@ -78,14 +78,15 @@ Form: `templates/admin/schedule.php`. Save: `aips_save_schedule` →
 | # | Field | Element | Column | Saved | Notes |
 |---|---|---|---|---|---|
 | 1 | Title | `#schedule_title` | `title` | Checked | |
-| 2 | Campaign | `#schedule_campaign` | `campaign_id` | Checked | None detaches it |
+| 2 | Campaign | `#schedule_campaign` | `campaign_id` | Checked | None detaches it. The campaign's defaults replace the template's and its directives join the prompts |
 | 3 | Template | `#schedule_template` | `template_id` | Checked | Required |
 | 4 | Cadence tab | `.aips-cadence-tab` | `frequency` | Checked | All six tabs |
 | 5 | Day of week | `.aips-schedule-day-btn` | `frequency` | Checked | Stored as `every_monday` and so on |
 | 6 | Hourly interval | `.aips-hourly-step-btn` | `frequency` | Checked | |
 | 7 | Day of month | `.aips-monthly-day-btn` | `frequency`, `next_run` | Checked | 15th and last day |
-| 8 | One-time date | `#schedule_builder_date` | `next_run` | Checked | |
+| 8 | One-time date | `#schedule_builder_date` | `next_run` | Checked | A new date must be in the future |
 | 9 | Custom recurrence | `#schedule_builder_advanced_frequency` | `frequency` | Checked | |
+| 9a | Start Date (Advanced tab) | `#schedule_builder_start_date` | `next_run` | Tests written | Kept when only the time changes |
 | 10 | Time of day | `#schedule_builder_time` | `next_run` | Checked | Site time, stored as UTC |
 | 11 | Subject | `#schedule_topic` | `topic` | Checked | `<` is stored as `&lt;` and codes like `%20` are removed |
 | 12 | Duplicate prevention: enabled | `[data-policy=enabled]` | `schedule_subject_policy` (JSON) | Checked | Blank inherits |
@@ -93,8 +94,8 @@ Form: `templates/admin/schedule.php`. Save: `aips_save_schedule` →
 | 14 | Duplicate prevention: attempts | `[data-policy=attempts]` | `schedule_subject_policy` | Checked | 1-10 |
 | 15 | Duplicate prevention: threshold | `[data-policy=threshold]` | `schedule_subject_policy` | Checked | 1-100 |
 | 16 | Duplicate prevention: fallback | `[data-policy=fallback]` | `schedule_subject_policy` | Checked | |
-| 17 | Article Structure | `#article_structure_id` | `article_structure_id` | Checked | |
-| 18 | Rotation Pattern | `#rotation_pattern` | `rotation_pattern` | Checked | Campaign patterns need a campaign |
+| 17 | Article Structure | `#article_structure_id` | `article_structure_id` | Checked | Choosing one clears a structure rotation, and the reverse |
+| 18 | Rotation Pattern | `#rotation_pattern` | `rotation_pattern` | Checked | Campaign patterns need a campaign. A structure rotation moves on with every post and beats the campaign's default structure |
 | 19 | Ad-slot profile | `#schedule_ad_slot_profile_id` | `ad_slot_profile_id` | Checked | |
 | 20 | Schedule is active | `#schedule_is_active` | `is_active` | Checked | Checkbox, always posts 1 or 0 |
-| 21 | Run Now after saving | `#schedule_run_now_after_save` | none | n/a | One-time action, not a setting |
+| 21 | Run Now after saving | `#schedule_run_now_after_save` | none | n/a | One-time action, not a setting. Replaces the next scheduled run |
