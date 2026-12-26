@@ -451,4 +451,84 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$this->assertSame( 'settings-resilience', $max_retries->get_tab() );
 		$this->assertSame( 'aips_resilience_retry_section', $max_retries->get_section() );
 	}
+
+	public function test_restored_notification_digest_and_generation_limit_defaults() {
+		$registry = AIPS_Settings_Registry::instance();
+
+		$digest_def = $registry->get_definition( 'aips_notif_digest_enabled' );
+		$this->assertNotNull( $digest_def );
+		$this->assertTrue( $digest_def->get_default() );
+
+		$limit_def = $registry->get_definition( 'aips_generation_limit_monthly' );
+		$this->assertNotNull( $limit_def );
+		$this->assertSame( 3500, $limit_def->get_default() );
+
+		$tabs = $registry->get_tabs();
+		$this->assertArrayHasKey( 'settings-monetization', $tabs );
+	}
+
+	public function test_render_connector_model_settings_emits_data_connector_id_and_sanitizes_connector_keys() {
+		$connectors_filter = static function() {
+			return array(
+				'OpenAI_Custom' => array(
+					'name'           => 'OpenAI Custom',
+					'type'           => 'ai_provider',
+					'authentication' => array( 'method' => 'none' ),
+				),
+				'google' => array(
+					'name'           => 'Google',
+					'type'           => 'ai_provider',
+					'authentication' => array( 'method' => 'none' ),
+				),
+			);
+		};
+
+		add_filter( 'aips_wp_ai_client_connectors', $connectors_filter );
+		set_transient(
+			'aips_wp_ai_available_models_v2',
+			array(
+				'OpenAI_Custom' => array(
+					'label'  => 'OpenAI Custom',
+					'models' => array(
+						'gpt-4o' => array(
+							'label'        => 'GPT-4o',
+							'capabilities' => array( 'text_generation' ),
+						),
+					),
+				),
+				'google' => array(
+					'label'  => 'Google',
+					'models' => array(
+						'gemini-2.5-flash' => array(
+							'label'        => 'Gemini 2.5 Flash',
+							'capabilities' => array( 'text_generation' ),
+						),
+					),
+				),
+			),
+			HOUR_IN_SECONDS
+		);
+
+		try {
+			$html = AIPS_Settings_Registry::render_connector_model_settings( array(
+				'openai_custom' => array(
+					'text' => 'gpt-4o',
+				),
+				'google' => array(
+					'json' => 'gemini-custom-json',
+				),
+			) );
+		} finally {
+			remove_filter( 'aips_wp_ai_client_connectors', $connectors_filter );
+			delete_transient( 'aips_wp_ai_available_models_v2' );
+		}
+
+		$this->assertStringContainsString( 'data-connector-id="openai_custom"', $html );
+		$this->assertStringContainsString( 'data-connector-id="google"', $html );
+		$this->assertStringNotContainsString( 'data-connector-id="OpenAI_Custom"', $html );
+		$this->assertStringContainsString( 'name="aips_wp_ai_connector_models[openai_custom][text]"', $html );
+		$this->assertStringNotContainsString( 'name="aips_wp_ai_connector_models[OpenAI_Custom][text]"', $html );
+		$this->assertStringContainsString( '<option value="gpt-4o"  selected=\'selected\'>', $html );
+		$this->assertStringContainsString( 'value="gemini-custom-json"', $html );
+	}
 }

@@ -64,6 +64,11 @@ class AIPS_Content_Indexer_Controller {
 	private $authors_repo;
 
 	/**
+	 * @var AIPS_Embeddings_Service
+	 */
+	private $embeddings_service;
+
+	/**
 	 * Initialize controller and register AJAX actions.
 	 */
 	public function __construct(
@@ -75,7 +80,8 @@ class AIPS_Content_Indexer_Controller {
 		?AIPS_Similarity_Evaluator $similarity_evaluator = null,
 		?AIPS_Embeddings_Rate_Limiter $rate_limiter = null,
 		?AIPS_Author_Topics_Repository $topics_repo = null,
-		?AIPS_Authors_Repository $authors_repo = null
+		?AIPS_Authors_Repository $authors_repo = null,
+		?AIPS_Embeddings_Service $embeddings_service = null
 	) {
 		$container = AIPS_Container::get_instance();
 
@@ -88,6 +94,16 @@ class AIPS_Content_Indexer_Controller {
 		$this->rate_limiter          = $rate_limiter ?: ($container->has(AIPS_Embeddings_Rate_Limiter::class) ? $container->make(AIPS_Embeddings_Rate_Limiter::class) : new AIPS_Embeddings_Rate_Limiter());
 		$this->topics_repo           = $topics_repo ?: ($container->has(AIPS_Author_Topics_Repository::class) ? $container->make(AIPS_Author_Topics_Repository::class) : new AIPS_Author_Topics_Repository());
 		$this->authors_repo          = $authors_repo ?: ($container->has(AIPS_Authors_Repository::class) ? $container->make(AIPS_Authors_Repository::class) : new AIPS_Authors_Repository());
+
+		if ($embeddings_service !== null) {
+			$this->embeddings_service = $embeddings_service;
+		} elseif ($config !== null && $config !== AIPS_Config::get_instance()) {
+			$this->embeddings_service = new AIPS_Embeddings_Service(null, null, $this->config);
+		} else {
+			$this->embeddings_service = $container->has(AIPS_Embeddings_Service::class)
+				? $container->make(AIPS_Embeddings_Service::class)
+				: new AIPS_Embeddings_Service(null, null, $this->config);
+		}
 
 		// Register AJAX handlers
 		add_action('wp_ajax_aips_indexer_get_status', array($this, 'ajax_get_status'));
@@ -302,6 +318,20 @@ class AIPS_Content_Indexer_Controller {
 	}
 
 	/**
+	 * Resolve the active embeddings model from the embeddings service with config fallback.
+	 *
+	 * @return string
+	 */
+	private function get_active_embeddings_model(): string {
+		$active_model = $this->embeddings_service->get_active_model();
+		if ('' === $active_model) {
+			$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		}
+
+		return $active_model;
+	}
+
+	/**
 	 * Compare the models in stored vectors with the active embeddings model.
 	 *
 	 * @return array{stored_models:string[],active_model:string,mismatch:bool}
@@ -313,7 +343,7 @@ class AIPS_Content_Indexer_Controller {
 			$stored_models = array();
 		}
 
-		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_model = $this->get_active_embeddings_model();
 
 		return array(
 			'stored_models' => $stored_models,
@@ -380,9 +410,9 @@ class AIPS_Content_Indexer_Controller {
 		$topics_percent     = isset($status['topics_percent']) ? (int) $status['topics_percent'] : 0;
 		$combined_unindexed = $unindexed + $unindexed_topics;
 
-		// The card shows the configured model and size (what new embeddings use),
+		// The card shows the active model and size (what new embeddings use),
 		// not whichever model happens to be stored first in the table.
-		$active_model = AIPS_Embeddings_Model_Catalog::sanitize_model($this->config->get_option('aips_embeddings_model', AIPS_Embeddings_Model_Catalog::DEFAULT_MODEL));
+		$active_model = $this->get_active_embeddings_model();
 		$active_dims  = (int) $this->config->get_option('aips_embeddings_dimensions', 1536);
 
 		$metrics = array(

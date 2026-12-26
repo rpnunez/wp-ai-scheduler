@@ -2357,54 +2357,79 @@ class AIPS_Admin_Assets {
             ));
     }
 
-    /**
-     * Enqueue assets for the settings page.
-     */
-    private function enqueue_settings_assets() {
-            $this->enqueue_ai_assistance_assets( array( 'aips-admin-settings' ), 'content_strategy' );
+	/**
+	 * Enqueue assets for the settings page.
+	 */
+	private function enqueue_settings_assets() {
+		$this->enqueue_ai_assistance_assets( array( 'aips-admin-settings' ), 'content_strategy' );
 
-            wp_enqueue_script(
-                'aips-admin-settings',
-                AIPS_PLUGIN_URL . 'assets/js/admin-settings.js',
-                array('aips-admin-script'),
-                AIPS_VERSION,
-                true
-            );
+		wp_enqueue_script(
+			'aips-admin-settings',
+			AIPS_PLUGIN_URL . 'assets/js/admin-settings.js',
+			array('aips-admin-script'),
+			AIPS_VERSION,
+			true
+		);
 
-			wp_localize_script('aips-admin-settings', 'aipsSettingsL10n', array(
-				'saving'           => __('Saving…', 'ai-post-scheduler'),
-				'saveSuccess'      => __('Settings saved successfully.', 'ai-post-scheduler'),
-				'saveError'        => __('Failed to save settings.', 'ai-post-scheduler'),
-				'payloadError'     => __('No settings were found to save.', 'ai-post-scheduler'),
-				'unsavedChanges'   => __('Unsaved changes in this tab', 'ai-post-scheduler'),
-				'allSaved'         => __('All changes saved', 'ai-post-scheduler'),
-				'unsavedPrompt'    => __('You have unsaved settings changes. Leave without saving?', 'ai-post-scheduler'),
-				'unsavedTabSwitch' => __('You have unsaved changes in this tab. Switch tabs and discard them?', 'ai-post-scheduler'),
-				'copied'             => __('Copied!', 'ai-post-scheduler'),
-				'discovering'        => __('Discovering…', 'ai-post-scheduler'),
-				'activeAutoProvider' => class_exists('AIPS_AI_Provider_Factory') ? (string) key(AIPS_AI_Provider_Factory::available_providers()) : '',
-				'modelsRefreshed'    => __('Models refreshed.', 'ai-post-scheduler'),
-				'modelsRefreshError' => __('Failed to refresh models.', 'ai-post-scheduler'),
-			));
-            wp_enqueue_script(
-                'aips-admin-gsc',
-                AIPS_PLUGIN_URL . 'assets/js/admin-gsc.js',
-                array('jquery', 'aips-admin-script', 'aips-utilities-script'),
-                AIPS_VERSION,
-                true
-            );
+		wp_localize_script('aips-admin-settings', 'aipsSettingsL10n', array(
+			'saving'                 => __('Saving…', 'ai-post-scheduler'),
+			'sending'                => __('Sending…', 'ai-post-scheduler'),
+			'saveSuccess'            => __('Settings saved successfully.', 'ai-post-scheduler'),
+			'saveError'              => __('Failed to save settings.', 'ai-post-scheduler'),
+			'payloadError'           => __('No settings were found to save.', 'ai-post-scheduler'),
+			'unsavedChanges'         => __('Unsaved changes in this tab', 'ai-post-scheduler'),
+			'allSaved'               => __('All changes saved', 'ai-post-scheduler'),
+			'unsavedPrompt'          => __('You have unsaved settings changes. Leave without saving?', 'ai-post-scheduler'),
+			'unsavedTabSwitch'       => __('You have unsaved changes in this tab. Switch tabs and discard them?', 'ai-post-scheduler'),
+			'copied'                 => __('Copied!', 'ai-post-scheduler'),
+			/* translators: %s: shortcode text copied to clipboard */
+			'shortcodeCopied'        => __('Shortcode copied to clipboard: %s', 'ai-post-scheduler'),
+			'discovering'            => __('Discovering…', 'ai-post-scheduler'),
+			/* translators: %d: number of discovered Meow AI Engine environments */
+			'envsFound'              => __('— Select a discovered environment (%d found) —', 'ai-post-scheduler'),
+			'noMeowEnvs'             => __('No custom embedding environments detected in Meow AI Engine.', 'ai-post-scheduler'),
+			'fetchEnvsFail'          => __('Could not fetch Meow environments.', 'ai-post-scheduler'),
+			'activeAutoProvider'     => class_exists('AIPS_AI_Provider_Factory') ? (string) key(AIPS_AI_Provider_Factory::available_providers()) : '',
+			'modelsRefreshed'        => __('Models refreshed.', 'ai-post-scheduler'),
+			'modelsRefreshError'     => __('Failed to refresh models.', 'ai-post-scheduler'),
+			'digestSent'             => __('Digest sent successfully.', 'ai-post-scheduler'),
+			'flushDigestFail'        => __('Failed to send digest.', 'ai-post-scheduler'),
+			/* translators: %s: settings tab label */
+			'resetTabConfirm'        => __('Reset all settings in "%s" back to their default values? Secret keys are never reset.', 'ai-post-scheduler'),
+			'resetTabDefaultSuccess' => __('Tab settings reset to defaults.', 'ai-post-scheduler'),
+			'resetTabFail'           => __('Failed to reset settings.', 'ai-post-scheduler'),
+			'resetTabNetworkError'   => __('Network error while resetting settings.', 'ai-post-scheduler'),
+			'exportSuccess'          => __('Settings exported successfully (secrets excluded).', 'ai-post-scheduler'),
+			'exportFail'             => __('Failed to export settings.', 'ai-post-scheduler'),
+			'exportNetworkError'     => __('Network error while exporting settings.', 'ai-post-scheduler'),
+			'importInvalidJson'      => __('Invalid JSON file. Please select a valid AIPS settings export.', 'ai-post-scheduler'),
+			/* translators: %s: JSON file name */
+			'importConfirm'          => __('Import settings from "%s"? Existing non-secret settings will be overwritten.', 'ai-post-scheduler'),
+			'importSuccess'          => __('Settings imported successfully.', 'ai-post-scheduler'),
+			'importFail'             => __('Failed to import settings.', 'ai-post-scheduler'),
+			'importNetworkError'     => __('Network error while importing settings.', 'ai-post-scheduler'),
+			'noMatchingSettings'     => __('No matching settings found.', 'ai-post-scheduler'),
+		));
 
-            wp_localize_script('aips-admin-gsc', 'aipsGscL10n', array(
-                'nonce'                  => wp_create_nonce('aips_ajax_nonce'),
-                'working'                => __('Working…', 'ai-post-scheduler'),
-                'error'                  => __('The Search Console request failed. Please try again.', 'ai-post-scheduler'),
-                'cancel'                 => __('Cancel', 'ai-post-scheduler'),
-                'disconnect'             => __('Disconnect', 'ai-post-scheduler'),
-                'disconnected'           => __('Not connected', 'ai-post-scheduler'),
-                'confirmDisconnectTitle' => __('Disconnect Search Console', 'ai-post-scheduler'),
-                'confirmDisconnect'      => __('Delete the saved service account key? Daily keyword syncs stop until you add a key again.', 'ai-post-scheduler'),
-            ));
-    }
+		wp_enqueue_script(
+			'aips-admin-gsc',
+			AIPS_PLUGIN_URL . 'assets/js/admin-gsc.js',
+			array('jquery', 'aips-admin-script', 'aips-utilities-script'),
+			AIPS_VERSION,
+			true
+		);
+
+		wp_localize_script('aips-admin-gsc', 'aipsGscL10n', array(
+			'nonce'                  => wp_create_nonce('aips_ajax_nonce'),
+			'working'                => __('Working…', 'ai-post-scheduler'),
+			'error'                  => __('The Search Console request failed. Please try again.', 'ai-post-scheduler'),
+			'cancel'                 => __('Cancel', 'ai-post-scheduler'),
+			'disconnect'             => __('Disconnect', 'ai-post-scheduler'),
+			'disconnected'           => __('Not connected', 'ai-post-scheduler'),
+			'confirmDisconnectTitle' => __('Disconnect Search Console', 'ai-post-scheduler'),
+			'confirmDisconnect'      => __('Delete the saved service account key? Daily keyword syncs stop until you add a key again.', 'ai-post-scheduler'),
+		));
+	}
 
     /**
      * Enqueue assets for the status_2 page.

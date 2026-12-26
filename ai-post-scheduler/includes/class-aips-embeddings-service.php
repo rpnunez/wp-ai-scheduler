@@ -163,27 +163,91 @@ class AIPS_Embeddings_Service {
 	}
 
 	/**
-	 * Get the active embedding model slug.
+	 * Resolve the active embeddings model and routing state.
 	 *
-	 * @return string Model name.
+	 * @param string $provider_id Optional resolved embeddings provider ID.
+	 * @return array{active_model:string,request_model:string,is_wp_ai_client:bool,single_route:bool}
 	 */
-	public function get_active_model(): string {
-		$provider_id = (string) $this->config->get_option('aips_embeddings_provider');
+	private function resolve_active_model_state(string $provider_id = ''): array {
+		if ( '' === $provider_id ) {
+			$provider_id = (string) $this->config->get_option('aips_embeddings_provider');
+		}
 		if ( '' === $provider_id ) {
 			$provider_id = AIPS_AI_Provider_Factory::create()->get_id();
 		}
 
 		if ( 'wp_ai_client' === $provider_id && class_exists( 'AIPS_WP_AI_Client_Provider' ) ) {
-			$provider = new AIPS_WP_AI_Client_Provider();
-			if ( $provider->get_routing_connector_count() > 1 ) {
-				return $provider->get_model_routing_label( 'embeddings' );
+			$provider         = new AIPS_WP_AI_Client_Provider();
+			$failover_enabled = (bool) $this->config->get_option( 'aips_wp_ai_connector_failover' );
+			$connector_count  = $provider->get_routing_connector_count();
+			$single_route     = $connector_count <= 1 || ! $failover_enabled;
+			$configured_model = trim( (string) $this->config->get_option( 'aips_embeddings_model', '' ) );
+
+			if ( $single_route ) {
+				$primary_model = $provider->get_model_for_primary_connector( 'embeddings' );
+				if ( '' !== $primary_model ) {
+					return array(
+						'active_model'    => $primary_model,
+						'request_model'   => $primary_model,
+						'is_wp_ai_client' => true,
+						'single_route'    => true,
+					);
+				}
+
+				if ( '' !== $configured_model ) {
+					return array(
+						'active_model'    => $configured_model,
+						'request_model'   => $configured_model,
+						'is_wp_ai_client' => true,
+						'single_route'    => true,
+					);
+				}
+
+				return array(
+					'active_model'    => 'connector-default',
+					'request_model'   => '',
+					'is_wp_ai_client' => true,
+					'single_route'    => true,
+				);
 			}
-			$model    = $provider->get_model_for_primary_connector( 'embeddings' );
-			return '' !== $model ? $model : 'connector-default';
+
+			if ( $provider->has_explicit_model_for_type( 'embeddings' ) || '' === $configured_model ) {
+				$routing_label = $provider->get_model_routing_label( 'embeddings' );
+				return array(
+					'active_model'    => '' !== $routing_label ? $routing_label : 'connector-default',
+					'request_model'   => '',
+					'is_wp_ai_client' => true,
+					'single_route'    => false,
+				);
+			}
+
+			return array(
+				'active_model'    => $configured_model,
+				'request_model'   => $configured_model,
+				'is_wp_ai_client' => true,
+				'single_route'    => false,
+			);
 		}
 
 		$model = $this->config->get_option( 'aips_embeddings_model', 'text-embedding-3-small' );
-		return !empty($model) ? (string) $model : 'text-embedding-3-small';
+		$model = ! empty( $model ) ? (string) $model : 'text-embedding-3-small';
+
+		return array(
+			'active_model'    => $model,
+			'request_model'   => $model,
+			'is_wp_ai_client' => false,
+			'single_route'    => true,
+		);
+	}
+
+	/**
+	 * Get the active embedding model slug.
+	 *
+	 * @return string Model name.
+	 */
+	public function get_active_model(): string {
+		$state = $this->resolve_active_model_state();
+		return $state['active_model'];
 	}
 	
 	/**
@@ -210,9 +274,8 @@ class AIPS_Embeddings_Service {
 		if ( '' === $provider_id ) {
 			$provider_id = AIPS_AI_Provider_Factory::create()->get_id();
 		}
-		$is_wp_ai_client = 'wp_ai_client' === $provider_id;
-		$default_model   = $is_wp_ai_client ? '' : (string) $this->config->get_option('aips_embeddings_model');
-
+		$state           = $this->resolve_active_model_state($provider_id);
+		$is_wp_ai_client = $state['is_wp_ai_client'];
 
 		if (!empty($default_env_id) && !isset($options['embeddings_env_id'])) {
 			$options['embeddings_env_id'] = $default_env_id;
@@ -220,9 +283,6 @@ class AIPS_Embeddings_Service {
 
 		if ( '' !== $provider_id && ! isset( $options['provider'] ) ) {
 			$options['provider'] = $provider_id;
-		}
-		if (!empty($default_model) && !isset($options['model'])) {
-			$options['model'] = $default_model;
 		}
 
 		// Native WordPress AI embeddings honor the stored vector size so new vectors
@@ -234,33 +294,23 @@ class AIPS_Embeddings_Service {
 			}
 		}
 
-		if ( $is_wp_ai_client && empty( $options['model'] ) ) {
-			$wp_provider = new AIPS_WP_AI_Client_Provider();
-			if ( $wp_provider->get_routing_connector_count() <= 1 || '' === $wp_provider->get_model_selection_signature( 'embeddings' ) ) {
-				$options['model'] = $wp_provider->get_model_for_primary_connector( 'embeddings' );
-				if ( '' === $options['model'] ) {
-					$options['model'] = (string) $this->config->get_option( 'aips_embeddings_model', 'text-embedding-3-small' );
-					if ( '' === $options['model'] ) { $options['model'] = 'text-embedding-3-small'; }
-				}
-			}
+		if ( empty( $options['model'] ) && '' !== $state['request_model'] ) {
+			$options['model'] = $state['request_model'];
 		}
-		$model = !empty($options['model']) ? (string) $options['model'] : ($is_wp_ai_client ? '' : $this->get_active_model());
-		if ( ! $is_wp_ai_client && empty( $options['model'] ) ) {
-			$options['model'] = $model;
-		}
-		$dimensions = isset($options['dimensions']) ? max(0, (int) $options['dimensions']) : 0;
-		$cache_model = $model;
-		if ( $is_wp_ai_client && empty( $options['model'] ) ) {
-			$wp_provider = new AIPS_WP_AI_Client_Provider();
-			$cache_model = $wp_provider->get_model_selection_signature( 'embeddings' );
-			if ( '' === $cache_model ) { $cache_model = 'wp_ai_client:connector-default'; }
-		}
-		$wp_provider = $is_wp_ai_client ? new AIPS_WP_AI_Client_Provider() : null;
-		$route_signature = $is_wp_ai_client && empty( $options['model'] ) ? $cache_model : '';
-		$route_cache_safe = ( ! $is_wp_ai_client || ( $wp_provider->is_available() && $wp_provider->supports_native_embeddings() ) )
-			&& ( '' === $route_signature || $wp_provider->get_routing_connector_count() <= 1 );
+
+		$model      = ! empty( $options['model'] ) ? (string) $options['model'] : '';
+		$dimensions = isset( $options['dimensions'] ) ? max( 0, (int) $options['dimensions'] ) : 0;
+
+		$wp_provider     = ( $is_wp_ai_client && class_exists( 'AIPS_WP_AI_Client_Provider' ) ) ? new AIPS_WP_AI_Client_Provider() : null;
+		$route_signature = ( $is_wp_ai_client && '' === $model && $wp_provider )
+			? ( $wp_provider->get_model_selection_signature( 'embeddings' ) ?: 'wp_ai_client:connector-default' )
+			: '';
+		$cache_model     = '' !== $route_signature ? $route_signature : $model;
+
+		$route_cache_safe = ( ! $is_wp_ai_client || ( $wp_provider && $wp_provider->is_available() && ( ! empty( $wp_provider->get_embedding_connector_ids() ) || $wp_provider->supports_native_embeddings() ) ) )
+			&& ( '' === $route_signature || $state['single_route'] );
 		$persistent_cache_enabled = (bool) $this->config->get_option( 'aips_embeddings_persistent_cache_enabled', true ) && $route_cache_safe;
-		$mem_key = md5( $text . '_' . $cache_model . '_' . $dimensions );
+		$mem_key = md5( $provider_id . '_' . $text . '_' . $cache_model . '_' . $dimensions );
 		if ( $route_cache_safe && isset( $this->embedding_cache[ $mem_key ] ) ) { return $this->embedding_cache[ $mem_key ]; }
 		$transient_key = 'aips_raw_emb_' . $mem_key;
 

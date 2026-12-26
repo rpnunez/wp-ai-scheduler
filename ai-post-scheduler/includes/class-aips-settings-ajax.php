@@ -63,7 +63,9 @@ class AIPS_Settings_AJAX {
 		$registry = AIPS_Settings_Registry::instance();
 		$updated = array();
 
-		$pending_writes = array();
+		$pending_writes           = array();
+		$previous_settings_errors = $this->begin_settings_errors_capture();
+
 		foreach ($settings as $option_name => $raw_value) {
 			$option_name = is_string($option_name) ? sanitize_key($option_name) : '';
 
@@ -79,27 +81,20 @@ class AIPS_Settings_AJAX {
 				continue;
 			}
 
-			$sanitized_value = has_filter("sanitize_option_{$option_name}")
-				? sanitize_option($option_name, $raw_value)
-				: $definition->sanitize($raw_value);
-			$pending_writes[$option_name] = $sanitized_value;
+			$pending_writes[$option_name] = $this->sanitize_setting_value($option_name, $definition, $raw_value);
+		}
+
+		$errors = $this->end_settings_errors_capture($previous_settings_errors);
+		if (!empty($errors)) {
+			$first = reset($errors);
+			AIPS_Ajax_Response::error(array(
+				'message' => isset($first['message']) ? (string) $first['message'] : __('One or more settings failed validation.', 'ai-post-scheduler'),
+				'updated' => array(),
+			));
 		}
 
 		if (empty($pending_writes)) {
 			AIPS_Ajax_Response::invalid_request(__('No valid settings were provided.', 'ai-post-scheduler'));
-		}
-
-		if (function_exists('get_settings_errors')) {
-			$errors = array_filter(get_settings_errors(), static function($err) {
-				return isset($err['type']) && 'error' === $err['type'];
-			});
-			if (!empty($errors)) {
-				$first = reset($errors);
-				AIPS_Ajax_Response::error(array(
-					'message' => isset($first['message']) ? (string) $first['message'] : __('One or more settings failed validation.', 'ai-post-scheduler'),
-					'updated' => array(),
-				));
-			}
 		}
 
 		$updated = array();
@@ -254,10 +249,7 @@ class AIPS_Settings_AJAX {
 		$defaults = array();
 
 		foreach ($definitions as $key => $definition) {
-			$default   = $definition->get_default();
-			$sanitized = has_filter("sanitize_option_{$key}")
-				? sanitize_option($key, $default)
-				: $definition->sanitize($default);
+			$sanitized = $this->sanitize_setting_value($key, $definition, $definition->get_default());
 			$config->set_option($key, $sanitized);
 			$this->cleanup_legacy_option($key);
 			$reset[]        = $key;
@@ -342,8 +334,10 @@ class AIPS_Settings_AJAX {
 		$registry = AIPS_Settings_Registry::instance();
 		$config   = AIPS_Config::get_instance();
 		$secrets  = $registry->get_secret_keys();
-		$imported = array();
-		$skipped  = array();
+		$imported                 = array();
+		$skipped                  = array();
+		$pending_writes           = array();
+		$previous_settings_errors = $this->begin_settings_errors_capture();
 
 		foreach ($decoded['settings'] as $option_name => $raw_value) {
 			$option_name = is_string($option_name) ? sanitize_key($option_name) : '';
@@ -358,21 +352,38 @@ class AIPS_Settings_AJAX {
 				$skipped[] = $option_name;
 				continue;
 			}
+			// Only import user-configurable settings (matching ajax_export_settings).
+			if (empty($definition->get_tab()) && 'aips_notification_preferences' !== $option_name) {
+				$skipped[] = $option_name;
+				continue;
+			}
 			if (is_array($raw_value) && $definition->get_type() !== AIPS_Setting_Definition::TYPE_ARRAY) {
 				$skipped[] = $option_name;
 				continue;
 			}
 
-			$sanitized_value = has_filter("sanitize_option_{$option_name}")
-				? sanitize_option($option_name, $raw_value)
-				: $definition->sanitize($raw_value);
+			$pending_writes[$option_name] = $this->sanitize_setting_value($option_name, $definition, $raw_value);
+		}
+
+		$errors = $this->end_settings_errors_capture($previous_settings_errors);
+		if (!empty($errors)) {
+			$first = reset($errors);
+			AIPS_Ajax_Response::error(array(
+				'message'        => isset($first['message']) ? (string) $first['message'] : __('One or more imported settings failed validation.', 'ai-post-scheduler'),
+				'imported_count' => 0,
+				'skipped_count'  => count($skipped),
+				'imported'       => array(),
+			));
+		}
+
+		if (empty($pending_writes)) {
+			AIPS_Ajax_Response::invalid_request(__('No valid settings were found in the imported file.', 'ai-post-scheduler'));
+		}
+
+		foreach ($pending_writes as $option_name => $sanitized_value) {
 			$config->set_option($option_name, $sanitized_value);
 			$this->cleanup_legacy_option($option_name);
 			$imported[] = $option_name;
-		}
-
-		if (empty($imported)) {
-			AIPS_Ajax_Response::invalid_request(__('No valid settings were found in the imported file.', 'ai-post-scheduler'));
 		}
 
 		AIPS_Ajax_Response::success(array(
@@ -395,16 +406,93 @@ class AIPS_Settings_AJAX {
 	public function ajax_refresh_ai_models() {
 		$this->verify_request();
 
-		$provider = new AIPS_WP_AI_Client_Provider();
-		$models   = array();
+		$provider         = new AIPS_WP_AI_Client_Provider();
+		$models           = array();
+		$connector_models = array();
 		foreach ( array( 'text', 'json', 'image', 'embeddings' ) as $type ) {
-			$models[ $type ] = $provider->get_available_models_by_connector( 'text' === $type, $type, true );
+			$models[ $type ]          = $provider->get_available_models_by_connector( 'text' === $type, $type, false );
+			$raw_connector_models     = $provider->get_available_models_by_connector( false, $type, true );
+			$normalized_connector_map = array();
+			foreach ( $raw_connector_models as $connector_id => $group ) {
+				$sanitized_id = sanitize_key( (string) $connector_id );
+				if ( '' !== $sanitized_id ) {
+					$normalized_connector_map[ $sanitized_id ] = $group;
+				}
+			}
+			$connector_models[ $type ] = $normalized_connector_map;
 		}
 
 		AIPS_Ajax_Response::success(array(
-			'message' => __('AI model catalog refreshed.', 'ai-post-scheduler'),
-			'groups'  => $models,
+			'message'         => __('AI model catalog refreshed.', 'ai-post-scheduler'),
+			'groups'          => $models,
+			'connectorGroups' => $connector_models,
 		));
+	}
+
+	/**
+	 * Normalize scalar values for boolean definitions before WordPress option sanitization.
+	 *
+	 * @param AIPS_Setting_Definition $definition Setting definition.
+	 * @param mixed                   $raw_value  Raw input value.
+	 * @return mixed Normalized value.
+	 */
+	private function normalize_raw_value(AIPS_Setting_Definition $definition, $raw_value) {
+		if (AIPS_Setting_Definition::TYPE_BOOL === $definition->get_type() && is_scalar($raw_value)) {
+			return filter_var($raw_value, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+		}
+
+		return $raw_value;
+	}
+
+	/**
+	 * Normalize and sanitize a setting value through registered WordPress filters or definition rules.
+	 *
+	 * @param string                  $option_name Option key.
+	 * @param AIPS_Setting_Definition $definition  Setting definition.
+	 * @param mixed                   $raw_value   Raw input value.
+	 * @return mixed Sanitized value.
+	 */
+	private function sanitize_setting_value($option_name, AIPS_Setting_Definition $definition, $raw_value) {
+		$normalized = $this->normalize_raw_value($definition, $raw_value);
+
+		return has_filter("sanitize_option_{$option_name}")
+			? sanitize_option($option_name, $normalized)
+			: $definition->sanitize($normalized);
+	}
+
+	/**
+	 * Isolate WordPress settings errors during AJAX sanitization.
+	 *
+	 * @return array<int, array<string, mixed>> Previous settings errors.
+	 */
+	private function begin_settings_errors_capture() {
+		global $wp_settings_errors;
+
+		$previous           = is_array($wp_settings_errors) ? $wp_settings_errors : array();
+		$wp_settings_errors = array();
+
+		return $previous;
+	}
+
+	/**
+	 * Collect validation errors recorded during sanitization and restore prior error state.
+	 *
+	 * @param array<int, array<string, mixed>> $previous_errors Previously stored settings errors.
+	 * @return array<int, array<string, mixed>> Captured validation error entries.
+	 */
+	private function end_settings_errors_capture($previous_errors) {
+		global $wp_settings_errors;
+
+		$errors = array();
+		if (function_exists('get_settings_errors')) {
+			$errors = array_values(array_filter(get_settings_errors(), static function($err) {
+				return isset($err['type']) && 'error' === $err['type'];
+			}));
+		}
+
+		$wp_settings_errors = is_array($previous_errors) ? $previous_errors : array();
+
+		return $errors;
 	}
 
 	/**

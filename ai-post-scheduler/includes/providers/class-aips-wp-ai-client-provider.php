@@ -1194,13 +1194,45 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
             return null;
         }
 
-        $failover_enabled = (bool) AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_failover');
-        $last_exception   = null;
-        $supported_ids    = array();
+        $failover_enabled     = (bool) AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_failover');
+        $last_exception       = null;
+        $supported_ids        = array();
+        $available_embeddings = null;
 
         foreach ($connector_ids as $connector_id) {
             $connector_model = $model !== '' ? $model : $this->get_model_for_connector((string) $connector_id, 'embeddings');
-            $builder = $connector_model !== '' ? $this->build_embedding_request($text, $connector_id, $connector_model, $dimensions) : null;
+            $builder         = null;
+
+            if ($connector_model !== '') {
+                $builder = $this->build_embedding_request($text, (string) $connector_id, $connector_model, $dimensions);
+            } else {
+                if ($available_embeddings === null) {
+                    $available_embeddings = $this->get_available_models_by_connector(false, 'embeddings', true);
+                }
+
+                $candidates                  = array();
+                $configured_embeddings_model = trim((string) AIPS_Config::get_instance()->get_option('aips_embeddings_model', ''));
+                if ($configured_embeddings_model !== '') {
+                    $candidates[] = $configured_embeddings_model;
+                }
+
+                if (isset($available_embeddings[$connector_id]['models']) && is_array($available_embeddings[$connector_id]['models'])) {
+                    foreach (array_keys($available_embeddings[$connector_id]['models']) as $candidate_id) {
+                        $candidate_id = trim((string) $candidate_id);
+                        if ($candidate_id !== '' && !in_array($candidate_id, $candidates, true)) {
+                            $candidates[] = $candidate_id;
+                        }
+                    }
+                }
+
+                foreach ($candidates as $candidate_model) {
+                    $builder = $this->build_embedding_request($text, (string) $connector_id, $candidate_model, $dimensions);
+                    if ($builder !== null) {
+                        break;
+                    }
+                }
+            }
+
             if ($builder !== null) {
                 $supported_ids[$connector_id] = $builder;
             }
@@ -1686,9 +1718,13 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
      * @return string Model preference, or empty string for connector default.
      */
     private function get_model_for_connector(string $connector_id, string $type): string {
-        $models = AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_models', array());
+        $models       = AIPS_Config::get_instance()->get_option('aips_wp_ai_connector_models', array());
+        $sanitized_id = sanitize_key((string) $connector_id);
         if (isset($models[$connector_id][$type]) && is_string($models[$connector_id][$type]) && $models[$connector_id][$type] !== '') {
             return $models[$connector_id][$type];
+        }
+        if ($sanitized_id !== $connector_id && isset($models[$sanitized_id][$type]) && is_string($models[$sanitized_id][$type]) && $models[$sanitized_id][$type] !== '') {
+            return $models[$sanitized_id][$type];
         }
 
         if ($connector_id !== $this->get_primary_connector_id()) {
@@ -1763,6 +1799,22 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
         }
 
         return implode(', ', $labels);
+    }
+
+    /**
+     * Check whether any configured connector specifies an explicit model for a type.
+     *
+     * @param string $type Generation type.
+     * @return bool
+     */
+    public function has_explicit_model_for_type(string $type): bool {
+        foreach ($this->get_model_routing_data($type) as $model) {
+            if ($model !== 'default' && $model !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

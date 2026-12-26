@@ -901,7 +901,11 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     private function prepare_options($options, $prompt = '', $generation_type = 'text') {
         $params = $this->options_builder->prepare_options($options, $prompt);
         if ($this->provider->get_id() === 'wp_ai_client') {
+            $parsed_options             = wp_parse_args($options);
             $params['_aips_model_type'] = $generation_type;
+            if (empty($parsed_options['model'])) {
+                unset($params['model']);
+            }
         }
         return $params;
 

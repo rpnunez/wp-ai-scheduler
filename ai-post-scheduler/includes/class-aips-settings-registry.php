@@ -3888,7 +3888,7 @@ class AIPS_Settings_Registry {
 			array(
 				'key'          => 'aips_notif_digest_enabled',
 				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
-				'default'      => false,
+				'default'      => true,
 				'tab'          => 'settings-notifications',
 				'section'      => 'aips_notifications_summarized_digest_section',
 				'label'        => __( 'Enable Summarized Notification Digest', 'ai-post-scheduler' ),
@@ -4256,7 +4256,7 @@ class AIPS_Settings_Registry {
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
 			),
 			array(
-				'key' => 'aips_generation_limit_monthly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 3000,
+				'key' => 'aips_generation_limit_monthly', 'type' => AIPS_Setting_Definition::TYPE_INT, 'default' => 3500,
 				'tab' => 'settings-resilience', 'section' => 'aips_resilience_generation_limits_section',
 				'label' => __( 'Post Generation Ceiling per 30 Days', 'ai-post-scheduler' ), 'description' => __( 'Set to 0 for no 30-day ceiling.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER, 'control_options' => array( 'min' => 0 ), 'sanitize_callback' => 'absint',
@@ -4937,23 +4937,34 @@ class AIPS_Settings_Registry {
 				if ( ! isset( $connectors[ $connector_id ] ) ) {
 					continue;
 				}
-				$connector = $connectors[ $connector_id ];
-				$name      = ! empty( $connector['name'] ) ? (string) $connector['name'] : (string) $connector_id;
+				$connector    = $connectors[ $connector_id ];
+				$sanitized_id = sanitize_key( (string) $connector_id );
+				if ( '' === $sanitized_id ) {
+					continue;
+				}
+				$name         = ! empty( $connector['name'] ) ? (string) $connector['name'] : (string) $connector_id;
 				?>
 				<fieldset class="aips-connector-model-settings__connector">
 					<legend><strong><?php echo esc_html( $name ); ?></strong></legend>
 					<?php foreach ( $types as $type => $type_label ) : ?>
 						<?php
-						$groups     = $provider->get_available_models_by_connector( false, $type, true );
-						$models     = isset( $groups[ $connector_id ]['models'] ) ? $groups[ $connector_id ]['models'] : array();
-						$model      = isset( $current_models[ $connector_id ][ $type ] ) ? (string) $current_models[ $connector_id ][ $type ] : '';
-						if ( '' === $model && $primary === $connector_id ) {
+						$groups = $provider->get_available_models_by_connector( false, $type, true );
+						$models = isset( $groups[ $connector_id ]['models'] )
+							? $groups[ $connector_id ]['models']
+							: ( isset( $groups[ $sanitized_id ]['models'] ) ? $groups[ $sanitized_id ]['models'] : array() );
+						$model  = '';
+						if ( isset( $current_models[ $sanitized_id ][ $type ] ) ) {
+							$model = (string) $current_models[ $sanitized_id ][ $type ];
+						} elseif ( isset( $current_models[ $connector_id ][ $type ] ) ) {
+							$model = (string) $current_models[ $connector_id ][ $type ];
+						}
+						if ( '' === $model && ( $primary === $connector_id || ( null !== $primary && sanitize_key( (string) $primary ) === $sanitized_id ) ) ) {
 							$model = (string) $config->get_option( 'aips_ai_model_' . $type, '' );
 							if ( '' === $model && in_array( $type, array( 'text', 'json' ), true ) ) {
 								$model = (string) $config->get_option( 'aips_ai_model', '' );
 							}
 						}
-						$field_id  = 'aips_connector_model_' . sanitize_key( $connector_id . '_' . $type );
+						$field_id  = 'aips_connector_model_' . sanitize_key( $sanitized_id . '_' . $type );
 						$is_custom = '' !== $model && ! isset( $models[ $model ] );
 						?>
 						<div class="aips-connector-model-settings__field">
@@ -4962,6 +4973,7 @@ class AIPS_Settings_Registry {
 								id="<?php echo esc_attr( $field_id . '_select' ); ?>"
 								class="regular-text aips-model-select"
 								data-aips-model-target="<?php echo esc_attr( $field_id ); ?>"
+								data-connector-id="<?php echo esc_attr( $sanitized_id ); ?>"
 								data-model-type="<?php echo esc_attr( $type ); ?>"
 							>
 								<option value="" <?php selected( $model, '' ); ?>><?php esc_html_e( 'Use this connector’s default', 'ai-post-scheduler' ); ?></option>
@@ -4973,7 +4985,7 @@ class AIPS_Settings_Registry {
 							<input
 								type="text"
 								id="<?php echo esc_attr( $field_id ); ?>"
-								name="<?php echo esc_attr( 'aips_wp_ai_connector_models[' . $connector_id . '][' . $type . ']' ); ?>"
+								name="<?php echo esc_attr( 'aips_wp_ai_connector_models[' . $sanitized_id . '][' . $type . ']' ); ?>"
 								value="<?php echo esc_attr( $model ); ?>"
 								class="regular-text aips-model-custom-input"
 								placeholder="<?php esc_attr_e( 'Custom model ID', 'ai-post-scheduler' ); ?>"

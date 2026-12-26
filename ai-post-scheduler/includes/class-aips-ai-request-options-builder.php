@@ -122,6 +122,10 @@ class AIPS_AI_Request_Options_Builder {
 			'temperature' => $ai_config['temperature'],
 		);
 
+		if (($ai_config['provider'] ?? '') !== 'wp_ai_client' && !empty($ai_config['model'])) {
+			$default_options['model'] = $ai_config['model'];
+		}
+
 		$options = wp_parse_args($options);
 
 		// Accept legacy 'envId' from callers; canonicalize to 'env_id'.
