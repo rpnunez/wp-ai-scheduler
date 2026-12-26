@@ -123,7 +123,7 @@
 	}
 
 	/**
-	 * Warn that a schedule in a paused or archived campaign still publishes.
+	 * Warn that a schedule in a paused or archived campaign does not run.
 	 *
 	 * Shown under the campaign, and next to "Schedule is active" while that is on.
 	 */

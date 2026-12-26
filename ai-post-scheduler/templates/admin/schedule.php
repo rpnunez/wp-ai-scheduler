@@ -244,11 +244,11 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							if (!empty($co->is_archived)) {
 								/* translators: %s: campaign name */
 								$co_label  = sprintf(__('%s (archived)', 'ai-post-scheduler'), $co->name);
-								$co_notice = __('This campaign is archived, but this schedule will still publish while it is active. To stop it, turn off "Schedule is active".', 'ai-post-scheduler');
+								$co_notice = __('This campaign is archived, so this schedule will not run until the campaign is restored and resumed. Run Now still works.', 'ai-post-scheduler');
 							} elseif (empty($co->is_active)) {
 								/* translators: %s: campaign name */
 								$co_label  = sprintf(__('%s (paused)', 'ai-post-scheduler'), $co->name);
-								$co_notice = __('This campaign is paused, but this schedule will still publish while it is active. To stop it, turn off "Schedule is active".', 'ai-post-scheduler');
+								$co_notice = __('This campaign is paused, so this schedule will not run until the campaign is resumed. Run Now still works.', 'ai-post-scheduler');
 							}
 							?>
 							<option value="<?php echo esc_attr($co->id); ?>" data-notice="<?php echo esc_attr($co_notice); ?>" <?php selected($preselect_campaign_id, $co->id); ?>><?php echo esc_html($co_label); ?></option>
