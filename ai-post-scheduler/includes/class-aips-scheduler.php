@@ -292,10 +292,17 @@ class AIPS_Scheduler implements AIPS_Cron_Generation_Handler {
         }
 
         // Saving a paused schedule as active turns it back on, as the on/off switch does.
+        // Moving a recurring one out of a paused campaign lets it run again too.
         if ($existing && !empty($schedule_data['is_active']) && is_numeric($next_run)) {
+            $campaigns   = AIPS_Campaigns_Repository::instance();
+            $was_on_hold = 'once' !== $frequency
+                && array_key_exists('campaign_id', $schedule_data)
+                && $campaigns->is_on_hold($existing->campaign_id ?? 0)
+                && !$campaigns->is_on_hold($schedule_data['campaign_id']);
+
             $schedule_data = array_merge(
                 $schedule_data,
-                $this->repository->get_reactivation_data($existing, array_merge($schedule_data, array('next_run' => $next_run)))
+                $this->repository->get_reactivation_data($existing, array_merge($schedule_data, array('next_run' => $next_run)), $was_on_hold)
             );
         }
 

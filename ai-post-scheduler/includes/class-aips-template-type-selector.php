@@ -19,7 +19,15 @@ if (!defined('ABSPATH')) {
  * Selects article structures based on rotation patterns and schedule configuration.
  */
 class AIPS_Template_Type_Selector {
-	
+
+	/**
+	 * Rotation patterns that choose the article structure. The other patterns
+	 * (see AIPS_Campaign_Schedule_Plan) choose a campaign template instead.
+	 *
+	 * @var string[]
+	 */
+	private const STRUCTURE_PATTERNS = array('sequential', 'random', 'weighted', 'alternating');
+
 	/**
 	 * @var AIPS_Article_Structure_Repository
 	 */
@@ -86,6 +94,18 @@ class AIPS_Template_Type_Selector {
 	}
 	
 	/**
+	 * Whether a schedule picks a new article structure for every post.
+	 *
+	 * A structure chosen on the schedule wins over its rotation pattern.
+	 *
+	 * @param object $schedule Schedule object.
+	 * @return bool
+	 */
+	public function rotates_structures($schedule): bool {
+		return in_array((string) ($schedule->rotation_pattern ?? ''), self::STRUCTURE_PATTERNS, true) && !$this->get_own_structure($schedule);
+	}
+
+	/**
 	 * Get the article structure chosen on the schedule itself.
 	 *
 	 * @param object $schedule Schedule object.
@@ -145,11 +165,7 @@ class AIPS_Template_Type_Selector {
 	 * @return int Structure ID.
 	 */
 	private function select_sequential($schedule, $active_structures) {
-		// Get count of posts generated for this schedule
-		$count = $this->get_schedule_execution_count($schedule);
-		
-		// Select structure based on count
-		$index = $count % count($active_structures);
+		$index = $this->get_rotation_position($schedule) % count($active_structures);
 		
 		return $active_structures[$index]->id;
 	}
@@ -195,7 +211,7 @@ class AIPS_Template_Type_Selector {
 	}
 	
 	/**
-	 * Select structure alternating between two most used structures.
+	 * Select structure alternating between the first two active structures.
 	 *
 	 * @param object $schedule          Schedule object.
 	 * @param array  $active_structures Array of active structures.
@@ -209,25 +225,22 @@ class AIPS_Template_Type_Selector {
 			return $structures[0]->id;
 		}
 		
-		// Get count of posts generated for this schedule
-		$count = $this->get_schedule_execution_count($schedule);
-		
 		// Alternate between first and second
-		$index = $count % 2;
+		$index = $this->get_rotation_position($schedule) % 2;
 		
 		return $structures[$index]->id;
 	}
 	
 	/**
-	 * Get execution count for a schedule.
+	 * Get how many posts a schedule has created with its structure rotation.
 	 *
-	 * Uses the history table to count successful generations.
+	 * Read again for every post, because the schedule object of a run is loaded once.
 	 *
-	 * @param int|object $schedule Schedule ID or object.
-	 * @return int Execution count.
+	 * @param object $schedule Schedule object.
+	 * @return int
 	 */
-	private function get_schedule_execution_count($schedule) {
-		return $this->history_repository->count_completed_for_schedule($schedule);
+	private function get_rotation_position($schedule): int {
+		return $this->schedule_repository->get_structure_rotation_position((int) ($schedule->schedule_id ?? $schedule->id ?? 0));
 	}
 
 	/**
@@ -261,7 +274,8 @@ class AIPS_Template_Type_Selector {
 		switch ($pattern) {
 			case 'sequential':
 			case 'alternating':
-				$index = $execution_count % count($active_structures);
+				$cycle = 'alternating' === $pattern ? min(2, count($active_structures)) : count($active_structures);
+				$index = $execution_count % $cycle;
 				$structure_id = $active_structures[$index]->id;
 				break;
 			

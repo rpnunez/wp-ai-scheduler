@@ -65,6 +65,7 @@ class AIPS_History_Labels {
 			'campaign_lifecycle'      => __( 'Campaign Change', 'ai-post-scheduler' ),
 			'author_lifecycle'        => __( 'Author Change', 'ai-post-scheduler' ),
 			'source_lifecycle'        => __( 'Source Change', 'ai-post-scheduler' ),
+			'job_activity'            => __( 'Background Job Activity', 'ai-post-scheduler' ),
 		);
 	}
 

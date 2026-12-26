@@ -107,4 +107,14 @@ class Test_AIPS_Generation_Pipeline_Fixes extends WP_UnitTestCase {
 		$this->assertStringNotContainsString('<h1>', $out);
 		$this->assertStringStartsWith('<p>Body paragraph.</p>', $out);
 	}
+
+	public function test_blank_featured_image_prompt_falls_back_to_the_title() {
+		$template  = (object) array('id' => 1, 'image_prompt' => '', 'generate_featured_image' => 1, 'featured_image_source' => 'ai_prompt');
+		$generator = new AIPS_Generator();
+
+		$this->assertStringContainsString('Garden chairs', $generator->process_featured_image_prompt(new AIPS_Template_Context($template), '', 'Garden chairs'));
+
+		$template->generate_featured_image = 0;
+		$this->assertSame('', $generator->process_featured_image_prompt(new AIPS_Template_Context($template), '', 'Garden chairs'));
+	}
 }

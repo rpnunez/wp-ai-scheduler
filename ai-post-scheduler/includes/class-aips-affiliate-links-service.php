@@ -260,7 +260,10 @@ class AIPS_Affiliate_Links_Service {
 							'old_url' => $old_url,
 							'new_url' => $new_url,
 						),
-						array( 'total' => $count )
+						array(
+							'total'  => $count,
+							'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_AFFILIATE_LINKS ),
+						)
 					);
 				} catch ( Throwable $e ) {
 					$this->logger->log( sprintf( 'Offer replacement %d -> %d: could not start the URL replacement job for %s: %s', $source_id, $target_id, $old_url, $e->getMessage() ), 'error' );

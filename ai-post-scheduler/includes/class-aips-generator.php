@@ -668,8 +668,13 @@ class AIPS_Generator {
     public function process_featured_image_prompt($context, $content = '', $title = '') {
         $image_prompt = $this->post_featured_image_prompt_builder->build($context, $context->get_topic());
 
-        if (empty($image_prompt)) {
-            return '';
+        if ('' === trim((string) $image_prompt)) {
+            $subject = $title ?: (AIPS_Subject_Run::current()?->title ?: $context->get_topic());
+            if (!$subject || !$context->should_generate_featured_image() || 'ai_prompt' !== $context->get_featured_image_source()) {
+                return '';
+            }
+
+            return sprintf('An illustrative editorial photograph for an article titled "%s"', $subject);
         }
 
         $topic_str = $context->get_topic();
@@ -1682,13 +1687,13 @@ class AIPS_Generator {
                 $featured_image_id = $featured_image_result;
                 $component_success = true;
             }
-        } elseif ($context->get_image_prompt()) {
+        } elseif (
             // The combined metadata turn already produced a fully resolved prompt;
             // reuse it rather than spending another call to rebuild the same thing.
             $processed_image_prompt = ($precomputed_image_prompt !== null && $precomputed_image_prompt !== '')
                 ? $precomputed_image_prompt
-                : $this->process_featured_image_prompt($context, $content, $title);
-
+                : $this->process_featured_image_prompt($context, $content, $title)
+        ) {
             // Log AI request for featured image
             if ($this->current_history) {
                 $this->current_history->record(

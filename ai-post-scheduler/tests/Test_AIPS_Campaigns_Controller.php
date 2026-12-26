@@ -427,7 +427,7 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$this->assertSame('no_templates', $response['data']['code']);
 	}
 
-	public function test_ajax_run_campaign_all_templates_inactive_campaign_returns_error() {
+	public function test_ajax_run_campaign_all_templates_archived_campaign_returns_error() {
 		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
 			->disableOriginalConstructor()
 			->onlyMethods(array('get_campaign_by_id'))
@@ -435,7 +435,7 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 		$repository->method('get_campaign_by_id')->willReturn((object) array(
 			'id'          => 14,
 			'is_active'   => 0,
-			'is_archived' => 0,
+			'is_archived' => 1,
 		));
 
 		$controller = new AIPS_Campaigns_Controller($repository);
@@ -450,6 +450,34 @@ class Test_AIPS_Campaigns_Controller extends WP_UnitTestCase {
 
 		$this->assertFalse($response['success']);
 		$this->assertSame('campaign_not_runnable', $response['data']['code']);
+	}
+
+	public function test_ajax_run_campaign_all_templates_works_on_a_paused_campaign() {
+		$repository = $this->getMockBuilder('AIPS_Campaigns_Repository')
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_campaign_by_id', 'get_templates_by_campaign'))
+			->getMock();
+		$repository->method('get_campaign_by_id')->willReturn((object) array(
+			'id'          => 14,
+			'is_active'   => 0,
+			'is_archived' => 0,
+		));
+		$repository->method('get_templates_by_campaign')->willReturn(array(
+			(object) array('id' => 101, 'name' => 'T1', 'is_active' => 1),
+		));
+
+		$controller = new AIPS_Campaigns_Controller($repository);
+
+		$_POST = array(
+			'nonce'       => wp_create_nonce('aips_ajax_nonce'),
+			'campaign_id' => 14,
+		);
+		$_REQUEST = $_POST;
+
+		$response = $this->capture_ajax(array($controller, 'ajax_run_campaign_all_templates'));
+
+		$this->assertTrue($response['success']);
+		$this->assertSame(101, $response['data']['templates'][0]['id']);
 	}
 
 	public function test_ajax_run_campaign_all_templates_with_all_inactive_templates_returns_error() {

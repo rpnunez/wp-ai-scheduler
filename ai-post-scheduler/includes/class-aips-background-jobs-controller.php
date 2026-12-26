@@ -4,7 +4,7 @@
  *
  * AJAX endpoints behind the Jobs panel on Diagnostics → Background Processes:
  * a filterable, paginated list of every row in `wp_aips_jobs`, a detail view,
- * and per-job Cancel / Retry.
+ * and per-job Pause / Resume / Cancel / Retry.
  *
  * Per-job actions are offered only for job types registered in
  * AIPS_Job_Registry. Rows of other types (for example `link_index_backfill`,
@@ -27,9 +27,6 @@ class AIPS_Background_Jobs_Controller {
 	const PER_PAGE_DEFAULT = 25;
 	const PER_PAGE_MAX     = 100;
 
-	/** Payload/result JSON larger than this is truncated in the detail view. */
-	const DETAIL_JSON_MAX_BYTES = 50000;
-
 	/** Error messages longer than this are truncated in list rows. */
 	const LIST_ERROR_MAX_CHARS = 300;
 
@@ -49,6 +46,12 @@ class AIPS_Background_Jobs_Controller {
 	/** @var AIPS_Background_Processes_Controller */
 	private $processes;
 
+	/** @var AIPS_Job_Origin */
+	private $origin;
+
+	/** @var AIPS_Job_Timeline_Service|null */
+	private $timeline;
+
 	/** @var array<string,array{key:string,label:string}>|null job_type => owning process */
 	private $process_by_type = null;
 
@@ -57,21 +60,27 @@ class AIPS_Background_Jobs_Controller {
 	 * @param AIPS_Job_Repository|null                  $job_repo
 	 * @param AIPS_Job_Registry|null                    $registry
 	 * @param AIPS_Background_Processes_Controller|null $processes
+	 * @param AIPS_Job_Timeline_Service|null            $timeline
 	 */
 	public function __construct(
 		?AIPS_Job_Manager $job_manager = null,
 		?AIPS_Job_Repository $job_repo = null,
 		?AIPS_Job_Registry $registry = null,
-		?AIPS_Background_Processes_Controller $processes = null
+		?AIPS_Background_Processes_Controller $processes = null,
+		?AIPS_Job_Timeline_Service $timeline = null
 	) {
 		$container         = AIPS_Container::get_instance();
 		$this->job_manager = $job_manager ?: $container->get_job_manager();
 		$this->job_repo    = $job_repo ?: $container->get_job_repository();
 		$this->registry    = $registry ?: $container->get_job_registry();
 		$this->processes   = $processes ?: $container->make( AIPS_Background_Processes_Controller::class );
+		$this->timeline    = $timeline;
+		$this->origin      = new AIPS_Job_Origin();
 
 		add_action( 'wp_ajax_aips_jobs_query', array( $this, 'ajax_query' ) );
 		add_action( 'wp_ajax_aips_jobs_get', array( $this, 'ajax_get' ) );
+		add_action( 'wp_ajax_aips_jobs_pause', array( $this, 'ajax_pause' ) );
+		add_action( 'wp_ajax_aips_jobs_resume', array( $this, 'ajax_resume' ) );
 		add_action( 'wp_ajax_aips_jobs_cancel', array( $this, 'ajax_cancel' ) );
 		add_action( 'wp_ajax_aips_jobs_retry', array( $this, 'ajax_retry' ) );
 	}
@@ -125,6 +134,27 @@ class AIPS_Background_Jobs_Controller {
 		);
 
 		return array_values( array_filter( array_map( 'sanitize_key', $types ) ) );
+	}
+
+	/**
+	 * Job types of which only one job may work at a time.
+	 *
+	 * Two of them would do the same items twice, so a paused job of these types
+	 * cannot be resumed while another one is pending or running, and a failed one
+	 * cannot be retried while another one is open. Every place that opens a job of
+	 * these types checks and writes inside AIPS_Job_Type_Lock::run().
+	 *
+	 * @return string[]
+	 */
+	private static function get_single_run_types(): array {
+		return array(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING,
+			AIPS_Job_Registry::TYPE_LINK_INDEX_SCAN,
+			AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
+			AIPS_Job_Registry::TYPE_AFFILIATE_LINKS_SCAN,
+			AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
+		);
 	}
 
 	/**
@@ -303,6 +333,7 @@ class AIPS_Background_Jobs_Controller {
 		$records = $total > 0 ? $this->job_repo->query( $filters, $per_page, ( $page - 1 ) * $per_page ) : array();
 
 		$parsed['page'] = $page;
+		$this->origin->preload_names( $records );
 
 		return array(
 			'jobs'          => array_map( array( $this, 'format_job' ), $records ),
@@ -359,7 +390,9 @@ class AIPS_Background_Jobs_Controller {
 		$error   = (string) $job->get_error_message();
 
 		$read_only_reason = '';
-		if ( ! $managed ) {
+		if ( AIPS_Autolink_Run_Service::JOB_TYPE === $type ) {
+			$read_only_reason = __( 'Auto-link runs are paused, resumed and stopped from the Link Report.', 'ai-post-scheduler' );
+		} elseif ( ! $managed ) {
 			$read_only_reason = $process
 				/* translators: %s: background process name, e.g. "Link Index Scan". */
 				? sprintf( __( 'Managed by %s. Use its controls in the Processes table.', 'ai-post-scheduler' ), $process['label'] )
@@ -372,7 +405,6 @@ class AIPS_Background_Jobs_Controller {
 
 		$row = array(
 			'job_id'           => $job->get_job_id(),
-			'short_id'         => substr( $job->get_job_id(), 0, 8 ),
 			'job_type'         => $type,
 			'type_label'       => $this->get_type_label( $type ),
 			'group_name'       => $job->get_group_name(),
@@ -387,10 +419,13 @@ class AIPS_Background_Jobs_Controller {
 			'max_retries'      => $job->get_max_retries(),
 			'error_message'    => $this->truncate( $error, self::LIST_ERROR_MAX_CHARS ),
 			'has_error'        => '' !== $error,
+			'initiated_by'     => $this->origin->describe( $job )['short'],
 			'process_key'      => $process ? $process['key'] : '',
 			'process_label'    => $process ? $process['label'] : '',
 			'is_managed'       => $managed,
 			'read_only_reason' => $read_only_reason,
+			'can_pause'        => $managed && $job->is_active(),
+			'can_resume'       => $managed && $job->is_paused(),
 			'can_cancel'       => $managed && $is_open,
 			'can_retry'        => $retryable && $is_failed,
 			'retry_note'       => $retry_note,
@@ -403,31 +438,145 @@ class AIPS_Background_Jobs_Controller {
 			$row[ $field . '_display' ] = $this->format_timestamp( $timestamp );
 		}
 
+		// Only a pending or running job has a next run; the column keeps the old
+		// time after a job is paused or ends.
+		if ( ! $job->is_active() ) {
+			$row['next_run_at']         = 0;
+			$row['next_run_at_display'] = '';
+		}
+
 		return $row;
 	}
 
 	/**
-	 * Detail representation of a job (list row plus payload, result and full error).
+	 * Detail representation of a job: the list row plus the full error, why it
+	 * is waiting, and its history timeline.
 	 *
 	 * @param AIPS_Job_Record $job Job.
 	 * @return array
 	 */
 	public function format_job_details( AIPS_Job_Record $job ): array {
-		$row = $this->format_job( $job );
+		$row      = $this->format_job( $job );
+		$timeline = $this->get_timeline_service()->get_timeline( $job->get_job_id() );
 
-		$payload = $this->encode_json_for_display( $job->get_payload() );
-		$result  = $this->encode_json_for_display( $job->get_result() );
-
+		$row['initiated_by']      = $this->origin->describe( $job )['full'];
 		$row['error_message']     = (string) $job->get_error_message();
 		$row['cursor_id']         = $job->get_cursor_id();
-		$row['last_tick_at']      = $job->get_last_tick_at();
-		$row['last_tick_display'] = $this->format_timestamp( $job->get_last_tick_at() );
-		$row['payload_json']      = $payload['json'];
-		$row['payload_truncated'] = $payload['truncated'];
-		$row['result_json']       = $result['json'];
-		$row['result_truncated']  = $result['truncated'];
+		$row['last_activity']     = $this->get_last_activity_text( $job, $timeline['items'] );
+		$row['next_run_text']     = $this->get_next_run_text( $job );
+		$row['status_note']       = $this->get_status_note( $job );
+		$row['timeline']          = $timeline['items'];
+		$row['timeline_has_more'] = $timeline['has_more'];
+		$row['timeline_failed']   = $timeline['failed'];
+		// Jobs created before 3.12.2 have no origin. History written before the
+		// upgrade is not linked to them, so their timeline may be incomplete.
+		$row['timeline_complete'] = array() !== $job->get_origin();
 
 		return $row;
+	}
+
+	/**
+	 * When something last happened to a job: a work slice, a status change or a
+	 * timeline entry, whichever is newest.
+	 *
+	 * @param AIPS_Job_Record $job   Job.
+	 * @param array           $items Timeline items.
+	 * @return string
+	 */
+	private function get_last_activity_text( AIPS_Job_Record $job, array $items ): string {
+		$times = array_merge(
+			array( 0, $job->get_last_tick_at(), $job->get_started_at(), $job->get_finished_at() ),
+			array_map( 'intval', wp_list_pluck( $items, 'timestamp' ) )
+		);
+
+		// Creating the job also sets updated_at, which is not activity yet.
+		if ( $job->get_updated_at() > $job->get_created_at() ) {
+			$times[] = $job->get_updated_at();
+		}
+
+		$latest = max( $times );
+
+		return $latest > 0 ? $this->format_timestamp( $latest ) : __( 'None yet', 'ai-post-scheduler' );
+	}
+
+	/**
+	 * When a job runs next, or why it does not.
+	 *
+	 * @param AIPS_Job_Record $job Job.
+	 * @return string
+	 */
+	private function get_next_run_text( AIPS_Job_Record $job ): string {
+		switch ( $job->get_status() ) {
+			case AIPS_Job_Record::STATUS_RUNNING:
+				return __( 'Running now', 'ai-post-scheduler' );
+			case AIPS_Job_Record::STATUS_PAUSED:
+				return __( 'None: job is paused', 'ai-post-scheduler' );
+			case AIPS_Job_Record::STATUS_COMPLETED:
+				return __( 'None: job is completed', 'ai-post-scheduler' );
+			case AIPS_Job_Record::STATUS_CANCELLED:
+				return __( 'None: job was stopped', 'ai-post-scheduler' );
+			case AIPS_Job_Record::STATUS_FAILED:
+				return __( 'None: job failed', 'ai-post-scheduler' );
+		}
+
+		return $job->get_next_run_at() > 0
+			? $this->format_timestamp( $job->get_next_run_at() )
+			: __( 'Not scheduled', 'ai-post-scheduler' );
+	}
+
+	/**
+	 * Why a job is paused or waiting. '' when it is running, finished, or due
+	 * within AIPS_Job_Manager::WAIT_SECONDS.
+	 *
+	 * @param AIPS_Job_Record $job Job.
+	 * @return string
+	 */
+	private function get_status_note( AIPS_Job_Record $job ): string {
+		if ( $job->is_paused() ) {
+			if ( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION === $job->get_job_type() ) {
+				return __( 'Paused. The schedule makes no posts until this job is resumed or cancelled.', 'ai-post-scheduler' );
+			}
+
+			return AIPS_Background_Processes_Controller::has_used_ai_budget( $job )
+				? __( 'Paused because it reached its AI call limit. Resuming it continues without that limit.', 'ai-post-scheduler' )
+				: __( 'Paused. It does nothing until it is resumed.', 'ai-post-scheduler' );
+		}
+
+		$next_run = $job->get_next_run_at();
+		if ( AIPS_Job_Record::STATUS_PENDING !== $job->get_status() || $next_run < AIPS_DateTime::now()->timestamp() + AIPS_Job_Manager::WAIT_SECONDS ) {
+			return '';
+		}
+
+		$when = $this->format_timestamp( $next_run );
+		if ( $job->get_attempts() > 0 ) {
+			/* translators: %s: date and time. */
+			return sprintf( __( 'The last attempt failed. It tries again at %s.', 'ai-post-scheduler' ), $when );
+		}
+
+		if ( in_array( $job->get_job_type(), array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING ), true ) && $job->get_started_at() > 0 ) {
+			$cooldown = ( new AIPS_Embeddings_Rate_Limiter() )->get_cooldown_status();
+			if ( ! empty( $cooldown['is_paused'] ) && ! empty( $cooldown['reason'] ) ) {
+				/* translators: 1: reason, 2: date and time. */
+				return sprintf( __( 'Waiting: %1$s Next try: %2$s.', 'ai-post-scheduler' ), $cooldown['reason'], $when );
+			}
+
+			/* translators: %s: date and time. */
+			return sprintf( __( 'Waiting for the embeddings quota. Next try: %s.', 'ai-post-scheduler' ), $when );
+		}
+
+		/* translators: %s: date and time. */
+		return sprintf( __( 'Waiting to run at %s.', 'ai-post-scheduler' ), $when );
+	}
+
+	/**
+	 * @return AIPS_Job_Timeline_Service
+	 */
+	private function get_timeline_service(): AIPS_Job_Timeline_Service {
+		if ( null === $this->timeline ) {
+			$this->timeline = new AIPS_Job_Timeline_Service();
+		}
+
+		return $this->timeline;
 	}
 
 	/**
@@ -489,33 +638,7 @@ class AIPS_Background_Jobs_Controller {
 	 * @return string
 	 */
 	private function format_timestamp( int $timestamp ): string {
-		if ( $timestamp <= 0 ) {
-			return '';
-		}
-
-		return (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $timestamp );
-	}
-
-	/**
-	 * Pretty-printed JSON, truncated above DETAIL_JSON_MAX_BYTES; '' for empty data.
-	 *
-	 * @param array $data Data.
-	 * @return array{json:string,truncated:bool}
-	 */
-	private function encode_json_for_display( array $data ): array {
-		if ( empty( $data ) ) {
-			return array( 'json' => '', 'truncated' => false );
-		}
-
-		$json = (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-
-		if ( strlen( $json ) <= self::DETAIL_JSON_MAX_BYTES ) {
-			return array( 'json' => $json, 'truncated' => false );
-		}
-
-		$cut = function_exists( 'mb_strcut' ) ? mb_strcut( $json, 0, self::DETAIL_JSON_MAX_BYTES, 'UTF-8' ) : substr( $json, 0, self::DETAIL_JSON_MAX_BYTES );
-
-		return array( 'json' => $cut, 'truncated' => true );
+		return AIPS_DateTime::formatDisplayOrFallback( $timestamp );
 	}
 
 	/**
@@ -553,6 +676,60 @@ class AIPS_Background_Jobs_Controller {
 		}
 
 		return $this->format_job_details( $job );
+	}
+
+	/**
+	 * Pause one pending or running, registry-managed job.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return array|WP_Error The updated list row.
+	 */
+	public function pause_job( string $job_id ) {
+		$job = $this->find_managed_job( $job_id );
+		if ( is_wp_error( $job ) ) {
+			return $job;
+		}
+
+		if ( ! $job->is_active() ) {
+			return new WP_Error( 'aips_job_cannot_pause', __( 'Only pending or running jobs can be paused.', 'ai-post-scheduler' ) );
+		}
+
+		if ( ! $this->job_manager->pause( $job->get_job_id() ) ) {
+			return new WP_Error( 'aips_job_pause_failed', __( 'The job could not be paused. It may have finished in the meantime.', 'ai-post-scheduler' ) );
+		}
+
+		return $this->after_action( $job->get_job_id() );
+	}
+
+	/**
+	 * Resume one paused, registry-managed job.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return array|WP_Error The updated list row.
+	 */
+	public function resume_job( string $job_id ) {
+		$job = $this->find_managed_job( $job_id );
+		if ( is_wp_error( $job ) ) {
+			return $job;
+		}
+
+		if ( ! $job->is_paused() ) {
+			return new WP_Error( 'aips_job_cannot_resume', __( 'Only paused jobs can be resumed.', 'ai-post-scheduler' ) );
+		}
+
+		$resumed = $this->run_locked(
+			$job->get_job_type(),
+			function ( bool $single_run ) use ( $job ) {
+				if ( $single_run && ! empty( $this->job_repo->get_active_jobs( $job->get_job_type() ) ) ) {
+					return new WP_Error( 'aips_job_type_active', __( 'Another job of this type is already active. Wait for it to finish, or pause or cancel it first.', 'ai-post-scheduler' ) );
+				}
+
+				return $this->processes->resume_job( $job )
+					?: new WP_Error( 'aips_job_resume_failed', __( 'The job could not be resumed.', 'ai-post-scheduler' ) );
+			}
+		);
+
+		return is_wp_error( $resumed ) ? $resumed : $this->after_action( $job->get_job_id() );
 	}
 
 	/**
@@ -598,11 +775,40 @@ class AIPS_Background_Jobs_Controller {
 			return new WP_Error( 'aips_job_cannot_retry', __( 'Only failed jobs can be retried.', 'ai-post-scheduler' ) );
 		}
 
-		if ( ! $this->job_manager->retry( $job->get_job_id() ) ) {
-			return new WP_Error( 'aips_job_retry_failed', __( 'The job could not be scheduled for a retry.', 'ai-post-scheduler' ) );
+		$retried = $this->run_locked(
+			$job->get_job_type(),
+			function ( bool $single_run ) use ( $job ) {
+				// Paused counts too: resuming that job later would repeat the same items.
+				if ( $single_run && ! empty( $this->job_repo->get_open_jobs( $job->get_job_type() ) ) ) {
+					return new WP_Error( 'aips_job_type_open', __( 'Another job of this type is pending, running or paused. Let it finish or cancel it before retrying this one.', 'ai-post-scheduler' ) );
+				}
+
+				return $this->job_manager->retry( $job->get_job_id() )
+					?: new WP_Error( 'aips_job_retry_failed', __( 'The job could not be scheduled for a retry.', 'ai-post-scheduler' ) );
+			}
+		);
+
+		return is_wp_error( $retried ) ? $retried : $this->after_action( $job->get_job_id() );
+	}
+
+	/**
+	 * Run a status change, under the type's lock when only one job may work at a time.
+	 *
+	 * @param string   $job_type Job type slug.
+	 * @param callable $change   Receives whether the type is a single-run type.
+	 * @return mixed What $change returns, or a WP_Error when another request holds the lock.
+	 */
+	private function run_locked( string $job_type, callable $change ) {
+		if ( ! in_array( $job_type, self::get_single_run_types(), true ) ) {
+			return $change( false );
 		}
 
-		return $this->after_action( $job->get_job_id() );
+		return AIPS_Job_Type_Lock::run(
+			$job_type,
+			static function () use ( $change ) {
+				return $change( true );
+			}
+		);
 	}
 
 	/**
@@ -614,12 +820,9 @@ class AIPS_Background_Jobs_Controller {
 	private function after_action( string $job_id ) {
 		$this->processes->flush_summary();
 
-		$job = $this->job_repo->find( $job_id );
-		if ( ! $job ) {
-			return $this->not_found_error();
-		}
+		$job = $this->find_job( $job_id );
 
-		return $this->format_job( $job );
+		return is_wp_error( $job ) ? $job : $this->format_job( $job );
 	}
 
 	/**
@@ -634,8 +837,17 @@ class AIPS_Background_Jobs_Controller {
 		}
 
 		$job = $this->job_repo->find( $job_id );
+		if ( $job ) {
+			return $job;
+		}
 
-		return $job ?: $this->not_found_error();
+		$error = $this->job_repo->get_last_error();
+		if ( '' !== $error ) {
+			( new AIPS_Logger() )->log( sprintf( 'Job %s could not be loaded: %s', $job_id, $error ), 'error' );
+			return new WP_Error( 'aips_job_lookup_failed', __( 'The job could not be loaded because of a database error. Refresh the list to see its current status.', 'ai-post-scheduler' ) );
+		}
+
+		return $this->not_found_error();
 	}
 
 	/**
@@ -702,6 +914,28 @@ class AIPS_Background_Jobs_Controller {
 		$this->verify_request();
 
 		$this->respond( $this->get_job_details( $this->get_job_id_from_request() ), '' );
+	}
+
+	/**
+	 * AJAX: pause one job.
+	 *
+	 * @return void
+	 */
+	public function ajax_pause() {
+		$this->verify_request();
+
+		$this->respond( $this->pause_job( $this->get_job_id_from_request() ), __( 'Job paused.', 'ai-post-scheduler' ) );
+	}
+
+	/**
+	 * AJAX: resume one job.
+	 *
+	 * @return void
+	 */
+	public function ajax_resume() {
+		$this->verify_request();
+
+		$this->respond( $this->resume_job( $this->get_job_id_from_request() ), __( 'Job resumed.', 'ai-post-scheduler' ) );
 	}
 
 	/**

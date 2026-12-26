@@ -444,6 +444,27 @@ class AIPS_Author_Topics_Repository {
 	}
 
 	/**
+	 * Authors of the given topics.
+	 *
+	 * @param array $topic_ids Topic IDs.
+	 * @return int[] Distinct author IDs.
+	 */
+	public function get_author_ids($topic_ids) {
+		$ids = array_values(array_unique(array_filter(array_map('absint', (array) $topic_ids))));
+		if (empty($ids)) {
+			return array();
+		}
+
+		$placeholders = implode(',', array_fill(0, count($ids), '%d'));
+		$found = $this->wpdb->get_col($this->wpdb->prepare(
+			"SELECT DISTINCT author_id FROM {$this->table_name} WHERE id IN ($placeholders)",
+			$ids
+		));
+
+		return array_map('intval', (array) $found);
+	}
+
+	/**
 	 * Return the subset of the given topic IDs that exist, using one query.
 	 *
 	 * @param array $ids Topic IDs.

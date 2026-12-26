@@ -7,7 +7,7 @@
  *   progress (kept current by background-processes.js through the Heartbeat
  *   API) and start / pause / resume / stop controls.
  * - Jobs: every row in wp_aips_jobs, filterable and paginated, with per-job
- *   details, Cancel and Retry (background-jobs.js, AIPS_Background_Jobs_Controller).
+ *   details, Pause, Resume, Cancel and Retry (background-jobs.js, AIPS_Background_Jobs_Controller).
  *
  * Variables from AIPS_Diagnostics_Controller::render_background_processes_tab():
  *
@@ -188,7 +188,7 @@ if (!defined('ABSPATH')) {
 
 		<div class="aips-jobs-pagination">
 			<span class="aips-jobs-range" data-aips-jobs-range></span>
-			<div class="aips-jobs-pager">
+			<div class="aips-jobs-pager" data-aips-jobs-pager hidden>
 				<button type="button" class="aips-btn aips-btn-secondary aips-btn-sm" data-aips-jobs-page="prev" disabled>
 					<?php esc_html_e('Previous', 'ai-post-scheduler'); ?>
 				</button>
@@ -215,76 +215,137 @@ if (!defined('ABSPATH')) {
 
 <?php /* Client-side templates rendered by AIPS.Templates.render() (values are HTML-escaped). */ ?>
 <script type="text/html" id="aips-tmpl-job-row">
-	<tr data-aips-job-id="{{job_id}}" data-aips-job-status="{{status}}" class="{{row_class}}">
+	<tr data-aips-job-id="{{ data.job_id }}" data-aips-job-status="{{ data.status }}" class="{{ data.row_class }}">
 		<td class="aips-jobs-col-job" data-label="<?php esc_attr_e('Job', 'ai-post-scheduler'); ?>">
-			<strong>{{type_label}}</strong>
-			<span class="aips-jobs-sub" {{part_of_hidden}}>{{part_of}}</span>
-			<span class="aips-jobs-id">
-				<code title="{{job_id}}">{{short_id}}</code>
-				<button type="button" class="aips-jobs-icon-btn" data-aips-jobs-copy="{{job_id}}" aria-label="<?php esc_attr_e('Copy job ID', 'ai-post-scheduler'); ?>" title="<?php esc_attr_e('Copy job ID', 'ai-post-scheduler'); ?>">
-					<span class="dashicons dashicons-admin-page" aria-hidden="true"></span>
-				</button>
-			</span>
+			<# if ( data.read_only_reason ) { #>
+			<strong class="aips-jobs-has-note" title="{{ data.read_only_reason }}">{{ data.type_label }}</strong>
+			<# } else { #>
+			<strong>{{ data.type_label }}</strong>
+			<# } #>
+			<# if ( data.initiated_text ) { #>
+			<span class="aips-jobs-sub">{{ data.initiated_text }}</span>
+			<# } #>
 		</td>
 		<td data-label="<?php esc_attr_e('Status', 'ai-post-scheduler'); ?>">
-			<span class="aips-bg-chip aips-jobs-chip" data-aips-job-field="status_label">{{status_label}}</span>
-			<span class="aips-jobs-sub aips-jobs-error" title="{{error_message}}" {{error_hidden}}>{{error_message}}</span>
+			<span class="aips-bg-chip aips-jobs-chip" data-aips-job-field="status_label">{{ data.status_label }}</span>
+			<# if ( data.has_error ) { #>
+			<span class="aips-jobs-sub aips-jobs-error" title="{{ data.error_message }}">{{ data.error_message }}</span>
+			<# } #>
 		</td>
 		<td class="aips-bg-progress" data-label="<?php esc_attr_e('Progress', 'ai-post-scheduler'); ?>">
-			<span data-aips-job-field="progress_text">{{progress_text}}</span>
-			<span class="aips-jobs-sub aips-jobs-failed" data-aips-job-field="failed_text" {{failed_hidden}}>{{failed_text}}</span>
-			<div class="aips-bg-progress-bar"><span data-aips-job-bar style="width:{{percent}}%"></span></div>
+			<span data-aips-job-field="progress_text">{{ data.progress_text }}</span>
+			<span class="aips-jobs-sub aips-jobs-failed" data-aips-job-field="failed_text" <# if ( ! data.failed ) { #>hidden<# } #>>{{ data.failed_text }}</span>
+			<div class="aips-bg-progress-bar"><span data-aips-job-bar style="width:{{ data.percent }}%"></span></div>
 		</td>
-		<td data-aips-job-field="attempts_text" data-label="<?php esc_attr_e('Attempts', 'ai-post-scheduler'); ?>">{{attempts_text}}</td>
+		<td data-aips-job-field="attempts_text" data-label="<?php esc_attr_e('Attempts', 'ai-post-scheduler'); ?>">{{ data.attempts_text }}</td>
 		<td class="aips-jobs-times" data-label="<?php esc_attr_e('Timing', 'ai-post-scheduler'); ?>">
-			<span>{{created_text}}</span>
-			<span class="aips-jobs-sub" data-aips-job-field="timing_text" {{timing_hidden}}>{{timing_text}}</span>
+			<span>{{ data.created_text }}</span>
+			<# if ( data.timing_text ) { #>
+			<span class="aips-jobs-sub" data-aips-job-field="timing_text">{{ data.timing_text }}</span>
+			<# } #>
 		</td>
 		<td data-label="<?php esc_attr_e('Actions', 'ai-post-scheduler'); ?>">
 			<div class="aips-bg-actions">
-				<button type="button" class="aips-btn aips-btn-ghost aips-btn-sm" data-aips-job-action="details"><?php esc_html_e('Details', 'ai-post-scheduler'); ?></button>
-				<button type="button" class="aips-btn aips-btn-primary aips-btn-sm" data-aips-job-action="retry" {{retry_hidden}}><?php esc_html_e('Retry', 'ai-post-scheduler'); ?></button>
-				<button type="button" class="aips-btn aips-btn-ghost aips-btn-danger aips-btn-sm" data-aips-job-action="cancel" {{cancel_hidden}}><?php esc_html_e('Stop', 'ai-post-scheduler'); ?></button>
-				<span class="aips-jobs-readonly" title="{{read_only_reason}}" {{readonly_hidden}}><?php esc_html_e('Read-only', 'ai-post-scheduler'); ?></span>
+				<button type="button" class="aips-btn aips-btn-secondary aips-btn-sm" data-aips-job-action="details"><?php esc_html_e('Details', 'ai-post-scheduler'); ?></button>
+				<# if ( data.can_pause ) { #>
+				<button type="button" class="aips-btn aips-btn-secondary aips-btn-sm" data-aips-job-action="pause"><?php esc_html_e('Pause', 'ai-post-scheduler'); ?></button>
+				<# } #>
+				<# if ( data.can_resume ) { #>
+				<button type="button" class="aips-btn aips-btn-primary aips-btn-sm" data-aips-job-action="resume"><?php esc_html_e('Resume', 'ai-post-scheduler'); ?></button>
+				<# } #>
+				<# if ( data.can_retry ) { #>
+				<button type="button" class="aips-btn aips-btn-primary aips-btn-sm" data-aips-job-action="retry"><?php esc_html_e('Retry', 'ai-post-scheduler'); ?></button>
+				<# } #>
+				<# if ( data.can_cancel ) { #>
+				<button type="button" class="aips-btn aips-btn-ghost aips-btn-danger aips-btn-sm" data-aips-job-action="cancel">{{ data.cancel_text }}</button>
+				<# } #>
 			</div>
 		</td>
 	</tr>
 </script>
 
 <script type="text/html" id="aips-tmpl-jobs-message-row">
-	<tr class="aips-jobs-empty"><td colspan="6">{{message}}</td></tr>
+	<tr class="aips-jobs-empty"><td colspan="6">{{ data.message }}</td></tr>
 </script>
 
 <script type="text/html" id="aips-tmpl-job-detail">
-	<dl class="aips-jobs-detail-grid">
-		<dt><?php esc_html_e('Job ID', 'ai-post-scheduler'); ?></dt><dd><code>{{job_id}}</code></dd>
-		<dt><?php esc_html_e('Type', 'ai-post-scheduler'); ?></dt><dd>{{type_label}} <code>{{job_type}}</code></dd>
-		<dt><?php esc_html_e('Process', 'ai-post-scheduler'); ?></dt><dd>{{process_text}}</dd>
-		<dt><?php esc_html_e('Group', 'ai-post-scheduler'); ?></dt><dd><code>{{group_name}}</code></dd>
-		<dt><?php esc_html_e('Status', 'ai-post-scheduler'); ?></dt><dd>{{status_label}}</dd>
-		<dt><?php esc_html_e('Progress', 'ai-post-scheduler'); ?></dt><dd>{{progress_text}} {{failed_text}}</dd>
-		<dt><?php esc_html_e('Attempts', 'ai-post-scheduler'); ?></dt><dd>{{attempts_text}}</dd>
-		<dt><?php esc_html_e('Cursor', 'ai-post-scheduler'); ?></dt><dd>{{cursor_id}}</dd>
-		<dt><?php esc_html_e('Created', 'ai-post-scheduler'); ?></dt><dd>{{created_at_display}}</dd>
-		<dt><?php esc_html_e('Started', 'ai-post-scheduler'); ?></dt><dd>{{started_at_display}}</dd>
-		<dt><?php esc_html_e('Last activity', 'ai-post-scheduler'); ?></dt><dd>{{last_tick_display}}</dd>
-		<dt><?php esc_html_e('Next run', 'ai-post-scheduler'); ?></dt><dd>{{next_run_at_display}}</dd>
-		<dt><?php esc_html_e('Finished', 'ai-post-scheduler'); ?></dt><dd>{{finished_at_display}}</dd>
-	</dl>
-	<p class="aips-jobs-readonly-note" {{readonly_hidden}}>{{read_only_reason}}</p>
-	<p class="aips-jobs-readonly-note" {{retry_note_hidden}}>{{retry_note}}</p>
-	<div class="aips-jobs-detail-section" {{error_hidden}}>
-		<h3><?php esc_html_e('Error', 'ai-post-scheduler'); ?></h3>
-		<pre class="aips-jobs-pre">{{error_message}}</pre>
-	</div>
-	<div class="aips-jobs-detail-section">
-		<h3><?php esc_html_e('Payload', 'ai-post-scheduler'); ?></h3>
-		<pre class="aips-jobs-pre">{{payload_json}}</pre>
-		<p class="aips-jobs-sub" {{payload_truncated_hidden}}><?php esc_html_e('Truncated: the payload is too large to show in full.', 'ai-post-scheduler'); ?></p>
-	</div>
-	<div class="aips-jobs-detail-section">
-		<h3><?php esc_html_e('Result', 'ai-post-scheduler'); ?></h3>
-		<pre class="aips-jobs-pre">{{result_json}}</pre>
-		<p class="aips-jobs-sub" {{result_truncated_hidden}}><?php esc_html_e('Truncated: the result is too large to show in full.', 'ai-post-scheduler'); ?></p>
+	<div class="aips-jobs-detail" data-aips-job-status="{{ data.status }}">
+		<dl class="aips-jobs-detail-grid">
+			<div><dt><?php esc_html_e('Initiated by', 'ai-post-scheduler'); ?></dt><dd>{{ data.initiated_text }}</dd></div>
+			<div><dt><?php esc_html_e('Type', 'ai-post-scheduler'); ?></dt><dd>{{ data.type_label }} <code>{{ data.job_type }}</code></dd></div>
+			<div><dt><?php esc_html_e('Process', 'ai-post-scheduler'); ?></dt><dd>{{ data.process_text }}</dd></div>
+			<div><dt><?php esc_html_e('Group', 'ai-post-scheduler'); ?></dt><dd><code>{{ data.group_name }}</code></dd></div>
+			<div><dt><?php esc_html_e('Created', 'ai-post-scheduler'); ?></dt><dd>{{ data.created_at_display }}</dd></div>
+			<div><dt><?php esc_html_e('Started', 'ai-post-scheduler'); ?></dt><dd>{{ data.started_at_display }}</dd></div>
+			<div><dt><?php esc_html_e('Last activity', 'ai-post-scheduler'); ?></dt><dd>{{ data.last_activity }}</dd></div>
+			<div><dt><?php esc_html_e('Next run', 'ai-post-scheduler'); ?></dt><dd>{{ data.next_run_text }}</dd></div>
+			<div><dt><?php esc_html_e('Finished', 'ai-post-scheduler'); ?></dt><dd>{{ data.finished_at_display }}</dd></div>
+			<div><dt><?php esc_html_e('Attempts', 'ai-post-scheduler'); ?></dt><dd>{{ data.attempts_text }}</dd></div>
+			<div><dt><?php esc_html_e('Cursor', 'ai-post-scheduler'); ?></dt><dd>{{ data.cursor_id }}</dd></div>
+			<div><dt><?php esc_html_e('Job ID', 'ai-post-scheduler'); ?></dt><dd><code>{{ data.job_id }}</code></dd></div>
+		</dl>
+		<# if ( data.read_only_reason ) { #>
+		<p class="aips-jobs-note">{{ data.read_only_reason }}</p>
+		<# } #>
+
+		<section class="aips-jobs-detail-section">
+			<h3><?php esc_html_e('Status &amp; progress', 'ai-post-scheduler'); ?></h3>
+			<div class="aips-jobs-detail-status">
+				<span class="aips-bg-chip aips-jobs-chip">{{ data.status_label }}</span>
+				<span>{{ data.progress_text }}</span>
+				<# if ( data.failed ) { #>
+				<span class="aips-jobs-failed">{{ data.failed_text }}</span>
+				<# } #>
+			</div>
+			<div class="aips-bg-progress-bar"><span style="width:{{ data.percent }}%"></span></div>
+			<# if ( data.status_note ) { #>
+			<p class="aips-jobs-note">{{ data.status_note }}</p>
+			<# } #>
+			<# if ( data.has_error ) { #>
+			<p class="aips-jobs-note is-error">{{ data.error_message }}</p>
+			<# } #>
+			<# if ( data.retry_note ) { #>
+			<p class="aips-jobs-note">{{ data.retry_note }}</p>
+			<# } #>
+		</section>
+
+		<section class="aips-jobs-detail-section">
+			<h3><?php esc_html_e('Timeline', 'ai-post-scheduler'); ?></h3>
+			<# if ( ! data.timeline_complete ) { #>
+			<p class="aips-jobs-note"><?php esc_html_e('This job was created before history was linked to jobs, so its timeline may be incomplete.', 'ai-post-scheduler'); ?></p>
+			<# } #>
+			<# if ( data.timeline_failed ) { #>
+			<p class="aips-jobs-note is-error"><?php esc_html_e('Some or all of the history could not be loaded because of a database error. Close the details and open them again to retry.', 'ai-post-scheduler'); ?></p>
+			<# } #>
+			<# if ( data.timeline.length ) { #>
+			<ol class="aips-jobs-timeline">
+				<# _.each( data.timeline, function( item ) { #>
+				<li class="aips-jobs-timeline-item" data-aips-timeline-status="{{ item.status }}">
+					<div class="aips-jobs-timeline-head">
+						<span class="aips-bg-chip aips-jobs-timeline-chip">{{ item.status_label }}</span>
+						<time class="aips-jobs-timeline-date">{{ item.date }}</time>
+					</div>
+					<div class="aips-jobs-timeline-title">{{ item.title }}</div>
+					<# if ( item.message ) { #>
+					<div class="aips-jobs-sub aips-jobs-failed">{{ item.message }}</div>
+					<# } #>
+					<# if ( item.history_id ) { #>
+					<div class="aips-jobs-timeline-links">
+						<button type="button" class="button-link aips-open-history-modal" data-history-id="{{ item.history_id }}"><?php esc_html_e('View history', 'ai-post-scheduler'); ?></button>
+						<# if ( item.post_url ) { #>
+						<a href="{{ item.post_url }}"><?php esc_html_e('Edit post', 'ai-post-scheduler'); ?></a>
+						<# } #>
+					</div>
+					<# } #>
+				</li>
+				<# } ); #>
+			</ol>
+			<# if ( data.timeline_has_more ) { #>
+			<p class="aips-jobs-sub"><?php esc_html_e('Only the newest entries are shown.', 'ai-post-scheduler'); ?></p>
+			<# } #>
+			<# } else if ( data.timeline_complete && ! data.timeline_failed ) { #>
+			<p class="aips-jobs-sub"><# if ( data.status === 'pending' && ! data.started_at ) { #><?php esc_html_e('Nothing has happened yet.', 'ai-post-scheduler'); ?><# } else { #><?php esc_html_e('No history has been recorded for this job.', 'ai-post-scheduler'); ?><# } #></p>
+			<# } #>
+		</section>
 	</div>
 </script>

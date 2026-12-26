@@ -935,59 +935,75 @@ class AIPS_Author_Topics_Controller {
 		$job_repo    = AIPS_Container::get_instance()->get_job_repository();
 		$job_manager = AIPS_Container::get_instance()->get_job_manager();
 
-		$active_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS );
-		if ( ! empty( $active_jobs ) ) {
-			$run        = $active_jobs[0];
-			$payload    = $run->get_payload();
-			$run_author = isset( $payload['author_id'] ) ? (int) $payload['author_id'] : 0;
+		$result = AIPS_Job_Type_Lock::run(
+			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+			static function () use ( $job_repo, $job_manager, $service, $author_id ) {
+				$active_jobs = $job_repo->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS );
+				if ( ! empty( $active_jobs ) ) {
+					$run        = $active_jobs[0];
+					$payload    = $run->get_payload();
+					$run_author = isset( $payload['author_id'] ) ? (int) $payload['author_id'] : 0;
 
-			if ( $run->is_paused() ) {
-				AIPS_Ajax_Response::error( __( 'Topic embeddings are paused. Resume the run from Diagnostics > Background Processes to continue.', 'ai-post-scheduler' ) );
+					if ( $run->is_paused() ) {
+						return new WP_Error( 'aips_embeddings_paused', __( 'Topic embeddings are paused. Resume the run from Diagnostics > Background Processes to continue.', 'ai-post-scheduler' ) );
+					}
+
+					if ( 0 !== $run_author && $run_author !== $author_id ) {
+						return new WP_Error( 'aips_embeddings_other_author', __( 'Embeddings for another author are already being processed. Wait for that run to finish, or stop it from Diagnostics > Background Processes, then try again.', 'ai-post-scheduler' ) );
+					}
+
+					return array(
+						'message'      => __( 'Topic embeddings are already being processed. See Diagnostics > Background Processes.', 'ai-post-scheduler' ),
+						'queued_count' => 0,
+					);
+				}
+
+				$remaining = $service->count_remaining( $author_id );
+				if ( $remaining <= 0 ) {
+					return array(
+						'message'      => __( 'Every topic already has an embedding.', 'ai-post-scheduler' ),
+						'queued_count' => 0,
+					);
+				}
+
+				try {
+					$job_id = $job_manager->dispatch(
+						AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+						array( 'author_id' => $author_id ),
+						array(
+							'total'  => $remaining,
+							'origin' => array(
+								'source'    => AIPS_Job_Origin::SOURCE_AUTHOR_TOPICS,
+								'author_id' => $author_id,
+							),
+						)
+					);
+				} catch ( RuntimeException $e ) {
+					return new WP_Error( 'aips_embeddings_not_queued', $e->getMessage() );
+				}
+
+				return array(
+					'message'      => sprintf(
+						/* translators: %d: number of topics queued. */
+						_n(
+							'Queued embeddings for %d topic. Processing runs in the background and can be paused from Diagnostics > Background Processes.',
+							'Queued embeddings for %d topics. Processing runs in the background and can be paused from Diagnostics > Background Processes.',
+							$remaining,
+							'ai-post-scheduler'
+						),
+						$remaining
+					),
+					'queued_count' => $remaining,
+					'job_id'       => $job_id,
+				);
 			}
+		);
 
-			if ( 0 !== $run_author && $run_author !== $author_id ) {
-				AIPS_Ajax_Response::error( __( 'Embeddings for another author are already being processed. Wait for that run to finish, or stop it from Diagnostics > Background Processes, then try again.', 'ai-post-scheduler' ) );
-			}
-
-			AIPS_Ajax_Response::success( array(
-				'message'      => __( 'Topic embeddings are already being processed. See Diagnostics > Background Processes.', 'ai-post-scheduler' ),
-				'queued_count' => 0,
-			) );
+		if ( is_wp_error( $result ) ) {
+			AIPS_Ajax_Response::error( $result->get_error_message() );
 		}
 
-		$remaining = $service->count_remaining( $author_id );
-		if ( $remaining <= 0 ) {
-			AIPS_Ajax_Response::success( array(
-				'message'      => __( 'Every topic already has an embedding.', 'ai-post-scheduler' ),
-				'queued_count' => 0,
-			) );
-		}
-
-		try {
-			$job_id = $job_manager->dispatch(
-				AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
-				array( 'author_id' => $author_id ),
-				array( 'total' => $remaining )
-			);
-		} catch ( RuntimeException $e ) {
-			AIPS_Ajax_Response::error( $e->getMessage() );
-			return;
-		}
-
-		AIPS_Ajax_Response::success( array(
-			'message'      => sprintf(
-				/* translators: %d: number of topics queued. */
-				_n(
-					'Queued embeddings for %d topic. Processing runs in the background and can be paused from Diagnostics > Background Processes.',
-					'Queued embeddings for %d topics. Processing runs in the background and can be paused from Diagnostics > Background Processes.',
-					$remaining,
-					'ai-post-scheduler'
-				),
-				$remaining
-			),
-			'queued_count' => $remaining,
-			'job_id'       => $job_id,
-		) );
+		AIPS_Ajax_Response::success( $result );
 	}
 
 	/**
@@ -1101,10 +1117,15 @@ class AIPS_Author_Topics_Controller {
 	 */
 	private function _do_bulk_generate_topics( array $topic_ids, array $options ): void {
 		$post_generator = $this->post_generator;
+		$author_ids     = $this->repository->get_author_ids( $topic_ids );
 
 		// Merge in async queue support: large batches are dispatched to cron workers.
 		$options = array_merge(
-			array( 'queue_job_type' => 'author_topic_post' ),
+			array(
+				'queue_job_type' => 'author_topic_post',
+				// Named on the job only when every topic belongs to the same author.
+				'origin'         => array( 'author_id' => 1 === count( $author_ids ) ? $author_ids[0] : 0 ),
+			),
 			$options
 		);
 

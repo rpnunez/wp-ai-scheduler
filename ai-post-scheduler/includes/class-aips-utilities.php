@@ -69,6 +69,34 @@ class AIPS_Utilities {
 	}
 
 	/**
+	 * Clean an AI prompt without changing what it says.
+	 *
+	 * Prompts are plain text for the AI, not HTML for a page. wp_kses_post() and
+	 * sanitize_text_field() rewrite "Q&A" and "a < b" and remove <placeholders>,
+	 * so the AI would receive a different prompt than the one typed. Only invalid
+	 * UTF-8 and control characters are removed: escape the value on output.
+	 *
+	 * @param mixed $text        Unslashed prompt text.
+	 * @param bool  $single_line Whether to turn line breaks into spaces.
+	 * @return string
+	 */
+	public static function sanitize_prompt($text, $single_line = false) {
+		if (!is_scalar($text)) {
+			return '';
+		}
+
+		$text = wp_check_invalid_utf8((string) $text);
+		$text = str_replace(array("\r\n", "\r"), "\n", $text);
+		$text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $text);
+
+		if ($single_line) {
+			$text = preg_replace('/[\n\t ]+/', ' ', $text);
+		}
+
+		return trim($text);
+	}
+
+	/**
 	 * List public, non-attachment post types selectable in admin UIs (native
 	 * WordPress types plus any custom post type registered by a plugin, e.g.
 	 * ACF-based CPTs), with taxonomy-support flags for the built-in
@@ -84,8 +112,8 @@ class AIPS_Utilities {
 		foreach ($post_types as $post_type => $post_type_obj) {
 			$result[$post_type] = array(
 				'label'              => $post_type_obj->labels->singular_name,
-				'supports_category'  => post_type_supports($post_type, 'category'),
-				'supports_post_tag'  => post_type_supports($post_type, 'post_tag'),
+				'supports_category'  => is_object_in_taxonomy($post_type, 'category'),
+				'supports_post_tag'  => is_object_in_taxonomy($post_type, 'post_tag'),
 			);
 		}
 

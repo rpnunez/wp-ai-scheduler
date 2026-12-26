@@ -447,6 +447,47 @@ class Test_AIPS_Bulk_Generator_Service extends WP_UnitTestCase {
 		$this->assertSame( 'job', $this->history_service->containers_created[0]['metadata']['record_kind'] );
 	}
 
+	/**
+	 * Origin the service passes on when it queues a run.
+	 */
+	private function get_queued_origin( array $options ): array {
+		$origin      = array();
+		$job_manager = $this->createMock( AIPS_Job_Manager::class );
+		$job_manager->expects( $this->once() )->method( 'dispatch_batch' )->willReturnCallback(
+			static function ( $type, $items, $dispatched ) use ( &$origin ) {
+				$origin = $dispatched['origin'];
+				return 'job-uuid';
+			}
+		);
+
+		$service = new AIPS_Bulk_Generator_Service( $this->history_service, $job_manager );
+		$service->run( array( 1, 2, 3, 4, 5 ), $this->fn_success( 42 ), $options );
+
+		return $origin;
+	}
+
+	public function test_queued_run_saves_the_screen_and_template_it_came_from() {
+		foreach ( AIPS_Job_Origin::STRATEGY_SOURCES as $strategy => $source ) {
+			$this->assertSame(
+				array( 'source' => $source, 'template_id' => 12 ),
+				$this->get_queued_origin( array( 'queue_job_type' => $strategy, 'history_meta' => array( 'template_id' => 12 ) ) ),
+				$strategy
+			);
+		}
+	}
+
+	public function test_origin_given_by_the_caller_of_a_queued_run_wins() {
+		$origin = $this->get_queued_origin(
+			array(
+				'queue_job_type' => 'author_topic_post',
+				'history_meta'   => array( 'template_id' => 12 ),
+				'origin'         => array( 'template_id' => 34, 'author_id' => 7 ),
+			)
+		);
+
+		$this->assertSame( array( 'source' => AIPS_Job_Origin::SOURCE_AUTHOR_TOPICS, 'template_id' => 34, 'author_id' => 7 ), $origin );
+	}
+
 	public function test_handle_job_slice_dispatches_to_registered_strategy() {
 		$called_items = array();
 		AIPS_Bulk_Generator_Service::register_strategy( 'custom_test_strat', function( $item ) use ( &$called_items ) {

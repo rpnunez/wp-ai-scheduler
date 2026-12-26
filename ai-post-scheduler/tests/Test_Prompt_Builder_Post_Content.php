@@ -354,4 +354,15 @@ class Test_Prompt_Builder_Post_Content extends WP_UnitTestCase {
 		$this->assertStringContainsString('Use this post style for this generation:', $result);
 		$this->assertStringContainsString('- failure modes', $result);
 	}
+
+	public function test_fixed_subject_keeps_the_template_prompt_next_to_the_structure() {
+		$section_builder = $this->createMock(AIPS_Prompt_Builder_Article_Structure_Section::class);
+		$section_builder->method('build')->willReturn('STRUCTURE');
+		$builder  = new AIPS_Prompt_Builder_Post_Content(new AIPS_Template_Processor(), $section_builder);
+		$template = (object) array('id' => 1, 'prompt_template' => 'Compare prices of {{topic}}.', 'article_structure_id' => 3);
+
+		$result = $builder->build(new AIPS_Template_Context($template, null, 'garden chairs'));
+
+		$this->assertStringContainsString("Compare prices of garden chairs.\n\nSTRUCTURE", $result);
+	}
 }

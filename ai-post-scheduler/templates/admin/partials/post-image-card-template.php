@@ -63,7 +63,7 @@ $post_image_allowed_sources = AIPS_Config::get_instance()->get_allowed_image_sou
 				<div class="aips-form-row aips-image-source-panel aips-image-source-panel-ai" style="{{aiDisplay}}">
 					<label><?php esc_html_e('Image Prompt', 'ai-post-scheduler'); ?></label>
 					<textarea name="{{prefix}}[{{index}}][image_prompt]" rows="3" class="large-text aips-image-prompt-textarea" placeholder="<?php esc_attr_e('Describe the image or leave blank for AI to contextualize from section content...', 'ai-post-scheduler'); ?>">{{prompt}}</textarea>
-					<p class="description"><?php esc_html_e('Optional: Custom instructions or template variables ({title}, {topic}). If left empty, AI generates prompt based on section content.', 'ai-post-scheduler'); ?></p>
+					<p class="description"><?php echo str_replace('{{', '&#123;&#123;', esc_html__('Optional: Custom instructions or template variables ({{title}}, {{topic}}). If left empty, AI generates prompt based on section content.', 'ai-post-scheduler')); // Entities keep the template engine from filling them in. ?></p>
 				</div>
 
 				<div class="aips-form-row aips-image-source-panel aips-image-source-panel-unsplash" style="{{unsplashDisplay}}">

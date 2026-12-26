@@ -246,6 +246,7 @@ class AIPS_Integration_Manager {
 	 * @return array<string, true|WP_Error> field_key => outcome.
 	 */
 	private function apply_generatable_batch($adapter, $generatable, $post_id, $context) {
+		$generatable    = $this->fill_ai_variables($generatable, $post_id, $context);
 		$component      = new AIPS_Integration_Fields_Post_Component(null, $this->ai_service, $this->prompt_builder);
 		$batch_response = $component->generate_batch($generatable, $context);
 
@@ -284,6 +285,59 @@ class AIPS_Integration_Manager {
 		}
 
 		return $results;
+	}
+
+	/**
+	 * Fill custom AI variables such as {{audience}} in the fields' own prompts.
+	 *
+	 * Uses the values already chosen for the post, and asks the AI for the others
+	 * in one call. A variable that stays unknown is replaced with its name.
+	 *
+	 * @param array                   $generatable List of {mapping, shape, field_def} for generatable fields.
+	 * @param int                     $post_id     Post the fields belong to.
+	 * @param AIPS_Generation_Context $context     Generation context.
+	 * @return array The list with filled prompts.
+	 */
+	private function fill_ai_variables($generatable, $post_id, $context) {
+		$processor = new AIPS_Template_Processor();
+		$prompts   = array_map(static function ($item) { return (string) ($item['mapping']->custom_prompt ?? ''); }, $generatable);
+		$needed    = $processor->extract_ai_variables(implode("\n", $prompts));
+		if (!$needed) {
+			return $generatable;
+		}
+
+		$run     = AIPS_Subject_Run::current();
+		$values  = array_intersect_key($run ? $run->variables : array(), array_flip($needed));
+		$missing = array_values(array_diff($needed, array_keys($values)));
+
+		if ($missing) {
+			$article  = 'Title: ' . get_the_title($post_id) . "\n" . wp_trim_words(wp_strip_all_tags((string) get_post_field('post_content', $post_id)), 300);
+			$response = $this->ai_service->generate_text(
+				$processor->build_ai_variables_prompt($missing, $article . "\nField instructions: " . implode("\n", $prompts)),
+				array('request_type' => 'post_ai_variables', 'max_tokens' => 200)
+			);
+
+			if (is_wp_error($response)) {
+				$this->logger->log('AIPS_Integration_Manager: could not resolve AI variables — ' . $response->get_error_message(), 'warning', array('post_id' => $post_id));
+			} else {
+				$resolved = $processor->parse_ai_variables_response($response, $missing);
+				$values  += $resolved;
+				if ($run) {
+					// Shared with the integrations that follow.
+					$run->variables += $resolved;
+				}
+			}
+			$values += array_combine($missing, $missing);
+		}
+
+		foreach ($generatable as $index => $item) {
+			if ('' !== $prompts[$index]) {
+				$generatable[$index]['mapping']                = clone $item['mapping'];
+				$generatable[$index]['mapping']->custom_prompt = $processor->process_with_ai_variables($prompts[$index], $context->get_topic(), $values);
+			}
+		}
+
+		return $generatable;
 	}
 
 	/**

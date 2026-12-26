@@ -192,6 +192,7 @@ class AIPS_Post_Manager {
         }
         if ($schedule_id > 0) {
             update_post_meta($post_id, self::META_SCHEDULE_ID, $schedule_id);
+            (new AIPS_Schedule_Repository())->advance_structure_rotation($schedule_id);
         }
         if ('' !== $schedule_slot) {
             update_post_meta($post_id, self::META_SCHEDULE_SLOT, $schedule_slot);

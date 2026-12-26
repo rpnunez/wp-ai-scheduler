@@ -107,6 +107,24 @@ class AIPS_Template_Repository {
     }
 
     /**
+     * Names of several rows, loaded with one query.
+     *
+     * @param int[] $ids IDs.
+     * @return array<int,string> Keyed by ID; IDs that do not exist are left out.
+     */
+    public function get_names( array $ids ): array {
+        $ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+        if ( empty( $ids ) ) {
+            return array();
+        }
+
+        $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+        $rows         = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT id, name FROM {$this->table_name} WHERE id IN ($placeholders)", $ids ) );
+
+        return array_map( 'strval', wp_list_pluck( (array) $rows, 'name', 'id' ) );
+    }
+
+    /**
      * Search templates by name.
      *
      * @param string $search_term Search term.
@@ -174,16 +192,16 @@ class AIPS_Template_Repository {
         $insert_data = array(
             'name' => sanitize_text_field($data['name']),
             'description' => isset($data['description']) ? sanitize_textarea_field($data['description']) : '',
-            'prompt_template' => wp_kses_post($data['prompt_template']),
-            'title_prompt' => isset($data['title_prompt']) ? AIPS_Subject_Run::migrate_title(sanitize_text_field($data['title_prompt'])) : '',
-            'slug_prompt' => isset($data['slug_prompt']) ? sanitize_textarea_field($data['slug_prompt']) : '',
+            'prompt_template' => AIPS_Utilities::sanitize_prompt($data['prompt_template']),
+            'title_prompt' => isset($data['title_prompt']) ? AIPS_Subject_Run::migrate_title(AIPS_Utilities::sanitize_prompt($data['title_prompt'], true)) : '',
+            'slug_prompt' => isset($data['slug_prompt']) ? AIPS_Utilities::sanitize_prompt($data['slug_prompt']) : '',
             'voice_id' => isset($data['voice_id']) ? absint($data['voice_id']) : null,
             'post_quantity' => isset($data['post_quantity']) ? absint($data['post_quantity']) : 1,
-            'image_prompt' => isset($data['image_prompt']) ? wp_kses_post($data['image_prompt']) : '',
+            'image_prompt' => isset($data['image_prompt']) ? AIPS_Utilities::sanitize_prompt($data['image_prompt']) : '',
             'generate_featured_image' => filter_var(isset($data['generate_featured_image']) ? $data['generate_featured_image'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'generate_slug' => filter_var(isset($data['generate_slug']) ? $data['generate_slug'] : 0, FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
             'featured_image_source' => in_array($source, $allowed_sources, true) ? $source : 'ai_prompt',
-            'featured_image_unsplash_keywords' => isset($data['featured_image_unsplash_keywords']) ? sanitize_textarea_field($data['featured_image_unsplash_keywords']) : '',
+            'featured_image_unsplash_keywords' => isset($data['featured_image_unsplash_keywords']) ? AIPS_Utilities::sanitize_prompt($data['featured_image_unsplash_keywords']) : '',
             'featured_image_media_ids' => isset($data['featured_image_media_ids']) ? sanitize_text_field($data['featured_image_media_ids']) : '',
             'post_status' => sanitize_text_field($data['post_status']),
             'post_type' => AIPS_Utilities::is_selectable_post_type(isset($data['post_type']) ? sanitize_key($data['post_type']) : '')
@@ -209,7 +227,7 @@ class AIPS_Template_Repository {
 			$format[] = '%s';
 		}
 		if (isset($data['subject_prompt'])) {
-			$insert_data['subject_prompt'] = sanitize_textarea_field($data['subject_prompt']);
+			$insert_data['subject_prompt'] = AIPS_Utilities::sanitize_prompt($data['subject_prompt']);
 			$format[] = '%s';
 		}
 
@@ -248,17 +266,17 @@ class AIPS_Template_Repository {
         }
 
         if (isset($data['prompt_template'])) {
-            $update_data['prompt_template'] = wp_kses_post($data['prompt_template']);
+            $update_data['prompt_template'] = AIPS_Utilities::sanitize_prompt($data['prompt_template']);
             $format[] = '%s';
         }
 
         if (isset($data['title_prompt'])) {
-            $update_data['title_prompt'] = AIPS_Subject_Run::migrate_title(sanitize_text_field($data['title_prompt']));
+            $update_data['title_prompt'] = AIPS_Subject_Run::migrate_title(AIPS_Utilities::sanitize_prompt($data['title_prompt'], true));
             $format[] = '%s';
         }
 
         if (isset($data['slug_prompt'])) {
-            $update_data['slug_prompt'] = sanitize_textarea_field($data['slug_prompt']);
+            $update_data['slug_prompt'] = AIPS_Utilities::sanitize_prompt($data['slug_prompt']);
             $format[] = '%s';
         }
 
@@ -273,7 +291,7 @@ class AIPS_Template_Repository {
         }
 
         if (isset($data['image_prompt'])) {
-            $update_data['image_prompt'] = wp_kses_post($data['image_prompt']);
+            $update_data['image_prompt'] = AIPS_Utilities::sanitize_prompt($data['image_prompt']);
             $format[] = '%s';
         }
 
@@ -294,7 +312,7 @@ class AIPS_Template_Repository {
         }
 
         if (isset($data['featured_image_unsplash_keywords'])) {
-            $update_data['featured_image_unsplash_keywords'] = sanitize_textarea_field($data['featured_image_unsplash_keywords']);
+            $update_data['featured_image_unsplash_keywords'] = AIPS_Utilities::sanitize_prompt($data['featured_image_unsplash_keywords']);
             $format[] = '%s';
         }
 
@@ -363,7 +381,7 @@ class AIPS_Template_Repository {
 			$format[] = '%s';
 		}
 		if (isset($data['subject_prompt'])) {
-			$update_data['subject_prompt'] = sanitize_textarea_field($data['subject_prompt']);
+			$update_data['subject_prompt'] = AIPS_Utilities::sanitize_prompt($data['subject_prompt']);
 			$format[] = '%s';
 		}
 

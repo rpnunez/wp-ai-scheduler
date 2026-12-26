@@ -204,7 +204,7 @@ class AIPS_Metrics_Repository {
 	 * Queue-depth surrogate metrics.
 	 *
 	 * @return array {
-	 *     @type int $active_schedules  Number of active (enabled) schedule records.
+	 *     @type int $active_schedules  Number of enabled schedules that no paused or archived campaign holds back.
 	 *     @type int $approved_topics   Number of author topics in approved status.
 	 * }
 	 */
@@ -214,7 +214,7 @@ class AIPS_Metrics_Repository {
 			array(),
 			function () {
 				$active_schedules = (int) $this->wpdb->get_var(
-					"SELECT COUNT(*) FROM {$this->table_schedule} WHERE is_active = 1"
+					"SELECT COUNT(*) FROM {$this->table_schedule} s WHERE s.is_active = 1 AND " . AIPS_Campaigns_Repository::not_on_hold_sql('s.campaign_id')
 				);
 
 				$approved_topics = (int) $this->wpdb->get_var(

@@ -119,6 +119,24 @@ class AIPS_Authors_Repository {
 	}
 	
 	/**
+	 * Names of several rows, loaded with one query.
+	 *
+	 * @param int[] $ids IDs.
+	 * @return array<int,string> Keyed by ID; IDs that do not exist are left out.
+	 */
+	public function get_names( array $ids ): array {
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) ) {
+			return array();
+		}
+
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$rows         = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT id, name FROM {$this->table_name} WHERE id IN ($placeholders)", $ids ) );
+
+		return array_map( 'strval', wp_list_pluck( (array) $rows, 'name', 'id' ) );
+	}
+
+	/**
 	 * Create a new author.
 	 *
 	 * @param array $data Author data.

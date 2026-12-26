@@ -212,7 +212,7 @@ class AIPS_Dashboard_Repository {
 	}
 
 	/**
-	 * Count active schedules due in a future window.
+	 * Count active schedules due in a future window, except those of paused or archived campaigns.
 	 *
 	 * @param int $from_ts Start timestamp.
 	 * @param int $to_ts End timestamp.
@@ -228,8 +228,9 @@ class AIPS_Dashboard_Repository {
 			function() use ( $from_ts, $to_ts ) {
 				return $this->wpdb->get_var($this->wpdb->prepare(
 					"SELECT COUNT(*)
-					 FROM {$this->schedule_table}
-					 WHERE is_active = 1 AND next_run >= %d AND next_run <= %d",
+					 FROM {$this->schedule_table} s
+					 WHERE s.is_active = 1 AND s.next_run >= %d AND s.next_run <= %d
+					 AND " . AIPS_Campaigns_Repository::not_on_hold_sql('s.campaign_id'),
 					(int) $from_ts,
 					(int) $to_ts
 				));

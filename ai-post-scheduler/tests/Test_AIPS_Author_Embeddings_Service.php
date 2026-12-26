@@ -203,4 +203,20 @@ class Test_AIPS_Author_Embeddings_Service extends WP_UnitTestCase {
 		$this->assertFalse( $result->is_complete() );
 		$this->assertTrue( $updated->is_paused(), 'Failed attempt must count toward budget so the run pauses instead of overshooting' );
 	}
+
+	public function test_slice_saves_its_position_after_each_topic() {
+		$this->topic( 1 );
+		$this->topic( 1 );
+		$service    = $this->make_service();
+		$repository = new AIPS_Job_Repository();
+		$job_id     = $this->job_manager->dispatch( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, array( 'author_id' => 1 ), array( 'total' => 2 ) );
+		$context    = new AIPS_Job_Context( $repository->find( $job_id ) );
+		$context->attach_slice( $repository, new AIPS_Job_Slice_Marker( $repository, $job_id, 900 ) );
+
+		$result = $service->handle_job_slice( $context );
+
+		$record = $repository->find( $job_id );
+		$this->assertSame( 2, $record->get_processed() );
+		$this->assertSame( $result->get_next_cursor(), $record->get_cursor_id() );
+	}
 }

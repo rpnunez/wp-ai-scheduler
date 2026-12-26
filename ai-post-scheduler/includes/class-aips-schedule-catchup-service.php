@@ -290,6 +290,11 @@ class AIPS_Schedule_Catchup_Service {
 				continue;
 			}
 
+			// Checked after expiry, so old slots of a paused campaign do not pile up in the queue.
+			if ( $this->is_campaign_on_hold( $schedule ) ) {
+				continue;
+			}
+
 			$handled_schedules[ $sid ] = true;
 			$delay_before_first        = $posts_created > 0;
 			$slot_result               = $this->run_catchup_slot( $slot, $schedule, $template, $remaining, $max_attempts, $delay_seconds, $delay_before_first );
@@ -387,7 +392,7 @@ class AIPS_Schedule_Catchup_Service {
 			}
 
 			$key = $plan ? AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index ) : $template_id;
-			if ( ! isset( $contexts[ $key ] ) ) {
+			if ( ! isset( $contexts[ $key ] ) || $this->template_type_selector->rotates_structures( $schedule ) ) {
 				$row = $plan ? AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $row, $index ) : $row;
 				$contexts[ $key ] = AIPS_Generation_Context_Factory::create_for_schedule( $schedule, $row, $template_id, $plan ? (int) $plan['per_template'] : $total_qty, $this->template_type_selector, 'catchup' );
 			}
@@ -436,6 +441,10 @@ class AIPS_Schedule_Catchup_Service {
 					$this->template_type_selector->invalidate_count_cache( $schedule_id );
 				}
 				return array( 'created' => $created_this_tick, 'systemic_stop' => true, 'time_exhausted' => false );
+			}
+
+			if ( $created_this_tick > 0 && $this->is_campaign_on_hold( $schedule ) ) {
+				break;
 			}
 
 			if ( $created_this_tick > 0 || $delay_before_first ) {
@@ -507,8 +516,9 @@ class AIPS_Schedule_Catchup_Service {
 
 		if ( $remaining_qty <= 0 ) {
 			$this->missed_repo->mark_done( $slot_id, $existing_post_ids );
-			// Keep this on a scheduled slot: the missed-run sweep counts on from it.
-			if ( ! empty( $existing_post_ids ) && $slot_time > (int) ( $schedule->last_success_run ?? 0 ) ) {
+			// Keep this on a scheduled slot: the missed-run sweep counts on from it. Zero means the
+			// schedule was turned back on or moved, and slots from before that must not count as missed.
+			if ( ! empty( $existing_post_ids ) && $slot_time > (int) ( $schedule->last_success_run ?? 0 ) && '0' !== (string) ( $schedule->last_success_run ?? '' ) ) {
 				$this->schedule_repo->update_last_success_run( $schedule_id, $slot_time );
 			}
 			if ( $plan && isset( $plan['next_cursor'] ) ) {
@@ -522,6 +532,16 @@ class AIPS_Schedule_Catchup_Service {
 		}
 
 		return array( 'created' => $created_this_tick, 'systemic_stop' => false, 'time_exhausted' => $time_exhausted );
+	}
+
+	/**
+	 * Whether a paused or archived campaign holds back a schedule.
+	 *
+	 * @param object $schedule Schedule row.
+	 * @return bool
+	 */
+	private function is_campaign_on_hold( object $schedule ): bool {
+		return AIPS_Campaigns_Repository::instance()->is_on_hold( $schedule->campaign_id ?? 0 );
 	}
 
 	/**
