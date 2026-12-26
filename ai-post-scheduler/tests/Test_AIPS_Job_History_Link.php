@@ -263,8 +263,6 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 
 		$this->manager->handle_tick( $job_id );
 		$this->manager->pause( $job_id );
-		// Paused long enough that the last tick is far in the past.
-		$this->jobs->update( $job_id, array( 'last_tick_at' => time() - 3600 ) );
 		$this->manager->resume( $job_id );
 		$this->manager->handle_tick( $job_id );
 
@@ -575,5 +573,112 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 
 		$count( 'job-warm-up', 1 );
 		$this->assertSame( $count( 'job-few', 1 ), $count( 'job-many', 6 ) );
+	}
+
+	public function test_every_event_has_a_label() {
+		$label = new ReflectionMethod( AIPS_Job_Timeline_Service::class, 'get_event_label' );
+		$label->setAccessible( true );
+		$service = new AIPS_Job_Timeline_Service( $this->history );
+		// An event without a label is shown untranslated, so mark what is translated.
+		$mark = static function ( $translation ) {
+			return 'translated:' . $translation;
+		};
+
+		$labels = array();
+		add_filter( 'gettext', $mark );
+		foreach ( ( new ReflectionClass( AIPS_Job_Activity_Recorder::class ) )->getConstants() as $name => $event ) {
+			if ( 0 === strpos( $name, 'EVENT_' ) ) {
+				$labels[ $name ] = $label->invoke( $service, $event );
+			}
+		}
+		remove_filter( 'gettext', $mark );
+
+		$this->assertNotEmpty( $labels );
+		foreach ( $labels as $name => $text ) {
+			$this->assertStringStartsWith( 'translated:', $text, $name );
+		}
+		$this->assertSame( $labels, array_unique( $labels ), 'Each event has its own label.' );
+	}
+
+	public function test_a_long_timeline_is_cut_to_the_newest_entries() {
+		$create  = function ( int $created_at ): int {
+			return (int) $this->history->create( array( 'job_id' => 'job-long', 'creation_method' => 'manual', 'template_id' => 1, 'status' => 'completed', 'created_at' => $created_at ) );
+		};
+		$service = new AIPS_Job_Timeline_Service( $this->history );
+		$oldest  = $create( 1000 );
+		for ( $i = 1; $i < AIPS_Job_Timeline_Service::MAX_ITEMS; $i++ ) {
+			$create( 1000 + $i );
+		}
+
+		$timeline = $service->get_timeline( 'job-long' );
+		$this->assertCount( AIPS_Job_Timeline_Service::MAX_ITEMS, $timeline['items'] );
+		$this->assertFalse( $timeline['has_more'] );
+		$this->assertContains( $oldest, wp_list_pluck( $timeline['items'], 'history_id' ) );
+
+		$newest   = $create( 5000 );
+		$timeline = $service->get_timeline( 'job-long' );
+		$this->assertCount( AIPS_Job_Timeline_Service::MAX_ITEMS, $timeline['items'] );
+		$this->assertTrue( $timeline['has_more'] );
+		$this->assertSame( $newest, $timeline['items'][0]['history_id'] );
+		$this->assertNotContains( $oldest, wp_list_pluck( $timeline['items'], 'history_id' ) );
+	}
+
+	public function test_a_job_completes_when_history_storage_throws() {
+		$broken        = new class() extends AIPS_History_Repository {
+			public $calls = 0;
+
+			public function find_id_by_job( string $job_id, string $creation_method ): int {
+				++$this->calls;
+				throw new RuntimeException( 'Storage is down.' );
+			}
+		};
+		$logger        = $this->create_logger();
+		$manager       = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->jobs, new AIPS_Cron_Manager(), $logger, null, new AIPS_Job_Activity_Recorder( $broken, $logger ) );
+		$this->handler = static function () {
+			return AIPS_Job_Slice_Result::complete( 1 );
+		};
+
+		$job_id = $manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, array(), array( 'total' => 1 ) );
+		$manager->handle_tick( $job_id );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $manager->get_status( $job_id ) );
+		$this->assertGreaterThan( 0, $broken->calls );
+		$this->assertStringContainsString( 'Storage is down.', $logger->messages[0] );
+	}
+
+	public function test_restarting_a_stalled_job_is_recorded() {
+		$job_id = wp_generate_uuid4();
+		$old    = time() - DAY_IN_SECONDS;
+		$this->jobs->insert( array(
+			'job_id'       => $job_id,
+			'job_type'     => AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE,
+			'status'       => AIPS_Job_Record::STATUS_RUNNING,
+			'started_at'   => $old,
+			'last_tick_at' => $old,
+			'created_at'   => $old,
+			'updated_at'   => $old,
+		) );
+
+		$this->assertSame( 1, $this->manager->recover_stalled_jobs() );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $this->manager->get_status( $job_id ) );
+		$items = ( new AIPS_Job_Timeline_Service( $this->history ) )->get_timeline( $job_id )['items'];
+		$this->assertSame( array( AIPS_Job_Activity_Recorder::EVENT_RETRIED ), wp_list_pluck( $items, 'status' ) );
+		$this->assertStringContainsString( 'Restarted', $items[0]['title'] );
+	}
+
+	public function test_cleanup_keeps_recent_activity_and_deletes_old_log_entries() {
+		$recorder = new AIPS_Job_Activity_Recorder( $this->history );
+		$recorder->record( 'job-removed', AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Activity_Recorder::EVENT_STARTED, 'Started.' );
+		$record_id = $this->history->find_id_by_job( 'job-removed', AIPS_Job_Activity_Recorder::CREATION_METHOD );
+
+		// The job row is gone, but the record is newer than the cutoff.
+		$recorder->prune( time() - HOUR_IN_SECONDS );
+		$this->assertSame( $record_id, $this->history->find_id_by_job( 'job-removed', AIPS_Job_Activity_Recorder::CREATION_METHOD ) );
+		$this->assertCount( 1, $this->history->get_logs_by_history_id( $record_id ) );
+
+		$recorder->prune( time() + 10 );
+		$this->assertSame( 0, $this->history->find_id_by_job( 'job-removed', AIPS_Job_Activity_Recorder::CREATION_METHOD ) );
+		$this->assertCount( 0, $this->history->get_logs_by_history_id( $record_id ) );
 	}
 }

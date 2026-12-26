@@ -212,7 +212,8 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Start a run over posts that do not exist, so every target is skipped at once.
+	 * Insert a running run over posts that do not exist, so each target is skipped
+	 * without doing any work.
 	 *
 	 * @param int $total Number of targets.
 	 * @return string Job ID.
@@ -439,5 +440,27 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertCount( 2, $inbound->history_ids );
 		$this->assertEqualsCanonicalizing( $inbound->history_ids, array_map( 'intval', $linked ) );
 		$this->assertSame( '', AIPS_Job_Scope::get() );
+	}
+
+	public function test_start_saves_who_started_the_run() {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator', 'display_name' => 'Jane Doe' ) );
+		wp_set_current_user( $user_id );
+		$post_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $post_id, AIPS_Link_Index_Service::HASH_META_KEY, 'scanned' );
+
+		$run = $this->service->start();
+
+		$this->assertIsArray( $run );
+		$job = $this->job_repo->find( $run['job_id'] );
+		$this->assertContains( $post_id, $job->get_payload()['items'] );
+		$this->assertSame(
+			array( 'method' => AIPS_Generation_Trigger::METHOD_MANUAL, 'source' => AIPS_Job_Origin::SOURCE_LINK_REPORT, 'user_id' => $user_id ),
+			$job->get_origin()
+		);
+		$this->assertNotFalse( wp_next_scheduled( AIPS_Autolink_Run_Service::TICK_HOOK, array( $run['job_id'] ) ) );
+
+		$items = ( new AIPS_Job_Timeline_Service() )->get_timeline( $run['job_id'] )['items'];
+		$this->assertSame( array( AIPS_Job_Activity_Recorder::EVENT_STARTED ), wp_list_pluck( $items, 'status' ) );
+		$this->assertSame( 'Started by Jane Doe.', $items[0]['title'] );
 	}
 }

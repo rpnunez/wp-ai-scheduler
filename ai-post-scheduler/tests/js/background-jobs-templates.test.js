@@ -96,10 +96,17 @@ test('a timeline that could not be loaded is not shown as empty', needsUnderscor
 	assert.doesNotMatch(text({ status: 'completed' }), failed);
 });
 
-test('the list is loaded once after an action, whether it worked or not', () => {
+function loadPanel() {
 	const source = fs.readFileSync(path.resolve(__dirname, '../../assets/js/background-jobs.js'), 'utf8');
 	const window = {};
-	vm.runInNewContext(source, { window, document: {}, jQuery: () => ({ ready() {} }) });
+	const document = {};
+	// Buttons in these tests bring their own jQuery methods.
+	vm.runInNewContext(source, { window, document, jQuery: (target) => (target === document ? { ready() {} } : target) });
+	return window;
+}
+
+test('the list is loaded once after an action, whether it worked or not', () => {
+	const window = loadPanel();
 
 	[
 		['done', { success: true, data: { message: 'Paused.' } }, 'success'],
@@ -129,5 +136,66 @@ test('the list is loaded once after an action, whether it worked or not', () => 
 		panel.runAction('aips_jobs_pause', 'job-1');
 
 		assert.deepEqual(log, { requests: [['aips_jobs_pause', 'job-1']], fetches: 1, toasts: [type] });
+	});
+});
+
+test('a running job is stopped, a pending or paused one is cancelled', () => {
+	const panel = loadPanel().AIPS.BackgroundJobs;
+
+	assert.equal(panel.cancelText({ status: 'running' }), 'Stop');
+	assert.equal(panel.cancelText({ status: 'pending' }), 'Cancel');
+	assert.equal(panel.cancelText({ status: 'paused' }), 'Cancel');
+});
+
+function clickPanel(status) {
+	const window = loadPanel();
+	const log = { requests: [], confirm: null };
+	const request = { done: () => request, fail: () => request };
+	const panel = Object.assign(Object.create(window.AIPS.BackgroundJobs), {
+		rows: { 'job-1': { job_id: 'job-1', status } },
+		post(action, data) {
+			log.requests.push([action, data.job_id]);
+			return request;
+		},
+		lock() {},
+	});
+	window.AIPS.Utilities = {
+		confirm(message, heading, buttons) { log.confirm = { message, heading, buttons }; },
+	};
+	log.click = (action, jobId = 'job-1') => panel.onRowAction({
+		preventDefault() {},
+		currentTarget: { attr: () => action, closest: () => ({ attr: () => jobId }) },
+	});
+	return log;
+}
+
+test('each button sends its own action for its job', () => {
+	[['details', 'aips_jobs_get'], ['pause', 'aips_jobs_pause'], ['resume', 'aips_jobs_resume'], ['retry', 'aips_jobs_retry']].forEach(([button, action]) => {
+		const log = clickPanel('paused');
+		log.click(button);
+		assert.deepEqual(log.requests, [[action, 'job-1']]);
+		assert.equal(log.confirm, null);
+	});
+
+	const log = clickPanel('paused');
+	log.click('pause', '');
+	log.click('unknown');
+	assert.deepEqual(log.requests, []);
+});
+
+test('Stop and Cancel ask first and send the cancel action only when confirmed', () => {
+	[['running', 'Stop job', /^Stop this job\?/], ['pending', 'Cancel job', /^Cancel this job\?/], ['paused', 'Cancel job', /^Cancel this job\?/]].forEach(([status, heading, message]) => {
+		const log = clickPanel(status);
+		log.click('cancel');
+
+		assert.equal(log.confirm.heading, heading);
+		assert.match(log.confirm.message, message);
+		assert.deepEqual(log.requests, []);
+
+		const [keep, confirm] = log.confirm.buttons;
+		assert.equal(keep.action, undefined);
+		assert.equal(confirm.label, heading);
+		confirm.action();
+		assert.deepEqual(log.requests, [['aips_jobs_cancel', 'job-1']]);
 	});
 });

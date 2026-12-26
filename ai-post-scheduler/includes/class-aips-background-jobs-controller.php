@@ -525,7 +525,8 @@ class AIPS_Background_Jobs_Controller {
 	}
 
 	/**
-	 * Why an open job is not working right now, or '' when it is.
+	 * Why a job is paused or waiting. '' when it is running, finished, or due
+	 * within AIPS_Job_Manager::WAIT_SECONDS.
 	 *
 	 * @param AIPS_Job_Record $job Job.
 	 * @return string

@@ -445,7 +445,8 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$running = $this->insert_job( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Record::STATUS_RUNNING );
 		$paused  = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, AIPS_Job_Record::STATUS_PAUSED );
 
-		$this->assertFalse( $this->call( 'aips_jobs_pause', array( 'nonce' => 'bad', 'job_id' => $running ) )['success'] );
+		$this->assertSame( 'invalid_nonce', $this->call( 'aips_jobs_pause', array( 'nonce' => 'bad', 'job_id' => $running ) )['data']['code'] );
+		$this->assertSame( 'invalid_nonce', $this->call( 'aips_jobs_resume', array( 'nonce' => 'bad', 'job_id' => $paused ) )['data']['code'] );
 
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
 		$this->assertSame( 'permission_denied', $this->call( 'aips_jobs_pause', array( 'job_id' => $running ) )['data']['code'] );
@@ -770,5 +771,94 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$labels = wp_list_pluck( $this->controller->query_jobs( $this->controller->parse_filters( array() ) )['jobs'], 'initiated_by', 'job_id' );
 		$this->assertStringContainsString( 'Template: Weekly news', $labels[ $template ] );
 		$this->assertStringContainsString( 'Schedule: Monday run', $labels[ $schedule ] );
+	}
+
+	/**
+	 * @dataProvider provide_read_only_types
+	 */
+	public function test_pause_and_resume_are_refused_for_read_only_jobs( string $type, string $hook ) {
+		$jobs = array(
+			'aips_jobs_pause'  => AIPS_Job_Record::STATUS_RUNNING,
+			'aips_jobs_resume' => AIPS_Job_Record::STATUS_PAUSED,
+		);
+
+		foreach ( $jobs as $action => $status ) {
+			$job_id   = $this->insert_job( $type, $status );
+			$response = $this->call( $action, array( 'job_id' => $job_id ) );
+
+			$this->assertFalse( $response['success'], $action );
+			$this->assertSame( 'aips_job_not_managed', $response['data']['code'], $action );
+			$this->assertSame( $status, $this->repository->find( $job_id )->get_status(), $action );
+			$this->assertFalse( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ), $action );
+			$this->assertFalse( wp_next_scheduled( $hook, array( $job_id ) ), $action );
+		}
+	}
+
+	public static function provide_read_only_types(): array {
+		return array(
+			'auto-link run'       => array( AIPS_Autolink_Run_Service::JOB_TYPE, AIPS_Autolink_Run_Service::TICK_HOOK ),
+			'link index backfill' => array( AIPS_Link_Index_Service::BACKFILL_JOB_TYPE, AIPS_Job_Registry::DEFAULT_TICK_HOOK ),
+		);
+	}
+
+	/**
+	 * @dataProvider provide_status_notes
+	 *
+	 * @param string $type     Job type.
+	 * @param string $status   Job status.
+	 * @param int    $delay    Seconds until the next run.
+	 * @param array  $extra    More column values.
+	 * @param string $cooldown Reason of an active embeddings cooldown, or ''.
+	 * @param string $expected Note; %s is the time of the next run.
+	 */
+	public function test_details_explain_why_a_job_waits( string $type, string $status, int $delay, array $extra, string $cooldown, string $expected ) {
+		update_option( 'aips_indexer_paused_until', '' !== $cooldown ? time() + HOUR_IN_SECONDS : 0 );
+		update_option( 'aips_indexer_pause_reason', $cooldown );
+		$next   = time() + $delay;
+		$job_id = $this->insert_job( $type, $status, array_merge( array( 'next_run_at' => $next ), $extra ) );
+
+		$note = $this->controller->get_job_details( $job_id )['status_note'];
+
+		$this->assertSame( sprintf( $expected, AIPS_DateTime::fromTimestamp( $next )->toDisplay() ), $note );
+	}
+
+	public static function provide_status_notes(): array {
+		$bulk       = AIPS_Job_Registry::TYPE_BULK_POST_GENERATION;
+		$embeddings = AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS;
+		$indexing   = AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING;
+		$pending    = AIPS_Job_Record::STATUS_PENDING;
+		$paused     = AIPS_Job_Record::STATUS_PAUSED;
+		$started    = array( 'started_at' => 1700000000 );
+		$waiting    = 'Waiting to run at %s.';
+		$quota      = 'Waiting for the embeddings quota. Next try: %s.';
+
+		return array(
+			'AI limit reached'           => array( $embeddings, $paused, 0, array( 'payload' => array( 'ai_budget' => 5 ), 'processed' => 4, 'failed' => 1 ), '', 'Paused because it reached its AI call limit. Resuming it continues without that limit.' ),
+			'paused below the AI limit'  => array( $embeddings, $paused, 0, array( 'payload' => array( 'ai_budget' => 5 ), 'processed' => 4 ), '', 'Paused. It does nothing until it is resumed.' ),
+			'ordinary pause'             => array( $bulk, $paused, 0, array(), '', 'Paused. It does nothing until it is resumed.' ),
+			'failed attempt'             => array( $bulk, $pending, 600, array( 'attempts' => 1 ), '', 'The last attempt failed. It tries again at %s.' ),
+			'embeddings cooldown'        => array( $embeddings, $pending, 600, $started, 'Provider is busy.', 'Waiting: Provider is busy. Next try: %s.' ),
+			'embeddings quota'           => array( $embeddings, $pending, 600, $started, '', $quota ),
+			'indexing quota'             => array( $indexing, $pending, 600, $started, '', $quota ),
+			'embeddings not started yet' => array( $embeddings, $pending, 600, array(), 'Provider is busy.', $waiting ),
+			'ordinary wait'              => array( $bulk, $pending, 600, $started, 'Provider is busy.', $waiting ),
+			// The clock may move on during the test, so stay clear of the exact limit.
+			'just over the wait limit'   => array( $bulk, $pending, AIPS_Job_Manager::WAIT_SECONDS + 5, array(), '', $waiting ),
+			'just under the wait limit'  => array( $bulk, $pending, AIPS_Job_Manager::WAIT_SECONDS - 1, array( 'attempts' => 1 ), '', '' ),
+			'running'                    => array( $bulk, AIPS_Job_Record::STATUS_RUNNING, 600, array(), '', '' ),
+			'completed'                  => array( $bulk, AIPS_Job_Record::STATUS_COMPLETED, 600, array(), '', '' ),
+		);
+	}
+
+	public function test_other_types_may_resume_and_retry_while_one_is_active() {
+		$type   = AIPS_Job_Registry::TYPE_BULK_POST_GENERATION;
+		$paused = $this->insert_job( $type, AIPS_Job_Record::STATUS_PAUSED );
+		$failed = $this->insert_job( $type, AIPS_Job_Record::STATUS_FAILED );
+		$this->insert_job( $type, AIPS_Job_Record::STATUS_RUNNING );
+
+		$this->assertTrue( $this->call( 'aips_jobs_resume', array( 'job_id' => $paused ) )['success'] );
+		$this->assertTrue( $this->call( 'aips_jobs_retry', array( 'job_id' => $failed ) )['success'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $this->repository->find( $paused )->get_status() );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $this->repository->find( $failed )->get_status() );
 	}
 }

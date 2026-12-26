@@ -1,11 +1,13 @@
 <?php
 /**
- * AIPS Job Activity Recorder — history for jobs that generate no posts.
+ * AIPS Job Activity Recorder — what happened to a job, for its timeline.
  *
- * Post-generation jobs already write history for every batch and post. Other
- * jobs (embeddings, indexing, affiliate scans, auto-link runs) wrote none, so
- * each of them gets one history record whose log entries say what happened:
- * started, progress, waiting, paused, resumed, failed, finished.
+ * Each job gets one history record, created on first use, whose log entries are
+ * the events (see the EVENT_* constants). Post-generation jobs write their own
+ * history for batches and posts, so only their pauses, resumes, retries,
+ * cancellations and failures are recorded here. Other jobs (embeddings,
+ * indexing, affiliate scans, auto-link runs) create no such records, so all
+ * their events are.
  *
  * The record is an 'event', which keeps it out of the History list. It is
  * stored as completed from the start: it is a log, not a run, so it must never

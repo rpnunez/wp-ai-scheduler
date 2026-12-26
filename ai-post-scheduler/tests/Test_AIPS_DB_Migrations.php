@@ -1711,4 +1711,24 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$this->assertSame( 'origin_json', $wpdb->get_var( "SHOW COLUMNS FROM {$jobs} LIKE 'origin_json'" ) );
 		$this->assertSame( 'slice_until', $wpdb->get_var( "SHOW COLUMNS FROM {$jobs} LIKE 'slice_until'" ) );
 	}
+
+	public function test_job_link_migration_adds_a_missing_index_to_an_existing_column() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$history   = $wpdb->prefix . 'aips_history';
+		$has_index = static function () use ( $wpdb, $history ) {
+			return null !== $wpdb->get_row( "SHOW INDEX FROM {$history} WHERE Key_name = 'job_id'" );
+		};
+		$migrate   = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_1' );
+		$migrate->setAccessible( true );
+
+		$wpdb->query( "ALTER TABLE {$history} DROP INDEX job_id" );
+		$dropped  = ! $has_index();
+		$migrated = $migrate->invoke( new AIPS_DB_Migrations() );
+
+		$this->assertTrue( $dropped );
+		$this->assertTrue( $migrated );
+		$this->assertTrue( $has_index() );
+		$this->assertSame( 'job_id', $wpdb->get_var( "SHOW COLUMNS FROM {$history} LIKE 'job_id'" ) );
+	}
 }

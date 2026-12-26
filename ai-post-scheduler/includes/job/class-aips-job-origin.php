@@ -147,8 +147,9 @@ class AIPS_Job_Origin {
 	 * Describe a job's origin for display.
 	 *
 	 * @param AIPS_Job_Record $job Job.
-	 * @return array{short:string,full:string} `short` for table rows; `full` also
-	 *         names the screen and the user. Both are '' when nothing is known.
+	 * @return array{short:string,full:string} `short` for table rows: it leaves out
+	 *         the user, and the screen when an author or schedule is named. `full`
+	 *         has everything known. Both are '' when nothing is known.
 	 */
 	public function describe( AIPS_Job_Record $job ): array {
 		$origin = self::resolve( $job );
@@ -180,7 +181,8 @@ class AIPS_Job_Origin {
 	}
 
 	/**
-	 * The author, template or schedule a job works for.
+	 * The schedule, template or author a job works for; 'All authors' for an
+	 * embeddings job without one, '' when there is none.
 	 *
 	 * @param array  $origin   Resolved origin.
 	 * @param string $job_type Job type slug.
@@ -225,7 +227,7 @@ class AIPS_Job_Origin {
 	}
 
 	/**
-	 * Name of an author, template or schedule, or "#ID" once it is deleted.
+	 * Name of an author, template or schedule, or "#ID" when it is deleted or has no name.
 	 *
 	 * @param string $type author, template or schedule.
 	 * @param int    $id   Entity ID.

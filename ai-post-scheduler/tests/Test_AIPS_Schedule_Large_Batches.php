@@ -321,4 +321,24 @@ class Test_AIPS_Schedule_Large_Batches extends WP_UnitTestCase {
 
 		$this->assertSame( array( '' ), array_values( array_unique( $this->job_ids ) ) );
 	}
+
+	public function test_a_queued_schedule_is_automatic_even_when_a_user_is_signed_in() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$ids = array( $this->create_schedule(), $this->create_schedule( array( 'title' => 'Evening run' ) ) );
+
+		// The first due schedule runs at once, the others are queued as jobs.
+		$this->service->process_due_schedules();
+
+		$jobs = array_values( array_filter(
+			( new AIPS_Job_Repository() )->get_open_jobs( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION ),
+			static function ( $job ) use ( $ids ) {
+				return in_array( (int) ( $job->get_payload()['schedule_id'] ?? 0 ), $ids, true );
+			}
+		) );
+		$this->assertCount( 1, $jobs );
+		$this->assertSame(
+			array( 'method' => AIPS_Generation_Trigger::METHOD_AUTOMATIC, 'source' => AIPS_Job_Origin::SOURCE_SCHEDULE ),
+			$jobs[0]->get_origin()
+		);
+	}
 }

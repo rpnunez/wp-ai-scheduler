@@ -15,7 +15,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class AIPS_Job_Manager {
 
-	/** A pause of at least this many seconds between slices is a wait worth recording. */
+	/**
+	 * A gap of at least this many seconds before the next slice counts as a wait:
+	 * it is recorded in the activity and explained in the job details. Also how
+	 * long a tick is put off while another slice of the job is still running.
+	 */
 	const WAIT_SECONDS = 30;
 
 	/** @var AIPS_Job_Registry */
@@ -911,7 +915,7 @@ class AIPS_Job_Manager {
 	}
 
 	/**
-	 * "40 of 100 items done, 2 failed." for the activity record.
+	 * Item counts for the activity record, e.g. "Items done: 40 of 100. Failed: 2."
 	 *
 	 * @param AIPS_Job_Record $job Job.
 	 * @return string

@@ -101,7 +101,8 @@ class AIPS_Job_Timeline_Service {
 	 * @return array
 	 */
 	private function format_run( object $run ): array {
-		// 'stalled' when a worker was killed mid-run and left 'processing' behind.
+		// 'stalled' when a 'processing' run has logged nothing for longer than
+		// AIPS_History_Stalled_Policy allows, usually because its worker was killed.
 		$status  = (string) $run->effective_status;
 		$post_id = (int) $run->post_id;
 		$post    = $post_id > 0 ? get_post( $post_id ) : null;

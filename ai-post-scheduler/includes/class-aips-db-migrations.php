@@ -3301,8 +3301,12 @@ class AIPS_DB_Migrations {
 	 * Adds aips_history.job_id with its index, and origin_json and slice_until on
 	 * aips_jobs. Existing history rows keep NULL: their job is not known.
 	 *
+	 * install_tables() has already run dbDelta, so this normally changes nothing;
+	 * it covers columns and the index that dbDelta failed to add. A missing table
+	 * is skipped.
+	 *
 	 * Idempotent: every change is made only when SHOW COLUMNS / SHOW INDEX does
-	 * not find it. A missing table is skipped, dbDelta creates it complete.
+	 * not find it.
 	 *
 	 * @return bool False when a change could not be applied, so the upgrade retries.
 	 */
