@@ -185,6 +185,9 @@ class AIPS_Author_Embeddings_Service {
 
 			$new_cursor = max( $new_cursor, (int) $topic_id );
 			$handled++;
+			if ( ! $context->checkpoint( $success, $failed, $new_cursor ) ) {
+				break;
+			}
 		}
 
 		// Only complete when every fetched id was processed (no early yield/break) AND the

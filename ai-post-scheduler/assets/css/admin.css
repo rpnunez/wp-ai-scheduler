@@ -457,9 +457,10 @@ body:has(.aips-automations-wrap .aips-modal[style]:not([hidden], .aips-is-hidden
 }
 
 
-/* The wizards are wide enough to reach the admin menu, which would cover them
-   on medium screens. Lift the page above the menu while one is open. */
-.aips-wrap:has(.aips-wizard-modal[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) {
+/* The wizards and the Job details dialog are wide enough to reach the admin
+   menu, which would cover them on medium screens. Lift the page above the menu
+   while one is open. */
+.aips-wrap:has(:is(.aips-wizard-modal, #aips-job-detail-modal)[style]:not([hidden], .aips-is-hidden, .aips-hidden, [style*="display: none"], [style*="display:none"])) {
     z-index: 9991;
 }
 
@@ -10680,6 +10681,10 @@ tr.is-processing.is-success-flash {
 
 .aips-sched-campaign:hover {
 	text-decoration: underline;
+}
+
+.is-paused .aips-sched-campaign-off {
+	display: none;
 }
 
 .aips-sched-rotation {

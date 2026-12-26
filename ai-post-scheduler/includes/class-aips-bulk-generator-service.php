@@ -470,6 +470,14 @@ class AIPS_Bulk_Generator_Service {
 		}
 		unset( $options['error_formatter'] );
 
+		$options['origin'] = array_merge(
+			array(
+				'source'      => isset( AIPS_Job_Origin::STRATEGY_SOURCES[ $queue_job_type ] ) ? AIPS_Job_Origin::STRATEGY_SOURCES[ $queue_job_type ] : '',
+				'template_id' => isset( $options['history_meta']['template_id'] ) ? $options['history_meta']['template_id'] : 0,
+			),
+			isset( $options['origin'] ) ? (array) $options['origin'] : array()
+		);
+
 		try {
 			$job_id = $this->get_job_manager()->dispatch_batch( $job_type, $items, $options );
 		} catch ( Throwable $e ) {
@@ -672,6 +680,9 @@ class AIPS_Bulk_Generator_Service {
 			}
 
 			$cursor++;
+			if ( ! $context->checkpoint( $processed, $failed, $cursor ) ) {
+				break;
+			}
 		}
 
 		if ( $failed > 0 ) {
@@ -772,6 +783,9 @@ class AIPS_Bulk_Generator_Service {
 			}
 
 			$cursor++;
+			if ( ! $context->checkpoint( $processed, $failed, $cursor ) ) {
+				break;
+			}
 		}
 
 		if ( $failed > 0 ) {

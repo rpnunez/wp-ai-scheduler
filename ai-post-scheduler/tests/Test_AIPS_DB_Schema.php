@@ -479,7 +479,7 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 		$this->assertContains( 'aips_bulk_batch_jobs', AIPS_DB_Manager::get_table_names() );
 
 		$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table_name}" );
-		foreach ( array( 'job_id', 'job_type', 'group_name', 'status', 'total', 'processed', 'failed', 'cursor_id', 'payload_json', 'result_json', 'error_message', 'attempts', 'max_retries', 'next_run_at', 'last_tick_at', 'started_at', 'finished_at', 'created_at', 'updated_at' ) as $column ) {
+		foreach ( array( 'job_id', 'job_type', 'group_name', 'status', 'total', 'processed', 'failed', 'cursor_id', 'payload_json', 'result_json', 'origin_json', 'error_message', 'attempts', 'max_retries', 'next_run_at', 'last_tick_at', 'slice_until', 'started_at', 'finished_at', 'created_at', 'updated_at' ) as $column ) {
 			$this->assertContains( $column, $columns, "Column {$column} should exist" );
 		}
 

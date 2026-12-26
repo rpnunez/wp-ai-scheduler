@@ -51,7 +51,13 @@
 		},
 
 		bindEvents: function () {
-			$(document).on('toggle', '.aips-integrations-panel details', this.onPanelToggle.bind(this));
+			// "toggle" does not bubble, so a delegated jQuery handler never runs. Listen while capturing.
+			var self = this;
+			document.addEventListener('toggle', function (e) {
+				if ($(e.target).is('.aips-integrations-panel details')) {
+					self.onPanelToggle(e);
+				}
+			}, true);
 			$(document).on('change', '#aips-integration-select', this.onIntegrationChange.bind(this));
 			$(document).on('change', '#aips-integration-group-select', this.onGroupChange.bind(this));
 			$(document).on('click', '#aips-save-integration-mappings', this.onSaveClick.bind(this));
@@ -80,8 +86,27 @@
 
 			var self = this;
 			this.loadSavedMappings(templateId, function () {
+				if ($('#template_id').val() !== templateId) {
+					return; // Another template was opened while this one was loading.
+				}
 				self.loadIntegrations();
 			});
+		},
+
+		/**
+		 * Close the panel and drop what it loaded, ready for another template.
+		 */
+		resetPanel: function () {
+			this._savedMappings = {};
+			this._availableFields = [];
+			this._supportsCustomFieldKeys = false;
+
+			$('.aips-integrations-panel details').prop('open', false);
+			$('#aips-integration-select').empty();
+			$('#aips-integration-group-select').prop('disabled', true).empty()
+				.append($('<option>', { value: '', text: aipsIntegrationsL10n.selectIntegrationFirst }));
+			$('#aips-integration-fields-tbody').empty();
+			$('#aips-add-custom-field-row, #aips-integration-field-visibility-toggle').hide();
 		},
 
 		loadIntegrations: function () {
@@ -131,6 +156,9 @@
 				nonce: aipsAjax.nonce,
 				template_id: templateId
 			}, function (response) {
+				if ($('#template_id').val() !== templateId) {
+					return;
+				}
 				self._savedMappings = {};
 
 				if (response.success && response.data.mappings) {

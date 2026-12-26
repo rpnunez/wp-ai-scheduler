@@ -84,9 +84,9 @@ $placement_field_name = "{$image_field_name_prefix}[placement]";
 		<textarea id="<?php echo esc_attr($image_prompt_field_id); ?>" name="<?php echo esc_attr($prompt_field_name); ?>" rows="3" class="large-text aips-image-prompt-textarea" placeholder="<?php echo $is_post_image ? esc_attr__('Describe the image or leave blank for AI to contextualize from section content...', 'ai-post-scheduler') : esc_attr__('Describe the featured image you want generated...', 'ai-post-scheduler'); ?>"><?php echo esc_textarea($prompt); ?></textarea>
 		<p class="description">
 			<?php if ($is_post_image): ?>
-				<?php esc_html_e('Optional: Enter custom image instructions or template variables ({title}, {topic}). If left empty, AI will generate a prompt tailored to the surrounding section.', 'ai-post-scheduler'); ?>
+				<?php esc_html_e('Optional: Enter custom image instructions or template variables ({{title}}, {{topic}}). If left empty, AI will generate a prompt tailored to the surrounding section.', 'ai-post-scheduler'); ?>
 			<?php else: ?>
-				<?php esc_html_e('Used when generating the featured image with AI. Supports template variables ({title}, {topic}).', 'ai-post-scheduler'); ?>
+				<?php esc_html_e('Used when generating the featured image with AI. Supports template variables ({{title}}, {{topic}}). Leave empty to base the image on the post title.', 'ai-post-scheduler'); ?>
 			<?php endif; ?>
 		</p>
 	</div>

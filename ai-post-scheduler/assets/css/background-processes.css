@@ -102,7 +102,8 @@
 }
 
 .aips-bg-table .aips-bg-progress-bar,
-.aips-jobs-table .aips-bg-progress-bar {
+.aips-jobs-table .aips-bg-progress-bar,
+.aips-jobs-detail .aips-bg-progress-bar {
 	height: 6px;
 	border-radius: 3px;
 	background: var(--aips-gray-100);
@@ -111,7 +112,8 @@
 }
 
 .aips-bg-table .aips-bg-progress-bar > span,
-.aips-jobs-table .aips-bg-progress-bar > span {
+.aips-jobs-table .aips-bg-progress-bar > span,
+.aips-jobs-detail .aips-bg-progress-bar > span {
 	display: block;
 	height: 100%;
 	background: var(--aips-primary);
@@ -321,11 +323,8 @@
 	min-width: 130px;
 }
 
-/* Stack row actions so the column stays narrow next to the Diagnostics rail. */
 .aips-jobs-table .aips-bg-actions {
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 4px;
+	flex-wrap: nowrap;
 }
 
 .aips-jobs-sub {
@@ -347,42 +346,10 @@
 	color: var(--aips-error-dark, #8a2424);
 }
 
-.aips-jobs-id {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	margin-top: 2px;
-}
-
-.aips-jobs-id code {
-	font-family: var(--aips-font-mono, monospace);
-	font-size: 11px;
-}
-
-.aips-jobs-icon-btn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 24px;
-	height: 24px;
-	padding: 0;
-	border: 0;
-	border-radius: var(--aips-radius-sm);
-	background: transparent;
-	color: var(--aips-gray-500);
-	cursor: pointer;
-}
-
-.aips-jobs-icon-btn:hover,
-.aips-jobs-icon-btn:focus-visible {
-	background: var(--aips-gray-50);
-	color: var(--aips-primary-hover);
-}
-
-.aips-jobs-icon-btn .dashicons {
-	width: 16px;
-	height: 16px;
-	font-size: 16px;
+.aips-jobs-has-note {
+	cursor: help;
+	text-decoration: underline dotted;
+	text-underline-offset: 3px;
 }
 
 .aips-jobs-times {
@@ -390,32 +357,25 @@
 	font-size: 12px;
 }
 
-.aips-jobs-table tr[data-aips-job-status="running"] .aips-jobs-chip,
-.aips-jobs-table tr[data-aips-job-status="pending"] .aips-jobs-chip {
+[data-aips-job-status="running"] .aips-jobs-chip,
+[data-aips-job-status="pending"] .aips-jobs-chip {
 	background: #e5f1fa;
 	color: var(--aips-primary-hover);
 }
 
-.aips-jobs-table tr[data-aips-job-status="paused"] .aips-jobs-chip {
+[data-aips-job-status="paused"] .aips-jobs-chip {
 	background: #fcf3d7;
 	color: #7a5b00;
 }
 
-.aips-jobs-table tr[data-aips-job-status="failed"] .aips-jobs-chip {
+[data-aips-job-status="failed"] .aips-jobs-chip {
 	background: var(--aips-error-bg, #fcf0f1);
 	color: var(--aips-error-dark, #8a2424);
 }
 
-.aips-jobs-table tr[data-aips-job-status="completed"] .aips-jobs-chip {
+[data-aips-job-status="completed"] .aips-jobs-chip {
 	background: #edfaef;
 	color: #1e6b2e;
-}
-
-.aips-jobs-readonly {
-	align-self: center;
-	font-size: 12px;
-	color: var(--aips-gray-500);
-	cursor: help;
 }
 
 .aips-jobs-empty td {
@@ -442,48 +402,141 @@
 	margin-left: auto;
 }
 
+/* An author "display" would otherwise win over the hidden attribute. */
+.aips-jobs-pager[hidden] {
+	display: none;
+}
+
 .aips-jobs-detail-grid {
 	display: grid;
-	grid-template-columns: max-content 1fr;
-	gap: 6px 16px;
-	margin: 0 0 16px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px 24px;
+	margin: 0;
 	font-size: 13px;
 }
 
 .aips-jobs-detail-grid dt {
-	font-weight: 600;
-	color: var(--aips-gray-700);
+	font-size: 12px;
+	color: var(--aips-gray-500);
 }
 
 .aips-jobs-detail-grid dd {
-	margin: 0;
+	margin: 2px 0 0;
 	overflow-wrap: anywhere;
 }
 
+.aips-jobs-detail-section {
+	margin-top: 20px;
+	padding-top: 16px;
+	border-top: 1px solid var(--aips-gray-100);
+}
+
 .aips-jobs-detail-section h3 {
-	margin: 16px 0 6px;
+	margin: 0 0 10px;
+	font-size: 14px;
+}
+
+.aips-jobs-detail-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 	font-size: 13px;
 }
 
-.aips-jobs-readonly-note {
+.aips-jobs-note {
+	margin: 10px 0 0;
 	padding: 8px 12px;
 	border-radius: var(--aips-radius-md);
 	background: var(--aips-gray-50);
 	font-size: 13px;
+	overflow-wrap: anywhere;
 }
 
-.aips-jobs-pre {
-	max-height: 280px;
-	margin: 0;
-	padding: 10px 12px;
-	overflow: auto;
-	border: 1px solid var(--aips-gray-100);
-	border-radius: var(--aips-radius-md);
-	background: var(--aips-gray-50);
-	font-family: var(--aips-font-mono, monospace);
-	font-size: 12px;
+.aips-jobs-note.is-error {
+	background: var(--aips-error-bg, #fcf0f1);
+	color: var(--aips-error-dark, #8a2424);
 	white-space: pre-wrap;
-	word-break: break-word;
+}
+
+.aips-jobs-timeline {
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.aips-jobs-timeline-item {
+	position: relative;
+	margin: 0;
+	padding: 0 0 16px 18px;
+	border-left: 2px solid var(--aips-gray-100);
+	font-size: 13px;
+}
+
+.aips-jobs-timeline-item:last-child {
+	padding-bottom: 0;
+}
+
+.aips-jobs-timeline-item::before {
+	position: absolute;
+	top: 5px;
+	left: -6px;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--aips-gray-300);
+	content: "";
+}
+
+.aips-jobs-timeline-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.aips-jobs-timeline-date {
+	font-size: 12px;
+	color: var(--aips-gray-500);
+}
+
+.aips-jobs-timeline-title {
+	margin-top: 4px;
+	overflow-wrap: anywhere;
+}
+
+.aips-jobs-timeline-links {
+	display: flex;
+	gap: 12px;
+	margin-top: 4px;
+}
+
+[data-aips-timeline-status="completed"]::before {
+	background: #1e6b2e;
+}
+
+[data-aips-timeline-status="completed"] .aips-jobs-timeline-chip {
+	background: #edfaef;
+	color: #1e6b2e;
+}
+
+[data-aips-timeline-status="failed"]::before,
+[data-aips-timeline-status="error"]::before {
+	background: var(--aips-error-dark, #8a2424);
+}
+
+[data-aips-timeline-status="failed"] .aips-jobs-timeline-chip,
+[data-aips-timeline-status="error"] .aips-jobs-timeline-chip {
+	background: var(--aips-error-bg, #fcf0f1);
+	color: var(--aips-error-dark, #8a2424);
+}
+
+[data-aips-timeline-status="waiting"] .aips-jobs-timeline-chip,
+[data-aips-timeline-status="paused"] .aips-jobs-timeline-chip,
+[data-aips-timeline-status="partial"] .aips-jobs-timeline-chip,
+[data-aips-timeline-status="stalled"] .aips-jobs-timeline-chip {
+	background: #fcf3d7;
+	color: #7a5b00;
 }
 
 @media screen and (max-width: 782px) {
@@ -499,10 +552,6 @@
 
 	.aips-jobs-detail-grid {
 		grid-template-columns: 1fr;
-	}
-
-	.aips-jobs-detail-grid dt {
-		margin-top: 6px;
 	}
 }
 
