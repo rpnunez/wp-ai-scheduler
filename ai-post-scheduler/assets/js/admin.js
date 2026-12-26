@@ -1314,6 +1314,14 @@
         },
 
         /**
+         * Counts each time the template form is loaded for a new or existing
+         * template, so a slow save can tell its form has since been replaced.
+         *
+         * @type {number}
+         */
+        templateFormSession: 0,
+
+        /**
          * Reset and open the template modal in "Add New" mode.
          *
          * Clears the form, resets the media selection and AI variables panel,
@@ -1326,6 +1334,7 @@
                 e.preventDefault();
             }
             AIPS.bindTemplateEvents();
+            AIPS.templateFormSession++;
             $('#aips-template-form')[0].reset();
 			subjectPolicy('#template_subject_policy', {});
             $('#template_id').val('');
@@ -1455,6 +1464,7 @@
                         } else if (Number.isInteger(t.post_category) && t.post_category > 0) {
                             selectedCategories = [String(t.post_category)];
                         }
+                        AIPS.templateFormSession++;
                         $('#template_id').val(t.id);
                         $('#template_name').val(t.name);
                         $('#template_description').val(t.description || '');
@@ -1660,6 +1670,7 @@
                 return;
             }
 
+            var formSession = AIPS.templateFormSession;
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -1705,6 +1716,12 @@
                             AIPS.Utilities.showToast(response.data.schedule_notice, 'warning');
                         }
                         AIPS.lastSavedTemplateId = savedId;
+                        if (formSession !== AIPS.templateFormSession) {
+                            // Another template was opened while saving; leave its form alone.
+                            AIPS.Utilities.showToast(response.data.message, 'success');
+                            AIPS.refreshContentPanel('.aips-templates-list', '#aips-template-search-no-results');
+                            return;
+                        }
                         AIPS.showPostSaveActions(savedId);
                     } else {
                         AIPS.Utilities.showToast(response.data.message, 'error');
@@ -1740,6 +1757,7 @@
                 return;
             }
 
+            var formSession = AIPS.templateFormSession;
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -1777,8 +1795,9 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        // Update the template_id so subsequent saves update the same draft
-                        if (response.data && response.data.template_id) {
+                        // Update the template_id so subsequent saves update the same draft,
+                        // unless another template was opened while the draft was saving.
+                        if (response.data && response.data.template_id && formSession === AIPS.templateFormSession) {
                             $('#template_id').val(response.data.template_id);
                             AIPS.lastSavedTemplateId = response.data.template_id;
                             // Later saves update this draft, so the modal is now editing it.
@@ -2654,6 +2673,13 @@
         },
 
         /**
+         * Counts each time the schedule form is loaded, like templateFormSession.
+         *
+         * @type {number}
+         */
+        scheduleFormSession: 0,
+
+        /**
          * Open the schedule modal in "Add New" mode.
          *
          * @param {Event} e - Click event from an `.aips-add-schedule-btn` element.
@@ -2665,6 +2691,7 @@
             AIPS.bindScheduleEvents();
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
+                AIPS.scheduleFormSession++;
                 $('#aips-schedule-form')[0].reset();
                 subjectPolicy('#schedule_subject_policy', {});
                 $('#schedule_id').val('');
@@ -2712,6 +2739,7 @@
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
+                AIPS.scheduleFormSession++;
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val(scheduleId);
                 $('#schedule_title').val(scheduleTitle || '');
@@ -2782,6 +2810,7 @@
 
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
+                AIPS.scheduleFormSession++;
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val('');
                 $('#schedule_title').val(scheduleTitle || '');
@@ -2844,6 +2873,7 @@
             var frequency = $('#schedule_frequency').val() || 'weekly';
             var startTime = $('#schedule_start_time').val() || '';
 
+            var formSession = AIPS.scheduleFormSession;
             var req = $.ajax({
                 url: aipsAjax.ajaxUrl,
                 type: 'POST',
@@ -2867,7 +2897,10 @@
                     if (response.success) {
                         var savedId = (response.data && (response.data.schedule_id || response.data.id)) || existingId;
                         AIPS.Utilities.showToast(response.data.message || 'Schedule saved successfully', 'success');
-                        $modal.hide();
+                        // Keep the modal open if another schedule was opened while saving.
+                        if (formSession === AIPS.scheduleFormSession) {
+                            $modal.hide();
+                        }
 
                         var refreshSchedules = function() {
                             AIPS.refreshContentPanel('.aips-schedules-table', '', function() {

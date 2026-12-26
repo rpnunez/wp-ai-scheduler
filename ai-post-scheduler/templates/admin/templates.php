@@ -302,10 +302,10 @@ foreach ((array) $templates as $failed_candidate) {
         <?php endif; ?>
 
 <!-- Keep the original modal markup below (not redesigned yet) -->
-    <div id="aips-template-modal" class="aips-modal aips-wizard-modal" style="display: none;" data-wizard-steps="4">
+    <div id="aips-template-modal" class="aips-modal aips-wizard-modal" role="dialog" aria-modal="true" aria-labelledby="aips-template-modal-title" style="display: none;" data-wizard-steps="4">
         <div class="aips-modal-content aips-modal-large">
             <div class="aips-modal-header">
-                <h2 class="aips-modal-title"><?php esc_html_e('Add New Template', 'ai-post-scheduler'); ?></h2>
+                <h2 id="aips-template-modal-title" class="aips-modal-title"><?php esc_html_e('Add New Template', 'ai-post-scheduler'); ?></h2>
                 <button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
             </div>
             

@@ -186,13 +186,13 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 <!-- ============================================================ -->
 <!-- Add / Edit Template Schedule Modal (4-Step Wizard)           -->
 <!-- ============================================================ -->
-<div id="aips-schedule-modal" class="aips-modal aips-wizard-modal" style="display:none;"
+<div id="aips-schedule-modal" class="aips-modal aips-wizard-modal" role="dialog" aria-modal="true" aria-labelledby="aips-schedule-modal-title" style="display:none;"
 	data-wizard-steps="4"
 	data-preselect-template="<?php echo esc_attr($preselect_template_id); ?>"
 	data-preselect-structure="<?php echo esc_attr($preselect_structure_id); ?>">
 	<div class="aips-modal-content aips-modal-large">
 		<div class="aips-modal-header">
-			<h2 class="aips-modal-title"><?php esc_html_e('Add New Schedule', 'ai-post-scheduler'); ?></h2>
+			<h2 id="aips-schedule-modal-title" class="aips-modal-title"><?php esc_html_e('Add New Schedule', 'ai-post-scheduler'); ?></h2>
 			<button type="button" class="aips-modal-close" aria-label="<?php esc_attr_e('Close modal', 'ai-post-scheduler'); ?>">&times;</button>
 		</div>
 
