@@ -315,6 +315,23 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 		$hold_for_post_images = !$pre_image_incomplete && $context->has_content_images();
 		$initial_post_status  = ($pre_image_incomplete || $hold_for_post_images) ? 'draft' : $intended_post_status;
 
+		// Content sections (issue #2548), first pass: FAQ accordion, pros and
+		// cons, who should buy and the formatting check. Paragraphs inside
+		// those sections are held while affiliate CTAs, ads and monetization
+		// blocks are injected, so nothing lands inside them; the table of
+		// contents is built after injection (second pass below).
+		$content_sections_settings = AIPS_Content_Sections::for_subject($context);
+		$content_sections_result   = null;
+		$content_sections_service  = null;
+		if (AIPS_Content_Sections::any_enabled($content_sections_settings) && !empty($content)) {
+			$content_sections_service = new AIPS_Content_Sections_Service();
+			$content_sections_result  = $content_sections_service->process($content, $content_sections_settings, array(
+				'skip_toc'        => true,
+				'hold_paragraphs' => true,
+			));
+			$content                  = $content_sections_result['content'];
+		}
+
 		// Generation-time affiliate link injection & hybrid fallback guardrail.
 		$applied_offer_ids = array();
 		if ($context instanceof AIPS_Generation_Context && $context->get_affiliate_links_enabled() && !empty($content)) {
@@ -411,6 +428,19 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			);
 		}
 
+		// Content sections, second pass: release the held paragraphs and build
+		// the table of contents from the final headings.
+		if (null !== $content_sections_result) {
+			$content = AIPS_Content_Sections_Service::release_paragraphs($content);
+			if ($content_sections_settings['toc'] && !empty($content)) {
+				$toc_result = $content_sections_service->process($content, $content_sections_settings, array('only_toc' => true));
+				$content    = $toc_result['content'];
+				$content_sections_result['applied'] = array_merge($content_sections_result['applied'], $toc_result['applied']);
+				$content_sections_result['missing'] = array_merge($content_sections_result['missing'], $toc_result['missing']);
+			}
+			$this->record_content_sections($content_sections_result, $history);
+		}
+
 		$placeholder_components = array();
 		if (empty($component_statuses['post_title'])) {
 			$placeholder_components[] = 'post_title';
@@ -466,6 +496,10 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 
 		if (!empty($applied_offer_ids)) {
 			update_post_meta($post_id, AIPS_Affiliate_Link_Inserter_Service::INJECTED_META_KEY, array_values(array_unique($applied_offer_ids)));
+		}
+
+		if (null !== $content_sections_result) {
+			$content_sections_service->save_post_meta((int) $post_id, $content_sections_result, $content_sections_settings);
 		}
 
 		// Stage 4 & 5: Custom Meta & Media components.
@@ -692,6 +726,45 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 	}
 
 	/**
+	 * Record what the content sections passes did on the run's history.
+	 *
+	 * Sections the model left out and formatting rules it broke are logged
+	 * as warnings; the post is still created.
+	 *
+	 * @param array                        $result  Merged result of AIPS_Content_Sections_Service::process().
+	 * @param AIPS_History_Container|mixed $history History container for this run.
+	 * @return void
+	 */
+	private function record_content_sections(array $result, $history) {
+		if (!is_object($history) || !method_exists($history, 'record')) {
+			return;
+		}
+
+		if (!empty($result['applied'])) {
+			$history->record('info', 'Content sections applied: ' . implode(', ', $result['applied']), array('applied' => $result['applied']));
+		}
+
+		if (!empty($result['missing'])) {
+			$history->record('warning', 'Content sections not found in the generated content: ' . implode(', ', $result['missing']), array('missing' => $result['missing']));
+		}
+
+		$report   = isset($result['report']) ? (array) $result['report'] : array();
+		$problems = array();
+		if (!empty($report['long_paragraphs'])) {
+			$problems[] = sprintf('%d paragraph(s) longer than %d sentences', (int) $report['long_paragraphs'], (int) $report['max_sentences']);
+		}
+		if (!empty($report['long_stretches'])) {
+			$problems[] = sprintf('%d stretch(es) longer than %d words without a subheading (longest %d)', (int) $report['long_stretches'], (int) $report['subheading_words'], (int) $report['longest_stretch_words']);
+		}
+		if (!empty($report['dom_unavailable'])) {
+			$problems[] = 'the PHP DOM extension is not available, so sections were not applied';
+		}
+		if (!empty($problems)) {
+			$history->record('warning', 'Formatting check: ' . implode('; ', $problems) . '.', $report);
+		}
+	}
+
+	/**
 	 * Execute a preview run without creating a WordPress post.
 	 *
 	 * Maintains full preview parity (conversational mode, combined metadata
@@ -742,6 +815,12 @@ class AIPS_Post_Generation_Strategy implements AIPS_Pipeline_Executable_Strategy
 			$title            = $metadata_preview['title'];
 			$excerpt          = $metadata_preview['excerpt'];
 			$slug             = $metadata_preview['slug'];
+		}
+
+		$content_sections_settings = AIPS_Content_Sections::for_subject($context);
+		if (AIPS_Content_Sections::any_enabled($content_sections_settings) && !empty($content)) {
+			$sections = (new AIPS_Content_Sections_Service())->process($content, $content_sections_settings);
+			$content  = $sections['content'];
 		}
 
 		$result = array(

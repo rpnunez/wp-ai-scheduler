@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.12.2
+ * Version: 3.12.4
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.12.2');
+    define('AIPS_VERSION', '3.12.4');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -1188,8 +1188,14 @@ final class AI_Post_Scheduler {
         (new AIPS_Ads_Txt_Service())->register_frontend();
 
         // Product/Offer JSON-LD for deal and review posts with product custom
-        // fields (issue #2480). Suppressible via `aips_output_product_jsonld`.
+        // fields (issue #2480), and FAQPage JSON-LD for posts generated with a
+        // template's FAQ structured data on (issue #2548). Suppressible via
+        // `aips_output_product_jsonld` and `aips_output_faq_jsonld`.
         (new AIPS_Schema_Jsonld_Service())->register_frontend();
+
+        // Stylesheet for content sections (FAQ accordion, table of contents,
+        // pros and cons) on posts generated with them (issue #2548).
+        (new AIPS_Content_Sections_Service())->register_frontend();
     }
 }
 

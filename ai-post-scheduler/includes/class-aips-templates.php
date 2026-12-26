@@ -79,6 +79,12 @@ class AIPS_Templates {
             $template_data['ad_slot_profile_id'] = absint($data['ad_slot_profile_id']);
         }
 
+        // Content sections (FAQ, table of contents, pros and cons, formatting
+        // rules). Forwarded only when supplied, like the ad-slot profile.
+        if (isset($data['content_sections'])) {
+            $template_data['content_sections'] = AIPS_Content_Sections::to_json($data['content_sections']);
+        }
+
         // post_type is write-once: only forwarded when the caller supplied it
         // (the controller only does so when creating a new template).
         if (isset($data['post_type'])) {
