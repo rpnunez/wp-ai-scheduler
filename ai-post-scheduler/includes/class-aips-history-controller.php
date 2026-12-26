@@ -197,7 +197,7 @@ class AIPS_History_Controller {
 		$exporter->write($output, !empty($history['items']) ? $history['items'] : array());
 
 		fclose($output);
-		exit;
+		AIPS_Request_Terminator::terminate('ajax_export_history');
 	}
 
 	/**

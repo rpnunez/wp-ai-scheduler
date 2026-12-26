@@ -721,6 +721,6 @@ class AIPS_Ads_Txt_Service {
 	 * @return void
 	 */
 	protected function finish_request(): void {
-		exit;
+		AIPS_Request_Terminator::terminate('finish_request');
 	}
 }
