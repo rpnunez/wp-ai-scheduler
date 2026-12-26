@@ -2763,45 +2763,65 @@ class AIPS_Settings_Registry {
 				'key'          => 'aips_subject_enabled',
 				'type'         => AIPS_Setting_Definition::TYPE_BOOL,
 				'default'      => true,
-				'tab'          => 'settings-ai',
+				'tab'          => 'settings-feedback',
 				'section'      => 'aips_ai_deduplication_section',
 				'label'        => __( 'Check automatic subjects for duplicates', 'ai-post-scheduler' ),
+				'description'  => __( 'When enabled, automatically generated post subjects are checked against recent subjects before writing to reduce repetition.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
+				'sanitize_callback' => static function( $v ) {
+					return ( '1' === $v || 1 === $v || true === $v || 'true' === $v ) ? '1' : '0';
+				},
 			),
 			array(
 				'key'          => 'aips_subject_window',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
 				'default'      => 30,
-				'tab'          => 'settings-ai',
+				'tab'          => 'settings-feedback',
 				'section'      => 'aips_ai_deduplication_section',
 				'label'        => __( 'Recent subjects to check (1–500)', 'ai-post-scheduler' ),
+				'description'  => __( 'Number of most recent generated subjects to compare against when checking for duplicates (1–500, default: 30).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 1, 'max' => 500, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 500, max( 1, (int) $v ) );
+				},
 			),
 			array(
 				'key'          => 'aips_subject_attempts',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
 				'default'      => 3,
-				'tab'          => 'settings-ai',
+				'tab'          => 'settings-feedback',
 				'section'      => 'aips_ai_deduplication_section',
 				'label'        => __( 'Subject attempts (1–10)', 'ai-post-scheduler' ),
+				'description'  => __( 'Maximum number of attempts to generate a non-duplicate subject before applying the fallback action (1–10, default: 3).', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 1, 'max' => 10, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 10, max( 1, (int) $v ) );
+				},
 			),
 			array(
 				'key'          => 'aips_subject_threshold',
 				'type'         => AIPS_Setting_Definition::TYPE_INT,
 				'default'      => 0,
-				'tab'          => 'settings-ai',
+				'tab'          => 'settings-feedback',
 				'section'      => 'aips_ai_deduplication_section',
 				'label'        => __( 'Subject similarity percent (0 uses duplicate threshold)', 'ai-post-scheduler' ),
+				'description'  => __( 'Similarity percentage (1–100) at which an automatic subject is treated as a duplicate. Set to 0 to inherit the Pre-Generation Duplicate Guard Threshold.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 0, 'max' => 100, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 100, max( 0, (int) $v ) );
+				},
 			),
 			array(
 				'key'          => 'aips_subject_fallback',
 				'type'         => AIPS_Setting_Definition::TYPE_STRING,
 				'default'      => 'skip',
-				'tab'          => 'settings-ai',
+				'tab'          => 'settings-feedback',
 				'section'      => 'aips_ai_deduplication_section',
 				'label'        => __( 'Repeated subject fallback', 'ai-post-scheduler' ),
+				'description'  => __( 'Action to take when all subject generation attempts still match a recent subject: skip the post, save it as a draft, or proceed with the least similar subject.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array('options' => array(
 					'skip' => __('Skip post', 'ai-post-scheduler'),
