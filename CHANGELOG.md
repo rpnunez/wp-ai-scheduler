@@ -4,6 +4,10 @@
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - The Template Wizard header says "Edit Template" when editing, the Save button is readable on the last step of both wizards, and the optional Subject Prompt now comes after the Title Prompt.
 - Opening another template or schedule while a save is still running no longer mixes the two up or closes the one you opened, and screen readers announce the title of both wizards.
+- Categories and Tags appear in the Template Wizard again. They were hidden for every post type.
+- The Third-Party Plugin Integrations panel in the Template Wizard loads again, so field mappings can be saved, and it no longer shows another template's fields.
+- Template prompts are saved exactly as typed. Text such as "Q&A", "a < b" or "<placeholder>" was changed or removed before it reached the AI.
+- Editing a template or schedule keeps its author, post status, article structure and template when that choice is no longer offered. Saving used to clear them, and a schedule with an inactive template could not be saved.
 - Saving a schedule updates the Schedules list in place, and the wizards are no longer partly covered by the admin menu on medium screens.
 - Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
 - Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.

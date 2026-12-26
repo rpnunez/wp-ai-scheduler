@@ -1335,7 +1335,9 @@
             }
             AIPS.bindTemplateEvents();
             AIPS.templateFormSession++;
+            $('#aips-template-form .aips-unavailable-option').remove();
             $('#aips-template-form')[0].reset();
+            AIPS.resetIntegrationsPanel();
 			subjectPolicy('#template_subject_policy', {});
             $('#template_id').val('');
             $('#template_affiliate_link_override_id').val('');
@@ -1387,6 +1389,38 @@
         },
 
         /**
+         * Select a saved value in a form dropdown, adding it when it is missing.
+         *
+         * A dropdown can stop offering a saved value: the template or structure
+         * was switched off, or the author's role changed. Selecting nothing would
+         * make the next save clear the value, so it is added as "(unavailable)".
+         *
+         * @param {string}             selector Select element selector.
+         * @param {number|string|null} saved    Saved value; empty selects the blank option.
+         * @param {string}             [label]  Name to show for a missing value.
+         */
+        setSavedSelectValue: function(selector, saved, label) {
+            var $select = $(selector);
+            var value = (saved && String(saved) !== '0') ? String(saved) : '';
+
+            $select.find('.aips-unavailable-option').remove();
+
+            var exists = $select.find('option').filter(function() {
+                return this.value === value;
+            }).length > 0;
+
+            if (value && !exists) {
+                var names = $select.data('unavailable') || {};
+                var name = label || names[value] || ('#' + value);
+                $select.append(
+                    $('<option class="aips-unavailable-option">').val(value)
+                        .text((aipsAdminL10n.savedChoiceUnavailable || '%s').replace('%s', function() { return name; }))
+                );
+            }
+            $select.val(value);
+        },
+
+        /**
          * Select a voice in the template wizard's `#voice_id` dropdown.
          *
          * The voice list is filled over AJAX, so it may arrive after the
@@ -1415,6 +1449,15 @@
 				.append($('<option>').val(value).text(voiceName || value))
 				.val(value)
 				.data('aipsSelectedVoice', value);
+        },
+
+        /**
+         * Clear the integrations panel so it never shows another template's fields.
+         */
+        resetIntegrationsPanel: function() {
+            if (AIPS.Integrations && typeof AIPS.Integrations.resetPanel === 'function') {
+                AIPS.Integrations.resetPanel();
+            }
         },
 
         /**
@@ -1465,6 +1508,7 @@
                             selectedCategories = [String(t.post_category)];
                         }
                         AIPS.templateFormSession++;
+                        AIPS.resetIntegrationsPanel();
                         $('#template_id').val(t.id);
                         $('#template_name').val(t.name);
                         $('#template_description').val(t.description || '');
@@ -1482,10 +1526,10 @@
                         $('#template_post_type').val(t.post_type || 'post').prop('disabled', true);
                         $('#template_post_type_locked_notice').show();
                         AIPS.toggleTemplatePostTypeFields();
-                        $('#post_status').val(t.post_status);
+                        AIPS.setSavedSelectValue('#post_status', t.post_status || 'draft', t.post_status);
                         $('#post_category').val(selectedCategories);
                         $('#post_tags').val(t.post_tags);
-                        $('#post_author').val(t.post_author);
+                        AIPS.setSavedSelectValue('#post_author', t.post_author, t.post_author_name);
                         $('#is_active').prop('checked', t.is_active == 1);
                         $('#generate_slug').prop('checked', t.generate_slug == 1);
                         $('#slug_prompt').val(t.slug_prompt || '');
@@ -2692,6 +2736,7 @@
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
                 AIPS.scheduleFormSession++;
+                $('#aips-schedule-form .aips-unavailable-option').remove();
                 $('#aips-schedule-form')[0].reset();
                 subjectPolicy('#schedule_subject_policy', {});
                 $('#schedule_id').val('');
@@ -2740,14 +2785,15 @@
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
                 AIPS.scheduleFormSession++;
+                $('#aips-schedule-form .aips-unavailable-option').remove();
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val(scheduleId);
                 $('#schedule_title').val(scheduleTitle || '');
-                $('#schedule_template').val(templateId);
+                AIPS.setSavedSelectValue('#schedule_template', templateId);
                 subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
                 AIPS.initScheduleBuilder(frequency, nextRun, nextRunLocal);
                 $('#schedule_topic').val(topic || '');
-                $('#article_structure_id').val(articleStructureId || '');
+                AIPS.setSavedSelectValue('#article_structure_id', articleStructureId);
                 $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 updateScheduleCampaignRotationGuard();
                 $('#rotation_pattern').val(rotationPattern || '');
@@ -2811,14 +2857,15 @@
             var $wizardModal = $('#aips-schedule-wizard-modal');
             if (!$wizardModal.length) {
                 AIPS.scheduleFormSession++;
+                $('#aips-schedule-form .aips-unavailable-option').remove();
                 $('#aips-schedule-form')[0].reset();
                 $('#schedule_id').val('');
                 $('#schedule_title').val(scheduleTitle || '');
-                $('#schedule_template').val(templateId);
+                AIPS.setSavedSelectValue('#schedule_template', templateId);
                 subjectPolicy('#schedule_subject_policy', $row.data('subject-policy') || {});
                 AIPS.initScheduleBuilder(frequency, null);
                 $('#schedule_topic').val(topic);
-                $('#article_structure_id').val(articleStructureId);
+                AIPS.setSavedSelectValue('#article_structure_id', articleStructureId);
                 $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 updateScheduleCampaignRotationGuard();
                 $('#rotation_pattern').val(rotationPattern);

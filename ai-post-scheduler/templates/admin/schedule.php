@@ -8,6 +8,9 @@ $templates_handler      = new AIPS_Templates();
 $templates              = $templates_handler->get_all(true);
 $structure_manager      = new AIPS_Article_Structure_Manager();
 $article_structures     = $structure_manager->get_active_structures();
+// Names of saved choices that are switched off, so editing a schedule that uses one keeps it.
+$inactive_templates     = array_diff_key(wp_list_pluck($templates_handler->get_all(false), 'name', 'id'), wp_list_pluck($templates, 'name', 'id'));
+$inactive_structures    = array_diff_key(wp_list_pluck(AIPS_Article_Structure_Repository::instance()->get_all(false), 'name', 'id'), wp_list_pluck($article_structures, 'name', 'id'));
 $template_type_selector = new AIPS_Template_Type_Selector();
 $rotation_patterns      = $template_type_selector->get_rotation_patterns();
 $campaign_options       = class_exists('AIPS_Campaigns_Repository') ? AIPS_Campaigns_Repository::instance()->get_campaign_filter_options() : array();
@@ -242,7 +245,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 					</div>
 					<div class="aips-form-row">
 						<label for="schedule_template"><?php esc_html_e('Template', 'ai-post-scheduler'); ?> <span class="required">*</span></label>
-						<select id="schedule_template" name="template_id" required>
+						<select id="schedule_template" name="template_id" data-unavailable="<?php echo esc_attr(wp_json_encode((object) $inactive_templates)); ?>" required>
 							<option value=""><?php esc_html_e('Select Template', 'ai-post-scheduler'); ?></option>
 							<?php foreach ($templates as $template): ?>
 							<?php
@@ -455,7 +458,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 
 					<div class="aips-form-row">
 						<label for="article_structure_id"><?php esc_html_e('Article Structure (Optional)', 'ai-post-scheduler'); ?></label>
-						<select id="article_structure_id" name="article_structure_id">
+						<select id="article_structure_id" name="article_structure_id" data-unavailable="<?php echo esc_attr(wp_json_encode((object) $inactive_structures)); ?>">
 							<option value=""><?php esc_html_e('Use Default', 'ai-post-scheduler'); ?></option>
 							<?php foreach ($article_structures as $structure): ?>
 							<option value="<?php echo esc_attr($structure->id); ?>"><?php echo esc_html($structure->name); ?></option>

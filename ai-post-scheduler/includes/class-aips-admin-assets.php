@@ -871,6 +871,8 @@ class AIPS_Admin_Assets {
             'inactiveLabel'       => __('Inactive', 'ai-post-scheduler'),
             'defaultLabel'        => __('Default', 'ai-post-scheduler'),
             // Voice dropdown placeholder — referenced on both Voices and Templates pages
+            /* translators: %s: name of a saved choice, such as an author or a template */
+            'savedChoiceUnavailable' => __('%s (unavailable)', 'ai-post-scheduler'),
             'noVoiceDefault'      => __('No Voice (Use Default)', 'ai-post-scheduler'),
             // "None" placeholder for the *template* wizard summary (schedule wizard uses
             // aipsScheduleL10n.noneOption to keep schedule-page strings self-contained)
