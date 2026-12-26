@@ -11,7 +11,15 @@
 
 ---
 
-## 1. Remaining Work Needed (Fix These First)
+## 1. Remaining Work Needed
+
+> **UPDATE (latest commit):** R1–R4 below are already implemented in code (`route_cache_safe` accepts `get_embedding_connector_ids()`, cache key includes `$provider_id`, `get_model_for_connector()` and `ajax_refresh_ai_models()` sanitize connector IDs, `'sending'` l10n key exists). Stale `Test_AIPS_Config` cache-driver default fixed (`'auto'`).
+>
+> **Still open — PHPUnit failures seen in a targeted run (NOT yet root-caused; run was stopped by user, tests were NOT re-run after fixes):**
+> - `Test_AIPS_Embeddings_Service_Dimensions`: `test_empty_model_setting_still_sends_the_active_model` (undefined `model` key), `test_negative_dimensions_share_the_default_size_cache_entry` (2 calls vs 1), `test_wp_ai_client_failover_off_resolves_primary_model_and_caches_deterministically` (got `google:default, openai:default`, expected `connector-default`).
+> - `Test_AIPS_Settings_Ajax::test_ajax_export_and_import_settings_exclude_secrets` (line 341: `'both'` is not false).
+> - `Test_AIPS_Notification_Digest::test_should_intercept_for_digest` and `Test_AIPS_Content_Indexer_Service` (11 tests, `embeddings_disabled`) failed even in isolation — suspect stale `wp_tests` DB state; re-run with `make test-session ARGS="--fresh ..."` first.
+> - `Test_AIPS_Settings_Form_Renderer` (3 tests, `selected='selected'` vs `selected`) — renderer and tests are identical to `origin/main`; likely pre-existing/env-related.
 
 ### R1. [High] `S3-F1` — Embedding caching disabled on WordPress 7.2+ native embeddings (`wp_ai_client_embedding()`)
 - **Files**:
