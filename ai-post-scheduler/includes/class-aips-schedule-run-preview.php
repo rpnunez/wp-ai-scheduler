@@ -80,7 +80,9 @@ class AIPS_Schedule_Run_Preview {
 
 		return array(
 			'frequency'    => $this->frequency_label($row),
-			'next_run'     => empty($row['is_active']) ? __('Paused', 'ai-post-scheduler') : $this->format_time($row['next_run'] ?? 0, __('Not scheduled', 'ai-post-scheduler')),
+			'next_run'     => empty($row['is_active']) || !empty($row['campaign_on_hold'])
+				? __('Paused', 'ai-post-scheduler')
+				: $this->format_time($row['next_run'] ?? 0, __('Not scheduled', 'ai-post-scheduler')),
 			'last_run'     => $this->format_time($row['last_run'] ?? 0, __('Never', 'ai-post-scheduler')),
 			'notices'      => array_merge($this->build_notices($row, $health), $source['notices']),
 			'source_label' => $source['label'],
@@ -109,6 +111,10 @@ class AIPS_Schedule_Run_Preview {
 						: __('The posts stage is paused, but Run Now will still run it without turning it back on.', 'ai-post-scheduler');
 				}
 			}
+		}
+
+		if (!empty($row['campaign_on_hold'])) {
+			$notices[] = __('This schedule\'s campaign is paused or archived. Running it now won\'t resume the campaign.', 'ai-post-scheduler');
 		}
 
 		$circuit_state = isset($row['circuit_state']) ? $row['circuit_state'] : 'closed';

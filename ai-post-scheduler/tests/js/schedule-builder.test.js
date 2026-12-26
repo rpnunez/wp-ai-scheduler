@@ -30,8 +30,8 @@ function builder() {
 		return node;
 	};
 	const AIPS = {};
-	['initScheduleBuilder', 'updateScheduleBuilderSummary', 'onScheduleCadenceChanged'].forEach(function (name) {
-		AIPS[name] = new Function('$', 'AIPS', 'return ' + method(name) + ';')($, AIPS);
+	['initScheduleBuilder', 'updateScheduleBuilderSummary', 'onScheduleCadenceChanged', 'onScheduleBuilderInputChange', 'getSiteNow', 'formatLocalDateTime', 'getNextFreeDate', 'getScheduleStartError'].forEach(function (name) {
+		AIPS[name] = new Function('$', 'AIPS', 'aipsScheduleL10n', 'return ' + method(name) + ';')($, AIPS, { startDateInPast: 'past' });
 	});
 	return {
 		AIPS,
@@ -73,6 +73,60 @@ test('advanced sends the selected frequency', function () {
 	b.values['#schedule_builder_advanced_frequency'] = 'every_8_hours';
 	b.AIPS.onScheduleCadenceChanged();
 	assert.equal(b.saved().frequency, 'every_8_hours');
+});
+
+// A day relative to today, as YYYY-MM-DD in site time.
+function day(b, offset) {
+	const now = b.AIPS.getSiteNow();
+	return b.AIPS.formatLocalDateTime(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)).slice(0, 10);
+}
+
+function change(b, id, value) {
+	b.values['#' + id] = value;
+	b.AIPS.onScheduleBuilderInputChange({ target: { id } });
+}
+
+test('changing the time of a two-week schedule keeps its date', function () {
+	const b = builder();
+	const date = day(b, 11);
+	b.AIPS.initScheduleBuilder('bi_weekly', 1900000000, date + 'T09:00');
+	change(b, 'schedule_builder_time', '14:00');
+	assert.deepEqual(b.saved(), { frequency: 'bi_weekly', start: date + 'T14:00' });
+});
+
+test('an overdue two-week schedule moves by two weeks', function () {
+	const b = builder();
+	b.AIPS.initScheduleBuilder('bi_weekly', 1700000000, day(b, -3) + 'T09:00');
+	change(b, 'schedule_builder_time', '14:00');
+	assert.equal(b.saved().start, day(b, 11) + 'T14:00');
+});
+
+test('the start date of an advanced schedule can be chosen', function () {
+	const b = builder();
+	b.AIPS.initScheduleBuilder('bi_weekly', null);
+	change(b, 'schedule_builder_start_date', day(b, 5));
+	assert.equal(b.saved().start, day(b, 5) + 'T09:00');
+	assert.equal(b.AIPS.getScheduleStartError(), null);
+
+	change(b, 'schedule_builder_start_date', day(b, -1));
+	assert.equal(b.AIPS.getScheduleStartError().selector, '#schedule_builder_start_date');
+});
+
+test('a one-time schedule needs a date that has not passed', function () {
+	const b = builder();
+	b.AIPS.initScheduleBuilder('once', null);
+	assert.equal(b.AIPS.getScheduleStartError(), null, 'the suggested date is in the future');
+
+	change(b, 'schedule_builder_date', day(b, -1));
+	assert.deepEqual(b.AIPS.getScheduleStartError(), { step: 2, selector: '#schedule_builder_date', message: 'past' });
+});
+
+test('an unchanged past date of a saved one-time schedule is accepted', function () {
+	const b = builder();
+	b.AIPS.initScheduleBuilder('once', 1700000000, day(b, -3) + 'T09:00');
+	assert.equal(b.AIPS.getScheduleStartError(), null);
+	change(b, 'schedule_builder_time', '10:00');
+	assert.equal(b.AIPS.getScheduleStartError().step, 2);
 });
 
 // The wizard's "Next Scheduled Runs" preview, with dates kept as YYYY-MM-DD HH:MM.

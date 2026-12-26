@@ -266,8 +266,8 @@ class AIPS_Unified_Schedule_Service {
 	private function sort_by_run_proximity(array &$schedules) {
 		$now_ts = AIPS_DateTime::now()->timestamp();
 		usort($schedules, function ($a, $b) use ($now_ts) {
-			$a_active = !empty($a['is_active']);
-			$b_active = !empty($b['is_active']);
+			$a_active = !empty($a['is_active']) && empty($a['campaign_on_hold']);
+			$b_active = !empty($b['is_active']) && empty($b['campaign_on_hold']);
 
 			$a_ts = !empty($a['next_run']) ? (int) $a['next_run'] : false;
 			$b_ts = !empty($b['next_run']) ? (int) $b['next_run'] : false;
@@ -972,8 +972,9 @@ class AIPS_Unified_Schedule_Service {
 	 * @return array
 	 */
 	private function get_template_schedules($include_stats = true) {
-		$raw    = $this->schedule_repository->get_all();
-		$result = array();
+		$raw     = $this->schedule_repository->get_all();
+		$on_hold = array_flip(AIPS_Campaigns_Repository::instance()->get_on_hold_ids());
+		$result  = array();
 
 		// Batch-fetch generated-post counts by schedule history container.
 		$schedule_stats = array();
@@ -1014,6 +1015,7 @@ class AIPS_Unified_Schedule_Service {
 				'title'                => $title,
 				'subtitle'             => $schedule->template_name ?: __('Unknown Template', 'ai-post-scheduler'),
 				'campaign_id'          => !empty($schedule->campaign_id) ? (int) $schedule->campaign_id : 0,
+				'campaign_on_hold'     => isset($on_hold[(int) ($schedule->campaign_id ?? 0)]),
 				'cron_hook'            => 'aips_generate_scheduled_posts',
 				'frequency'            => $schedule->frequency,
 				'schedule_subject_policy' => $schedule->schedule_subject_policy ?? '',

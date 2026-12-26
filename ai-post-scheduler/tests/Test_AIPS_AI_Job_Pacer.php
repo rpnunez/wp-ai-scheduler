@@ -108,6 +108,15 @@ class Test_AIPS_AI_Job_Pacer extends WP_UnitTestCase {
 		$this->assertLessThan( $this->manager->get_job( $first )->get_next_run_at(), $record->get_next_run_at() );
 	}
 
+	public function test_the_delay_is_not_recorded_as_a_quota_wait() {
+		$this->set_delay( 120 );
+		$job = $this->manager->dispatch( 'mock_ai' );
+		$this->manager->handle_tick( $job );
+
+		$this->assertEqualsWithDelta( 121, $this->seconds_until_next_run( $job ), 2 );
+		$this->assertSame( AIPS_Job_Activity_Recorder::EVENT_STARTED, ( new AIPS_Job_Activity_Recorder() )->get_last_event( $job ) );
+	}
+
 	public function test_job_runs_again_once_the_delay_has_passed() {
 		$this->set_delay( 60 );
 		$this->set_lease( array( 'started_at' => time() - 90, 'ended_at' => time() - 61 ) );
