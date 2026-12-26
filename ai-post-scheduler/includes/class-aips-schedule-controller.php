@@ -417,6 +417,10 @@ class AIPS_Schedule_Controller {
             AIPS_Ajax_Response::error(__('Invalid frequency selected.', 'ai-post-scheduler'));
         }
 
+        if ($this->is_past_one_time_date($data)) {
+            AIPS_Ajax_Response::error(__('That date and time have already passed. Choose a later one.', 'ai-post-scheduler'), 'start_time_in_past');
+        }
+
         $id = $this->scheduler->save_schedule($data);
 
         if ($id) {
@@ -427,6 +431,38 @@ class AIPS_Schedule_Controller {
         } else {
             AIPS_Ajax_Response::error(__('Failed to save schedule.', 'ai-post-scheduler'));
         }
+    }
+
+    /**
+     * Whether a submitted one-time schedule has a new date that has already passed.
+     *
+     * A saved date that did not change is accepted, so other fields of a completed
+     * or overdue schedule can still be edited.
+     *
+     * @param array $data Submitted schedule fields.
+     * @return bool
+     */
+    private function is_past_one_time_date(array $data): bool {
+        if ('once' !== $data['frequency'] || empty($data['start_time'])) {
+            return false;
+        }
+
+        try {
+            $start = AIPS_DateTime::fromSiteLocal($data['start_time'])->toUtc()->timestamp();
+        } catch (\InvalidArgumentException $e) {
+            return false;
+        }
+
+        // The form sends dates without seconds, so the current minute is not in the past.
+        if ($start >= AIPS_DateTime::now()->timestamp() - MINUTE_IN_SECONDS) {
+            return false;
+        }
+
+        $existing = $data['id'] ? $this->schedule_repository->get_by_id($data['id']) : null;
+
+        return !$existing
+            || 'once' !== $existing->frequency
+            || intdiv($start, MINUTE_IN_SECONDS) !== intdiv((int) $existing->next_run, MINUTE_IN_SECONDS);
     }
 
     public function ajax_delete_schedule() {

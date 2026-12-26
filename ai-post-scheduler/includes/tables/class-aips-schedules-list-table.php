@@ -453,6 +453,13 @@ class AIPS_Schedules_List_Table extends AIPS_List_Table {
 			$campaign_url = add_query_arg(array('page' => 'aips-campaign-detail', 'campaign_id' => absint($item['campaign_id'])), admin_url('admin.php'));
 			$html .= '<span class="aips-sched-meta-sep" aria-hidden="true">·</span>';
 			$html .= '<a class="aips-sched-campaign" href="' . esc_url($campaign_url) . '">' . esc_html($campaign->name) . '</a>';
+
+			// Hidden by CSS while the schedule itself is paused.
+			if (!empty($campaign->is_archived) || empty($campaign->is_active)) {
+				$html .= '<span class="aips-badge aips-badge-warning aips-sched-campaign-off" title="' . esc_attr__('This schedule still publishes, because it is active itself.', 'ai-post-scheduler') . '">'
+					. (!empty($campaign->is_archived) ? esc_html__('Campaign archived', 'ai-post-scheduler') : esc_html__('Campaign paused', 'ai-post-scheduler'))
+					. '</span>';
+			}
 		}
 
 		$rotation_label = $this->get_campaign_rotation_label($item);

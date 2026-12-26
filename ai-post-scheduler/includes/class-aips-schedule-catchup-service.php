@@ -387,7 +387,7 @@ class AIPS_Schedule_Catchup_Service {
 			}
 
 			$key = $plan ? AIPS_Campaign_Schedule_Plan::context_key_for_index( $plan, $index ) : $template_id;
-			if ( ! isset( $contexts[ $key ] ) ) {
+			if ( ! isset( $contexts[ $key ] ) || $this->template_type_selector->rotates_structures( $schedule ) ) {
 				$row = $plan ? AIPS_Campaign_Schedule_Plan::row_for_index( $plan, $row, $index ) : $row;
 				$contexts[ $key ] = AIPS_Generation_Context_Factory::create_for_schedule( $schedule, $row, $template_id, $plan ? (int) $plan['per_template'] : $total_qty, $this->template_type_selector, 'catchup' );
 			}

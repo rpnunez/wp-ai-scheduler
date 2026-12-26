@@ -110,7 +110,7 @@ class AIPS_Integration_Mappings_Repository {
 			'field_key'      => $field_key,
 			'field_label'    => isset($data['field_label']) ? sanitize_text_field($data['field_label']) : '',
 			'field_type'     => isset($data['field_type']) ? sanitize_key($data['field_type']) : '',
-			'custom_prompt'  => isset($data['custom_prompt']) ? sanitize_textarea_field($data['custom_prompt']) : '',
+			'custom_prompt'  => isset($data['custom_prompt']) ? AIPS_Utilities::sanitize_prompt($data['custom_prompt']) : '',
 			'is_active'      => !empty($data['is_active']) ? 1 : 0,
 			'updated_at'     => $now,
 		);

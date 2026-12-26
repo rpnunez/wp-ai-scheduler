@@ -592,6 +592,38 @@ class AIPS_Schedule_Repository implements AIPS_Schedule_Repository_Interface {
 		return false;
 	}
     
+	/**
+	 * Get the position of a schedule in its article structure rotation.
+	 *
+	 * The position shares its column with the campaign template rotation: a schedule
+	 * has one rotation pattern, so it only ever uses one of the two.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return int Number of posts created so far.
+	 */
+	public function get_structure_rotation_position(int $id): int {
+		return (int) $this->wpdb->get_var($this->wpdb->prepare("SELECT campaign_template_cursor FROM {$this->schedule_table} WHERE id = %d", $id));
+	}
+
+	/**
+	 * Move a schedule to the next article structure of its rotation.
+	 *
+	 * Called once for each post created. Does nothing for a schedule without an
+	 * ordered structure rotation.
+	 *
+	 * @param int $id Schedule ID.
+	 * @return void
+	 */
+	public function advance_structure_rotation(int $id): void {
+		$this->wpdb->query($this->wpdb->prepare(
+			"UPDATE {$this->schedule_table}
+			SET campaign_template_cursor = campaign_template_cursor + 1
+			WHERE id = %d
+			AND rotation_pattern IN ('sequential', 'alternating')",
+			$id
+		));
+	}
+
     /**
      * Delete a schedule by ID.
      *

@@ -112,6 +112,29 @@ class Test_AIPS_Integration_Manager extends WP_UnitTestCase {
 		$this->assertTrue($this->last_applied['results']['field_summary']);
 	}
 
+	public function test_custom_ai_variables_are_filled_with_one_call() {
+		foreach (array('field_a', 'field_b') as $key) {
+			$this->repo->save_mapping(array(
+				'template_id'    => 43,
+				'integration_id' => 'stub',
+				'source_key'     => 'group_1',
+				'field_key'      => $key,
+				'field_label'    => $key,
+				'field_type'     => 'text',
+				'custom_prompt'  => 'Write for {{audience}} ' . $key,
+				'is_active'      => true,
+			));
+		}
+		$this->ai_service->next_response      = '{"audience":"new gardeners"}';
+		$this->ai_service->next_json_response = array('field_a' => 'A', 'field_b' => 'B');
+
+		$this->manager->handle_post_generated(556, null, null, $this->make_context(43));
+
+		$this->assertSame(1, $this->ai_service->text_call_count);
+		$this->assertStringContainsString('Write for new gardeners field_a', $this->ai_service->last_json_prompt);
+		$this->assertStringContainsString('Write for new gardeners field_b', $this->ai_service->last_json_prompt);
+	}
+
 	public function test_falls_back_to_per_field_calls_when_batch_call_fails() {
 		AIPS_Test_Stub_Manager_Integration::$write_calls = 0;
 		AIPS_Test_Stub_Manager_Integration::$last_write = null;

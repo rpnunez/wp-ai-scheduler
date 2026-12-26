@@ -194,6 +194,7 @@ $unlinked_templates = array_filter($all_templates, function($t) use ($linked_tem
 								<button type="button" class="aips-btn aips-btn-danger aips-delete-campaign" data-campaign-id="<?php echo esc_attr(absint($campaign->id)); ?>"><?php esc_html_e('Delete Campaign', 'ai-post-scheduler'); ?></button>
 							<?php endif; ?>
 						</div>
+						<p class="description"><?php esc_html_e('Pausing or archiving turns off the schedules that are in the campaign at that moment. Schedules you add or turn on afterwards still publish.', 'ai-post-scheduler'); ?></p>
 					</div>
 				</div>
 
