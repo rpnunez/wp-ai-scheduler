@@ -382,7 +382,7 @@ class AIPS_Campaigns_Repository {
 	 */
 	public function get_campaign_filter_options() {
 		return $this->wpdb->get_results("
-			SELECT id, name, is_archived
+			SELECT id, name, is_active, is_archived
 			FROM {$this->campaigns_table}
 			ORDER BY is_archived ASC, name ASC
 		");

@@ -12,6 +12,7 @@
 - Sequential and alternating Article Structure Rotation move on with every post, including several posts in one run and partial posts, and are used instead of the campaign's default structure. **Behavior change:** each rotation starts again from its first structure after updating.
 - Changing the time of an "Every 2 Weeks" schedule keeps its date, and Advanced schedules have a Start Date. New dates for one-time schedules can no longer be in the past.
 - The Schedule Wizard keeps either an Article Structure or a structure rotation, and explains what a campaign overrides and what Run Now after saving does to the next run.
+- Paused and archived campaigns are labelled in the Schedule Wizard, which warns that an active schedule in one still publishes. The Schedules list marks those schedules, and the campaign page explains what pausing does.
 - A featured image with a blank Image Prompt is made from the post title. Active templates that use Unsplash or the Media Library need keywords or an image, because their posts were all held as drafts.
 - Custom AI variables such as `{{audience}}` are filled in integration field instructions.
 - The Template Wizard explains voice title prompts, affiliate matching and post types without categories or tags. It offers a pinned offer only while affiliate links are on, and shows image variables with the correct double braces.

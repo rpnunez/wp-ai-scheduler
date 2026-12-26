@@ -10682,6 +10682,10 @@ tr.is-processing.is-success-flash {
 	text-decoration: underline;
 }
 
+.is-paused .aips-sched-campaign-off {
+	display: none;
+}
+
 .aips-sched-rotation {
 	color: var(--aips-gray-600);
 	font-style: italic;

@@ -122,6 +122,17 @@
 		}
 	}
 
+	/**
+	 * Warn that a schedule in a paused or archived campaign still publishes.
+	 *
+	 * Shown under the campaign, and next to "Schedule is active" while that is on.
+	 */
+	function updateScheduleCampaignNotice() {
+		const notice = $('#schedule_campaign option:selected').attr('data-notice') || '';
+		$('#schedule_campaign_notice').text(notice).toggle(!!notice);
+		$('#schedule_active_campaign_notice').text(notice).toggle(!!notice && $('#schedule_is_active').is(':checked'));
+	}
+
 	function updateScheduleCampaignRotationGuard() {
 		const $group = $('#aips-campaign-rotation-group');
 		if (!$group.length) {
@@ -215,6 +226,7 @@
 		if (!$summary.length) {
 			return;
 		}
+		updateScheduleCampaignNotice();
 		const titleVal = ($('#schedule_title').val() || '').trim();
 		const $campOpt = $('#schedule_campaign option:selected');
 		const $tplOpt = $('#schedule_template option:selected');
@@ -262,6 +274,8 @@
 	$(document).on('change', '#article_structure_id, #rotation_pattern', function() {
 		keepOneStructureChoice('#' + this.id);
 	});
+
+	$(document).on('change', '#schedule_campaign, #schedule_is_active', updateScheduleCampaignNotice);
 
 	$(document).on('change', '#schedule_campaign', function() {
 		updateScheduleCampaignRotationGuard();
@@ -2841,6 +2855,7 @@
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', 0);
                 AIPS.initScheduleBuilder('weekly', null);
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 updateScheduleTemplateSnapshot();
                 updateScheduleSubjectSummary();
                 var $schedModal = $('#aips-schedule-modal');
@@ -2893,6 +2908,7 @@
                 AIPS.setSavedSelectValue('#article_structure_id', articleStructureId);
                 $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 $('#rotation_pattern').val(rotationPattern || '');
                 // A run uses the saved structure when both are set, unless it was switched off.
                 keepOneStructureChoice($('#article_structure_id .aips-unavailable-option').length ? '#rotation_pattern' : '#article_structure_id');
@@ -2967,6 +2983,7 @@
                 AIPS.setSavedSelectValue('#article_structure_id', articleStructureId);
                 $('#schedule_campaign').val(campaignId ? String(campaignId) : '');
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 $('#rotation_pattern').val(rotationPattern || '');
                 keepOneStructureChoice($('#article_structure_id .aips-unavailable-option').length ? '#rotation_pattern' : '#article_structure_id');
                 AIPS.setAdSlotProfileSelect('#schedule_ad_slot_profile_id', adSlotProfileId);
@@ -5927,6 +5944,7 @@
 
                 subjectPolicy('#schedule_subject_policy');
                 updateScheduleCampaignRotationGuard();
+                updateScheduleCampaignNotice();
                 updateScheduleTemplateSnapshot();
                 updateScheduleSubjectSummary();
                 $legacyModal.data('wizard-mode', 'add');

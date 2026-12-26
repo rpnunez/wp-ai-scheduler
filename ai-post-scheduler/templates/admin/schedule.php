@@ -238,10 +238,24 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 						<select id="schedule_campaign" name="campaign_id">
 							<option value=""><?php esc_html_e('None (Standalone Schedule)', 'ai-post-scheduler'); ?></option>
 							<?php foreach ($campaign_options as $co): ?>
-							<option value="<?php echo esc_attr($co->id); ?>" <?php selected($preselect_campaign_id, $co->id); ?>><?php echo esc_html($co->name); ?></option>
+							<?php
+							$co_label  = $co->name;
+							$co_notice = '';
+							if (!empty($co->is_archived)) {
+								/* translators: %s: campaign name */
+								$co_label  = sprintf(__('%s (archived)', 'ai-post-scheduler'), $co->name);
+								$co_notice = __('This campaign is archived, but this schedule will still publish while it is active. To stop it, turn off "Schedule is active".', 'ai-post-scheduler');
+							} elseif (empty($co->is_active)) {
+								/* translators: %s: campaign name */
+								$co_label  = sprintf(__('%s (paused)', 'ai-post-scheduler'), $co->name);
+								$co_notice = __('This campaign is paused, but this schedule will still publish while it is active. To stop it, turn off "Schedule is active".', 'ai-post-scheduler');
+							}
+							?>
+							<option value="<?php echo esc_attr($co->id); ?>" data-notice="<?php echo esc_attr($co_notice); ?>" <?php selected($preselect_campaign_id, $co->id); ?>><?php echo esc_html($co_label); ?></option>
 							<?php endforeach; ?>
 						</select>
 						<p class="description"><?php esc_html_e("Groups the schedule under the campaign and applies the campaign to every post: its content directives are added to the prompts, and any status, author, voice, categories, tags or article structure set on the campaign, or on this template within it, replace the template's own.", 'ai-post-scheduler'); ?></p>
+						<div class="aips-subject-summary-strip is-fixed" id="schedule_campaign_notice" role="status" style="display: none;"></div>
 					</div>
 					<div class="aips-form-row">
 						<label for="schedule_template"><?php esc_html_e('Template', 'ai-post-scheduler'); ?> <span class="required">*</span></label>
@@ -558,6 +572,7 @@ $aips_templates_page_url = class_exists('AIPS_Admin_Menu_Helper')
 							<input type="checkbox" id="schedule_is_active" name="is_active" value="1" checked>
 							<?php esc_html_e('Schedule is active', 'ai-post-scheduler'); ?>
 						</label>
+						<div class="aips-subject-summary-strip is-fixed" id="schedule_active_campaign_notice" role="status" style="display: none;"></div>
 					</div>
 					<div class="aips-form-row">
 						<label class="aips-checkbox-label">

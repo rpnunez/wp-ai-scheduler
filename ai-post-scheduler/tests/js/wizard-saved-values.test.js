@@ -41,3 +41,23 @@ test('the integrations panel is reset whenever a template form opens', function 
 	});
 	assert.match(method(integrations, '\t\t', 'resetPanel'), /_savedMappings = \{\}/);
 });
+
+test('a paused campaign warns, and warns again only while the schedule is active', function () {
+	const start = admin.indexOf('\tfunction updateScheduleCampaignNotice() {');
+	assert.notEqual(start, -1);
+	const body = admin.slice(start, admin.indexOf('\n\t}\n', start) + 3);
+	const shown = function (notice, active) {
+		const seen = {};
+		const $ = (selector) => ({
+			attr: () => notice,
+			is: () => active,
+			text(value) { seen[selector] = { text: value }; return this; },
+			toggle(on) { seen[selector].on = on; }
+		});
+		new Function('$', body + '\nupdateScheduleCampaignNotice();')($);
+		return [seen['#schedule_campaign_notice'].on, seen['#schedule_active_campaign_notice'].on];
+	};
+	assert.deepEqual(shown('Paused', true), [true, true]);
+	assert.deepEqual(shown('Paused', false), [true, false]);
+	assert.deepEqual(shown(undefined, true), [false, false]);
+});
