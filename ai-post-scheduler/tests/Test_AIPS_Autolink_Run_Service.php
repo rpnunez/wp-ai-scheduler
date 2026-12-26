@@ -210,4 +210,62 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $this->service->get_current()['status'] );
 		$this->assertSame( array(), $this->service->get_history(), 'An already finished run is not archived again.' );
 	}
+
+	/**
+	 * Start a run over posts that do not exist, so every target is skipped at once.
+	 *
+	 * @param int $total Number of targets.
+	 * @return string Job ID.
+	 */
+	private function start_run_of_missing_posts( int $total ): string {
+		$job_id = wp_generate_uuid4();
+		$this->set_run_state( $job_id, AIPS_Job_Record::STATUS_RUNNING );
+		$this->job_repo->insert(
+			array(
+				'job_id'     => $job_id,
+				'job_type'   => AIPS_Autolink_Run_Service::JOB_TYPE,
+				'group_name' => AIPS_Job_Registry::GROUP_INDEXER,
+				'status'     => AIPS_Job_Record::STATUS_RUNNING,
+				'total'      => $total,
+				'payload'    => array( 'items' => range( 9000001, 9000000 + $total ), 'scope' => 'orphans' ),
+			)
+		);
+
+		return $job_id;
+	}
+
+	private function timeline_statuses( string $job_id ): array {
+		return wp_list_pluck( ( new AIPS_Job_Timeline_Service() )->get_timeline( $job_id )['items'], 'status' );
+	}
+
+	public function test_a_run_records_progress_and_completion() {
+		$job_id = $this->start_run_of_missing_posts( 12 );
+
+		$this->service->process_tick( $job_id );
+		$this->service->process_tick( $job_id );
+		$this->service->process_tick( $job_id );
+
+		$this->assertSame( array( 'completed', 'progress', 'progress' ), $this->timeline_statuses( $job_id ) );
+	}
+
+	public function test_pause_resume_and_cancel_are_recorded() {
+		$job_id = $this->start_run_of_missing_posts( 12 );
+
+		$this->service->pause();
+		$this->service->resume();
+		$this->service->cancel();
+
+		$this->assertSame( array( 'cancelled', 'resumed', 'paused' ), $this->timeline_statuses( $job_id ) );
+	}
+
+	public function test_a_run_whose_worker_died_records_one_failure() {
+		$job_id = $this->start_run_of_missing_posts( 12 );
+		$this->job_repo->update( $job_id, array( 'last_tick_at' => time() - DAY_IN_SECONDS, 'updated_at' => time() - DAY_IN_SECONDS ) );
+
+		( new AIPS_Job_Manager( null, $this->job_repo ) )->recover_stalled_jobs();
+		$current = $this->service->get_current();
+
+		$this->assertSame( AIPS_Job_Record::STATUS_FAILED, $current['status'] );
+		$this->assertSame( array( 'failed' ), $this->timeline_statuses( $job_id ) );
+	}
 }

@@ -69,8 +69,8 @@ class AIPS_Job_Timeline_Service {
 	 * @return array
 	 */
 	private function format_run( object $run ): array {
-		// A worker killed mid-run leaves 'processing' behind; show that as stalled.
-		$status  = AIPS_History_Stalled_Policy::resolve_effective_status( (string) $run->status, (string) $run->creation_method, (int) $run->created_at );
+		// 'stalled' when a worker was killed mid-run and left 'processing' behind.
+		$status  = (string) $run->effective_status;
 		$post_id = (int) $run->post_id;
 		$post    = $post_id > 0 ? get_post( $post_id ) : null;
 
@@ -94,7 +94,7 @@ class AIPS_Job_Timeline_Service {
 	private function format_activity( object $log ): array {
 		$details = json_decode( (string) $log->details, true );
 		$details = is_array( $details ) ? $details : array();
-		$event   = isset( $details['context']['job_event'] ) ? (string) $details['context']['job_event'] : '';
+		$event   = AIPS_Job_Activity_Recorder::get_event( $log );
 
 		return array(
 			'history_id'   => 0,

@@ -140,7 +140,8 @@ class AIPS_Background_Jobs_Controller {
 	 * Job types of which only one job may work at a time.
 	 *
 	 * Two of them would do the same items twice, so a paused job of these types
-	 * cannot be resumed while another one is pending or running.
+	 * cannot be resumed while another one is pending or running, and a failed one
+	 * cannot be retried while another one is open.
 	 *
 	 * @return string[]
 	 */
@@ -759,6 +760,11 @@ class AIPS_Background_Jobs_Controller {
 
 		if ( AIPS_Job_Record::STATUS_FAILED !== $job->get_status() ) {
 			return new WP_Error( 'aips_job_cannot_retry', __( 'Only failed jobs can be retried.', 'ai-post-scheduler' ) );
+		}
+
+		// Paused counts too: resuming that job later would repeat the same items.
+		if ( in_array( $job->get_job_type(), self::get_single_run_types(), true ) && ! empty( $this->job_repo->get_open_jobs( $job->get_job_type() ) ) ) {
+			return new WP_Error( 'aips_job_type_open', __( 'Another job of this type is pending, running or paused. Let it finish or cancel it before retrying this one.', 'ai-post-scheduler' ) );
 		}
 
 		if ( ! $this->job_manager->retry( $job->get_job_id() ) ) {

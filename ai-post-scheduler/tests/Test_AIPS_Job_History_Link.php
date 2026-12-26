@@ -184,6 +184,47 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 		$this->assertNotContains( $record_id, array_map( 'intval', wp_list_pluck( $listed['items'], 'id' ) ) );
 	}
 
+	public function test_a_new_wait_after_a_resume_or_a_failure_is_recorded() {
+		$wait          = static function () {
+			return ( new AIPS_Job_Slice_Result( 0, 0, 0, false ) )->with_retry_delay( 600 );
+		};
+		$this->handler = $wait;
+		$job_id        = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, array(), array( 'total' => 10, 'max_retries' => 5 ) );
+
+		$this->manager->handle_tick( $job_id );
+		$this->manager->pause( $job_id );
+		// Paused long enough that the last tick is far in the past.
+		$this->jobs->update( $job_id, array( 'last_tick_at' => time() - 3600 ) );
+		$this->manager->resume( $job_id );
+		$this->manager->handle_tick( $job_id );
+
+		$this->handler = static function () {
+			throw new RuntimeException( 'Provider down.' );
+		};
+		$this->manager->handle_tick( $job_id );
+		$this->handler = $wait;
+		$this->manager->handle_tick( $job_id );
+
+		$this->assertSame( array( 'waiting', 'error', 'waiting', 'resumed', 'paused', 'waiting', 'started' ), $this->statuses( $job_id ) );
+	}
+
+	public function test_a_long_run_is_stalled_only_without_recent_log_entries() {
+		$old  = time() - 5 * HOUR_IN_SECONDS;
+		$data = array( 'job_id' => 'job-2', 'creation_method' => 'manual', 'record_kind' => 'generation', 'status' => 'processing', 'created_at' => $old );
+
+		$this->history->create( $data );
+		$working = $this->history->create( array_merge( $data, array( 'created_at' => $old + 1 ) ) );
+		$this->history->add_log_entry( $working, array( 'message' => 'Still going.', 'timestamp' => time() ), AIPS_History_Type::ACTIVITY );
+
+		$this->assertSame( array( 'processing', 'stalled' ), $this->statuses( 'job-2' ) );
+	}
+
+	public function test_a_long_prompt_is_cut_short_for_the_timeline() {
+		$this->history->create( array( 'job_id' => 'job-3', 'creation_method' => 'manual', 'record_kind' => 'generation', 'prompt' => str_repeat( 'word ', 1000 ) ) );
+
+		$this->assertSame( 200, strlen( $this->history->get_runs_by_job( 'job-3' )[0]->prompt ) );
+	}
+
 	public function test_activity_is_deleted_with_its_job() {
 		$job_id = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
 		$this->manager->cancel( $job_id );

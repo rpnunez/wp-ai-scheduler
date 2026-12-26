@@ -364,6 +364,7 @@ class AIPS_Job_Manager {
 				'attempts'      => 0,
 				'error_message' => null,
 				'next_run_at'   => $next_run,
+				'finished_at'   => 0,
 			)
 		);
 
@@ -633,7 +634,7 @@ class AIPS_Job_Manager {
 	 * Record what a slice that did not finish the job achieved.
 	 *
 	 * Slices are frequent, so progress is noted once per tenth of the total, and
-	 * a wait only when it begins.
+	 * a wait only when the newest entry is not already a wait.
 	 *
 	 * @param AIPS_Job_Record $before    Job before the slice.
 	 * @param AIPS_Job_Record $after     Job after the slice.
@@ -642,18 +643,16 @@ class AIPS_Job_Manager {
 	 * @return void
 	 */
 	private function record_yield( AIPS_Job_Record $before, AIPS_Job_Record $after, int $delay, int $next_tick ): void {
-		$total = $after->get_total();
-		if ( $total > 0 ) {
-			$tenths_before = (int) floor( 10 * ( $before->get_processed() + $before->get_failed() ) / $total );
-			$tenths_after  = (int) floor( 10 * ( $after->get_processed() + $after->get_failed() ) / $total );
-			if ( $tenths_after > $tenths_before ) {
-				$this->activity->record( $after->get_job_id(), $after->get_job_type(), AIPS_Job_Activity_Recorder::EVENT_PROGRESS, $this->describe_counts( $after ) );
-			}
+		$handled_before = $before->get_processed() + $before->get_failed();
+		$handled_after  = $after->get_processed() + $after->get_failed();
+		if ( AIPS_Job_Activity_Recorder::is_progress_step( $handled_before, $handled_after, $after->get_total() ) ) {
+			$this->activity->record( $after->get_job_id(), $after->get_job_type(), AIPS_Job_Activity_Recorder::EVENT_PROGRESS, $this->describe_counts( $after ) );
 		}
 
-		$was_waiting = $before->get_last_tick_at() > 0
-			&& $before->get_next_run_at() - $before->get_last_tick_at() >= self::WAIT_SECONDS;
-		if ( $delay >= self::WAIT_SECONDS && ! $was_waiting ) {
+		if ( $delay >= self::WAIT_SECONDS
+			&& AIPS_Job_Activity_Recorder::applies_to( $after->get_job_type() )
+			&& AIPS_Job_Activity_Recorder::EVENT_WAITING !== $this->activity->get_last_event( $after->get_job_id() )
+		) {
 			$this->activity->record(
 				$after->get_job_id(),
 				$after->get_job_type(),

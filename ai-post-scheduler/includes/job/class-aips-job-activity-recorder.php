@@ -130,6 +130,47 @@ class AIPS_Job_Activity_Recorder {
 	}
 
 	/**
+	 * The event a log row of an activity record stands for.
+	 *
+	 * @param object $log Log row.
+	 * @return string One of the EVENT_* constants, or ''.
+	 */
+	public static function get_event( object $log ): string {
+		$details = json_decode( (string) $log->details, true );
+
+		return isset( $details['context']['job_event'] ) ? (string) $details['context']['job_event'] : '';
+	}
+
+	/**
+	 * The newest event recorded for a job.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return string One of the EVENT_* constants, or '' when nothing is recorded.
+	 */
+	public function get_last_event( string $job_id ): string {
+		try {
+			$record_id = $this->get_repository()->find_id_by_job( $job_id, self::CREATION_METHOD );
+			$logs      = $record_id > 0 ? $this->get_repository()->get_logs_by_history_id( $record_id, array(), 1 ) : array();
+
+			return ! empty( $logs ) ? self::get_event( $logs[0] ) : '';
+		} catch ( Throwable $e ) {
+			return '';
+		}
+	}
+
+	/**
+	 * Whether progress is worth an entry: once per tenth of the total.
+	 *
+	 * @param int $before Items handled before the slice.
+	 * @param int $after  Items handled after it.
+	 * @param int $total  Items in the job.
+	 * @return bool
+	 */
+	public static function is_progress_step( int $before, int $after, int $total ): bool {
+		return $total > 0 && (int) floor( 10 * $after / $total ) > (int) floor( 10 * $before / $total );
+	}
+
+	/**
 	 * Delete the activity of jobs that have been removed.
 	 *
 	 * @param int $cutoff Only records created before this Unix timestamp.

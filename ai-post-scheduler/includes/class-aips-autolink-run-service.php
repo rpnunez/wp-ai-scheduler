@@ -278,13 +278,7 @@ class AIPS_Autolink_Run_Service {
 				$state['job_id'],
 				self::JOB_TYPE,
 				AIPS_Job_Activity_Recorder::EVENT_COMPLETED,
-				sprintf(
-					/* translators: 1: posts checked, 2: links added, 3: suggestions left for review. */
-					__('Posts checked: %1$s. Links added: %2$s. Left for review: %3$s.', 'ai-post-scheduler'),
-					number_format_i18n($processed),
-					number_format_i18n((int) $state['applied']),
-					number_format_i18n((int) $state['review'])
-				)
+				$this->describe_counts($state)
 			);
 			return;
 		}
@@ -294,6 +288,9 @@ class AIPS_Autolink_Run_Service {
 		$this->save_current($state);
 
 		if (in_array($status, array(AIPS_Job_Record::STATUS_RUNNING, 'processing'), true)) {
+			if (AIPS_Job_Activity_Recorder::is_progress_step($offset, $processed, (int) $job->total)) {
+				$this->get_activity()->record($state['job_id'], self::JOB_TYPE, AIPS_Job_Activity_Recorder::EVENT_PROGRESS, $this->describe_counts($state));
+			}
 			$this->schedule_tick($state['job_id'], min(600, max(0, (int) $this->config->get_option('aips_link_index_batch_delay', 20))));
 		}
 	}
@@ -661,6 +658,22 @@ class AIPS_Autolink_Run_Service {
 		$this->record_transition($state['job_id'], $to);
 
 		return true;
+	}
+
+	/**
+	 * What a run has done so far, for its activity.
+	 *
+	 * @param array $state Run state.
+	 * @return string
+	 */
+	private function describe_counts(array $state): string {
+		return sprintf(
+			/* translators: 1: posts checked, 2: links added, 3: suggestions left for review. */
+			__('Posts checked: %1$s. Links added: %2$s. Left for review: %3$s.', 'ai-post-scheduler'),
+			number_format_i18n((int) $state['processed']),
+			number_format_i18n((int) $state['applied']),
+			number_format_i18n((int) $state['review'])
+		);
 	}
 
 	/**

@@ -526,6 +526,32 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$this->assertIsInt( $this->cron_manager->next_scheduled( AIPS_Job_Registry::DEFAULT_TICK_HOOK, array( $job_id ) ) );
 	}
 
+	/**
+	 * @dataProvider provide_statuses_that_block_a_retry
+	 */
+	public function test_retry_is_refused_while_another_single_run_job_is_open( string $status ) {
+		$failed = $this->insert_job( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Record::STATUS_FAILED );
+		$this->insert_job( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, $status );
+
+		$response = $this->call( 'aips_jobs_retry', array( 'job_id' => $failed ) );
+
+		$this->assertSame( 'aips_job_type_open', $response['data']['code'] );
+		$this->assertSame( AIPS_Job_Record::STATUS_FAILED, $this->repository->find( $failed )->get_status() );
+	}
+
+	public static function provide_statuses_that_block_a_retry(): array {
+		return array( 'pending' => array( 'pending' ), 'running' => array( 'running' ), 'paused' => array( 'paused' ) );
+	}
+
+	public function test_retry_clears_the_old_finish_time() {
+		$failed = $this->insert_job( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Record::STATUS_FAILED, array( 'finished_at' => 1700000000 ) );
+
+		$response = $this->call( 'aips_jobs_retry', array( 'job_id' => $failed ) );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( '', $response['data']['job']['finished_at_display'] );
+	}
+
 	public function test_failed_schedule_job_is_not_retryable() {
 		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_FAILED, array( 'error_message' => '2 of 3 posts generated before error' ) );
 

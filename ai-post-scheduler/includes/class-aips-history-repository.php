@@ -1204,7 +1204,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
                 $this->wpdb->prepare(
                     "SELECT * FROM {$this->table_name_log}
                      WHERE history_id = %d AND history_type_id IN ($placeholders)
-                     ORDER BY timestamp DESC" . $limit_sql,
+                     ORDER BY timestamp DESC, id DESC" . $limit_sql,
                     $args
                 )
             );
@@ -1212,7 +1212,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
 
         return $this->wpdb->get_results(
             $this->wpdb->prepare(
-                "SELECT * FROM {$this->table_name_log} WHERE history_id = %d ORDER BY timestamp DESC" . $limit_sql,
+                "SELECT * FROM {$this->table_name_log} WHERE history_id = %d ORDER BY timestamp DESC, id DESC" . $limit_sql,
                 $history_id
             )
         );
@@ -1293,6 +1293,9 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     /**
      * Generation and batch records created by a background job, newest first.
      *
+     * Each row also has effective_status, which is 'stalled' for a run that went
+     * quiet. The prompt is cut short: it only serves as a fallback title.
+     *
      * @param string $job_id Job ID.
      * @param int    $limit  Maximum rows.
      * @return object[]
@@ -1302,7 +1305,7 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $templates = $this->wpdb->prefix . 'aips_templates';
 
         $rows = $this->wpdb->get_results($this->wpdb->prepare(
-            "SELECT h.id, h.status, h.post_id, h.creation_method, h.generated_title, h.prompt, h.error_message, h.created_at, t.name AS template_name
+            "SELECT h.id, h.status, h.post_id, h.creation_method, h.generated_title, LEFT(h.prompt, 200) AS prompt, h.error_message, h.created_at, t.name AS template_name
              FROM {$this->table_name} h
              LEFT JOIN {$templates} t ON t.id = h.template_id
              WHERE h.job_id = %s AND {$kinds}
@@ -1311,8 +1314,13 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             $job_id,
             max(1, $limit)
         ));
+        if (!is_array($rows)) {
+            return array();
+        }
 
-        return is_array($rows) ? $rows : array();
+        $this->attach_effective_status($rows);
+
+        return $rows;
     }
 
     /**

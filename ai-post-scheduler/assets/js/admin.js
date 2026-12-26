@@ -668,13 +668,13 @@
             $(document).on('click', '.aips-modal-close', this.closeModal);
             $(document).on('click', '.aips-modal', function(e) {
                 if ($(e.target).hasClass('aips-modal')) {
-                    AIPS.closeModal();
+                    $(e.target).hide();
                 }
             });
 
             $(document).on('keydown', function(e) {
                 if (e.key === 'Escape') {
-                    AIPS.closeModal();
+                    AIPS.closeTopModal();
                     AIPS.closeAllRowActionMenus();
                 }
             });
@@ -5438,6 +5438,27 @@
                 $target.hide();
             } else {
                 $('.aips-modal').hide();
+            }
+        },
+
+        /**
+         * Hide the frontmost visible modal, leaving any modal behind it open.
+         */
+        closeTopModal: function() {
+            var top = null;
+            var topIndex = -Infinity;
+
+            $('.aips-modal:visible').each(function() {
+                var index = parseInt($(this).css('z-index'), 10) || 0;
+                // At the same z-index the later element is in front.
+                if (index >= topIndex) {
+                    top = this;
+                    topIndex = index;
+                }
+            });
+
+            if (top) {
+                $(top).hide();
             }
         },
 
