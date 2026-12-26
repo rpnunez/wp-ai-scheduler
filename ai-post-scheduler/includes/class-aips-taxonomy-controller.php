@@ -8,9 +8,11 @@
  * @since 1.7.3
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Taxonomy_Controller

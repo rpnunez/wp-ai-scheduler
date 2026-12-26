@@ -11,9 +11,11 @@
  * @since 3.1.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Meow_AI_Provider implements AIPS_AI_Provider_Interface {
 
@@ -374,7 +376,11 @@ class AIPS_Meow_AI_Provider implements AIPS_AI_Provider_Interface {
 			$this->last_request_metadata['temperature'] = $query->temperature ?? null;
 		}
 
-		$this->last_request_metadata['model'] = $reply->model ?? $this->last_request_metadata['model'];
+		// Meow can leave the reply's model empty when the query used its JSON
+		// defaults; keep the model resolved from those defaults in that case.
+		if (!empty($reply->model)) {
+			$this->last_request_metadata['model'] = $reply->model;
+		}
 		$usage = $reply->usage ?? array();
 		if (is_array($usage) && ($usage['accuracy'] ?? null) !== 'none') {
 			foreach (array(

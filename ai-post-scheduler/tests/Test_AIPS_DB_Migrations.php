@@ -7,8 +7,12 @@
 
 class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
+	/** @var array<string, int> Plugin row ids before the test. */
+	private $row_id_snapshot = array();
+
 	public function setUp(): void {
 		parent::setUp();
+		$this->row_id_snapshot = _aips_snapshot_plugin_row_ids();
 
 		if (!defined('ABSPATH') || !file_exists(ABSPATH . 'wp-admin/includes/upgrade.php')) {
 			$this->markTestSkipped('Database migration tests require the full WordPress test library.');
@@ -20,6 +24,8 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 
 	public function tearDown(): void {
 		parent::tearDown();
+		// Migrations commit the test transaction; remove the rows they left.
+		_aips_delete_rows_added_since($this->row_id_snapshot);
 		_aips_restore_db_version();
 	}
 

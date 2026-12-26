@@ -154,9 +154,10 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 
 		$counts = $this->container->get_binding_counts();
 
-		// Should have 70 singleton bindings and no transient bindings
+		// Should have 74 singleton bindings and no transient bindings.
+		// Update this number when a binding is added or removed on purpose.
 		$this->assertEquals(0, $counts['transient']);
-		$this->assertEquals(70, $counts['singleton']);
-		$this->assertEquals(70, $counts['total']);
+		$this->assertEquals(74, $counts['singleton']);
+		$this->assertEquals(74, $counts['total']);
 	}
 }

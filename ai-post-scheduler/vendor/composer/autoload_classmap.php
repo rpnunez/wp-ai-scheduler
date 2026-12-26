@@ -366,6 +366,8 @@ return array(
     'AIPS_Repository_Cache_Key_Builder' => $baseDir . '/includes/class-aips-repository-cache-key-builder.php',
     'AIPS_Repository_Cache_Observer' => $baseDir . '/includes/class-aips-repository-cache-observer.php',
     'AIPS_Repository_Refactoring_Test' => $baseDir . '/tests/AIPS_Repository_Refactoring_Test.php',
+    'AIPS_Request_Terminated_Exception' => $baseDir . '/includes/class-aips-request-terminated-exception.php',
+    'AIPS_Request_Terminator' => $baseDir . '/includes/class-aips-request-terminator.php',
     'AIPS_Research_Controller' => $baseDir . '/includes/class-aips-research-controller.php',
     'AIPS_Research_Generation_Context' => $baseDir . '/includes/generation/class-aips-research-generation-context.php',
     'AIPS_Research_Generation_Strategy' => $baseDir . '/includes/generation/class-aips-research-generation-strategy.php',

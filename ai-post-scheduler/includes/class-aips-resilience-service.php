@@ -8,9 +8,11 @@
  * @since 1.5.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Resilience_Service

@@ -14,9 +14,11 @@
  * @since 3.2.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Prompt_Builder_Post_Metadata {
 

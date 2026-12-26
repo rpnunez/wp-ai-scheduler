@@ -401,6 +401,8 @@ class ComposerStaticInit9926cc10ea87c9a5c11fa104275346d1
         'AIPS_Repository_Cache_Key_Builder' => __DIR__ . '/../..' . '/includes/class-aips-repository-cache-key-builder.php',
         'AIPS_Repository_Cache_Observer' => __DIR__ . '/../..' . '/includes/class-aips-repository-cache-observer.php',
         'AIPS_Repository_Refactoring_Test' => __DIR__ . '/../..' . '/tests/AIPS_Repository_Refactoring_Test.php',
+        'AIPS_Request_Terminated_Exception' => __DIR__ . '/../..' . '/includes/class-aips-request-terminated-exception.php',
+        'AIPS_Request_Terminator' => __DIR__ . '/../..' . '/includes/class-aips-request-terminator.php',
         'AIPS_Research_Controller' => __DIR__ . '/../..' . '/includes/class-aips-research-controller.php',
         'AIPS_Research_Generation_Context' => __DIR__ . '/../..' . '/includes/generation/class-aips-research-generation-context.php',
         'AIPS_Research_Generation_Strategy' => __DIR__ . '/../..' . '/includes/generation/class-aips-research-generation-strategy.php',

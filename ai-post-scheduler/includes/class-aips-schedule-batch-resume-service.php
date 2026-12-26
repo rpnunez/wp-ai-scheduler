@@ -8,9 +8,11 @@
  * @package AI_Post_Scheduler
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Schedule_Batch_Resume_Service

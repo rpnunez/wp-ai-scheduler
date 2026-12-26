@@ -12,9 +12,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Interface AIPS_Pipeline_Executable_Strategy_Interface

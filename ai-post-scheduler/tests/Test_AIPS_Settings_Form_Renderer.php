@@ -98,7 +98,7 @@ class Test_AIPS_Settings_Form_Renderer extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<select name="aips_test_select"', $html );
 		$this->assertStringContainsString( 'value="opt1"', $html );
 		$this->assertStringContainsString( 'value="opt2"', $html );
-		$this->assertSame( 1, substr_count( $html, 'selected' ) );
+		$this->assertSame( 1, preg_match_all( '/<option[^>]*\sselected[=\s>]/', $html ) );
 		$this->assertStringContainsString( 'Second Option', $html );
 	}
 
@@ -140,9 +140,9 @@ class Test_AIPS_Settings_Form_Renderer extends WP_UnitTestCase {
 
 		$html = $this->renderer->get_field_html( $def, array( '2' ) );
 		$this->assertSame( 4, substr_count( $html, '<option ' ) );
-		$this->assertSame( 1, substr_count( $html, 'selected' ) );
+		$this->assertSame( 1, preg_match_all( '/<option[^>]*\sselected[=\s>]/', $html ) );
 		$this->assertStringContainsString( 'name="aips_test_multiselect_dropdown[]"', $html );
-		$this->assertStringContainsString( 'value="2" selected', $html );
+		$this->assertMatchesRegularExpression( '/value="2"\s+selected/', $html );
 	}
 
 	public function test_choice_renderer_preserves_saved_values_missing_from_current_choices() {
@@ -160,11 +160,11 @@ class Test_AIPS_Settings_Form_Renderer extends WP_UnitTestCase {
 		) );
 
 		$select_html = $this->renderer->get_field_html( $select, 'retired-choice' );
-		$this->assertStringContainsString( 'value="retired-choice" selected', $select_html );
+		$this->assertMatchesRegularExpression( '/value="retired-choice"\s+selected/', $select_html );
 		$this->assertStringContainsString( 'Saved value not currently available: retired-choice', $select_html );
 
 		$multiselect_html = $this->renderer->get_field_html( $multiselect, array( 'retired-choice' ) );
-		$this->assertStringContainsString( 'value="retired-choice" checked', $multiselect_html );
+		$this->assertMatchesRegularExpression( '/value="retired-choice"\s+checked/', $multiselect_html );
 		$this->assertStringContainsString( 'Saved value not currently available: retired-choice', $multiselect_html );
 	}
 

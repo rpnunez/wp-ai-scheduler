@@ -11,9 +11,11 @@
  * @since 1.7.3
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Prompt_Builder_Taxonomy

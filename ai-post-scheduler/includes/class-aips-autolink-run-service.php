@@ -20,9 +20,11 @@
  * @since 3.7.5
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Autolink_Run_Service

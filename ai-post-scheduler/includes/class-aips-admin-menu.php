@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     die;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Admin_Menu
@@ -672,7 +674,7 @@ class AIPS_Admin_Menu {
 
         $target_url = add_query_arg($query_args, admin_url('admin.php'));
         wp_safe_redirect($target_url);
-        exit;
+        AIPS_Request_Terminator::terminate('redirect_to_hub');
     }
 
     /**

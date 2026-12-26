@@ -12,9 +12,11 @@
  * @since 3.10.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_History_Controller
@@ -197,7 +199,7 @@ class AIPS_History_Controller {
 		$exporter->write($output, !empty($history['items']) ? $history['items'] : array());
 
 		fclose($output);
-		exit;
+		AIPS_Request_Terminator::terminate('ajax_export_history');
 	}
 
 	/**

@@ -10,9 +10,11 @@
  * @since 3.7.17
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_History_Record_Kind

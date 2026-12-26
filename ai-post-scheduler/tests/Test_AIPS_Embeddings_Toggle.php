@@ -67,7 +67,7 @@ class Test_AIPS_Embeddings_Toggle extends WP_UnitTestCase {
 	 * Test is_enabled and is_embeddings_supported return false when disabled.
 	 */
 	public function test_is_enabled_returns_false_when_disabled() {
-		update_option( 'aips_embeddings_enabled', false );
+		AIPS_Config::get_instance()->set_option( 'aips_embeddings_enabled', false );
 		$this->assertFalse( $this->embeddings_service->is_enabled() );
 		$this->assertFalse( $this->embeddings_service->is_embeddings_supported() );
 	}
@@ -76,7 +76,7 @@ class Test_AIPS_Embeddings_Toggle extends WP_UnitTestCase {
 	 * Test generate_embedding returns WP_Error when disabled.
 	 */
 	public function test_generate_embedding_returns_error_when_disabled() {
-		update_option( 'aips_embeddings_enabled', false );
+		AIPS_Config::get_instance()->set_option( 'aips_embeddings_enabled', false );
 		$result = $this->embeddings_service->generate_embedding( 'Sample text to embed' );
 
 		$this->assertWPError( $result );
@@ -87,7 +87,7 @@ class Test_AIPS_Embeddings_Toggle extends WP_UnitTestCase {
 	 * Test index_post returns error when disabled.
 	 */
 	public function test_index_post_returns_error_when_disabled() {
-		update_option( 'aips_embeddings_enabled', false );
+		AIPS_Config::get_instance()->set_option( 'aips_embeddings_enabled', false );
 
 		$post_id = wp_insert_post( array(
 			'post_title'   => 'Test Post',
@@ -108,7 +108,7 @@ class Test_AIPS_Embeddings_Toggle extends WP_UnitTestCase {
 	 * Test on_post_save skips indexing when disabled.
 	 */
 	public function test_on_post_save_skips_indexing_when_disabled() {
-		update_option( 'aips_embeddings_enabled', false );
+		AIPS_Config::get_instance()->set_option( 'aips_embeddings_enabled', false );
 
 		$post_id = wp_insert_post( array(
 			'post_title'   => 'Test Post on Save',
@@ -132,7 +132,7 @@ class Test_AIPS_Embeddings_Toggle extends WP_UnitTestCase {
 		$status = $this->indexer_service->get_indexing_status();
 		$this->assertTrue( $status['embeddings_enabled'] );
 
-		update_option( 'aips_embeddings_enabled', false );
+		AIPS_Config::get_instance()->set_option( 'aips_embeddings_enabled', false );
 		$status = $this->indexer_service->get_indexing_status();
 		$this->assertFalse( $status['embeddings_enabled'] );
 	}

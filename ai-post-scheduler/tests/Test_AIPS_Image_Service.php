@@ -249,18 +249,42 @@ class Test_AIPS_Image_Service extends WP_UnitTestCase {
             $this->markTestSkipped('WP AI Client test fakes not loaded (run with the full suite).');
         }
 
-        global $aips_wp_ai_client_test_builder;
+        global $aips_wp_ai_client_test_builder, $aips_wp_ai_client_test_configured, $aips_wp_ai_client_test_connectors;
 
         $builder = new AIPS_Test_WP_AI_Client_Builder();
         $builder->image_response = 'data:image/png;base64,' . $this->get_png_base64();
         $aips_wp_ai_client_test_builder = $builder;
 
-        $ai_service = new AIPS_AI_Service(null, null, null, new AIPS_WP_AI_Client_Provider());
-        $image_service = new AIPS_Image_Service($ai_service);
+        // On WordPress 7.0+ core defines wp_ai_client_prompt(), so the fake in
+        // Test_AIPS_WP_AI_Client_Provider.php is not used. Route the provider
+        // to the fake builder through the same test hooks that file uses.
+        $aips_wp_ai_client_test_configured = true;
+        $aips_wp_ai_client_test_connectors = array(
+            'openai' => array(
+                'name'           => 'OpenAI',
+                'type'           => 'ai_provider',
+                'authentication' => array('method' => 'none'),
+            ),
+        );
+        add_filter('aips_wp_ai_client_has_configured_connector', 'aips_test_wp_ai_client_connector_configured');
+        add_filter('aips_wp_ai_client_connectors', 'aips_test_wp_ai_client_connectors');
+        add_filter('aips_wp_ai_client_prompt_builder', 'aips_test_wp_ai_client_prompt_builder', 10, 4);
+        AIPS_AI_Provider_Factory::reset_cache();
 
-        $attachment_id = $image_service->generate_and_upload_featured_image('A test image', 'Provider Data URI Post');
+        try {
+            $ai_service = new AIPS_AI_Service(null, null, null, new AIPS_WP_AI_Client_Provider());
+            $image_service = new AIPS_Image_Service($ai_service);
 
-        $aips_wp_ai_client_test_builder = null;
+            $attachment_id = $image_service->generate_and_upload_featured_image('A test image', 'Provider Data URI Post');
+        } finally {
+            remove_filter('aips_wp_ai_client_has_configured_connector', 'aips_test_wp_ai_client_connector_configured');
+            remove_filter('aips_wp_ai_client_connectors', 'aips_test_wp_ai_client_connectors');
+            remove_filter('aips_wp_ai_client_prompt_builder', 'aips_test_wp_ai_client_prompt_builder', 10);
+            $aips_wp_ai_client_test_builder    = null;
+            $aips_wp_ai_client_test_configured = null;
+            $aips_wp_ai_client_test_connectors = null;
+            AIPS_AI_Provider_Factory::reset_cache();
+        }
 
         $this->assertIsInt($attachment_id);
         $this->assertEquals('image/png', get_post_mime_type($attachment_id));

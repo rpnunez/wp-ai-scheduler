@@ -4,14 +4,14 @@
 .PHONY: help up build down stop start start-dev restart reload-php rebuild \
 	logs logs-web logs-db shell wp-shell db-shell status info install clean prune \
 	plugin-activate plugin-deactivate plugin-list \
-	test test-verbose test-coverage test-session test-stop test-ci test-js composer-install composer-update \
+	test test-verbose test-coverage coverage-report test-session test-stop test-ci test-js composer-install composer-update \
 	db-backup db-restore \
 	xdebug-log xdebug-log-follow xdebug-status xdebug-on xdebug-off \
 	urls sync-wp-core sql-batch sql-batch-unpack seed-dev-data
 
 # Git Bash (MSYS) must not rewrite POSIX-looking arguments such as a --filter regex starting with "/"
-test test-verbose test-coverage test-session: export MSYS_NO_PATHCONV := 1
-test test-verbose test-coverage test-session: export MSYS2_ARG_CONV_EXCL := *
+test test-verbose test-coverage coverage-report test-session: export MSYS_NO_PATHCONV := 1
+test test-verbose test-coverage coverage-report test-session: export MSYS2_ARG_CONV_EXCL := *
 
 # Default target
 .DEFAULT_GOAL := help
@@ -202,6 +202,11 @@ test-verbose: ## Run plugin tests in the web container with verbose output
 test-coverage: ## Run all tests with coverage: text summary + HTML in ai-post-scheduler/coverage/
 	@echo "$(BLUE)Running coverage (HTML report: ai-post-scheduler/coverage/index.html)...$(NC)"
 	bash ./scripts/run-docker-test.sh --coverage-filter includes --coverage-html coverage --coverage-text $(ARGS)
+
+coverage-report: ## Coverage by file, worst first: .artifacts/clover.xml + .artifacts/coverage-by-file.csv in ai-post-scheduler/
+	@echo "$(BLUE)Running coverage (Clover) and the per-file report...$(NC)"
+	-bash ./scripts/run-docker-test.sh --coverage-filter includes --coverage-clover .artifacts/clover.xml $(ARGS)
+	docker compose exec -T web php /var/www/html/wp-content/plugins/ai-post-scheduler/bin/coverage-report.php /var/www/html/wp-content/plugins/ai-post-scheduler/.artifacts/clover.xml --csv=/var/www/html/wp-content/plugins/ai-post-scheduler/.artifacts/coverage-by-file.csv
 
 test-session: ## Run tests, then stop the services this run started (PREFERRED for agents; ARGS="tests/A.php tests/B.php")
 	@echo "$(BLUE)Running tests (session: stops what it started)...$(NC)"

@@ -10,9 +10,11 @@
  * @since   2.9.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_System_Diagnostics_Service

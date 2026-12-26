@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Diagnostics_Controller
@@ -608,7 +610,7 @@ class AIPS_Diagnostics_Controller {
 				'export_limit'   => $export_limit,
 				'errors'         => $items,
 			), JSON_PRETTY_PRINT );
-			exit;
+			AIPS_Request_Terminator::terminate('ajax_export_ai_errors');
 		}
 
 		// CSV Export
@@ -672,7 +674,7 @@ class AIPS_Diagnostics_Controller {
 		}
 
 		fclose( $output );
-		exit;
+		AIPS_Request_Terminator::terminate('ajax_export_ai_errors');
 	}
 
 	/**
@@ -882,6 +884,6 @@ class AIPS_Diagnostics_Controller {
 		}
 
 		readfile( $path );
-		exit;
+		AIPS_Request_Terminator::terminate('ajax_download_log');
 	}
 }

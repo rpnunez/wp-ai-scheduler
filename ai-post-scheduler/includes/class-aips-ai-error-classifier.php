@@ -9,9 +9,11 @@
  * @since   3.7.20
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_AI_Error_Classifier {
 

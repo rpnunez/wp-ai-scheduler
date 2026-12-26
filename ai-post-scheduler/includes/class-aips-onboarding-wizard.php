@@ -13,9 +13,11 @@
  * @since 1.8.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Onboarding_Wizard {
 
@@ -100,7 +102,7 @@ class AIPS_Onboarding_Wizard {
 		delete_transient($this->activation_redirect_transient);
 
 		wp_safe_redirect(AIPS_Admin_Menu_Helper::get_page_url(self::PAGE_SLUG));
-		exit;
+		AIPS_Request_Terminator::terminate('maybe_redirect_after_activation');
 	}
 
 	public function fix_parent_file($parent_file) {

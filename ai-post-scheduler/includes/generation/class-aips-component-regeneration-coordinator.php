@@ -13,9 +13,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Component_Regeneration_Coordinator

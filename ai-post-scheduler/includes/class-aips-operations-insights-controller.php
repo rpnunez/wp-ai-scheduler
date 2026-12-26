@@ -6,9 +6,11 @@
  * @since 2.5.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Operations_Insights_Controller {
 	/**
@@ -75,13 +77,13 @@ class AIPS_Operations_Insights_Controller {
 				fputcsv($output, array('failure_reasons', $row['reason'], $row['failure_count'], ''));
 			}
 			fclose($output);
-			exit;
+			AIPS_Request_Terminator::terminate('handle_export');
 		}
 
 		header('Content-Type: application/json; charset=utf-8');
 		header('Content-Disposition: attachment; filename="aips-operations-insights.json"');
 		echo wp_json_encode($data);
-		exit;
+		AIPS_Request_Terminator::terminate('handle_export');
 	}
 
 	private function build_recommended_actions($failure_reasons, $retry_counts) {

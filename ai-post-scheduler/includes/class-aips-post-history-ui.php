@@ -11,9 +11,11 @@
  * @since 3.6.7 Upgraded to comprehensive AI Insights with Gutenberg and Table integration.
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Post_History_UI {
 

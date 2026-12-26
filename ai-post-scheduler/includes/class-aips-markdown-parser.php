@@ -9,9 +9,11 @@
  * @since 2.0.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Markdown_Parser

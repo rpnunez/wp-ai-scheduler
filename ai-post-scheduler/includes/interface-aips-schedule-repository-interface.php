@@ -8,9 +8,11 @@
  * @since 2.3.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 interface AIPS_Schedule_Repository_Interface {
 
