@@ -190,7 +190,7 @@ class AIPS_Partial_Generation_State_Reconciler {
 	 */
 	private function reconcile_from_post_object($post_id, $post, $update, $source) {
 		$post_id = absint($post_id);
-		if (!$update || empty($post_id) || !$post || $post->post_type !== 'post') {
+		if (!$update || empty($post_id) || !$post) {
 			return;
 		}
 

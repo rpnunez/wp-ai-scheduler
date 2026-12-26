@@ -245,13 +245,18 @@ class AIPS_Deal_Expiration_Service {
 			return $result;
 		}
 
-		$result['status'] = 'dispatched';
-		$result['total']  = $total;
-		$result['job_id'] = $this->get_job_manager()->dispatch(
-			AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
-			$this->build_payload( $now_ts ),
-			array( 'total' => $total )
-		);
+		$result['total'] = $total;
+		try {
+			$result['job_id'] = $this->get_job_manager()->dispatch(
+				AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
+				$this->build_payload( $now_ts ),
+				array( 'total' => $total )
+			);
+			$result['status'] = 'dispatched';
+		} catch ( RuntimeException $e ) {
+			// The next hourly check tries again.
+			$result['status'] = 'failed';
+		}
 
 		return $result;
 	}

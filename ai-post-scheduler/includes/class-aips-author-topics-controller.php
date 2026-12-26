@@ -963,11 +963,16 @@ class AIPS_Author_Topics_Controller {
 			) );
 		}
 
-		$job_id = $job_manager->dispatch(
-			AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
-			array( 'author_id' => $author_id ),
-			array( 'total' => $remaining )
-		);
+		try {
+			$job_id = $job_manager->dispatch(
+				AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+				array( 'author_id' => $author_id ),
+				array( 'total' => $remaining )
+			);
+		} catch ( RuntimeException $e ) {
+			AIPS_Ajax_Response::error( $e->getMessage() );
+			return;
+		}
 
 		AIPS_Ajax_Response::success( array(
 			'message'      => sprintf(

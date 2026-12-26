@@ -1,5 +1,64 @@
 ## [Unreleased]
 
+- The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
+- The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
+- Saving a schedule updates the Schedules list in place, and the wizards are no longer partly covered by the admin menu on medium screens.
+- Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
+- Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.
+
+### Fixed - Persona Run Now
+- Run Now on a Persona or Blueprint schedule with "Use the next scheduled run" now moves a future next run forward one interval, so the slot no longer runs twice. A failed run leaves the slot in place.
+
+### Fixed - Schedules ignored the template's post type
+- Scheduled, manual, batched, catch-up and campaign runs now create the post type chosen on the template instead of always creating a post. Campaign post type overrides still win, and an empty or unregistered type still creates a post.
+- **Behavior change:** existing schedules whose template uses a type other than Post (for example Page) start creating that type on their next run. Posts already created are not converted. Review the post type of scheduled templates after updating; it cannot be changed on an existing template, so create a new template if you want to keep creating posts.
+
+### Fixed - Template settings ignored or lost
+- Scheduled, batched, catch-up, campaign, planner, trending-topic, onboarding and review-regeneration runs now use the voice saved on the template. A campaign's voice still wins.
+- The template form saves "Generate slug" and the slug prompt, and scheduled runs follow them. Updates that leave the two fields out keep the saved values.
+- Catch-up posts for a campaign schedule now follow that campaign's post status, directives, defaults and overrides, and are linked to the campaign.
+- Generating a post for a campaign that has a voice no longer fails with "Binding not found".
+- Test Generation uses the source groups selected in the form.
+- **Behavior change:** existing schedules whose template has a voice start using it on their next run. "Generate slug" was never saved from the form, so tick it again on templates that need it.
+
+### Fixed - Schedule timing and campaign rules
+- Turning a paused schedule back on moves a run date that has passed to its next regular day and time, instead of running it at once. This also applies when you turn it on by editing it, and to author topic and post schedules that have run before.
+- Turning a schedule back on no longer makes its next run count posts from an old, interrupted run, and a run waiting to resume keeps its regular time.
+- Activating a schedule that is already active, or changing only its title, no longer hides its missed runs.
+- When cron comes after a schedule's time window has closed, the posts are made when the window opens again and the schedule keeps its regular weekday and time.
+- The schedule form keeps the cadence you pick, and editing a schedule no longer resets it.
+- Campaign schedules follow the wizard's timing and post type rules, and a post moved off a blocked date keeps its time of day.
+
+### Fixed - Failed, stuck and partial runs
+- A run that fails is reported as failed instead of completed, and a provider outage postpones a schedule instead of switching it off. Reactivating a schedule clears its failed status.
+- Background jobs whose worker died or whose cron event was lost are restarted every hour, then marked failed once their retries run out. A job that cannot be saved reports an error.
+- Large batches finish when every post exists, whatever order their slices run in. Resume generates only the missing posts, also when catch-up or a retry already made some of them, and slices of an older run are ignored.
+- A batch stopped by the "prevent AI generation" setting can still be resumed after its schedule was paused and turned back on.
+- A large Run Now that fails part-way gives back the scheduled run it replaced, unless the schedule's date was changed in the meantime.
+- Retrying a scheduled post from History follows the schedule's post type rules, article structure and topic.
+- **Behavior change:** Run Now works on a paused schedule and no longer deletes a one-time schedule. Resume Batch queues the remaining posts instead of generating them in the request.
+
+### Fixed - Lost content and safety limits
+- Regenerating a post from the review queue creates the new version first and deletes the old draft only when that worked. It also keeps the campaign's settings.
+- **Behavior change:** drafts and pending posts count toward the generation limits. They were never counted, so sites that generate drafts can now reach a limit.
+- Backslashes in generated content (code samples, Windows paths, regular expressions) are kept.
+- Titles are checked for duplicates within the post's own type, and the partial status is updated for custom post types too.
+- Retrying a failed author topic from History marks the topic as generated, so the next scheduled run does not write it again.
+
+### Fixed - Catch-up, templates and campaigns
+- Catch-up generates a campaign schedule's missed posts from the campaign's templates or post type rules, in the right number, instead of only from the schedule's own template.
+- A missed run is picked up again when the worker handling it died, and a batch that stopped long ago no longer blocks catch-up for its schedule.
+- Run Now, catch-up, moving a schedule and pausing it no longer cause extra "missed" posts at times that were never scheduled.
+- **Behavior change:** deleting a template pauses the schedules that depend on it and says how many. Saving a template as inactive warns about schedules that will wait. Schedules that rotate through or run all campaign templates keep running without their own template.
+- A template that could not be saved is reported as an error instead of "saved".
+- Campaign default categories accept category names, as the form suggests. Names that do not exist are ignored.
+- Editing a campaign template's overrides keeps its post type, and the campaign wizard keeps the voice when you pick an existing template.
+- Schedules that belong to a campaign can no longer be deleted from the Schedules page.
+- Retrying a failed scheduled post from History closes its missed run, so catch-up and a postponed run no longer write the same post again. This works for posts that failed after this update.
+- **Behavior change:** an article structure chosen on a schedule now wins over the campaign's default structure. A template override still wins over both.
+- Structure rotation on a new schedule starts from the first structure instead of counting posts the template made before.
+- Saving the first template or schedule updates the list without reloading the page.
+
 ### Performance - audit fixes (#2576)
 - Source scheduling no longer takes the fetch lease or queries sources on every request; it reconciles only when sources change, the event is missing, or the plugin version changes (`aips_sources_cron_state`, `aips_sources_changed`). Removes an `wp_options` INSERT and DELETE from every admin page load.
 - The critical-table check (`SHOW TABLES` x2) is cached for a day per plugin version (`aips_critical_tables_verified`).

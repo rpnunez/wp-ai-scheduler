@@ -367,12 +367,24 @@
 				}
 
 				var btnHtml = AIPS.Templates.renderRaw('aips-tmpl-ai-assist-btn', { fieldId: fieldId });
-				var $description = $field.nextAll('.description').first();
+				var $label = $formGroup.length
+					? $formGroup.find('label[for="' + fieldId + '"]').first()
+					: $();
 
-				if ($description.length) {
-					$description.before(btnHtml);
+				if ($label.length && !$label.parent().hasClass('aips-label-row')) {
+					var $labelRow = $('<div class="aips-label-row"></div>');
+					$label.before($labelRow);
+					$labelRow.append($label);
+					$labelRow.append(btnHtml);
+				} else if ($label.length) {
+					$label.parent().append(btnHtml);
 				} else {
-					$field.after(btnHtml);
+					var $description = $field.nextAll('.description').first();
+					if ($description.length) {
+						$description.before(btnHtml);
+					} else {
+						$field.after(btnHtml);
+					}
 				}
 			});
 		},

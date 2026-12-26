@@ -383,10 +383,47 @@ foreach ((array) $templates as $failed_candidate) {
                             <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Configure how AI generates titles and excerpts for your posts. The headline is generated before the article.', 'ai-post-scheduler'); ?>"></span>
                         </h3>
                         <p class="description"><?php esc_html_e('Configure how the AI generates titles and excerpts for your posts.', 'ai-post-scheduler'); ?></p>
-                        
+
+						<div class="aips-pipeline-flow" role="note" aria-label="<?php esc_attr_e('Generation pipeline order', 'ai-post-scheduler'); ?>">
+							<div class="aips-pipeline-stage is-active">
+								<span class="aips-pipeline-num">1</span>
+								<span><?php esc_html_e('Subject', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage is-active">
+								<span class="aips-pipeline-num">2</span>
+								<span><?php esc_html_e('Headline', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage">
+								<span class="aips-pipeline-num">3</span>
+								<span><?php esc_html_e('Content', 'ai-post-scheduler'); ?></span>
+							</div>
+						</div>
+
 						<div class="aips-form-row">
 							<label for="subject_prompt"><?php esc_html_e('Subject Prompt (Optional)', 'ai-post-scheduler'); ?></label>
 							<textarea id="subject_prompt" name="subject_prompt" rows="3" class="large-text"></textarea>
+							<div class="aips-var-chips-bar" data-target="#subject_prompt" aria-label="<?php esc_attr_e('Insert variable into Subject Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php
+									$aips_context_vars = array(
+										'{{date}}'             => __('Current date', 'ai-post-scheduler'),
+										'{{year}}'             => __('Current year', 'ai-post-scheduler'),
+										'{{month}}'            => __('Current month', 'ai-post-scheduler'),
+										'{{day}}'              => __('Current day', 'ai-post-scheduler'),
+										'{{time}}'             => __('Current time', 'ai-post-scheduler'),
+										'{{site_name}}'        => __('Site title', 'ai-post-scheduler'),
+										'{{site_description}}' => __('Site tagline', 'ai-post-scheduler'),
+										'{{random_number}}'    => __('Random number', 'ai-post-scheduler'),
+									);
+									foreach ($aips_context_vars as $var_token => $var_tip) :
+										?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
 							<p class="description"><?php esc_html_e('Used only when no subject is supplied. Leave blank to infer a subject from the template. Use {{subject}} in the title prompt.', 'ai-post-scheduler'); ?></p>
 						</div>
 						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
@@ -396,6 +433,18 @@ foreach ((array) $templates as $failed_candidate) {
                                 <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Optional. Instruct the AI how to generate titles. Leave empty to generate from the subject. Supports AI variables like {{Framework1}}.', 'ai-post-scheduler'); ?>"></span>
                             </label>
                             <input type="text" id="title_prompt" name="title_prompt" class="regular-text aips-ai-var-input" placeholder="<?php esc_attr_e('Leave empty to auto-generate from the subject', 'ai-post-scheduler'); ?>">
+							<div class="aips-var-chips-bar" data-target="#title_prompt" aria-label="<?php esc_attr_e('Insert variable into Title Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Post', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{subject}}" title="<?php esc_attr_e('The chosen or supplied article subject', 'ai-post-scheduler'); ?>">{{subject}}</button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
                             <p class="description">
                                 <?php esc_html_e('Supports AI Variables: Use custom variables like {{PHPFramework1Name}} that AI will dynamically resolve based on your content. Example: "PHP Framework Comparison: {{Framework1}} vs. {{Framework2}}"', 'ai-post-scheduler'); ?>
                             </p>
@@ -430,7 +479,7 @@ foreach ((array) $templates as $failed_candidate) {
                                     <h4><?php esc_html_e('Examples:', 'ai-post-scheduler'); ?></h4>
                                     <ul>
                                         <li><code>{{Framework1}} vs {{Framework2}}</code> → <em>"Laravel vs Symfony"</em></li>
-                                        <li><code>Top {{Number}} {{Topic}} Tips</code> → <em>"Top 10 SEO Tips"</em></li>
+                                        <li><code>Top {{Number}} {{Keyword}} Tips</code> → <em>"Top 10 SEO Tips"</em></li>
                                         <li><code>{{ProductName}} Review: Is it worth it?</code> → <em>"iPhone 15 Pro Review: Is it worth it?"</em></li>
                                     </ul>
                                     <h4><?php esc_html_e('Tips:', 'ai-post-scheduler'); ?></h4>
@@ -479,16 +528,47 @@ foreach ((array) $templates as $failed_candidate) {
                             <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Define the main content prompt that guides AI to generate your blog post content.', 'ai-post-scheduler'); ?>"></span>
                         </h3>
                         <p class="description"><?php esc_html_e('Define the content prompt that guides AI to generate your post content.', 'ai-post-scheduler'); ?></p>
-                        
+
+						<div class="aips-pipeline-flow" role="note" aria-label="<?php esc_attr_e('Generation pipeline order', 'ai-post-scheduler'); ?>">
+							<div class="aips-pipeline-stage is-done">
+								<span class="aips-pipeline-num">1</span>
+								<span><?php esc_html_e('Subject', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage is-done">
+								<span class="aips-pipeline-num">2</span>
+								<span><?php esc_html_e('Headline', 'ai-post-scheduler'); ?></span>
+							</div>
+							<span class="aips-pipeline-arrow" aria-hidden="true">&rarr;</span>
+							<div class="aips-pipeline-stage is-active">
+								<span class="aips-pipeline-num">3</span>
+								<span><?php esc_html_e('Content', 'ai-post-scheduler'); ?></span>
+							</div>
+						</div>
+
                         <div class="aips-form-row">
                             <label for="prompt_template">
                                 <?php esc_html_e('Content Prompt', 'ai-post-scheduler'); ?> <span class="required">*</span>
                                 <span class="aips-help-tooltip dashicons dashicons-editor-help" data-tooltip="<?php esc_attr_e('Required. Detailed instructions for the AI about what content to generate. Be specific about topic, style, length, and target audience.', 'ai-post-scheduler'); ?>"></span>
                             </label>
                             <textarea id="prompt_template" name="prompt_template" rows="8" required class="large-text" placeholder="<?php esc_attr_e('Write a detailed blog post about...', 'ai-post-scheduler'); ?>"></textarea>
-                            <p class="description">
-                                <?php esc_html_e('Available variables: {{date}}, {{year}}, {{month}}, {{day}}, {{time}}, {{site_name}}, {{site_description}}, {{random_number}}, {{subject}} (article subject), {{topic}} and {{title}} (final headline)', 'ai-post-scheduler'); ?>
-                            </p>
+							<div class="aips-var-chips-bar" data-target="#prompt_template" aria-label="<?php esc_attr_e('Insert variable into Content Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Post Variables', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{subject}}" title="<?php esc_attr_e('Article subject (supplied or auto-generated before the headline)', 'ai-post-scheduler'); ?>">{{subject}}</button>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{title}}" title="<?php esc_attr_e('Final generated headline for this post', 'ai-post-scheduler'); ?>">{{title}}</button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Alias', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-alias" data-var="{{topic}}" title="<?php esc_attr_e('Alias for {{title}} — resolves to the final generated headline', 'ai-post-scheduler'); ?>">{{topic}} <span class="aips-var-alias-note"><?php esc_html_e('alias', 'ai-post-scheduler'); ?></span></button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
                         </div>
                         
                         <div class="aips-form-row">
@@ -676,7 +756,7 @@ foreach ((array) $templates as $failed_candidate) {
                                 </div>
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Title Prompt:', 'ai-post-scheduler'); ?></strong>
-                                    <span id="summary_title_prompt"><?php esc_html_e('Auto-generate from content', 'ai-post-scheduler'); ?></span>
+                                    <span id="summary_title_prompt"><?php esc_html_e('Auto-generate from the subject', 'ai-post-scheduler'); ?></span>
                                 </div>
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Content Prompt:', 'ai-post-scheduler'); ?></strong>

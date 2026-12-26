@@ -74,23 +74,18 @@ class AIPS_Schedule_Result_Handler {
     /**
      * Determine whether a WP_Error represents a systemic/infrastructure failure.
      *
-     * Unwraps `cause_code` from error data (e.g. `aips_generation_missing_required_content`).
+     * Shares AIPS_AI_Error_Classifier with the other generation flows, so provider
+     * outages, timeouts and auth failures are deferred here too.
      *
      * @param WP_Error $error Error instance.
      * @return bool
      */
     public function is_systemic_error(WP_Error $error) {
-        $code = (string) $error->get_error_code();
-        if (in_array($code, self::SYSTEMIC_ERROR_CODES, true)) {
+        if (in_array((string) $error->get_error_code(), self::SYSTEMIC_ERROR_CODES, true)) {
             return true;
         }
 
-        $data = $error->get_error_data();
-        if (is_array($data) && !empty($data['cause_code'])) {
-            return in_array((string) $data['cause_code'], self::SYSTEMIC_ERROR_CODES, true);
-        }
-
-        return false;
+        return AIPS_AI_Error_Classifier::is_systemic_generation_error($error, self::SYSTEMIC_ERROR_CODES);
     }
 
     /**
@@ -141,14 +136,16 @@ class AIPS_Schedule_Result_Handler {
                             'status'    => 'active',
                             'next_run'  => $next_run,
                         ));
-                        $this->repository->update_run_state($schedule->schedule_id, array(
+                        // Keep the batch progress so the retry only generates the missing posts.
+                        $progress = array_intersect_key($run_state, array_flip(array('completed', 'total', 'done', 'slot_time', 'campaign_plan')));
+                        $this->repository->update_run_state($schedule->schedule_id, array_merge($progress, array(
                             'status'            => 'deferred',
                             'error_code'        => $result->get_error_code(),
                             'error_message'     => $result->get_error_message(),
                             'systemic_attempts' => $attempts,
                             'next_run'          => $next_run,
                             'timestamp'         => AIPS_DateTime::now()->toIso8601(),
-                        ));
+                        )));
 
                         $this->logger->log('One-time schedule deferred after systemic error', 'warning', array(
                             'schedule_id'       => $schedule->schedule_id,
@@ -212,7 +209,7 @@ class AIPS_Schedule_Result_Handler {
 				$error_data = $result instanceof WP_Error ? $result->get_error_data() : array();
 				$remaining  = is_array($error_data) && isset($error_data['remaining_quantity'])
 					? max(1, (int) $error_data['remaining_quantity'])
-					: (isset($schedule->post_quantity) ? max(1, (int) $schedule->post_quantity) : 1);
+					: max(1, (int) ($schedule->run_quantity ?? $schedule->post_quantity ?? 1));
 				$post_ids   = is_array($error_data) && !empty($error_data['post_ids']) && is_array($error_data['post_ids'])
 					? array_values(array_map('absint', $error_data['post_ids']))
 					: array();

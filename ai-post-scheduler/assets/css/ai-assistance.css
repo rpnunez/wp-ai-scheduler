@@ -16,6 +16,26 @@
 }
 
 /* --------------------------------------------------------
+   Label Row (flush inline AI Suggest placement)
+   -------------------------------------------------------- */
+.aips-label-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.aips-label-row > label {
+	margin-bottom: 0;
+}
+
+.aips-label-row .aips-ai-assist-btn-group {
+	margin-top: 0;
+	flex-shrink: 0;
+}
+
+/* --------------------------------------------------------
    Button Group
    -------------------------------------------------------- */
 .aips-ai-assist-btn-group {

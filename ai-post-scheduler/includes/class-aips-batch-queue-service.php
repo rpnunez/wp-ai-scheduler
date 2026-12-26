@@ -226,6 +226,29 @@ class AIPS_Batch_Queue_Service {
 	}
 
 	/**
+	 * Whether a schedule's stored run state describes a batch that is still running.
+	 *
+	 * A batch whose slices are all gone counts as stopped once its window has passed.
+	 *
+	 * @param int   $schedule_id Schedule ID.
+	 * @param array $run_state   Decoded run state.
+	 * @return bool
+	 */
+	public function is_run_active( int $schedule_id, array $run_state ): bool {
+		if ( ! in_array( $run_state['status'] ?? '', array( 'batch_queued', 'batch_processing' ), true ) ) {
+			return false;
+		}
+		if ( $this->has_pending_slices( $schedule_id ) ) {
+			return true;
+		}
+		if ( ! isset( $run_state['dispatched_at'] ) ) {
+			return false;
+		}
+		$age = AIPS_DateTime::now()->timestamp() - (int) $run_state['dispatched_at'];
+		return $age < ( $this->get_window_seconds() + self::REDISPATCH_GRACE_SECONDS );
+	}
+
+	/**
 	 * Check whether any batch slice cron events or AS actions are still pending for a schedule.
 	 *
 	 * @param int $schedule_id Schedule ID.

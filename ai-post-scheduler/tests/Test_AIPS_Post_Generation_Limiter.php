@@ -87,7 +87,6 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 				'post_type'     => $post_type,
 				'post_status'   => $status,
 				'post_date'     => $post_date ?: $now_mysql,
-				'post_date_gmt' => $post_date ? get_gmt_from_date($post_date) : current_time('mysql', 1),
 			)
 		);
 

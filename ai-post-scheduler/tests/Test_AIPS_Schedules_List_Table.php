@@ -166,6 +166,15 @@ class Test_AIPS_Schedules_List_Table extends WP_UnitTestCase {
 		$this->assertStringContainsString('aips-row-action-menu', $html);
 	}
 
+	public function test_every_run_now_control_names_its_schedule() {
+		$item = $this->make_item(array('title' => 'R&D "Weekly"'));
+
+		foreach (array('column_title', 'column_actions') as $column) {
+			$html = $this->call($column, array($item));
+			$this->assertMatchesRegularExpression('/aips-unified-run-now"[^>]* data-name="R&amp;D &quot;Weekly&quot;"/', $html, $column);
+		}
+	}
+
 	public function test_title_flags_schedules_that_need_attention() {
 		$open   = $this->call('column_title', array($this->make_item(array('circuit_state' => 'open'))));
 		$failed = $this->call('column_title', array($this->make_item(array('status' => 'failed'))));

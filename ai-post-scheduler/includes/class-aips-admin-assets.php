@@ -858,6 +858,7 @@ class AIPS_Admin_Assets {
             // Generic error/status strings used across multiple pages
             'errorOccurred'       => __('An error occurred.', 'ai-post-scheduler'),
             'errorTryAgain'       => __('An error occurred. Please try again.', 'ai-post-scheduler'),
+            'listRefreshFailed'   => __('The list could not be refreshed. Reload the page to see your changes.', 'ai-post-scheduler'),
             // Confirm dialog button labels (used by voices, schedules, structures, sections)
             'confirmCancelButton' => __('No, cancel', 'ai-post-scheduler'),
             'confirmDeleteButton' => __('Yes, delete', 'ai-post-scheduler'),
@@ -1505,7 +1506,7 @@ class AIPS_Admin_Assets {
                 'draftSaved'              => __('Draft saved successfully.', 'ai-post-scheduler'),
                 'saveDraft'               => __('Save Draft', 'ai-post-scheduler'),
                 // Template wizard summary panel
-                'autoGenerateFromContent' => __('Auto-generate from content', 'ai-post-scheduler'),
+                'autoGenerateFromContent' => __('Auto-generate from the subject', 'ai-post-scheduler'),
                 /* translators: No is displayed when featured image generation is disabled */
                 'featuredImageNo'         => __('No', 'ai-post-scheduler'),
                 /* translators: %s: featured image source name */
@@ -1578,6 +1579,8 @@ class AIPS_Admin_Assets {
                 'scheduleNotFound'               => __('That schedule is not in this list. Clear the filters and try again.', 'ai-post-scheduler'),
                 'saveSchedule'                   => __('Save Schedule', 'ai-post-scheduler'),
                 'scheduleSavedSuccess'           => __('Schedule saved successfully.', 'ai-post-scheduler'),
+                'scheduleRunStarted'             => __('Schedule run started.', 'ai-post-scheduler'),
+                'scheduleRunFailedAfterSave'     => __('Schedule saved, but Run Now failed to start.', 'ai-post-scheduler'),
                 // Schedule wizard summary display
                 'startNow'                       => __('Now', 'ai-post-scheduler'),
                 'useDefault'                     => __('Use Default', 'ai-post-scheduler'),
@@ -1592,9 +1595,6 @@ class AIPS_Admin_Assets {
                 'runNow'                         => __('Run Now', 'ai-post-scheduler'),
                 'cancel'                         => __('Cancel', 'ai-post-scheduler'),
                 'yesRunNow'                      => __('Yes, run now', 'ai-post-scheduler'),
-                'runNowChoice'                   => __('How should this manual run affect the schedule?', 'ai-post-scheduler'),
-                'runNowIndependent'              => __('Run now, independently from schedule', 'ai-post-scheduler'),
-                'runNowAndAdvance'               => __('Run next scheduled run now and advance', 'ai-post-scheduler'),
                 // Single schedule delete
                 'deleteScheduleConfirm'          => __('Are you sure you want to delete this schedule?', 'ai-post-scheduler'),
                 // Bulk schedule selection/delete
@@ -1691,6 +1691,14 @@ class AIPS_Admin_Assets {
                 'aips-admin-schedules-table',
                 AIPS_PLUGIN_URL . 'assets/js/admin-schedules-table.js',
                 array('jquery', 'aips-admin-script', 'aips-utilities-script', 'aips-templates-script'),
+                AIPS_VERSION,
+                true
+            );
+
+            wp_enqueue_script(
+                'aips-admin-schedule-run-now',
+                AIPS_PLUGIN_URL . 'assets/js/admin-schedule-run-now.js',
+                array('jquery', 'aips-admin-script', 'aips-templates-script'),
                 AIPS_VERSION,
                 true
             );

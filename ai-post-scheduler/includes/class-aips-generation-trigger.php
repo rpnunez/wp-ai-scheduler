@@ -156,7 +156,7 @@ class AIPS_Generation_Trigger {
 		$trigger = method_exists($context, 'get_trigger_context') ? (array) $context->get_trigger_context() : array();
 		$source  = array();
 
-		foreach (array('event', 'detail', 'schedule_id', 'schedule_name', 'frequency') as $key) {
+		foreach (array('event', 'detail', 'schedule_id', 'schedule_name', 'schedule_slot', 'frequency') as $key) {
 			if (!empty($trigger[$key])) {
 				$source[$key] = $key === 'schedule_id' ? (int) $trigger[$key] : (string) $trigger[$key];
 			}
