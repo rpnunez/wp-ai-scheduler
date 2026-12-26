@@ -224,12 +224,41 @@ class AIPS_Autolink_Run_Service {
 	/**
 	 * Cron handler: process the next batch of target posts.
 	 *
+	 * A batch holds a lock until it has exited. Without it, pausing and resuming
+	 * a run during a batch would start a second one on the same posts, because
+	 * the position is only saved when a batch ends.
+	 *
 	 * @param string $job_id Run ID.
 	 * @return void
 	 */
 	public function process_tick($job_id): void {
+		$job_id = (string) $job_id;
+		$lock   = AIPS_Job_Manager::get_slice_lock($job_id);
+
+		if (!AIPS_Lock::acquire_connection($lock, 0, 3 * MINUTE_IN_SECONDS)) {
+			$job = $this->job_repo->find($job_id);
+			if ($job && $job->status === AIPS_Job_Record::STATUS_RUNNING) {
+				$this->schedule_tick($job_id, AIPS_Job_Manager::WAIT_SECONDS);
+			}
+			return;
+		}
+
+		try {
+			$this->process_batch($job_id);
+		} finally {
+			AIPS_Lock::release_connection($lock);
+		}
+	}
+
+	/**
+	 * Process one batch of target posts. The caller holds the run's lock.
+	 *
+	 * @param string $job_id Run ID.
+	 * @return void
+	 */
+	private function process_batch(string $job_id): void {
 		$state = $this->get_raw_current();
-		if (!$state || (string) $job_id !== $state['job_id']) {
+		if (!$state || $job_id !== $state['job_id']) {
 			return;
 		}
 

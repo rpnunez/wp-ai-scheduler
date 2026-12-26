@@ -322,4 +322,36 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $this->service->get_current()['status'] );
 		$this->assertSame( array(), $this->timeline_statuses( $job_id ) );
 	}
+
+	public function test_resumed_run_waits_for_its_previous_batch_to_exit() {
+		$job_id = $this->start_run_of_missing_posts( 12 );
+
+		// The previous batch works in another request, so on another connection.
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock  = AIPS_Job_Manager::get_slice_lock( $job_id );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+		try {
+			$this->assertTrue( $this->service->pause() );
+			$this->assertTrue( $this->service->resume() );
+			wp_unschedule_hook( AIPS_Autolink_Run_Service::TICK_HOOK );
+			$this->service->process_tick( $job_id );
+
+			$this->assertSame( 0, $this->job_repo->find( $job_id )->get_processed() );
+			$this->assertGreaterThan( time(), (int) wp_next_scheduled( AIPS_Autolink_Run_Service::TICK_HOOK, array( $job_id ) ) );
+
+			// A paused run is not queued again.
+			$this->service->pause();
+			$this->service->process_tick( $job_id );
+			$this->assertFalse( wp_next_scheduled( AIPS_Autolink_Run_Service::TICK_HOOK, array( $job_id ) ) );
+		} finally {
+			$other->close();
+		}
+
+		// Closing a connection frees its locks shortly afterwards.
+		$this->assertTrue( AIPS_Lock::acquire_connection( $lock, 5 ) );
+		AIPS_Lock::release_connection( $lock );
+		$this->service->resume();
+		$this->service->process_tick( $job_id );
+		$this->assertSame( 5, $this->job_repo->find( $job_id )->get_processed() );
+	}
 }

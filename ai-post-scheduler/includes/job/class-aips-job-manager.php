@@ -521,7 +521,7 @@ class AIPS_Job_Manager {
 	 * @return void
 	 */
 	public function handle_tick( string $job_id ): void {
-		$lock = 'aips-job-' . md5( $job_id );
+		$lock = self::get_slice_lock( $job_id );
 		if ( ! AIPS_Lock::acquire_connection( $lock, 0, $this->claim_stale_seconds() ) ) {
 			$this->postpone_tick( $job_id );
 			return;
@@ -532,6 +532,16 @@ class AIPS_Job_Manager {
 		} finally {
 			AIPS_Lock::release_connection( $lock );
 		}
+	}
+
+	/**
+	 * Name of the lock that a job's slice holds while it runs.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return string
+	 */
+	public static function get_slice_lock( string $job_id ): string {
+		return 'aips-job-' . md5( $job_id );
 	}
 
 	/**

@@ -593,7 +593,7 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 
 		// The previous slice works in another request, so on another connection.
 		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
-		$lock  = 'aips-job-' . md5( $job_id );
+		$lock  = AIPS_Job_Manager::get_slice_lock( $job_id );
 		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
 		try {
 			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
