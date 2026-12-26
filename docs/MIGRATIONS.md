@@ -1,5 +1,13 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Paused campaigns hold back their schedules (3.12.1)
+
+There is no schema change. Pausing or archiving a campaign used to set `is_active = 0` on its schedules, and resuming set it back to 1 on all of them. Now `aips_campaigns.is_active` and `is_archived` hold the schedules back, and their own `is_active` is left alone.
+
+`migrate_to_3_12_1()` sets `is_active = 1` on schedules with `status = 'active'` in paused and archived campaigns, so they run again when the campaign resumes. They do not run before that. Schedules the user had paused individually in those campaigns cannot be told apart, so the first resume turns them on, as it did before. Failed and completed schedules stay off. The step is guarded by the version gate, so it runs once.
+
+For rollback, turn off the schedules of paused and archived campaigns before restoring the previous plugin: earlier versions ignore the campaign's state and would publish from them. Tests: `tests/Test_AIPS_Paused_Campaigns.php`.
+
 ## Subject and title resolution (3.12.0)
 
 The existing schedule topic column stores the optional Subject. dbDelta adds subject_prompt and subject_policy to templates, schedule_subject_policy to schedules and aips_subject_runs for per-history snapshots and reservations. Blank policy fields inherit. Existing settings remain unchanged.

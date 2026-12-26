@@ -389,6 +389,48 @@ class AIPS_Campaigns_Repository {
 	}
 
 	/**
+	 * Whether a campaign is paused or archived, so its schedules must not run on their own.
+	 *
+	 * Deliberately uncached: long runs check it between posts. A campaign that no
+	 * longer exists does not hold its schedules back.
+	 *
+	 * @param int|null $campaign_id Campaign ID, or empty for a standalone schedule.
+	 * @return bool
+	 */
+	public function is_on_hold($campaign_id): bool {
+		$campaign_id = absint($campaign_id);
+
+		return $campaign_id > 0 && null !== $this->wpdb->get_var($this->wpdb->prepare(
+			"SELECT id FROM {$this->campaigns_table} WHERE id = %d AND (is_active = 0 OR is_archived = 1)",
+			$campaign_id
+		));
+	}
+
+	/**
+	 * IDs of all paused and archived campaigns.
+	 *
+	 * @return int[]
+	 */
+	public function get_on_hold_ids(): array {
+		return array_map('intval', (array) $this->wpdb->get_col("SELECT id FROM {$this->campaigns_table} WHERE is_active = 0 OR is_archived = 1"));
+	}
+
+	/**
+	 * SQL condition for schedules that no paused or archived campaign holds back.
+	 *
+	 * @param string $campaign_id_column Trusted column reference, such as `s.campaign_id`.
+	 * @return string
+	 */
+	public static function not_on_hold_sql(string $campaign_id_column): string {
+		global $wpdb;
+
+		return "NOT EXISTS (
+			SELECT 1 FROM {$wpdb->prefix}aips_campaigns held_campaign
+			WHERE held_campaign.id = {$campaign_id_column} AND (held_campaign.is_active = 0 OR held_campaign.is_archived = 1)
+		)";
+	}
+
+	/**
 	 * Create and finalize a new campaign with owned child records.
 	 *
 	 * @param array $payload Wizard payload.
@@ -449,7 +491,8 @@ class AIPS_Campaigns_Repository {
 			'title'                 => $payload['campaign_name'],
 			'frequency'             => $payload['frequency'],
 			'start_time'            => $payload['start_time'],
-			'is_active'             => $payload['is_active'],
+			// A campaign created paused holds this schedule back until it is resumed.
+			'is_active'             => 1,
 			'topic'                 => $payload['content_goal'],
 			'article_structure_id'  => $payload['article_structure_id'],
 			'rotation_pattern'      => $payload['rotation_pattern'],
@@ -580,8 +623,10 @@ class AIPS_Campaigns_Repository {
 			$schedule_data['template_id'] = isset($template_map[(int) $schedule->template_id]) ? $template_map[(int) $schedule->template_id] : (int) $schedule->template_id;
 			$schedule_data['campaign_id'] = $new_campaign_id;
 			$schedule_data['title'] = $schedule->title . ' ' . __('(Copy)', 'ai-post-scheduler');
-			$schedule_data['is_active'] = 0;
-			$schedule_data['next_run'] = AIPS_DateTime::now()->timestamp();
+			// The copy is paused, which holds back its schedules. Ones paused in the original stay paused.
+			$now = AIPS_DateTime::now()->timestamp();
+			// A one-time copy keeps a date still ahead; otherwise resuming the copy would turn it off as overdue.
+			$schedule_data['next_run'] = 'once' === $schedule->frequency ? max($now, (int) $schedule->next_run) : $now;
 
 			$new_schedule_id = (new AIPS_Scheduler())->save_schedule($schedule_data);
 			if (is_wp_error($new_schedule_id)) {
@@ -624,7 +669,11 @@ class AIPS_Campaigns_Repository {
 	}
 
 	/**
-	 * Set campaign operational active state.
+	 * Pause or resume a campaign.
+	 *
+	 * A paused campaign holds back its schedules without turning them off, so
+	 * resuming never turns on one the user had paused. Before a campaign resumes,
+	 * the runs that came due meanwhile are moved on.
 	 *
 	 * @param int $campaign_id Campaign ID.
 	 * @param int $is_active Active flag.
@@ -646,21 +695,21 @@ class AIPS_Campaigns_Repository {
 			return true;
 		}
 
-		$result = $this->update_campaign($campaign_id, array('is_active' => $is_active));
-		if (is_wp_error($result)) {
-			return $result;
+		// Moved first: cron can claim an overdue schedule as soon as the campaign is active.
+		if ($is_active) {
+			foreach ($this->get_schedules_by_campaign($campaign_id) as $schedule) {
+				$changes = $this->schedule_repository->get_campaign_resume_data($schedule);
+				if ($changes) {
+					$this->schedule_repository->update((int) $schedule->id, $changes);
+				}
+			}
 		}
 
-		$schedules = $this->get_schedules_by_campaign($campaign_id);
-		foreach ($schedules as $schedule) {
-			$this->schedule_repository->set_active((int) $schedule->id, $is_active);
-		}
-
-		return true;
+		return $this->update_campaign($campaign_id, array('is_active' => $is_active));
 	}
 
 	/**
-	 * Archive a campaign and pause owned schedules.
+	 * Archive a campaign, which also holds back its schedules.
 	 *
 	 * @param int $campaign_id Campaign ID.
 	 * @return bool|WP_Error
@@ -680,25 +729,14 @@ class AIPS_Campaigns_Repository {
 			return true;
 		}
 
-		$result = $this->update_campaign($campaign_id, array(
+		return $this->update_campaign($campaign_id, array(
 			'is_active' => 0,
 			'is_archived' => 1,
 		));
-
-		if (is_wp_error($result)) {
-			return $result;
-		}
-
-		$schedules = $this->get_schedules_by_campaign($campaign_id);
-		foreach ($schedules as $schedule) {
-			$this->schedule_repository->set_active((int) $schedule->id, 0);
-		}
-
-		return true;
 	}
 
 	/**
-	 * Restore archived campaign visibility without reactivating schedules.
+	 * Restore an archived campaign as paused, so its schedules stay held back.
 	 *
 	 * @param int $campaign_id Campaign ID.
 	 * @return bool|WP_Error
@@ -1011,6 +1049,11 @@ class AIPS_Campaigns_Repository {
 
 		if ($updated !== false) {
 			$this->invalidate_cache_domain( 'campaign', array( 'campaign_id' => absint( $campaign_id ) ), 'campaign_updated' );
+			if (isset($update_data['is_active']) || isset($update_data['is_archived'])) {
+				// Lists of due and planned runs leave out campaigns on hold.
+				delete_transient('aips_pending_schedule_stats');
+				$this->invalidate_cache_domain( 'schedule', array(), 'campaign_status_updated' );
+			}
 		}
 
 		return true;
@@ -1517,7 +1560,7 @@ class AIPS_Campaigns_Repository {
 				COALESCE(h.generated_posts_count, 0) AS generated_posts_count,
 				COALESCE(h.total_history_count, 0) AS total_history_count,
 				s.last_run AS last_run,
-				s.next_run AS next_run,
+				CASE WHEN c.is_active = 1 AND c.is_archived = 0 THEN s.next_run END AS next_run,
 				COALESCE(s.active_schedule_count, 0) AS active_schedule_count,
 				t.primary_template_id AS primary_template_id,
 				s.primary_schedule_id AS primary_schedule_id

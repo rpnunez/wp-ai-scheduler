@@ -165,7 +165,7 @@ class AIPS_Schedule_Controller {
         $overdue_schedules = 0;
 
         foreach ($all_schedules as $schedule) {
-            $is_active = !empty($schedule['is_active']);
+            $is_active = !empty($schedule['is_active']) && empty($schedule['campaign_on_hold']);
             if ($is_active) {
                 $active_schedules++;
             }

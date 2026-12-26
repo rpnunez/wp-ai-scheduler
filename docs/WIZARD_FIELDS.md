@@ -78,7 +78,7 @@ Form: `templates/admin/schedule.php`. Save: `aips_save_schedule` →
 | # | Field | Element | Column | Saved | Notes |
 |---|---|---|---|---|---|
 | 1 | Title | `#schedule_title` | `title` | Checked | |
-| 2 | Campaign | `#schedule_campaign` | `campaign_id` | Checked | None detaches it. The campaign's defaults replace the template's and its directives join the prompts. Paused and archived campaigns are labelled; an active schedule in one still publishes |
+| 2 | Campaign | `#schedule_campaign` | `campaign_id` | Checked | None detaches it. The campaign's defaults replace the template's and its directives join the prompts. Paused and archived campaigns are labelled; a schedule in one does not run until the campaign is resumed, except with Run Now |
 | 3 | Template | `#schedule_template` | `template_id` | Checked | Required |
 | 4 | Cadence tab | `.aips-cadence-tab` | `frequency` | Checked | All six tabs |
 | 5 | Day of week | `.aips-schedule-day-btn` | `frequency` | Checked | Stored as `every_monday` and so on |
