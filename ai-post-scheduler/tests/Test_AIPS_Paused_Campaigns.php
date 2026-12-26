@@ -36,10 +36,15 @@ class Test_AIPS_Paused_Campaigns extends WP_UnitTestCase {
 		update_option( 'timezone_string', 'UTC' );
 		AIPS_Config::get_instance()->flush_option_cache();
 		wp_unschedule_hook( AIPS_Batch_Queue_Service::HOOK );
+		// Each tick runs only the oldest due schedule itself, so rows left by other tests must not come first.
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_schedule" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_schedule_missed_runs" );
 
 		$this->generated   = 0;
 		$this->pause_after = 0;
 		$this->schedules   = new AIPS_Schedule_Repository();
+		$this->schedules->flush_cache();
 		$this->campaigns   = new AIPS_Campaigns_Repository( null, $this->schedules );
 		$this->missed      = new AIPS_Schedule_Missed_Runs_Repository();
 		$this->campaign_id = (int) $this->campaigns->create_campaign( array( 'name' => 'Campaign', 'is_active' => 1 ) );
@@ -138,14 +143,19 @@ class Test_AIPS_Paused_Campaigns extends WP_UnitTestCase {
 	public function test_only_the_paused_campaigns_schedules_are_skipped() {
 		$other = (int) $this->campaigns->create_campaign( array( 'name' => 'Running', 'is_active' => 1 ) );
 		$held  = $this->create_schedule();
-		$this->create_schedule( array( 'campaign_id' => $other ) );
-		$this->create_schedule( array( 'campaign_id' => null ) );
+		$due   = array(
+			$this->create_schedule( array( 'campaign_id' => $other ) ),
+			$this->create_schedule( array( 'campaign_id' => null ) ),
+		);
 		$this->campaigns->set_active( $this->campaign_id, 0 );
 
-		$this->service->process_due_schedules();
+		$this->assertEqualsCanonicalizing( $due, array_map( 'intval', array_column( $this->schedules->get_due_schedules(), 'schedule_id' ) ) );
+		foreach ( $due as $id ) {
+			$this->service->execute_schedule_with_lock( $this->schedules->get_due_schedule_by_id( $id ) );
+		}
 
 		$this->assertSame( 2, $this->generated );
-		$this->assertLessThan( time(), (int) $this->fresh( $held )->next_run );
+		$this->assertNull( $this->schedules->get_due_schedule_by_id( $held ) );
 	}
 
 	public function test_a_campaign_paused_after_the_schedule_was_read_blocks_the_claim() {
@@ -338,7 +348,7 @@ class Test_AIPS_Paused_Campaigns extends WP_UnitTestCase {
 		$this->schedules->update_run_state( $manual, $state + array( 'is_manual' => true ) );
 		$this->campaigns->set_active( $this->campaign_id, 0 );
 
-		$summary = ( new AIPS_Schedule_Batch_Resume_Service( $this->schedules ) )->resume_all();
+		$summary = ( new AIPS_Schedule_Batch_Resume_Service( $this->schedules, new AIPS_Batch_Queue_Service(), new AIPS_Schedule_Result_Handler( $this->schedules, new AIPS_History_Service(), new AIPS_History_Repository(), new AIPS_Logger() ), new AIPS_Logger() ) )->resume_all();
 
 		$this->assertSame( array( 1, 1 ), array( $summary['resumed'], $summary['skipped'] ) );
 		$this->assertSame( array( $manual ), array_values( array_unique( array_map( 'intval', array_column( $this->slices(), 0 ) ) ) ) );
