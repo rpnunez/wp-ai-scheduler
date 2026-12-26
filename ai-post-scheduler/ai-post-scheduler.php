@@ -930,6 +930,10 @@ final class AI_Post_Scheduler {
             (new AIPS_DB_Migrations())->migrate_to_3_11_3();
         });
 
+        add_action(AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK, function () {
+            (new AIPS_DB_Migrations())->migrate_performance_audit_indexes();
+        });
+
         // Re-qualify a post for generation-time linking on its next save, once
         // an earlier pass's "already linked" flag is cleared (see on_run_undone()
         // below) — a plain save doesn't fire transition_post_status when the

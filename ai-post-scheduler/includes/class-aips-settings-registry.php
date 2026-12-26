@@ -3619,6 +3619,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_database_retention_section',
 				'label'        => __( 'Prune Old History Runs', 'ai-post-scheduler' ),
+				'description'  => __( 'Deletes finished History runs older than the period below when automated pruning is on. Runs whose post still exists are kept. Lifetime totals go down as runs are deleted, and deleted runs cannot be restored.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_TOGGLE,
 				'sanitize_callback' => 'absint',
 			),
@@ -3629,6 +3630,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_database_retention_section',
 				'label'        => __( 'History Run Retention Value', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to keep finished runs. Only used when Prune Old History Runs is on.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
 				'sanitize_callback' => 'absint',
 			),
@@ -3639,6 +3641,7 @@ class AIPS_Settings_Registry {
 				'tab'          => 'settings-cache',
 				'section'      => 'aips_database_retention_section',
 				'label'        => __( 'History Run Retention Unit', 'ai-post-scheduler' ),
+				'description'  => __( 'Days, weeks or months for the value above.', 'ai-post-scheduler' ),
 				'control_type' => AIPS_Setting_Definition::CONTROL_SELECT,
 				'control_options' => array(
 					'options' => array(

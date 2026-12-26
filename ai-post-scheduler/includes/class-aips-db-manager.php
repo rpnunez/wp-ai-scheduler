@@ -1330,6 +1330,9 @@ class AIPS_DB_Manager {
         AIPS_Embeddings_Repository::flush_stats_cache();
         AIPS_Repository_Cache_Config::bump_slow_epoch();
 
+        // An import or reinstall can leave a table missing; check again on the next request.
+        delete_option(AIPS_DB_Migrations::TABLES_VERIFIED_OPTION);
+
         // Lets AIPS_Sources_Cron schedule fetching for sources that were just added.
         do_action('aips_sources_changed');
     }

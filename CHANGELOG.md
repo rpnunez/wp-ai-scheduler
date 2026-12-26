@@ -102,6 +102,14 @@
 - Results of failed queries are no longer cached (slow totals, draft count, embedding totals, Monetized Posts, inbound-link counts).
 - Post Clusters says how many posts were not checked for inbound links instead of showing a partial number as final.
 - The performance seeder's `cleanup` deletes only the rows it inserted.
+- A failed history index change during an upgrade is logged with the database error and retried up to twice from cron.
+- The log for a failed `has_context` migration gives the database error instead of always blaming an unsupported column type.
+- Missing plugin tables are noticed on the next request after an import, wipe or reinstall, not up to a day later.
+- A failed cleanup of expired cache rows is logged and reported as an error instead of 0 rows.
+- The Link Report's cached search count is reused between requests, and asking for uncached System Info totals now always recounts.
+- Deactivating the plugin clears its pending history upgrade events.
+- The "N+ entries" count in History no longer exceeds the real number.
+- The history run retention settings explain what they delete.
 - The History button in the Posts list AI Insights popover opens the post's latest generation run again, and no longer logs PHP warnings.
 
 ## 3.12.0

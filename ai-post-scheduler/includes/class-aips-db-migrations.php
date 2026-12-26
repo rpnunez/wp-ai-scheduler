@@ -97,6 +97,13 @@ class AIPS_DB_Migrations {
 	const HAS_CONTEXT_MAX_ATTEMPTS = 3;
 
 	/**
+	 * Failed attempts at the batched aips_history index change. Absent once it succeeded.
+	 */
+	const HISTORY_INDEX_ATTEMPTS_OPTION = 'aips_history_index_attempts';
+	const HISTORY_INDEX_MAX_ATTEMPTS    = 3;
+	const HISTORY_INDEX_RETRY_HOOK      = 'aips_retry_history_indexes';
+
+	/**
 	 * Re-verify critical tables at most once a day per plugin version.
 	 *
 	 * The raw check costs two SHOW TABLES queries, which used to run on every
@@ -3371,6 +3378,9 @@ class AIPS_DB_Migrations {
 	 * columns and indexes instead. The narrow post_status is dropped first in that
 	 * case, because dbDelta() cannot change an existing index.
 	 *
+	 * The upgrade goes on when this fails, so a failure is logged and retried from
+	 * cron, HISTORY_INDEX_MAX_ATTEMPTS times in all.
+	 *
 	 * @return bool True when indexes are ready or skipped cleanly.
 	 */
 	public function migrate_performance_audit_indexes(): bool {
@@ -3389,7 +3399,9 @@ class AIPS_DB_Migrations {
 		$columns = array_flip( (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		foreach ( array( 'record_kind', 'created_at', 'status', 'creation_method', 'template_id', 'campaign_id', 'author_id', 'post_id' ) as $required_col ) {
 			if ( ! isset( $columns[ $required_col ] ) ) {
-				return ! $widen_post_status || false !== $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `post_status`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$ok = ! $widen_post_status || false !== $wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `post_status`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$this->record_history_index_result( $ok, $ok ? '' : $wpdb->last_error );
+				return $ok;
 			}
 		}
 
@@ -3421,6 +3433,7 @@ class AIPS_DB_Migrations {
 		}
 
 		if ( empty( $clauses ) ) {
+			$this->record_history_index_result( true );
 			return true;
 		}
 
@@ -3430,13 +3443,48 @@ class AIPS_DB_Migrations {
 		if ( ! $ok ) {
 			$ok = false !== $wpdb->query( "ALTER TABLE `{$table}` {$alter_body}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
+		$error = $ok ? '' : $wpdb->last_error;
 		$wpdb->suppress_errors( $suppress );
+		$this->record_history_index_result( $ok, $error );
 
 		if ( $ok ) {
 			$this->logger->log( sprintf( 'migrate_performance_audit_indexes: applied %d history index change(s) in one ALTER TABLE', count( $clauses ) ), 'info' );
 		}
 
 		return $ok;
+	}
+
+	/**
+	 * Log a failed history index change and schedule another attempt, or clear the record.
+	 *
+	 * @param bool   $ok    Whether the indexes are in place.
+	 * @param string $error Database error of the failed statement.
+	 * @return void
+	 */
+	private function record_history_index_result( bool $ok, string $error = '' ): void {
+		if ( $ok ) {
+			delete_option( self::HISTORY_INDEX_ATTEMPTS_OPTION );
+			return;
+		}
+
+		$attempts = (int) get_option( self::HISTORY_INDEX_ATTEMPTS_OPTION, 0 ) + 1;
+		update_option( self::HISTORY_INDEX_ATTEMPTS_OPTION, $attempts, false );
+
+		$retry = $attempts < self::HISTORY_INDEX_MAX_ATTEMPTS;
+		if ( $retry && ! wp_next_scheduled( self::HISTORY_INDEX_RETRY_HOOK ) ) {
+			wp_schedule_single_event( time() + HOUR_IN_SECONDS, self::HISTORY_INDEX_RETRY_HOOK );
+		}
+
+		$this->logger->log(
+			sprintf(
+				'migrate_performance_audit_indexes: attempt %1$d of %2$d failed: %3$s. %4$s',
+				$attempts,
+				self::HISTORY_INDEX_MAX_ATTEMPTS,
+				'' !== $error ? $error : 'unknown database error',
+				$retry ? 'It will be retried in about an hour.' : 'It will not be retried; History queries may be slower.'
+			),
+			'error'
+		);
 	}
 
 	/**
@@ -3550,12 +3598,13 @@ class AIPS_DB_Migrations {
 		if ( ! $col_info ) {
 			$suppress = $wpdb->suppress_errors( true );
 			$added    = $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `has_context` TINYINT(1) GENERATED ALWAYS AS (creation_method IS NOT NULL OR template_id IS NOT NULL OR topic_id IS NOT NULL OR post_id IS NOT NULL OR author_id IS NOT NULL) STORED" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$error    = $wpdb->last_error; // The checks below reset it.
 			$wpdb->suppress_errors( $suppress );
 
 			// A concurrent request may have added it first; only a column that still
-			// does not exist means the database cannot create one.
+			// does not exist means the change failed.
 			if ( false === $added && ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'has_context' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$this->logger->log( 'migrate_to_3_11_3: generated column unsupported; History list keeps the expression fallback.', 'warning' );
+				$this->logger->log( 'migrate_to_3_11_3: could not add has_context (' . $error . '); History list keeps the expression fallback.', 'warning' );
 				return false;
 			}
 		}
@@ -3564,10 +3613,11 @@ class AIPS_DB_Migrations {
 		if ( ! $has_index ) {
 			$suppress = $wpdb->suppress_errors( true );
 			$indexed  = $wpdb->query( "ALTER TABLE `{$table}` ADD KEY `kind_context_created` (`record_kind`, `has_context`, `created_at`)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$error    = $wpdb->last_error; // The check below resets it.
 			$wpdb->suppress_errors( $suppress );
 
 			if ( false === $indexed && ! $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM `{$table}` WHERE Key_name = %s", 'kind_context_created' ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$this->logger->log( 'migrate_to_3_11_3: could not index has_context; History list keeps the expression fallback.', 'warning' );
+				$this->logger->log( 'migrate_to_3_11_3: could not index has_context (' . $error . '); History list keeps the expression fallback.', 'warning' );
 				return false;
 			}
 		}

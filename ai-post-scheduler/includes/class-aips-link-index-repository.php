@@ -464,8 +464,12 @@ class AIPS_Link_Index_Repository {
 
 		$prepared = $this->wpdb->prepare($sql, array_merge($this->report_join_args(), $where_args));
 
+		// prepare() replaces "%" with a token that differs per request; a key built from
+		// it would never match again.
+		$key = 'aips_lir_count_' . md5($this->wpdb->remove_placeholder_escape($prepared));
+
 		return (int) AIPS_Repository_Cache_Config::remember_if_slow(
-			'aips_lir_count_' . md5($prepared),
+			$key,
 			2 * MINUTE_IN_SECONDS,
 			function () use ($prepared) {
 				return (int) $this->wpdb->get_var($prepared);

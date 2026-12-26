@@ -218,4 +218,30 @@ class Test_AIPS_Link_Index_Repository extends WP_UnitTestCase {
 			$this->repo->get_summary()
 		);
 	}
+
+	public function test_search_count_uses_the_same_cache_key_in_every_request() {
+		global $wpdb;
+		$keys = array();
+		$spy  = static function ( $value, $key ) use ( &$keys ) {
+			$keys[] = $key;
+			return $value;
+		};
+		$sql = array();
+		$log = static function ( $query ) use ( &$sql ) {
+			$sql[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $log );
+		add_filter( 'pre_get_option', $spy, 10, 2 );
+		$this->repo->get_report_count( array( 'post_types' => array( 'post' ), 'search' => 'needle' ) );
+		remove_filter( 'pre_get_option', $spy, 10 );
+		remove_filter( 'query', $log );
+
+		$count_sql = array_values( array_filter( $sql, static function ( $query ) {
+			return false !== strpos( $query, 'needle' ) && false !== strpos( $query, 'COUNT(*)' );
+		} ) );
+		$this->assertCount( 1, $count_sql );
+		$plain = $wpdb->remove_placeholder_escape( $count_sql[0] );
+		$this->assertContains( '_transient_aips_lir_count_' . md5( $plain ), $keys, 'The key must not contain the per-request placeholder token.' );
+	}
 }

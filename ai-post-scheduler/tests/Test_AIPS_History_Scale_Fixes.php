@@ -215,4 +215,40 @@ class Test_AIPS_History_Scale_Fixes extends WP_UnitTestCase {
 		$none = $repo->get_history(array('collapse' => true, 'page' => 7, 'correlation_id' => 'no-such-run'));
 		$this->assertSame(1, $none['current_page']);
 	}
+
+	public function test_partial_meta_subquery_can_be_limited_to_one_post() {
+		global $wpdb;
+		$post  = self::factory()->post->create();
+		$other = self::factory()->post->create();
+		update_post_meta($post, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+		update_post_meta($other, AIPS_Post_Manager::META_GENERATION_INCOMPLETE, 'true');
+		$run = $this->insert_row(array('post_id' => $post, 'status' => 'partial'));
+		$this->insert_row(array('post_id' => $other, 'status' => 'partial'));
+
+		$rows = $wpdb->get_results('SELECT * FROM ' . AIPS_History_Sql::latest_generation_run_subquery(array('partial_meta_only' => true, 'post_id' => $post)) . ' latest');
+
+		$this->assertSame('', $wpdb->last_error);
+		$this->assertCount(1, $rows);
+		$this->assertSame($run, (int) $rows[0]->latest_history_id);
+	}
+
+	public function test_estimated_total_never_exceeds_the_real_number_of_entries() {
+		global $wpdb;
+		// Enough rows for the scan to stop early: the first batch plus its lookahead.
+		$rows   = AIPS_History_Repository::COLLAPSE_SCAN_BATCH * (AIPS_History_Repository::COLLAPSE_LOOKAHEAD_BATCHES + 1) + 1;
+		$values = array();
+		for ($i = 0; $i < $rows; $i++) {
+			$values[] = $wpdb->prepare("(%s, 'completed', 'generation', %s, 1, %d, 'estimate-test')", 'est-' . $i, 'm' . ($i % 2), 1000000 + $i);
+		}
+		foreach (array_chunk($values, 1000) as $chunk) {
+			$wpdb->query("INSERT INTO {$wpdb->prefix}aips_history (uuid, status, record_kind, creation_method, template_id, created_at, correlation_id) VALUES " . implode(',', $chunk));
+		}
+
+		$result = (new AIPS_History_Repository())->get_history(array('collapse' => true, 'per_page' => 10, 'correlation_id' => 'estimate-test'));
+		$wpdb->delete($wpdb->prefix . 'aips_history', array('correlation_id' => 'estimate-test'));
+
+		$this->assertTrue($result['total_estimated']);
+		$this->assertLessThanOrEqual($rows, $result['total_entries']);
+		$this->assertGreaterThan(1, $result['pages']);
+	}
 }

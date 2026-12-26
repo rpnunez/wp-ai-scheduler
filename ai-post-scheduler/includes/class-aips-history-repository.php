@@ -492,11 +492,18 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         }
 
         if ($collapse_plan !== null) {
+            $pages = (int) ceil($collapse_plan['total_entries'] / $args['per_page']);
+            if (!empty($collapse_plan['estimated'])) {
+                // The entries counted so far are a minimum: keep offering "next" until
+                // the scan reaches the end.
+                $pages = max($pages, $args['page'] + 1);
+            }
+
             return array(
                 'items' => $results,
                 'total' => $collapse_plan['total_rows'],
                 'total_entries' => $collapse_plan['total_entries'],
-                'pages' => (int) ceil($collapse_plan['total_entries'] / $args['per_page']),
+                'pages' => $pages,
                 'current_page' => $args['page'],
                 'group_max_rows' => (int) $args['group_max_rows'],
                 'total_estimated' => !empty($collapse_plan['estimated']),
@@ -808,12 +815,6 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         } while ($row_count === $batch);
 
         $this->collect_collapsed_chunks($page_ids, $run_ids, $run, $total_entries, $max_rows, $first_entry, $last_entry);
-
-        if ($truncated) {
-            // Lower bound: report one more page than we have seen so the pager
-            // keeps offering "next" until the sequence actually ends.
-            $total_entries = max($total_entries, $last_entry) + $per_page;
-        }
 
         return array(
             'ids'           => $page_ids,

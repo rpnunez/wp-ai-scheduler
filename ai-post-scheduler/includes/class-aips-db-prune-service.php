@@ -133,13 +133,21 @@ class AIPS_DB_Prune_Service {
 	 * The DB cache driver only removes an expired row when that exact key is read
 	 * again, so entries that are never re-requested accumulate forever.
 	 *
-	 * @return array<string, mixed> Operation outcome details.
+	 * @return array<string, mixed> Operation outcome details, with 'error' when the delete failed.
 	 */
 	public function prune_expired_cache() {
 		$deleted = (new AIPS_Cache_Db_Driver())->purge_expired();
 
+		if (false === $deleted) {
+			// The driver has logged the database error.
+			return array(
+				'deleted' => 0,
+				'error'   => 'Expired cache rows could not be deleted.',
+			);
+		}
+
 		return array(
-			'deleted' => false === $deleted ? 0 : (int) $deleted,
+			'deleted' => (int) $deleted,
 		);
 	}
 

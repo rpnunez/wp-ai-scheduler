@@ -115,6 +115,8 @@ class Test_AIPS_Cron_Registry extends WP_UnitTestCase {
 			AIPS_Job_Registry::DEFAULT_TICK_HOOK,
 			'aips_index_posts_batch',
 			'aips_process_pending_indexer_queue',
+			'aips_migrate_history_has_context',
+			AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK,
 		) as $expected ) {
 			$this->assertContains( $expected, $hooks, "Single-event registry must declare {$expected}" );
 		}

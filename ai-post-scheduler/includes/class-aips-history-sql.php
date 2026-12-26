@@ -144,7 +144,7 @@ class AIPS_History_Sql {
 			// of aggregating every generation run across the entire history table.
 			$incomplete_key  = esc_sql(AIPS_Post_Manager::META_GENERATION_INCOMPLETE);
 			$had_partial_key = esc_sql(AIPS_Post_Manager::META_GENERATION_HAD_PARTIAL);
-			$pm_post_where   = $post_id ? "AND pm.post_id = {$post_id}" : '';
+			$pm_post_where   = $post_id ? "AND post_id = {$post_id}" : '';
 
 			return "(SELECT pm.post_id,
 					(SELECT MAX(r.id)

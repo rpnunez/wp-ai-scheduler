@@ -1891,4 +1891,38 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$this->assertSame( '1', (string) $wpdb->get_var( "SELECT has_context FROM `{$table}` WHERE uuid = 'backup-roundtrip'" ) );
 		$wpdb->delete( $table, array( 'uuid' => 'backup-roundtrip' ) );
 	}
+
+	public function test_failed_history_index_change_is_retried_a_limited_number_of_times() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table = $wpdb->prefix . 'aips_history';
+		$hook  = AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK;
+		delete_option( AIPS_DB_Migrations::HISTORY_INDEX_ATTEMPTS_OPTION );
+		wp_clear_scheduled_hook( $hook );
+		$wpdb->query( "ALTER TABLE `{$table}` DROP INDEX `status_method`" );
+
+		$break = static function ( $sql ) use ( $table ) {
+			return 0 === strpos( $sql, "ALTER TABLE `{$table}`" ) ? 'ALTER TABLE aips_missing_table ADD KEY x (y)' : $sql;
+		};
+		add_filter( 'query', $break );
+		$this->assertFalse( ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes() );
+		$this->assertNotFalse( wp_next_scheduled( $hook ) );
+		$this->assertNotFalse( has_action( $hook ), 'The retry event needs a listener.' );
+
+		update_option( AIPS_DB_Migrations::HISTORY_INDEX_ATTEMPTS_OPTION, AIPS_DB_Migrations::HISTORY_INDEX_MAX_ATTEMPTS - 1 );
+		wp_clear_scheduled_hook( $hook );
+		( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes();
+		$this->assertFalse( wp_next_scheduled( $hook ), 'The last attempt schedules no further retry.' );
+		remove_filter( 'query', $break );
+
+		$this->assertTrue( ( new AIPS_DB_Migrations() )->migrate_performance_audit_indexes() );
+		$this->assertFalse( get_option( AIPS_DB_Migrations::HISTORY_INDEX_ATTEMPTS_OPTION ) );
+		$this->assertContains( 'status_method', $wpdb->get_col( "SHOW INDEX FROM `{$table}`", 2 ) );
+	}
+
+	public function test_replacing_data_forces_a_new_critical_table_check() {
+		update_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION, AIPS_VERSION . '|' . time(), true );
+		AIPS_DB_Manager::notify_data_replaced();
+		$this->assertFalse( get_option( AIPS_DB_Migrations::TABLES_VERIFIED_OPTION ) );
+	}
 }

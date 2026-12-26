@@ -303,4 +303,19 @@ class Test_AIPS_Cache_Improvements extends WP_UnitTestCase {
 		$sql = 'SELECT 8';
 		$this->assertSame(7, $read(), 'A successful result is stored.');
 	}
+
+	public function test_failed_cache_purge_is_reported_as_an_error() {
+		global $wpdb;
+		$break = static function ($sql) {
+			return 0 === strpos($sql, "DELETE FROM `{$GLOBALS['wpdb']->prefix}aips_cache`") ? 'DELETE FROM aips_missing_table' : $sql;
+		};
+		add_filter('query', $break);
+		$suppress = $wpdb->suppress_errors(true);
+		$result   = (new AIPS_DB_Prune_Service())->prune_expired_cache();
+		$wpdb->suppress_errors($suppress);
+		remove_filter('query', $break);
+
+		$this->assertSame(0, $result['deleted']);
+		$this->assertNotEmpty($result['error']);
+	}
 }
