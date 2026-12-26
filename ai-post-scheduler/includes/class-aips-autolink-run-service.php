@@ -250,7 +250,12 @@ class AIPS_Autolink_Run_Service {
 		$marker = new AIPS_Job_Slice_Marker($this->job_repo, $job_id, self::BATCH_TTL);
 		try {
 			if ($marker->take()) {
-				$this->process_batch($job_id, $marker);
+				AIPS_Job_Scope::run(
+					$job_id,
+					function () use ($job_id, $marker) {
+						$this->process_batch($job_id, $marker);
+					}
+				);
 			} else {
 				$this->postpone_tick($job_id);
 			}

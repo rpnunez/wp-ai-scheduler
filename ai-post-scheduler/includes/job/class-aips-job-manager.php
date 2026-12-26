@@ -129,10 +129,7 @@ class AIPS_Job_Manager {
 		}
 
 		$hook = $type_spec->get_hook();
-		if ( ! $this->cron_backend->schedule_single( $next_run_at, $hook, array( $job_id ), $group_name ) ) {
-			// The row stays pending; recover_stalled_jobs() schedules it again.
-			$this->logger->log( sprintf( 'Job %s was saved but its tick could not be scheduled.', $job_id ), 'error' );
-		}
+		$this->schedule_tick( $job_id, $next_run_at, $hook, $group_name );
 
 		$this->logger->log( sprintf( 'Dispatched job %s (%s) with run at %d', $job_id, $job_type, $next_run_at ), 'info' );
 
@@ -158,7 +155,7 @@ class AIPS_Job_Manager {
 		$total       = isset( $options['total'] ) ? max( 0, (int) $options['total'] ) : ( isset( $payload['items'] ) && is_array( $payload['items'] ) ? count( $payload['items'] ) : 0 );
 		$max_retries = isset( $options['max_retries'] ) ? max( 0, (int) $options['max_retries'] ) : $type_spec->get_max_retries();
 
-		$this->repository->insert(
+		$inserted = $this->repository->insert(
 			array(
 				'job_id'      => $job_id,
 				'job_type'    => $job_type,
@@ -171,11 +168,35 @@ class AIPS_Job_Manager {
 				'next_run_at' => AIPS_DateTime::now()->timestamp(),
 			)
 		);
+		if ( ! $inserted ) {
+			return $this->get_unsaved_record( $job_id, $job_type, __( 'The background job could not be saved.', 'ai-post-scheduler' ) );
+		}
 
 		$this->handle_tick( $job_id );
 
-		$record = $this->repository->find( $job_id );
-		return $record ?: new AIPS_Job_Record( array( 'job_id' => $job_id, 'status' => AIPS_Job_Record::STATUS_FAILED ) );
+		return $this->repository->find( $job_id )
+			?: $this->get_unsaved_record( $job_id, $job_type, __( 'The result of the background job could not be read.', 'ai-post-scheduler' ) );
+	}
+
+	/**
+	 * A failed job for callers of dispatch_sync() when there is no row to return.
+	 *
+	 * @param string $job_id   Job ID.
+	 * @param string $job_type Job type slug.
+	 * @param string $message  What went wrong.
+	 * @return AIPS_Job_Record
+	 */
+	private function get_unsaved_record( string $job_id, string $job_type, string $message ): AIPS_Job_Record {
+		$this->logger->log( sprintf( 'Job %s (%s): %s %s', $job_id, $job_type, $message, $this->repository->get_last_error() ), 'error' );
+
+		return new AIPS_Job_Record(
+			array(
+				'job_id'        => $job_id,
+				'job_type'      => $job_type,
+				'status'        => AIPS_Job_Record::STATUS_FAILED,
+				'error_message' => $message,
+			)
+		);
 	}
 
 	/**
@@ -299,7 +320,7 @@ class AIPS_Job_Manager {
 			return false;
 		}
 
-		$this->schedule_requested_tick( $job_id, $next_run, $hook, $group );
+		$this->schedule_tick( $job_id, $next_run, $hook, $group );
 		$this->activity->record_action(
 			$job_id,
 			$record->get_job_type(),
@@ -382,7 +403,7 @@ class AIPS_Job_Manager {
 	}
 
 	/**
-	 * Schedule the tick of a job that a person resumed or retried.
+	 * Schedule a job's next tick, and log it when that fails.
 	 *
 	 * @param string $job_id   Job ID.
 	 * @param int    $next_run Unix timestamp.
@@ -390,11 +411,28 @@ class AIPS_Job_Manager {
 	 * @param string $group    Job group.
 	 * @return void
 	 */
-	private function schedule_requested_tick( string $job_id, int $next_run, string $hook, string $group ): void {
+	private function schedule_tick( string $job_id, int $next_run, string $hook, string $group ): void {
 		if ( ! $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group ) ) {
-			// The row stays pending; recover_stalled_jobs() schedules it again.
-			$this->logger->log( sprintf( 'Job %s is queued but its tick could not be scheduled.', $job_id ), 'error' );
+			// The job stays open; recover_stalled_jobs() schedules it again.
+			$this->logger->log( sprintf( 'Job %s: its next tick could not be scheduled.', $job_id ), 'error' );
 		}
+	}
+
+	/**
+	 * Read the job of a tick, and log it when the query failed. Such a tick ends
+	 * without a next one, so the job waits for recover_stalled_jobs().
+	 *
+	 * @param string $job_id Job ID.
+	 * @return AIPS_Job_Record|null
+	 */
+	private function find_for_tick( string $job_id ): ?AIPS_Job_Record {
+		$record = $this->repository->find( $job_id );
+		$error  = $record ? '' : $this->repository->get_last_error();
+		if ( '' !== $error ) {
+			$this->logger->log( sprintf( 'Job %s: its tick ended because the job could not be read: %s', $job_id, $error ), 'error' );
+		}
+
+		return $record;
 	}
 
 	/**
@@ -429,7 +467,7 @@ class AIPS_Job_Manager {
 			return false;
 		}
 
-		$this->schedule_requested_tick( $job_id, $next_run, $hook, $group );
+		$this->schedule_tick( $job_id, $next_run, $hook, $group );
 		$this->activity->record_action(
 			$job_id,
 			$record->get_job_type(),
@@ -558,15 +596,17 @@ class AIPS_Job_Manager {
 	 * @return void
 	 */
 	private function postpone_tick( string $job_id ): void {
-		$record    = $this->repository->find( $job_id );
+		$record    = $this->find_for_tick( $job_id );
 		$type_spec = $record ? $this->registry->get( $record->get_job_type() ) : null;
 		if ( ! $type_spec || AIPS_Job_Record::STATUS_PENDING !== $record->get_status() ) {
 			return;
 		}
 
 		$next_tick = AIPS_DateTime::now()->timestamp() + self::WAIT_SECONDS;
-		$this->repository->update_if_status( $job_id, AIPS_Job_Record::STATUS_PENDING, array( 'next_run_at' => $next_tick ) );
-		$this->cron_backend->schedule_single( $next_tick, $type_spec->get_hook(), array( $job_id ), $type_spec->get_group() );
+		if ( false === $this->repository->update_if_status( $job_id, AIPS_Job_Record::STATUS_PENDING, array( 'next_run_at' => $next_tick ) ) ) {
+			$this->logger->log( sprintf( 'Job %s: the time of its next try could not be saved.', $job_id ), 'warning' );
+		}
+		$this->schedule_tick( $job_id, $next_tick, $type_spec->get_hook(), $type_spec->get_group() );
 	}
 
 	/**
@@ -598,7 +638,7 @@ class AIPS_Job_Manager {
 	 * @return void
 	 */
 	private function run_slice( string $job_id, AIPS_Job_Slice_Marker $marker ): void {
-		$record = $this->repository->find( $job_id );
+		$record = $this->find_for_tick( $job_id );
 		if ( ! $record ) {
 			return;
 		}
@@ -609,7 +649,7 @@ class AIPS_Job_Manager {
 
 		$type_spec = $this->registry->get( $record->get_job_type() );
 		if ( ! $type_spec ) {
-			$this->repository->update(
+			$written = $this->repository->update(
 				$job_id,
 				array(
 					'status'        => AIPS_Job_Record::STATUS_FAILED,
@@ -617,11 +657,18 @@ class AIPS_Job_Manager {
 					'finished_at'   => AIPS_DateTime::now()->timestamp(),
 				)
 			);
+			if ( ! $written ) {
+				$this->logger->log( sprintf( 'Job %s has the unregistered type %s and could not be marked failed.', $job_id, $record->get_job_type() ), 'error' );
+			}
 			return;
 		}
 
 		// Claim is the lock. A second overlapping tick updates zero rows and returns.
 		if ( ! $this->repository->claim( $job_id, $this->claim_stale_seconds() ) ) {
+			$error = $this->repository->get_last_error();
+			if ( '' !== $error ) {
+				$this->logger->log( sprintf( 'Job %s: its tick ended because the job could not be claimed: %s', $job_id, $error ), 'error' );
+			}
 			return;
 		}
 
@@ -767,12 +814,7 @@ class AIPS_Job_Manager {
 				return;
 			}
 
-			$this->cron_backend->schedule_single(
-				$next_tick,
-				$type_spec->get_hook(),
-				array( $job_id ),
-				$type_spec->get_group()
-			);
+			$this->schedule_tick( $job_id, $next_tick, $type_spec->get_hook(), $type_spec->get_group() );
 
 			$context->log( sprintf( 'Yielded slice; next tick scheduled at %d', $next_tick ) );
 			$this->record_yield( $record, $fresh_record ?: $record, $delay, $next_tick );
@@ -902,7 +944,13 @@ class AIPS_Job_Manager {
 		$silence   = $this->stalled_seconds();
 		$recovered = 0;
 
-		foreach ( $this->repository->get_stalled_jobs( $now - $silence ) as $record ) {
+		$stalled = $this->repository->get_stalled_jobs( $now - $silence );
+		$error   = $stalled ? '' : $this->repository->get_last_error();
+		if ( '' !== $error ) {
+			$this->logger->log( 'Stalled jobs could not be looked up: ' . $error, 'error' );
+		}
+
+		foreach ( $stalled as $record ) {
 			$job_id    = $record->get_job_id();
 			$type_spec = $this->registry->get( $record->get_job_type() );
 			$hook      = $type_spec ? $type_spec->get_hook() : AIPS_Job_Registry::DEFAULT_TICK_HOOK;
@@ -928,13 +976,17 @@ class AIPS_Job_Manager {
 					'next_run_at' => $now,
 				);
 
-			if ( ! $this->repository->update_if_status( $job_id, $record->get_status(), $fields ) ) {
+			$written = $this->repository->update_if_status( $job_id, $record->get_status(), $fields );
+			if ( false === $written ) {
+				$this->logger->log( sprintf( 'Stalled job %s could not be changed to %s: the database write failed.', $job_id, $fields['status'] ), 'error' );
+			}
+			if ( ! $written ) {
 				continue;
 			}
 
 			if ( ! $is_dead ) {
 				$this->cron_backend->unschedule( $hook, array( $job_id ) );
-				$this->cron_backend->schedule_single( $now, $hook, array( $job_id ), $type_spec->get_group() );
+				$this->schedule_tick( $job_id, $now, $hook, $type_spec->get_group() );
 			}
 
 			$this->logger->log( sprintf( 'Stalled job %s (%s) was %s.', $job_id, $record->get_job_type(), $is_dead ? 'marked failed' : 'restarted' ), 'warning' );
@@ -1012,12 +1064,7 @@ class AIPS_Job_Manager {
 				return;
 			}
 
-			$this->cron_backend->schedule_single(
-				$next_tick,
-				$type_spec->get_hook(),
-				array( $job_id ),
-				$type_spec->get_group()
-			);
+			$this->schedule_tick( $job_id, $next_tick, $type_spec->get_hook(), $type_spec->get_group() );
 			$this->activity->record(
 				$job_id,
 				$record->get_job_type(),
@@ -1075,12 +1122,7 @@ class AIPS_Job_Manager {
 	private function schedule_recovery_tick( string $job_id, AIPS_Job_Type $type_spec, int $earliest = 0 ): void {
 		$next_tick = max( $earliest, AIPS_DateTime::now()->timestamp() + $this->claim_stale_seconds() + 5 );
 
-		$this->cron_backend->schedule_single(
-			$next_tick,
-			$type_spec->get_hook(),
-			array( $job_id ),
-			$type_spec->get_group()
-		);
+		$this->schedule_tick( $job_id, $next_tick, $type_spec->get_hook(), $type_spec->get_group() );
 	}
 
 	/**

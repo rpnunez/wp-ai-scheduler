@@ -1686,13 +1686,22 @@ class AIPS_Similarity_Evaluator {
 	private function enqueue_missing_topic_embeddings(int $author_id = 0): void {
 		$container = AIPS_Container::get_instance();
 		if ( $container->has( AIPS_Job_Manager::class ) ) {
-			$repo = $container->get_job_repository();
-			// Paused counts as open: a new job here would undo the pause.
-			$open = $repo->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS );
-			if ( empty( $open ) ) {
-				$service   = new AIPS_Author_Embeddings_Service();
-				$remaining = $service->count_remaining( $author_id );
-				if ( $remaining > 0 && ! is_wp_error( $service->can_run() ) ) {
+			// The result does not matter: when another request holds the lock, it is
+			// already opening this job.
+			AIPS_Job_Type_Lock::run(
+				AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
+				static function () use ( $container, $author_id ) {
+					// Paused counts as open: a new job here would undo the pause.
+					if ( ! empty( $container->get_job_repository()->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ) ) ) {
+						return;
+					}
+
+					$service   = new AIPS_Author_Embeddings_Service();
+					$remaining = $service->count_remaining( $author_id );
+					if ( $remaining <= 0 || is_wp_error( $service->can_run() ) ) {
+						return;
+					}
+
 					try {
 						$container->get_job_manager()->dispatch(
 							AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
@@ -1711,7 +1720,7 @@ class AIPS_Similarity_Evaluator {
 						return;
 					}
 				}
-			}
+			);
 		}
 	}
 

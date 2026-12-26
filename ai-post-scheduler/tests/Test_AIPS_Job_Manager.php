@@ -855,4 +855,66 @@ class Test_AIPS_Job_Manager extends WP_UnitTestCase {
 		$this->assertSame( array( array( 10, 0, 0 ), array( 20, 1, 1 ), array( 30, 2, 2 ) ), $seen );
 		$this->assertSame( 3, $this->manager->get_job( $job_id )->get_processed() );
 	}
+
+	/**
+	 * Logger that keeps its messages.
+	 */
+	private function create_logger(): AIPS_Logger {
+		return new class() extends AIPS_Logger {
+			public $messages = array();
+
+			public function log( $message, $level = 'info', $context = array() ) {
+				$this->messages[] = $level . ': ' . $message;
+			}
+		};
+	}
+
+	public function test_a_tick_that_cannot_be_scheduled_is_logged() {
+		$logger = $this->create_logger();
+		$job_id = $this->dispatch_with_handler( static function () {
+			return new AIPS_Job_Slice_Result( 1, 0, 1, false );
+		} );
+		wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		$manager = new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->repository, $this->cron_manager, $logger );
+
+		add_filter( 'pre_schedule_event', '__return_false' );
+		$manager->handle_tick( $job_id );
+		remove_filter( 'pre_schedule_event', '__return_false' );
+
+		$this->assertContains( "error: Job {$job_id}: its next tick could not be scheduled.", $logger->messages );
+		$this->assertSame( AIPS_Job_Record::STATUS_PENDING, $manager->get_status( $job_id ) );
+	}
+
+	public function test_dispatch_sync_says_why_a_job_was_not_saved() {
+		$logger     = $this->create_logger();
+		$repository = new class() extends AIPS_Job_Repository {
+			public function insert( array $data ): bool {
+				return false;
+			}
+		};
+		$manager    = new AIPS_Job_Manager( $this->registry, $repository, $this->cron_manager, $logger );
+
+		$record = $manager->dispatch_sync( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+
+		$this->assertTrue( $record->is_failed() );
+		$this->assertSame( 'The background job could not be saved.', $record->get_error_message() );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertStringContainsString( $record->get_job_id(), $logger->messages[0] );
+	}
+
+	public function test_recovery_logs_a_failed_write() {
+		$logger     = $this->create_logger();
+		$repository = new class() extends AIPS_Job_Repository {
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				return false;
+			}
+		};
+		$job_id     = wp_generate_uuid4();
+		$repository->insert( array( 'job_id' => $job_id, 'job_type' => AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, 'status' => 'running', 'updated_at' => time() - DAY_IN_SECONDS ) );
+
+		$manager = new AIPS_Job_Manager( $this->registry, $repository, $this->cron_manager, $logger );
+
+		$this->assertSame( 0, $manager->recover_stalled_jobs() );
+		$this->assertSame( array( "error: Stalled job {$job_id} could not be changed to pending: the database write failed." ), $logger->messages );
+	}
 }

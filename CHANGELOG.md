@@ -13,6 +13,7 @@
 - Jobs created before this version may have an incomplete timeline.
 - Resume and Retry are refused while another job of a type that runs one at a time is open.
 - History and jobs are still saved while the 3.12.1 database upgrade is unfinished.
+- The Jobs table and the job timeline load names and posts together instead of one query for each.
 
 ### Fixed - Pausing and resuming background jobs
 - Pausing a job during its last batch no longer leaves it paused with that batch done, so resuming it cannot make the same posts again and a schedule is not held back.
@@ -24,6 +25,10 @@
 - Pause, Resume, Cancel and Retry no longer overwrite a status that changed in the meantime.
 - Escape or a click outside closes only the front dialog on the plugin's pages.
 - The topic similarity check no longer starts a new Author Topic Embeddings job while one is paused.
+- Two requests at the same moment can no longer start, resume or retry two jobs of a type that runs one at a time. A link scan also cannot start while an older one that was retried is still open.
+- The timeline no longer misses entries when two requests write a job's first entries at the same time.
+- History created during an auto-link run is linked to the run.
+- A job that cannot be loaded because of a database error is no longer reported as removed, and scheduling and database failures of background jobs are logged.
 
 ### Fixed - Persona Run Now
 - Run Now on a Persona or Blueprint schedule with "Use the next scheduled run" now moves a future next run forward one interval, so the slot no longer runs twice. A failed run leaves the slot in place.

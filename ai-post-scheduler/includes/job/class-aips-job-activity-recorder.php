@@ -216,6 +216,10 @@ class AIPS_Job_Activity_Recorder {
 						'created_at'      => $now,
 					)
 				);
+
+				// Another request may have created one since the lookup. The timeline
+				// reads only the lowest ID, so both must write to that one.
+				$record_id = $repository->find_id_by_job( $job_id, self::CREATION_METHOD ) ?: $record_id;
 			}
 
 			$this->record_ids[ $job_id ] = $record_id;

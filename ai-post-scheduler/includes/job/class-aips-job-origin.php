@@ -109,6 +109,27 @@ class AIPS_Job_Origin {
 	}
 
 	/**
+	 * Load the names that describe() needs for a list of jobs, with one query
+	 * per kind of entity instead of one per job.
+	 *
+	 * @param AIPS_Job_Record[] $jobs Jobs.
+	 * @return void
+	 */
+	public function preload_names( array $jobs ): void {
+		$ids = array();
+		foreach ( $jobs as $job ) {
+			list( $type, $id ) = self::get_entity( self::resolve( $job ) );
+			if ( $id > 0 ) {
+				$ids[ $type ][] = $id;
+			}
+		}
+
+		foreach ( $ids as $type => $type_ids ) {
+			$this->load_names( $type, $type_ids );
+		}
+	}
+
+	/**
 	 * Describe a job's origin for display.
 	 *
 	 * @param AIPS_Job_Record $job Job.
@@ -152,19 +173,18 @@ class AIPS_Job_Origin {
 	 * @return string
 	 */
 	private function describe_entity( array $origin, string $job_type ): string {
-		if ( ! empty( $origin['schedule_id'] ) ) {
-			/* translators: %s: schedule title. */
-			return sprintf( __( 'Schedule: %s', 'ai-post-scheduler' ), $this->get_name( 'schedule', (int) $origin['schedule_id'] ) );
-		}
+		list( $type, $id ) = self::get_entity( $origin );
 
-		if ( ! empty( $origin['template_id'] ) ) {
-			/* translators: %s: template name. */
-			return sprintf( __( 'Template: %s', 'ai-post-scheduler' ), $this->get_name( 'template', (int) $origin['template_id'] ) );
-		}
-
-		if ( ! empty( $origin['author_id'] ) ) {
-			/* translators: %s: author name. */
-			return sprintf( __( 'Author: %s', 'ai-post-scheduler' ), $this->get_name( 'author', (int) $origin['author_id'] ) );
+		switch ( $type ) {
+			case 'schedule':
+				/* translators: %s: schedule title. */
+				return sprintf( __( 'Schedule: %s', 'ai-post-scheduler' ), $this->get_name( $type, $id ) );
+			case 'template':
+				/* translators: %s: template name. */
+				return sprintf( __( 'Template: %s', 'ai-post-scheduler' ), $this->get_name( $type, $id ) );
+			case 'author':
+				/* translators: %s: author name. */
+				return sprintf( __( 'Author: %s', 'ai-post-scheduler' ), $this->get_name( $type, $id ) );
 		}
 
 		if ( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS === $job_type ) {
@@ -172,6 +192,22 @@ class AIPS_Job_Origin {
 		}
 
 		return '';
+	}
+
+	/**
+	 * The one entity that is shown for an origin.
+	 *
+	 * @param array $origin Resolved origin.
+	 * @return array{0:string,1:int} Type (schedule, template or author) and ID; '' and 0 when there is none.
+	 */
+	private static function get_entity( array $origin ): array {
+		foreach ( array( 'schedule', 'template', 'author' ) as $type ) {
+			if ( ! empty( $origin[ $type . '_id' ] ) ) {
+				return array( $type, (int) $origin[ $type . '_id' ] );
+			}
+		}
+
+		return array( '', 0 );
 	}
 
 	/**
@@ -183,25 +219,32 @@ class AIPS_Job_Origin {
 	 */
 	private function get_name( string $type, int $id ): string {
 		$key = $type . ':' . $id;
-		if ( isset( $this->names[ $key ] ) ) {
-			return $this->names[ $key ];
+		if ( ! isset( $this->names[ $key ] ) ) {
+			$this->load_names( $type, array( $id ) );
 		}
-
-		$name = '';
-		if ( 'author' === $type ) {
-			$row  = ( new AIPS_Authors_Repository() )->get_by_id( $id );
-			$name = $row && ! empty( $row->name ) ? (string) $row->name : '';
-		} elseif ( 'template' === $type ) {
-			$row  = ( new AIPS_Template_Repository() )->get_by_id( $id );
-			$name = $row && ! empty( $row->name ) ? (string) $row->name : '';
-		} else {
-			$row  = ( new AIPS_Schedule_Repository() )->get_by_id( $id );
-			$name = $row && ! empty( $row->title ) ? (string) $row->title : '';
-		}
-
-		$this->names[ $key ] = '' !== $name ? $name : '#' . $id;
 
 		return $this->names[ $key ];
+	}
+
+	/**
+	 * Look up names and keep them for this request.
+	 *
+	 * @param string $type author, template or schedule.
+	 * @param int[]  $ids  Entity IDs.
+	 * @return void
+	 */
+	private function load_names( string $type, array $ids ): void {
+		if ( 'author' === $type ) {
+			$found = AIPS_Authors_Repository::instance()->get_names( $ids );
+		} elseif ( 'template' === $type ) {
+			$found = AIPS_Template_Repository::instance()->get_names( $ids );
+		} else {
+			$found = AIPS_Schedule_Repository::instance()->get_names( $ids );
+		}
+
+		foreach ( $ids as $id ) {
+			$this->names[ $type . ':' . $id ] = ! empty( $found[ $id ] ) ? $found[ $id ] : '#' . $id;
+		}
 	}
 
 	/**

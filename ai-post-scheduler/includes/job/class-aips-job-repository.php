@@ -51,6 +51,16 @@ class AIPS_Job_Repository {
 	}
 
 	/**
+	 * Why the last query failed. find() and the lists return the same for a
+	 * failed query as for no rows, so ask right after calling them.
+	 *
+	 * @return string '' when it did not fail.
+	 */
+	public function get_last_error(): string {
+		return (string) $this->wpdb->last_error;
+	}
+
+	/**
 	 * Insert a new job record.
 	 *
 	 * @param array $data

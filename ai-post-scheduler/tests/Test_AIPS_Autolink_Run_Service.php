@@ -421,4 +421,23 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertSame( array( array( 0, 0 ), array( 1, 1 ), array( 2, 2 ) ), $seen );
 		$this->assertSame( 3, $this->service->get_current()['applied'] );
 	}
+
+	public function test_history_created_during_a_run_is_linked_to_its_job() {
+		$job_id  = $this->start_run_of_missing_posts( 2 );
+		$inbound = new class() extends AIPS_Inbound_Links_Service {
+			public $history_ids = array();
+
+			public function generate_for_target( int $target_id, int $max = 10, array $only_sources = array() ) {
+				$this->history_ids[] = ( new AIPS_History_Repository() )->create( array( 'creation_method' => 'manual', 'template_id' => 1, 'status' => 'completed' ) );
+				return new WP_Error( 'skipped', 'Skipped.' );
+			}
+		};
+
+		( new AIPS_Autolink_Run_Service( $inbound, null, null, null, null, $this->job_repo ) )->process_tick( $job_id );
+
+		$linked = wp_list_pluck( ( new AIPS_History_Repository() )->get_runs_by_job( $job_id ), 'id' );
+		$this->assertCount( 2, $inbound->history_ids );
+		$this->assertEqualsCanonicalizing( $inbound->history_ids, array_map( 'intval', $linked ) );
+		$this->assertSame( '', AIPS_Job_Scope::get() );
+	}
 }

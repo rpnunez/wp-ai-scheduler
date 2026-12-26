@@ -229,6 +229,24 @@ class AIPS_Deal_Expiration_Service {
 	 */
 	public function run_scheduled( $now = null ) {
 		$now_ts = $this->resolve_now( $now );
+		$result = AIPS_Job_Type_Lock::run(
+			AIPS_Job_Registry::TYPE_OFFER_EXPIRATION,
+			function () use ( $now_ts ) {
+				return $this->start_if_needed( $now_ts );
+			}
+		);
+
+		// Another request is starting or resuming a run right now.
+		return is_wp_error( $result ) ? array( 'status' => 'already_open', 'job_id' => '', 'total' => 0 ) : $result;
+	}
+
+	/**
+	 * Start a run when none is open and something has expired.
+	 *
+	 * @param int $now_ts Unix timestamp (UTC).
+	 * @return array{status:string,job_id:string,total:int} See run_scheduled().
+	 */
+	private function start_if_needed( int $now_ts ): array {
 		$result = array(
 			'status' => 'already_open',
 			'job_id' => '',

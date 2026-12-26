@@ -306,4 +306,42 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 		$this->assertTrue( $resumed );
 		$this->assertSame( array( 'resumed', 'paused' ), $this->statuses( $job_id ) );
 	}
+
+	public function test_two_requests_write_to_the_same_activity_record() {
+		// Another request creates the record between this one's lookup and create.
+		$racing = new class() extends AIPS_History_Repository {
+			public $first_id = 0;
+
+			public function create( $data ) {
+				if ( 0 === $this->first_id ) {
+					$this->first_id = (int) parent::create( array_merge( $data, array( 'uuid' => AIPS_Utilities::generate_uuid() ) ) );
+				}
+				return parent::create( $data );
+			}
+		};
+		$recorder = new AIPS_Job_Activity_Recorder( $racing );
+		$recorder->record( 'job-race', AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Activity_Recorder::EVENT_STARTED, 'Started.' );
+		$recorder->record( 'job-race', AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Activity_Recorder::EVENT_PAUSED, 'Paused.' );
+
+		$this->assertGreaterThan( 0, $racing->first_id );
+		$this->assertCount( 2, $this->history->get_logs_by_history_id( $racing->first_id ) );
+		$this->assertSame( array( 'paused', 'started' ), $this->statuses( 'job-race' ) );
+	}
+
+	public function test_posts_of_a_timeline_are_loaded_together() {
+		global $wpdb;
+		$count = function ( string $job_id, int $posts ) use ( $wpdb ) {
+			foreach ( self::factory()->post->create_many( $posts ) as $post_id ) {
+				$this->history->create( array( 'job_id' => $job_id, 'creation_method' => 'manual', 'template_id' => 1, 'post_id' => $post_id, 'status' => 'completed' ) );
+			}
+			wp_cache_flush_group( 'posts' );
+			$before = $wpdb->num_queries;
+			$items  = ( new AIPS_Job_Timeline_Service( $this->history ) )->get_timeline( $job_id )['items'];
+			$this->assertCount( $posts, array_filter( wp_list_pluck( $items, 'post_url' ) ) );
+			return $wpdb->num_queries - $before;
+		};
+
+		$count( 'job-warm-up', 1 );
+		$this->assertSame( $count( 'job-few', 1 ), $count( 'job-many', 6 ) );
+	}
 }

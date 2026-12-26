@@ -141,7 +141,8 @@ class AIPS_Background_Jobs_Controller {
 	 *
 	 * Two of them would do the same items twice, so a paused job of these types
 	 * cannot be resumed while another one is pending or running, and a failed one
-	 * cannot be retried while another one is open.
+	 * cannot be retried while another one is open. Every place that opens a job of
+	 * these types checks and writes inside AIPS_Job_Type_Lock::run().
 	 *
 	 * @return string[]
 	 */
@@ -332,6 +333,7 @@ class AIPS_Background_Jobs_Controller {
 		$records = $total > 0 ? $this->job_repo->query( $filters, $per_page, ( $page - 1 ) * $per_page ) : array();
 
 		$parsed['page'] = $page;
+		$this->origin->preload_names( $records );
 
 		return array(
 			'jobs'          => array_map( array( $this, 'format_job' ), $records ),
@@ -713,15 +715,19 @@ class AIPS_Background_Jobs_Controller {
 			return new WP_Error( 'aips_job_cannot_resume', __( 'Only paused jobs can be resumed.', 'ai-post-scheduler' ) );
 		}
 
-		if ( in_array( $job->get_job_type(), self::get_single_run_types(), true ) && ! empty( $this->job_repo->get_active_jobs( $job->get_job_type() ) ) ) {
-			return new WP_Error( 'aips_job_type_active', __( 'Another job of this type is already active. Wait for it to finish, or pause or cancel it first.', 'ai-post-scheduler' ) );
-		}
+		$resumed = $this->run_locked(
+			$job->get_job_type(),
+			function ( bool $single_run ) use ( $job ) {
+				if ( $single_run && ! empty( $this->job_repo->get_active_jobs( $job->get_job_type() ) ) ) {
+					return new WP_Error( 'aips_job_type_active', __( 'Another job of this type is already active. Wait for it to finish, or pause or cancel it first.', 'ai-post-scheduler' ) );
+				}
 
-		if ( ! $this->processes->resume_job( $job ) ) {
-			return new WP_Error( 'aips_job_resume_failed', __( 'The job could not be resumed.', 'ai-post-scheduler' ) );
-		}
+				return $this->processes->resume_job( $job )
+					?: new WP_Error( 'aips_job_resume_failed', __( 'The job could not be resumed.', 'ai-post-scheduler' ) );
+			}
+		);
 
-		return $this->after_action( $job->get_job_id() );
+		return is_wp_error( $resumed ) ? $resumed : $this->after_action( $job->get_job_id() );
 	}
 
 	/**
@@ -767,16 +773,40 @@ class AIPS_Background_Jobs_Controller {
 			return new WP_Error( 'aips_job_cannot_retry', __( 'Only failed jobs can be retried.', 'ai-post-scheduler' ) );
 		}
 
-		// Paused counts too: resuming that job later would repeat the same items.
-		if ( in_array( $job->get_job_type(), self::get_single_run_types(), true ) && ! empty( $this->job_repo->get_open_jobs( $job->get_job_type() ) ) ) {
-			return new WP_Error( 'aips_job_type_open', __( 'Another job of this type is pending, running or paused. Let it finish or cancel it before retrying this one.', 'ai-post-scheduler' ) );
+		$retried = $this->run_locked(
+			$job->get_job_type(),
+			function ( bool $single_run ) use ( $job ) {
+				// Paused counts too: resuming that job later would repeat the same items.
+				if ( $single_run && ! empty( $this->job_repo->get_open_jobs( $job->get_job_type() ) ) ) {
+					return new WP_Error( 'aips_job_type_open', __( 'Another job of this type is pending, running or paused. Let it finish or cancel it before retrying this one.', 'ai-post-scheduler' ) );
+				}
+
+				return $this->job_manager->retry( $job->get_job_id() )
+					?: new WP_Error( 'aips_job_retry_failed', __( 'The job could not be scheduled for a retry.', 'ai-post-scheduler' ) );
+			}
+		);
+
+		return is_wp_error( $retried ) ? $retried : $this->after_action( $job->get_job_id() );
+	}
+
+	/**
+	 * Run a status change, under the type's lock when only one job may work at a time.
+	 *
+	 * @param string   $job_type Job type slug.
+	 * @param callable $change   Receives whether the type is a single-run type.
+	 * @return mixed What $change returns, or a WP_Error when another request holds the lock.
+	 */
+	private function run_locked( string $job_type, callable $change ) {
+		if ( ! in_array( $job_type, self::get_single_run_types(), true ) ) {
+			return $change( false );
 		}
 
-		if ( ! $this->job_manager->retry( $job->get_job_id() ) ) {
-			return new WP_Error( 'aips_job_retry_failed', __( 'The job could not be scheduled for a retry.', 'ai-post-scheduler' ) );
-		}
-
-		return $this->after_action( $job->get_job_id() );
+		return AIPS_Job_Type_Lock::run(
+			$job_type,
+			static function () use ( $change ) {
+				return $change( true );
+			}
+		);
 	}
 
 	/**
@@ -788,12 +818,9 @@ class AIPS_Background_Jobs_Controller {
 	private function after_action( string $job_id ) {
 		$this->processes->flush_summary();
 
-		$job = $this->job_repo->find( $job_id );
-		if ( ! $job ) {
-			return $this->not_found_error();
-		}
+		$job = $this->find_job( $job_id );
 
-		return $this->format_job( $job );
+		return is_wp_error( $job ) ? $job : $this->format_job( $job );
 	}
 
 	/**
@@ -808,8 +835,17 @@ class AIPS_Background_Jobs_Controller {
 		}
 
 		$job = $this->job_repo->find( $job_id );
+		if ( $job ) {
+			return $job;
+		}
 
-		return $job ?: $this->not_found_error();
+		$error = $this->job_repo->get_last_error();
+		if ( '' !== $error ) {
+			( new AIPS_Logger() )->log( sprintf( 'Job %s could not be loaded: %s', $job_id, $error ), 'error' );
+			return new WP_Error( 'aips_job_lookup_failed', __( 'The job could not be loaded because of a database error. Refresh the list to see its current status.', 'ai-post-scheduler' ) );
+		}
+
+		return $this->not_found_error();
 	}
 
 	/**

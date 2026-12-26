@@ -1151,32 +1151,37 @@ class AIPS_Background_Processes_Controller {
 		string $already_open_message,
 		string $nothing_to_do_message
 	) {
-		// Guard against starting a duplicate run while another job of this type is active or paused.
-		$open_jobs = $this->job_repo->get_open_jobs( $job_type );
-		if ( ! empty( $open_jobs ) ) {
-			return new WP_Error( 'aips_bg_already_open', $already_open_message );
-		}
+		return AIPS_Job_Type_Lock::run(
+			$job_type,
+			function () use ( $job_type, $count_remaining, $payload, $already_open_message, $nothing_to_do_message ) {
+				// Guard against starting a duplicate run while another job of this type is active or paused.
+				$open_jobs = $this->job_repo->get_open_jobs( $job_type );
+				if ( ! empty( $open_jobs ) ) {
+					return new WP_Error( 'aips_bg_already_open', $already_open_message );
+				}
 
-		// Verify there are actually items left to process before creating a job row.
-		$remaining = (int) call_user_func( $count_remaining );
-		if ( $remaining <= 0 ) {
-			return new WP_Error( 'aips_bg_nothing_to_do', $nothing_to_do_message );
-		}
+				// Verify there are actually items left to process before creating a job row.
+				$remaining = (int) call_user_func( $count_remaining );
+				if ( $remaining <= 0 ) {
+					return new WP_Error( 'aips_bg_nothing_to_do', $nothing_to_do_message );
+				}
 
-		try {
-			$this->job_manager->dispatch(
-				$job_type,
-				$payload,
-				array(
-					'total'  => $remaining,
-					'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_PROCESSES ),
-				)
-			);
-		} catch ( RuntimeException $e ) {
-			return new WP_Error( 'aips_bg_dispatch_failed', $e->getMessage() );
-		}
+				try {
+					$this->job_manager->dispatch(
+						$job_type,
+						$payload,
+						array(
+							'total'  => $remaining,
+							'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_PROCESSES ),
+						)
+					);
+				} catch ( RuntimeException $e ) {
+					return new WP_Error( 'aips_bg_dispatch_failed', $e->getMessage() );
+				}
 
-		return true;
+				return true;
+			}
+		);
 	}
 
 	/**
@@ -1332,15 +1337,22 @@ class AIPS_Background_Processes_Controller {
 	}
 
 	private function resume_paused_job_of_type( string $type ): bool {
-		$paused = $this->job_repo->query( array(
-			'job_type' => $type,
-			'status'   => AIPS_Job_Record::STATUS_PAUSED,
-		), 1 );
-		if ( empty( $paused ) ) {
-			return false;
-		}
+		$resumed = AIPS_Job_Type_Lock::run(
+			$type,
+			function () use ( $type ) {
+				$paused = $this->job_repo->query( array(
+					'job_type' => $type,
+					'status'   => AIPS_Job_Record::STATUS_PAUSED,
+				), 1 );
+				if ( empty( $paused ) || ! empty( $this->job_repo->get_active_jobs( $type ) ) ) {
+					return false;
+				}
 
-		return $this->resume_job( $paused[0] );
+				return $this->resume_job( $paused[0] );
+			}
+		);
+
+		return true === $resumed;
 	}
 
 	/**
@@ -1357,7 +1369,8 @@ class AIPS_Background_Processes_Controller {
 	}
 
 	/**
-	 * Resume one paused job.
+	 * Resume one paused job. For a type that runs one job at a time, the caller
+	 * checks for other jobs and holds AIPS_Job_Type_Lock.
 	 *
 	 * @param AIPS_Job_Record $job Paused job.
 	 * @return bool

@@ -639,4 +639,126 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$this->assertFalse( $processes->resume_job( $this->repository->find( $paused ) ) );
 		$this->assertTrue( $this->repository->find( $paused )->is_paused() );
 	}
+
+	/**
+	 * @dataProvider provide_ways_to_open_a_job
+	 */
+	public function test_a_single_run_job_is_not_opened_while_another_request_opens_one( callable $open, string $status, string $code ) {
+		$type   = AIPS_Job_Registry::TYPE_OFFER_EXPIRATION;
+		$job_id = $this->insert_job( $type, $status );
+
+		// The other request holds the lock on its own connection.
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', AIPS_Job_Type_Lock::get_key( $type ) ) ) );
+		try {
+			$processes = new AIPS_Background_Processes_Controller( $this->manager, $this->repository );
+			$result    = $open( $this->controller, $processes, $job_id );
+		} finally {
+			$other->close();
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( $code, $result->get_error_code() );
+		$this->assertSame( $status, $this->repository->find( $job_id )->get_status() );
+		$this->assertSame( 1, $this->repository->count() );
+	}
+
+	public static function provide_ways_to_open_a_job(): array {
+		$process = static function ( string $action ): callable {
+			return static function ( $jobs, $processes ) use ( $action ) {
+				return $processes->control( AIPS_Deal_Expiration_Service::KEY, $action );
+			};
+		};
+
+		return array(
+			'resume job'     => array(
+				static function ( $jobs, $processes, $job_id ) {
+					return $jobs->resume_job( $job_id );
+				},
+				'paused',
+				'aips_job_type_busy',
+			),
+			'retry job'      => array(
+				static function ( $jobs, $processes, $job_id ) {
+					return $jobs->retry_job( $job_id );
+				},
+				'failed',
+				'aips_job_type_busy',
+			),
+			'start process'  => array( $process( AIPS_Background_Processes_Controller::ACTION_START ), 'failed', 'aips_job_type_busy' ),
+			'resume process' => array( $process( AIPS_Background_Processes_Controller::ACTION_RESUME ), 'paused', 'aips_bg_cannot_resume' ),
+		);
+	}
+
+	public function test_type_lock_is_released_after_an_exception() {
+		$type = AIPS_Job_Registry::TYPE_OFFER_EXPIRATION;
+		try {
+			AIPS_Job_Type_Lock::run( $type, static function () {
+				throw new RuntimeException( 'Stop.' );
+			} );
+			$this->fail( 'The exception must reach the caller.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'Stop.', $e->getMessage() );
+		}
+
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$free  = $other->get_var( $other->prepare( 'SELECT IS_FREE_LOCK(%s)', AIPS_Job_Type_Lock::get_key( $type ) ) );
+		$other->close();
+		$this->assertSame( '1', $free );
+	}
+
+	public function test_a_failed_lookup_is_not_reported_as_a_missing_job() {
+		global $wpdb;
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Record::STATUS_PENDING );
+		$break  = static function ( $query ) use ( $job_id ) {
+			return 0 === strpos( $query, 'SELECT' ) && false !== strpos( $query, $job_id ) ? 'SELECT broken FROM missing_table' : $query;
+		};
+
+		add_filter( 'query', $break );
+		$suppressed = $wpdb->suppress_errors( true );
+		$result     = $this->controller->get_job_details( $job_id );
+		$wpdb->suppress_errors( $suppressed );
+		remove_filter( 'query', $break );
+
+		$this->assertSame( 'aips_job_lookup_failed', $result->get_error_code() );
+		$this->assertSame( 'aips_job_not_found', $this->controller->get_job_details( wp_generate_uuid4() )->get_error_code() );
+	}
+
+	public function test_names_in_the_list_are_loaded_together() {
+		global $wpdb;
+		$authors = new AIPS_Authors_Repository();
+		$add     = function ( string $name ) use ( $authors ) {
+			$author_id = $authors->create( array( 'name' => $name, 'field_niche' => 'Tech' ) );
+			$this->insert_job( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Record::STATUS_COMPLETED, array( 'payload' => array( 'author_id' => $author_id ) ) );
+		};
+		$query   = function () use ( $wpdb ) {
+			// A new controller, because names are kept for the request.
+			$controller = new AIPS_Background_Jobs_Controller( $this->manager, $this->repository );
+			$before     = $wpdb->num_queries;
+			$jobs       = $controller->query_jobs( $controller->parse_filters( array() ) )['jobs'];
+			return array( $wpdb->num_queries - $before, wp_list_pluck( $jobs, 'initiated_by' ) );
+		};
+
+		$add( 'Ada' );
+		$query();
+		list( $one ) = $query();
+		$add( 'Ben' );
+		$add( 'Cleo' );
+		$this->insert_job( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Record::STATUS_COMPLETED, array( 'payload' => array( 'author_id' => 999999 ) ) );
+		list( $four, $labels ) = $query();
+
+		$this->assertSame( $one, $four );
+		$this->assertEqualsCanonicalizing( array( 'Author: Ada', 'Author: Ben', 'Author: Cleo', 'Author: #999999' ), $labels );
+	}
+
+	public function test_schedule_and_template_names_are_found() {
+		$template_id = ( new AIPS_Template_Repository() )->create( array( 'name' => 'Weekly news', 'prompt_template' => 'Write.' ) );
+		$schedule_id = ( new AIPS_Schedule_Repository() )->create( array( 'template_id' => $template_id, 'title' => 'Monday run', 'frequency' => 'daily', 'next_run' => time() + DAY_IN_SECONDS ) );
+		$template    = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, 'completed', array( 'origin' => array( 'method' => 'manual', 'template_id' => $template_id ) ) );
+		$schedule    = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, 'completed', array( 'origin' => array( 'method' => 'automatic', 'template_id' => $template_id, 'schedule_id' => $schedule_id ) ) );
+
+		$labels = wp_list_pluck( $this->controller->query_jobs( $this->controller->parse_filters( array() ) )['jobs'], 'initiated_by', 'job_id' );
+		$this->assertStringContainsString( 'Template: Weekly news', $labels[ $template ] );
+		$this->assertStringContainsString( 'Schedule: Monday run', $labels[ $schedule ] );
+	}
 }

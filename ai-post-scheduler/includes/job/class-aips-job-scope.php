@@ -2,9 +2,11 @@
 /**
  * AIPS Job Scope — the background job whose slice is running in this request.
  *
- * AIPS_Job_Manager sets it around every slice, and AIPS_History_Repository
- * reads it when a history record is created. That links everything a slice
- * generates to its job, without passing the job ID through every generator.
+ * AIPS_Job_Manager sets it around every slice, and so do the two services whose
+ * batches run on their own cron hook: AIPS_Schedule_Generation_Service and
+ * AIPS_Autolink_Run_Service. AIPS_History_Repository reads it when a history
+ * record is created. That links everything a slice generates to its job,
+ * without passing the job ID through every generator.
  *
  * @package AI_Post_Scheduler
  * @since 3.12.1

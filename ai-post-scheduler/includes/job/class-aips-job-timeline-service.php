@@ -39,8 +39,12 @@ class AIPS_Job_Timeline_Service {
 		// One more than is shown, to know whether older entries were left out.
 		$limit = self::MAX_ITEMS + 1;
 		$items = array();
+		$runs  = $this->history_repository->get_runs_by_job( $job_id, $limit );
 
-		foreach ( $this->history_repository->get_runs_by_job( $job_id, $limit ) as $run ) {
+		// Load the posts with one query; format_run() needs each of them.
+		_prime_post_caches( array_filter( array_map( 'intval', wp_list_pluck( $runs, 'post_id' ) ) ), false, false );
+
+		foreach ( $runs as $run ) {
 			$items[] = $this->format_run( $run );
 		}
 
