@@ -1332,7 +1332,7 @@
             $('#template_affiliate_link_override_id').val('');
             $('#template_ad_slot_profile_id').val('0');
             AIPS.setTemplateVoice(0);
-            $('#aips-modal-title').text('Add New Template');
+            $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.addNewTemplate);
             $('#featured_image_source').val('ai_prompt');
             $('#featured_image_unsplash_keywords').val('');
             $('#template_post_type').val('post').prop('disabled', false);
@@ -1516,7 +1516,7 @@
 
                         // Scan for AI Variables after loading template data
                         AIPS.initAIVariablesScanner();
-                        $('#aips-modal-title').text('Edit Template');
+                        $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.editTemplate);
                         // Initialize wizard to step 1
                         AIPS.wizardGoToStep(1, $('#aips-template-modal'));
                         $('#aips-template-modal').show();
@@ -1781,6 +1781,8 @@
                         if (response.data && response.data.template_id) {
                             $('#template_id').val(response.data.template_id);
                             AIPS.lastSavedTemplateId = response.data.template_id;
+                            // Later saves update this draft, so the modal is now editing it.
+                            $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.editTemplate);
 
                             // post_type is write-once server-side as of this save;
                             // lock the field so the UI doesn't imply it's still changeable.
@@ -5815,12 +5817,12 @@
 
             if (step === totalSteps) {
                 $modal.find('.aips-wizard-next').hide();
-                $modal.find('.aips-wizard-save-btn').removeClass('button-secondary').addClass('button-primary');
+                $modal.find('.aips-wizard-save-btn').removeClass('aips-btn-secondary').addClass('aips-btn-primary');
                 // Populate the summary step
                 AIPS.updateWizardSummary($modal);
             } else {
                 $modal.find('.aips-wizard-next').show();
-                $modal.find('.aips-wizard-save-btn').removeClass('button-primary').addClass('button-secondary');
+                $modal.find('.aips-wizard-save-btn').removeClass('aips-btn-primary').addClass('aips-btn-secondary');
             }
 
             // Store the current step on the modal element so each wizard tracks

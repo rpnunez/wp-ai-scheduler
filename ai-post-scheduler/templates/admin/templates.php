@@ -401,32 +401,19 @@ foreach ((array) $templates as $failed_candidate) {
 							</div>
 						</div>
 
-						<div class="aips-form-row">
-							<label for="subject_prompt"><?php esc_html_e('Subject Prompt (Optional)', 'ai-post-scheduler'); ?></label>
-							<textarea id="subject_prompt" name="subject_prompt" rows="3" class="large-text"></textarea>
-							<div class="aips-var-chips-bar" data-target="#subject_prompt" aria-label="<?php esc_attr_e('Insert variable into Subject Prompt', 'ai-post-scheduler'); ?>">
-								<div class="aips-var-group">
-									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
-									<?php
-									$aips_context_vars = array(
-										'{{date}}'             => __('Current date', 'ai-post-scheduler'),
-										'{{year}}'             => __('Current year', 'ai-post-scheduler'),
-										'{{month}}'            => __('Current month', 'ai-post-scheduler'),
-										'{{day}}'              => __('Current day', 'ai-post-scheduler'),
-										'{{time}}'             => __('Current time', 'ai-post-scheduler'),
-										'{{site_name}}'        => __('Site title', 'ai-post-scheduler'),
-										'{{site_description}}' => __('Site tagline', 'ai-post-scheduler'),
-										'{{random_number}}'    => __('Random number', 'ai-post-scheduler'),
-									);
-									foreach ($aips_context_vars as $var_token => $var_tip) :
-										?>
-										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
-									<?php endforeach; ?>
-								</div>
-							</div>
-							<p class="description"><?php esc_html_e('Used only when no subject is supplied. Leave blank to infer a subject from the template. Use {{subject}} in the title prompt.', 'ai-post-scheduler'); ?></p>
-						</div>
-						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
+						<?php
+						// Context variables offered as chips under several prompt fields.
+						$aips_context_vars = array(
+							'{{date}}'             => __('Current date', 'ai-post-scheduler'),
+							'{{year}}'             => __('Current year', 'ai-post-scheduler'),
+							'{{month}}'            => __('Current month', 'ai-post-scheduler'),
+							'{{day}}'              => __('Current day', 'ai-post-scheduler'),
+							'{{time}}'             => __('Current time', 'ai-post-scheduler'),
+							'{{site_name}}'        => __('Site title', 'ai-post-scheduler'),
+							'{{site_description}}' => __('Site tagline', 'ai-post-scheduler'),
+							'{{random_number}}'    => __('Random number', 'ai-post-scheduler'),
+						);
+						?>
                         <div class="aips-form-row">
                             <label for="title_prompt">
                                 <?php esc_html_e('Title Prompt', 'ai-post-scheduler'); ?>
@@ -491,6 +478,21 @@ foreach ((array) $templates as $failed_candidate) {
                                 </div>
                             </details>
                         </div>
+
+						<div class="aips-form-row">
+							<label for="subject_prompt"><?php esc_html_e('Subject Prompt (Optional)', 'ai-post-scheduler'); ?></label>
+							<textarea id="subject_prompt" name="subject_prompt" rows="3" class="large-text"></textarea>
+							<div class="aips-var-chips-bar" data-target="#subject_prompt" aria-label="<?php esc_attr_e('Insert variable into Subject Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
+							<p class="description"><?php esc_html_e('Used only when no subject is supplied. Leave blank to infer a subject from the template. Use {{subject}} in the title prompt.', 'ai-post-scheduler'); ?></p>
+						</div>
+						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
 
                         <hr style="margin: 20px 0;">
 

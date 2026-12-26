@@ -1499,6 +1499,9 @@ class AIPS_Admin_Assets {
             ));
 
             wp_localize_script('aips-admin-script', 'aipsTemplatesL10n', array(
+                // Template wizard modal titles
+                'addNewTemplate'          => __('Add New Template', 'ai-post-scheduler'),
+                'editTemplate'            => __('Edit Template', 'ai-post-scheduler'),
                 // Template wizard validation
                 'templateNameRequired'    => __('Template Name is required.', 'ai-post-scheduler'),
                 'contentPromptRequired'   => __('Content Prompt is required.', 'ai-post-scheduler'),
