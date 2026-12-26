@@ -22,10 +22,15 @@ class AIPS_Job_Timeline_Service {
 	/** @var AIPS_History_Repository */
 	private $history_repository;
 
+	/** @var AIPS_Logger_Interface */
+	private $logger;
+
 	/**
 	 * @param AIPS_History_Repository|null $history_repository History storage.
+	 * @param AIPS_Logger_Interface|null   $logger             Logger.
 	 */
-	public function __construct( ?AIPS_History_Repository $history_repository = null ) {
+	public function __construct( ?AIPS_History_Repository $history_repository = null, ?AIPS_Logger_Interface $logger = null ) {
+		$this->logger             = $logger ?: new AIPS_Logger();
 		$this->history_repository = $history_repository ?: AIPS_History_Repository::instance();
 	}
 
@@ -33,13 +38,25 @@ class AIPS_Job_Timeline_Service {
 	 * Timeline of a job, newest first.
 	 *
 	 * @param string $job_id Job ID.
-	 * @return array{items:array[],has_more:bool}
+	 * @return array{items:array[],has_more:bool,failed:bool} `failed` when a query
+	 *         failed, so entries may be missing.
 	 */
 	public function get_timeline( string $job_id ): array {
+		// Nothing is linked to jobs until the 3.12.1 upgrade has finished.
+		if ( ! AIPS_Job_Repository::has_link_columns() ) {
+			return array(
+				'items'    => array(),
+				'has_more' => false,
+				'failed'   => false,
+			);
+		}
+
 		// One more than is shown, to know whether older entries were left out.
 		$limit = self::MAX_ITEMS + 1;
 		$items = array();
 		$runs  = $this->history_repository->get_runs_by_job( $job_id, $limit );
+		// A failed query returns no rows, so read the error after each one.
+		$errors = array( $this->history_repository->get_last_error() );
 
 		// Load the posts with one query; format_run() needs each of them.
 		_prime_post_caches( array_filter( array_map( 'intval', wp_list_pluck( $runs, 'post_id' ) ) ), false, false );
@@ -49,10 +66,18 @@ class AIPS_Job_Timeline_Service {
 		}
 
 		$activity_id = $this->history_repository->find_id_by_job( $job_id, AIPS_Job_Activity_Recorder::CREATION_METHOD );
+		$errors[]    = $this->history_repository->get_last_error();
 		if ( $activity_id > 0 ) {
-			foreach ( $this->history_repository->get_logs_by_history_id( $activity_id, array(), $limit ) as $log ) {
+			$logs     = $this->history_repository->get_logs_by_history_id( $activity_id, array(), $limit );
+			$errors[] = $this->history_repository->get_last_error();
+			foreach ( $logs as $log ) {
 				$items[] = $this->format_activity( $log );
 			}
+		}
+
+		$errors = array_unique( array_filter( $errors, 'strlen' ) );
+		if ( $errors ) {
+			$this->logger->log( sprintf( 'The timeline of job %s could not be loaded completely: %s', $job_id, implode( '; ', $errors ) ), 'error' );
 		}
 
 		usort(
@@ -67,6 +92,7 @@ class AIPS_Job_Timeline_Service {
 		return array(
 			'items'    => array_slice( $items, 0, self::MAX_ITEMS ),
 			'has_more' => count( $items ) > self::MAX_ITEMS,
+			'failed'   => ! empty( $errors ),
 		);
 	}
 

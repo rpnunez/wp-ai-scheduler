@@ -662,6 +662,8 @@
 				self.fetch();
 			}).fail(function (xhr) {
 				self.toast(self.errorMessage(xhr, L10n.requestFailed), 'error');
+				// A timeout or server error may come after the job was changed.
+				self.fetch();
 			});
 
 			this.lock($btn, request);

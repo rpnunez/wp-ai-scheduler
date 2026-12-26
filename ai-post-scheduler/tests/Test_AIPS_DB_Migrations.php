@@ -1644,7 +1644,35 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.0' );
 			add_filter( 'query', $fail_alter );
 
-			$this->assertFalse( $migrate->invoke( new AIPS_DB_Migrations() ) );
+			$logger     = new class() extends AIPS_Logger {
+				public $messages = array();
+
+				public function log( $message, $level = 'info', $context = array() ) {
+					$this->messages[] = $message;
+				}
+			};
+			$migrations = new AIPS_DB_Migrations();
+			$property   = new ReflectionProperty( AIPS_DB_Migrations::class, 'logger' );
+			$property->setAccessible( true );
+			$property->setValue( $migrations, $logger );
+			$this->assertFalse( $migrate->invoke( $migrations ) );
+			$this->assertCount( 1, $logger->messages );
+			$this->assertStringContainsString( "could not add column {$history}.job_id: ", $logger->messages[0] );
+			$this->assertStringContainsString( 'INVALID job link fixture', $logger->messages[0] );
+
+			// A failed SHOW must not look like a missing table, column or index.
+			foreach ( array( 'TABLES' => "find table {$history}", 'COLUMNS' => "look for column {$history}.job_id" ) as $show => $step ) {
+				$fail_show = static function ( $query ) use ( $show ) {
+					return 0 === strpos( $query, 'SHOW ' . $show ) ? 'INVALID show fixture' : $query;
+				};
+				add_filter( 'query', $fail_show );
+				$logger->messages = array();
+				$migrated         = $migrate->invoke( $migrations );
+				remove_filter( 'query', $fail_show );
+				$this->assertFalse( $migrated );
+				$this->assertStringContainsString( "could not {$step}: ", implode( $logger->messages ) );
+			}
+
 			AIPS_DB_Migrations::check_and_run();
 			$this->assertSame( '3.12.0', get_option( 'aips_db_version' ) );
 

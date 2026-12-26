@@ -314,6 +314,9 @@ if (!defined('ABSPATH')) {
 			<# if ( ! data.timeline_complete ) { #>
 			<p class="aips-jobs-note"><?php esc_html_e('This job was created before history was linked to jobs, so its timeline may be incomplete.', 'ai-post-scheduler'); ?></p>
 			<# } #>
+			<# if ( data.timeline_failed ) { #>
+			<p class="aips-jobs-note is-error"><?php esc_html_e('Some or all of the history could not be loaded because of a database error. Close the details and open them again to retry.', 'ai-post-scheduler'); ?></p>
+			<# } #>
 			<# if ( data.timeline.length ) { #>
 			<ol class="aips-jobs-timeline">
 				<# _.each( data.timeline, function( item ) { #>
@@ -340,7 +343,7 @@ if (!defined('ABSPATH')) {
 			<# if ( data.timeline_has_more ) { #>
 			<p class="aips-jobs-sub"><?php esc_html_e('Only the newest entries are shown.', 'ai-post-scheduler'); ?></p>
 			<# } #>
-			<# } else if ( data.timeline_complete ) { #>
+			<# } else if ( data.timeline_complete && ! data.timeline_failed ) { #>
 			<p class="aips-jobs-sub"><# if ( data.status === 'pending' && ! data.started_at ) { #><?php esc_html_e('Nothing has happened yet.', 'ai-post-scheduler'); ?><# } else { #><?php esc_html_e('No history has been recorded for this job.', 'ai-post-scheduler'); ?><# } #></p>
 			<# } #>
 		</section>

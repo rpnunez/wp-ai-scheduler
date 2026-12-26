@@ -58,7 +58,7 @@ class AIPS_Job_Manager {
 		$this->cron_manager = $cron_manager ?: ( $container->has( AIPS_Cron_Manager::class ) ? $container->make( AIPS_Cron_Manager::class ) : new AIPS_Cron_Manager() );
 		$this->cron_backend = $cron_backend ?: ( $container->has( AIPS_Cron_Backend_Interface::class ) ? $container->make( AIPS_Cron_Backend_Interface::class ) : AIPS_Cron_Backend_Resolver::resolve( $this->cron_manager ) );
 		$this->logger       = $logger ?: ( $container->has( AIPS_Logger_Interface::class ) ? $container->make( AIPS_Logger_Interface::class ) : new AIPS_Logger() );
-		$this->activity     = $activity ?: new AIPS_Job_Activity_Recorder();
+		$this->activity     = $activity ?: new AIPS_Job_Activity_Recorder( null, $this->logger );
 
 		$this->register_hook_listeners();
 	}
@@ -860,7 +860,7 @@ class AIPS_Job_Manager {
 	 * Record what a slice that did not finish the job achieved.
 	 *
 	 * Slices are frequent, so progress is noted once per tenth of the total, and
-	 * a wait only when the newest entry is not already a wait.
+	 * a wait only when the newest entry is known and not already a wait.
 	 *
 	 * @param AIPS_Job_Record $before    Job before the slice.
 	 * @param AIPS_Job_Record $after     Job after the slice.
@@ -877,7 +877,7 @@ class AIPS_Job_Manager {
 
 		if ( $delay >= self::WAIT_SECONDS
 			&& AIPS_Job_Activity_Recorder::applies_to( $after->get_job_type() )
-			&& AIPS_Job_Activity_Recorder::EVENT_WAITING !== $this->activity->get_last_event( $after->get_job_id() )
+			&& ! in_array( $this->activity->get_last_event( $after->get_job_id() ), array( null, AIPS_Job_Activity_Recorder::EVENT_WAITING ), true )
 		) {
 			$this->activity->record(
 				$after->get_job_id(),

@@ -31,6 +31,11 @@
 - Timeline entries of the same second are always shown in the same order.
 - Bulk runs started without a signed-in user, such as from WP-CLI, are shown as Manual.
 - A job that cannot be loaded because of a database error is no longer reported as removed, and scheduling and database failures of background jobs are logged.
+- Job details say when the history could not be loaded, instead of showing an empty timeline.
+- The Jobs table refreshes after Pause, Resume, Cancel or Retry gets no answer, because the change may still have been made.
+- A database error no longer adds repeated "Waiting" entries to a job's timeline.
+- The log says which step of the 3.12.1 database upgrade failed, and when timeline entries, their cleanup or an Author Topic Embeddings job could not be saved.
+- Deleting history records stops and reports an error when their log entries cannot be deleted, instead of leaving those entries behind.
 
 ### Fixed - Persona Run Now
 - Run Now on a Persona or Blueprint schedule with "Use the next scheduled run" now moves a future next run forward one interval, so the slot no longer runs twice. A failed run leaves the slot in place.

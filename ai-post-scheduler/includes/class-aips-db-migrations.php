@@ -3316,21 +3316,61 @@ class AIPS_DB_Migrations {
 		);
 		foreach ( $columns as list( $name, $column, $add_clause ) ) {
 			$table = $wpdb->prefix . $name;
-			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+			if ( $this->job_link_step_failed( "find table {$table}" ) ) {
+				return false;
+			}
+			if ( $found !== $table ) {
 				continue;
 			}
+
 			$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $column ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` {$add_clause}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			if ( $this->job_link_step_failed( "look for column {$table}.{$column}" ) ) {
 				return false;
 			}
-			if ( 'job_id' === $column
-				&& ! $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'job_id'" ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				&& false === $wpdb->query( "ALTER TABLE `{$table}` ADD KEY job_id (job_id)" ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
-			) {
+			if ( ! $exists ) {
+				$altered = $wpdb->query( "ALTER TABLE `{$table}` {$add_clause}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				if ( $this->job_link_step_failed( "add column {$table}.{$column}", $altered ) ) {
+					return false;
+				}
+			}
+
+			if ( 'job_id' !== $column ) {
+				continue;
+			}
+			$index = $wpdb->get_row( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'job_id'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $this->job_link_step_failed( "look for index {$table}.job_id" ) ) {
 				return false;
+			}
+			if ( ! $index ) {
+				$altered = $wpdb->query( "ALTER TABLE `{$table}` ADD KEY job_id (job_id)" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+				if ( $this->job_link_step_failed( "add index {$table}.job_id", $altered ) ) {
+					return false;
+				}
 			}
 		}
 
+		return true;
+	}
+
+	/**
+	 * Whether the last query of the 3.12.1 migration failed; logs which one.
+	 *
+	 * A failed SHOW returns nothing, like a missing table or column, so only
+	 * the database error tells the two apart.
+	 *
+	 * @param string          $step   What the query was for.
+	 * @param int|bool|string $result Result of $wpdb->query(), when it was one.
+	 * @return bool
+	 */
+	private function job_link_step_failed( string $step, $result = true ): bool {
+		global $wpdb;
+
+		if ( false !== $result && '' === (string) $wpdb->last_error ) {
+			return false;
+		}
+
+		$this->logger->log( sprintf( 'Migration 3.12.1: could not %s: %s', $step, $wpdb->last_error ), 'error' );
 		return true;
 	}
 }

@@ -1296,6 +1296,16 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
     }
 
     /**
+     * Why the last query failed. The reads return the same for a failed query
+     * as for no rows, so ask right after calling them.
+     *
+     * @return string '' when it did not fail.
+     */
+    public function get_last_error(): string {
+        return (string) $this->wpdb->last_error;
+    }
+
+    /**
      * Generation and batch records created by a background job, newest first.
      *
      * Each row also has effective_status, which is 'stalled' for a run that went
@@ -1556,10 +1566,13 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
         $placeholders = implode(',', array_fill(0, count($ids), '%d'));
 
         // Remove child log rows first so they never outlive their parent.
-        $this->wpdb->query($this->wpdb->prepare(
+        $logs_deleted = $this->wpdb->query($this->wpdb->prepare(
             "DELETE FROM {$this->table_name_log} WHERE history_id IN ($placeholders)",
             $ids
         ));
+        if ($logs_deleted === false) {
+            return false;
+        }
 
         $query = $this->wpdb->prepare(
             "DELETE FROM {$this->table_name} WHERE id IN ($placeholders)",

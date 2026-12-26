@@ -308,6 +308,168 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, $this->history->find_id_by_job( $kept, AIPS_Job_Activity_Recorder::CREATION_METHOD ) );
 	}
 
+	// Database failures ------------------------------------------------------
+
+	/**
+	 * Logger that keeps its messages.
+	 */
+	private function create_logger(): AIPS_Logger {
+		return new class() extends AIPS_Logger {
+			public $messages = array();
+
+			public function log( $message, $level = 'info', $context = array() ) {
+				if ( 'info' !== $level ) {
+					$this->messages[] = $level . ': ' . $message;
+				}
+			}
+		};
+	}
+
+	/**
+	 * Run a callback while queries that match a pattern fail.
+	 *
+	 * @return mixed Result of the callback.
+	 */
+	private function with_failing_queries( string $pattern, callable $callback ) {
+		global $wpdb;
+		$break = static function ( $query ) use ( $pattern ) {
+			return preg_match( $pattern, $query ) ? 'BROKEN' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppressed = $wpdb->suppress_errors( true );
+		try {
+			return $callback();
+		} finally {
+			$wpdb->suppress_errors( $suppressed );
+			remove_filter( 'query', $break );
+		}
+	}
+
+	private function create_manager( AIPS_Logger_Interface $logger ): AIPS_Job_Manager {
+		return new AIPS_Job_Manager( new AIPS_Job_Registry(), $this->jobs, new AIPS_Cron_Manager(), $logger );
+	}
+
+	/**
+	 * @dataProvider provide_failing_activity_writes
+	 */
+	public function test_failed_activity_writes_are_logged_and_the_job_completes( string $pattern, string $reason ) {
+		$this->handler = static function () {
+			return new AIPS_Job_Slice_Result( 1, 0, 0, true );
+		};
+		$logger  = $this->create_logger();
+		$manager = $this->create_manager( $logger );
+		$job_id  = $manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, array(), array( 'total' => 1 ) );
+
+		$this->with_failing_queries( $pattern, static function () use ( $manager, $job_id ) {
+			$manager->handle_tick( $job_id );
+		} );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $manager->get_status( $job_id ) );
+		$this->assertCount( 2, $logger->messages );
+		foreach ( array( AIPS_Job_Activity_Recorder::EVENT_STARTED, AIPS_Job_Activity_Recorder::EVENT_COMPLETED ) as $i => $event ) {
+			$this->assertStringContainsString( "Could not record \"{$event}\" in the activity of job {$job_id}: {$reason}", $logger->messages[ $i ] );
+			$this->assertStringContainsString( 'BROKEN', $logger->messages[ $i ], 'The database error is included.' );
+		}
+	}
+
+	public static function provide_failing_activity_writes(): array {
+		return array(
+			'record' => array( '/^INSERT INTO `\w+aips_history`/', 'the record was not created.' ),
+			'entry'  => array( '/^INSERT INTO `\w+aips_history_log`/', 'the entry was not saved.' ),
+			'lookup' => array( '/^SELECT id FROM \w+aips_history WHERE job_id/', '' ),
+		);
+	}
+
+	public function test_a_failed_read_of_the_last_event_adds_no_second_wait() {
+		$this->handler = static function () {
+			return ( new AIPS_Job_Slice_Result( 0, 0, 0, false ) )->with_retry_delay( AIPS_Job_Manager::WAIT_SECONDS );
+		};
+		$logger  = $this->create_logger();
+		$manager = $this->create_manager( $logger );
+		$job_id  = $manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, array(), array( 'total' => 10 ) );
+		$manager->handle_tick( $job_id );
+
+		$this->with_failing_queries( '/^SELECT \* FROM \w+aips_history_log WHERE history_id/', static function () use ( $manager, $job_id ) {
+			$manager->handle_tick( $job_id );
+		} );
+
+		$this->assertSame( array( 'waiting', 'started' ), $this->statuses( $job_id ) );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertStringContainsString( "Could not read the last activity of job {$job_id}", $logger->messages[0] );
+	}
+
+	/**
+	 * @dataProvider provide_failing_timeline_reads
+	 */
+	public function test_a_timeline_that_cannot_be_loaded_says_so( string $pattern, array $loaded ) {
+		$job_id = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+		$this->history->create( array( 'job_id' => $job_id, 'creation_method' => 'manual', 'record_kind' => 'generation', 'status' => 'completed', 'created_at' => time() - 60 ) );
+		$this->manager->pause( $job_id );
+		$logger  = $this->create_logger();
+		$service = new AIPS_Job_Timeline_Service( $this->history, $logger );
+
+		$timeline = $this->with_failing_queries( $pattern, static function () use ( $service, $job_id ) {
+			return $service->get_timeline( $job_id );
+		} );
+
+		$this->assertTrue( $timeline['failed'] );
+		$this->assertSame( $loaded, wp_list_pluck( $timeline['items'], 'status' ) );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertStringContainsString( $job_id, $logger->messages[0] );
+
+		$timeline = $service->get_timeline( $job_id );
+		$this->assertFalse( $timeline['failed'] );
+		$this->assertCount( 2, $timeline['items'] );
+	}
+
+	public static function provide_failing_timeline_reads(): array {
+		return array(
+			'history'         => array( '/LEFT\(h\.prompt/', array( 'paused' ) ),
+			'activity record' => array( '/^SELECT id FROM \w+aips_history WHERE job_id/', array( 'completed' ) ),
+			'activity'        => array( '/^SELECT \* FROM \w+aips_history_log WHERE history_id/', array( 'completed' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider provide_failing_cleanup
+	 */
+	public function test_failed_activity_cleanup_is_logged_and_deletes_nothing( string $pattern ) {
+		$logger   = $this->create_logger();
+		$recorder = new AIPS_Job_Activity_Recorder( $this->history, $logger );
+		$recorder->record( 'job-gone', AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, AIPS_Job_Activity_Recorder::EVENT_STARTED, 'Started.' );
+
+		$this->with_failing_queries( $pattern, static function () use ( $recorder ) {
+			$recorder->prune( time() + 10 );
+		} );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertStringContainsString( 'Could not delete the activity of removed jobs', $logger->messages[0] );
+		$this->assertGreaterThan( 0, $this->history->find_id_by_job( 'job-gone', AIPS_Job_Activity_Recorder::CREATION_METHOD ) );
+
+		$recorder->prune( time() + 10 );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertSame( 0, $this->history->find_id_by_job( 'job-gone', AIPS_Job_Activity_Recorder::CREATION_METHOD ) );
+	}
+
+	public static function provide_failing_cleanup(): array {
+		return array(
+			'lookup'  => array( '/^SELECT h\.id/' ),
+			'entries' => array( '/^DELETE FROM \w+aips_history_log/' ),
+			'records' => array( '/^DELETE FROM \w+aips_history WHERE/' ),
+		);
+	}
+
+	public function test_similarity_check_logs_a_job_that_cannot_be_queued() {
+		$logger = $this->create_logger();
+
+		$jobs = $this->with_failing_queries( '/^INSERT INTO `\w+aips_jobs`/', function () use ( $logger ) {
+			return $this->queue_embeddings( $logger );
+		} );
+
+		$this->assertCount( 0, $jobs );
+		$this->assertCount( 1, $logger->messages );
+		$this->assertStringContainsString( 'The Author Topic Embeddings job could not be queued', $logger->messages[0] );
+	}
+
 	// Pause bug -------------------------------------------------------------
 
 	/**
@@ -329,7 +491,7 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 		$this->assertSame( 'All authors · Automatic', ( new AIPS_Job_Origin() )->describe( $jobs[0] )['short'] );
 	}
 
-	private function queue_embeddings(): array {
+	private function queue_embeddings( ?AIPS_Logger_Interface $logger = null ): array {
 		$config = AIPS_Config::get_instance();
 		$before = $config->get_option( 'aips_embeddings_enabled' );
 		$config->set_option( 'aips_embeddings_enabled', 1 );
@@ -340,7 +502,7 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 			$method = new ReflectionMethod( AIPS_Similarity_Evaluator::class, 'enqueue_missing_topic_embeddings' );
 			$method->setAccessible( true );
 			AIPS_Container::get_instance()->get_job_manager();
-			$method->invoke( new AIPS_Similarity_Evaluator(), 0 );
+			$method->invoke( new AIPS_Similarity_Evaluator( logger: $logger ), 0 );
 		} finally {
 			$config->set_option( 'aips_embeddings_enabled', $before );
 		}

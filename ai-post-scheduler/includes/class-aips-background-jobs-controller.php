@@ -467,6 +467,7 @@ class AIPS_Background_Jobs_Controller {
 		$row['status_note']       = $this->get_status_note( $job );
 		$row['timeline']          = $timeline['items'];
 		$row['timeline_has_more'] = $timeline['has_more'];
+		$row['timeline_failed']   = $timeline['failed'];
 		// Jobs created before 3.12.1 have no origin. History written before the
 		// upgrade is not linked to them, so their timeline may be incomplete.
 		$row['timeline_complete'] = array() !== $job->get_origin();

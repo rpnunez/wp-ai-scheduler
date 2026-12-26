@@ -11,7 +11,7 @@
  * stored as completed from the start: it is a log, not a run, so it must never
  * be counted as in progress, stalled or failed.
  *
- * Recording is best effort. A failure here must never affect the job.
+ * Recording is best effort. A failure here is logged and must never affect the job.
  *
  * @package AI_Post_Scheduler
  * @since 3.12.1
@@ -40,14 +40,19 @@ class AIPS_Job_Activity_Recorder {
 	/** @var AIPS_History_Repository|null */
 	private $history_repository;
 
+	/** @var AIPS_Logger_Interface */
+	private $logger;
+
 	/** @var array<string,int> Activity record IDs found in this request, by job ID. */
 	private $record_ids = array();
 
 	/**
 	 * @param AIPS_History_Repository|null $history_repository History storage.
+	 * @param AIPS_Logger_Interface|null   $logger             Logger.
 	 */
-	public function __construct( ?AIPS_History_Repository $history_repository = null ) {
+	public function __construct( ?AIPS_History_Repository $history_repository = null, ?AIPS_Logger_Interface $logger = null ) {
 		$this->history_repository = $history_repository;
+		$this->logger             = $logger ?: new AIPS_Logger();
 	}
 
 	/**
@@ -91,12 +96,8 @@ class AIPS_Job_Activity_Recorder {
 
 		try {
 			$record_id = $this->get_record_id( $job_id );
-			if ( $record_id <= 0 ) {
-				return;
-			}
-
-			$is_error = in_array( $event, array( self::EVENT_ERROR, self::EVENT_FAILED ), true );
-			$this->get_repository()->add_log_entry(
+			$is_error  = in_array( $event, array( self::EVENT_ERROR, self::EVENT_FAILED ), true );
+			$log_id    = $this->get_repository()->add_log_entry(
 				$record_id,
 				array(
 					'log_subtype' => $is_error ? 'error' : 'activity',
@@ -106,8 +107,11 @@ class AIPS_Job_Activity_Recorder {
 				),
 				$is_error ? AIPS_History_Type::ERROR : AIPS_History_Type::ACTIVITY
 			);
+			if ( ! $log_id ) {
+				throw new RuntimeException( 'the entry was not saved. ' . $this->get_repository()->get_last_error() );
+			}
 		} catch ( Throwable $e ) {
-			( new AIPS_Logger() )->log( sprintf( 'Could not record activity for job %s: %s', $job_id, $e->getMessage() ), 'warning' );
+			$this->logger->log( sprintf( 'Could not record "%s" in the activity of job %s: %s', $event, $job_id, $e->getMessage() ), 'warning' );
 		}
 	}
 
@@ -130,7 +134,7 @@ class AIPS_Job_Activity_Recorder {
 				$message = sprintf( $by_format, $user->display_name );
 			} catch ( Throwable $e ) {
 				// A translation with a wrong placeholder: keep the text without the name.
-				( new AIPS_Logger() )->log( sprintf( 'Could not name the user in the activity of job %s: %s', $job_id, $e->getMessage() ), 'warning' );
+				$this->logger->log( sprintf( 'Could not name the user in the activity of job %s: %s', $job_id, $e->getMessage() ), 'warning' );
 			}
 		}
 
@@ -153,16 +157,28 @@ class AIPS_Job_Activity_Recorder {
 	 * The newest event recorded for a job.
 	 *
 	 * @param string $job_id Job ID.
-	 * @return string One of the EVENT_* constants, or '' when nothing is recorded.
+	 * @return string|null One of the EVENT_* constants, '' when nothing is recorded,
+	 *                     or null when it could not be read.
 	 */
-	public function get_last_event( string $job_id ): string {
+	public function get_last_event( string $job_id ): ?string {
+		if ( ! AIPS_Job_Repository::has_link_columns() ) {
+			return '';
+		}
+
 		try {
 			$record_id = $this->get_repository()->find_id_by_job( $job_id, self::CREATION_METHOD );
-			$logs      = $record_id > 0 ? $this->get_repository()->get_logs_by_history_id( $record_id, array(), 1 ) : array();
+			$this->throw_on_failed_read();
+			if ( $record_id <= 0 ) {
+				return '';
+			}
+
+			$logs = $this->get_repository()->get_logs_by_history_id( $record_id, array(), 1 );
+			$this->throw_on_failed_read();
 
 			return ! empty( $logs ) ? self::get_event( $logs[0] ) : '';
 		} catch ( Throwable $e ) {
-			return '';
+			$this->logger->log( sprintf( 'Could not read the last activity of job %s: %s', $job_id, $e->getMessage() ), 'warning' );
+			return null;
 		}
 	}
 
@@ -185,11 +201,20 @@ class AIPS_Job_Activity_Recorder {
 	 * @return void
 	 */
 	public function prune( int $cutoff ): void {
+		if ( ! AIPS_Job_Repository::has_link_columns() ) {
+			return;
+		}
+
 		try {
 			$repository = $this->get_repository();
-			$repository->delete_bulk( $repository->get_orphaned_job_record_ids( self::CREATION_METHOD, $cutoff ) );
+			$record_ids = $repository->get_orphaned_job_record_ids( self::CREATION_METHOD, $cutoff );
+			$this->throw_on_failed_read();
+
+			if ( false === $repository->delete_bulk( $record_ids ) ) {
+				throw new RuntimeException( $repository->get_last_error() );
+			}
 		} catch ( Throwable $e ) {
-			( new AIPS_Logger() )->log( 'Could not delete the activity of removed jobs: ' . $e->getMessage(), 'warning' );
+			$this->logger->log( 'Could not delete the activity of removed jobs: ' . $e->getMessage(), 'warning' );
 		}
 	}
 
@@ -197,12 +222,14 @@ class AIPS_Job_Activity_Recorder {
 	 * The job's activity record, created on first use.
 	 *
 	 * @param string $job_id Job ID.
-	 * @return int 0 when it could not be created.
+	 * @return int
+	 * @throws RuntimeException When it could not be read or created.
 	 */
 	private function get_record_id( string $job_id ): int {
 		if ( empty( $this->record_ids[ $job_id ] ) ) {
 			$repository = $this->get_repository();
 			$record_id  = $repository->find_id_by_job( $job_id, self::CREATION_METHOD );
+			$this->throw_on_failed_read();
 
 			if ( $record_id <= 0 ) {
 				$now       = AIPS_DateTime::now()->timestamp();
@@ -216,16 +243,33 @@ class AIPS_Job_Activity_Recorder {
 						'created_at'      => $now,
 					)
 				);
+				$error     = $repository->get_last_error();
 
 				// Another request may have created one since the lookup. The timeline
 				// reads only the lowest ID, so both must write to that one.
 				$record_id = $repository->find_id_by_job( $job_id, self::CREATION_METHOD ) ?: $record_id;
+				if ( $record_id <= 0 ) {
+					throw new RuntimeException( 'the record was not created. ' . $error );
+				}
 			}
 
 			$this->record_ids[ $job_id ] = $record_id;
 		}
 
 		return $this->record_ids[ $job_id ];
+	}
+
+	/**
+	 * Tell a failed query from one that found nothing. Call right after a read.
+	 *
+	 * @return void
+	 * @throws RuntimeException When the last query failed.
+	 */
+	private function throw_on_failed_read(): void {
+		$error = $this->get_repository()->get_last_error();
+		if ( '' !== $error ) {
+			throw new RuntimeException( $error );
+		}
 	}
 
 	/**

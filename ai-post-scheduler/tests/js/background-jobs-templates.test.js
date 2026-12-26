@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { loadTemplates, extractTemplate, SKIP_NO_UNDERSCORE } = require('./helpers/templates-harness');
 
 const needsUnderscore = { skip: SKIP_NO_UNDERSCORE };
@@ -55,7 +56,7 @@ test('details list metadata, status and timeline in that order', needsUnderscore
 	assert.doesNotMatch(html, /data-history-id="0"/);
 });
 
-test('an empty timeline claims that nothing happened only before the job starts', needsUnderscore, () => {
+function loadDetailText() {
 	// The harness drops PHP, so put the translatable texts back first.
 	const source = fs.readFileSync(path.resolve(__dirname, '../..', FILE), 'utf8');
 	const template = source
@@ -64,11 +65,69 @@ test('an empty timeline claims that nothing happened only before the job starts'
 		.replace(/<\?php[\s\S]*?\?>/g, '');
 	const env = loadTemplates();
 	env.document.defineTemplate('aips-tmpl-job-detail', template);
-	const text = (data) => env.Templates.render('aips-tmpl-job-detail', Object.assign({ timeline: [], timeline_complete: true }, data));
+	return (data) => env.Templates.render('aips-tmpl-job-detail', Object.assign({ timeline: [], timeline_complete: true }, data));
+}
+
+test('an empty timeline claims that nothing happened only before the job starts', needsUnderscore, () => {
+	const text = loadDetailText();
 
 	assert.match(text({ status: 'pending', started_at: 0 }), /Nothing has happened yet\./);
 	['paused', 'failed', 'cancelled', 'completed'].forEach((status) => {
 		assert.match(text({ status, started_at: 0 }), /No history has been recorded for this job\./);
 	});
 	assert.doesNotMatch(text({ status: 'pending', started_at: 5 }), /Nothing has happened yet/);
+});
+
+test('a timeline that could not be loaded is not shown as empty', needsUnderscore, () => {
+	const text = loadDetailText();
+	const failed = /history could not be loaded because of a database error/;
+	const empty = /No history has been recorded|Nothing has happened yet/;
+
+	['pending', 'completed'].forEach((status) => {
+		const html = text({ status, timeline_failed: true });
+		assert.match(html, failed);
+		assert.doesNotMatch(html, empty);
+	});
+
+	const partial = text({ timeline_failed: true, timeline: [{ status: 'paused', status_label: 'Paused', title: 'Paused by Jane.' }] });
+	assert.match(partial, failed);
+	assert.match(partial, /Paused by Jane\./);
+
+	assert.doesNotMatch(text({ status: 'completed' }), failed);
+});
+
+test('the list is loaded once after an action, whether it worked or not', () => {
+	const source = fs.readFileSync(path.resolve(__dirname, '../../assets/js/background-jobs.js'), 'utf8');
+	const window = {};
+	vm.runInNewContext(source, { window, document: {}, jQuery: () => ({ ready() {} }) });
+
+	[
+		['done', { success: true, data: { message: 'Paused.' } }, 'success'],
+		['done', { success: false, data: { message: 'Busy.' } }, 'error'],
+		['fail', { status: 500, responseJSON: { data: { message: 'Server error.' } } }, 'error'],
+	].forEach(([outcome, response, type]) => {
+		const log = { requests: [], fetches: 0, toasts: [] };
+		const panel = Object.assign(Object.create(window.AIPS.BackgroundJobs), {
+			post(action, data) {
+				log.requests.push([action, data.job_id]);
+				const request = {};
+				['done', 'fail'].forEach((name) => {
+					request[name] = (handler) => {
+						if (name === outcome) {
+							handler(response);
+						}
+						return request;
+					};
+				});
+				return request;
+			},
+			fetch() { log.fetches++; },
+			toast(message, kind) { log.toasts.push(kind); },
+			lock() {},
+		});
+
+		panel.runAction('aips_jobs_pause', 'job-1');
+
+		assert.deepEqual(log, { requests: [['aips_jobs_pause', 'job-1']], fetches: 1, toasts: [type] });
+	});
 });

@@ -1686,11 +1686,12 @@ class AIPS_Similarity_Evaluator {
 	private function enqueue_missing_topic_embeddings(int $author_id = 0): void {
 		$container = AIPS_Container::get_instance();
 		if ( $container->has( AIPS_Job_Manager::class ) ) {
+			$logger = $this->get_logger();
 			// The result does not matter: when another request holds the lock, it is
 			// already opening this job.
 			AIPS_Job_Type_Lock::run(
 				AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS,
-				static function () use ( $container, $author_id ) {
+				static function () use ( $container, $author_id, $logger ) {
 					// Paused counts as open: a new job here would undo the pause.
 					if ( ! empty( $container->get_job_repository()->get_open_jobs( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ) ) ) {
 						return;
@@ -1717,7 +1718,7 @@ class AIPS_Similarity_Evaluator {
 						);
 					} catch ( RuntimeException $e ) {
 						// Optional background work: the next evaluation queues it again.
-						return;
+						$logger->log( 'The Author Topic Embeddings job could not be queued: ' . $e->getMessage() . ' ' . $container->get_job_repository()->get_last_error(), 'error' );
 					}
 				}
 			);
