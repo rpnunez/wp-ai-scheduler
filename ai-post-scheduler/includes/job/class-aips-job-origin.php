@@ -46,6 +46,9 @@ class AIPS_Job_Origin {
 
 	/**
 	 * Clean an origin and fill in how the job was started and by whom.
+	 * AIPS_Job_Repository::insert() does this for every job.
+	 *
+	 * An unknown source is logged and left out: a wrong label must not stop a job.
 	 *
 	 * @param array $origin Raw origin: `source`, `method` and any of ID_FIELDS.
 	 * @return array{method:string,source?:string,user_id?:int,author_id?:int,template_id?:int,schedule_id?:int}
@@ -59,7 +62,12 @@ class AIPS_Job_Origin {
 		$clean = array( 'method' => $method );
 
 		if ( ! empty( $origin['source'] ) ) {
-			$clean['source'] = sanitize_key( (string) $origin['source'] );
+			$source = sanitize_key( (string) $origin['source'] );
+			if ( '' !== self::get_source_label( $source ) ) {
+				$clean['source'] = $source;
+			} else {
+				( new AIPS_Logger() )->log( sprintf( 'Unknown job source "%s" was not saved. Add it to AIPS_Job_Origin.', $source ), 'warning' );
+			}
 		}
 
 		if ( empty( $origin['user_id'] ) && AIPS_Generation_Trigger::METHOD_MANUAL === $method ) {
@@ -105,7 +113,13 @@ class AIPS_Job_Origin {
 			$inferred['source'] = self::SOURCE_LINK_REPORT;
 		}
 
-		return array_merge( $inferred, $job->get_origin() );
+		$stored = $job->get_origin();
+		if ( isset( $stored['method'] ) && AIPS_Generation_Trigger::METHOD_UNKNOWN === $stored['method'] ) {
+			// Stored for jobs started without a user or cron, such as from WP-CLI.
+			unset( $stored['method'] );
+		}
+
+		return array_merge( $inferred, $stored );
 	}
 
 	/**

@@ -28,6 +28,8 @@
 - Two requests at the same moment can no longer start, resume or retry two jobs of a type that runs one at a time. A link scan also cannot start while an older one that was retried is still open.
 - The timeline no longer misses entries when two requests write a job's first entries at the same time.
 - History created during an auto-link run is linked to the run.
+- Timeline entries of the same second are always shown in the same order.
+- Bulk runs started without a signed-in user, such as from WP-CLI, are shown as Manual.
 - A job that cannot be loaded because of a database error is no longer reported as removed, and scheduling and database failures of background jobs are logged.
 
 ### Fixed - Persona Run Now

@@ -70,6 +70,14 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * Make a job look like one created before 3.12.1, which stored no origin.
+	 */
+	private function remove_origin( string $job_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . 'aips_jobs', array( 'origin_json' => null ), array( 'job_id' => $job_id ) );
+	}
+
+	/**
 	 * Run an AJAX action and return the decoded JSON response.
 	 *
 	 * @param string $action Action without the wp_ajax_ prefix.
@@ -367,7 +375,9 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 	public function test_get_flags_the_timeline_of_older_jobs() {
 		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_COMPLETED );
+		$this->assertTrue( $this->controller->get_job_details( $job_id )['timeline_complete'] );
 
+		$this->remove_origin( $job_id );
 		$details = $this->controller->get_job_details( $job_id );
 
 		$this->assertFalse( $details['timeline_complete'] );
@@ -748,14 +758,14 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		list( $four, $labels ) = $query();
 
 		$this->assertSame( $one, $four );
-		$this->assertEqualsCanonicalizing( array( 'Author: Ada', 'Author: Ben', 'Author: Cleo', 'Author: #999999' ), $labels );
+		$this->assertEqualsCanonicalizing( array( 'Author: Ada · Manual', 'Author: Ben · Manual', 'Author: Cleo · Manual', 'Author: #999999 · Manual' ), $labels );
 	}
 
 	public function test_schedule_and_template_names_are_found() {
 		$template_id = ( new AIPS_Template_Repository() )->create( array( 'name' => 'Weekly news', 'prompt_template' => 'Write.' ) );
 		$schedule_id = ( new AIPS_Schedule_Repository() )->create( array( 'template_id' => $template_id, 'title' => 'Monday run', 'frequency' => 'daily', 'next_run' => time() + DAY_IN_SECONDS ) );
-		$template    = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, 'completed', array( 'origin' => array( 'method' => 'manual', 'template_id' => $template_id ) ) );
-		$schedule    = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, 'completed', array( 'origin' => array( 'method' => 'automatic', 'template_id' => $template_id, 'schedule_id' => $schedule_id ) ) );
+		$template    = $this->insert_job( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, 'completed', array( 'origin' => array( 'method' => AIPS_Generation_Trigger::METHOD_MANUAL, 'template_id' => $template_id ) ) );
+		$schedule    = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, 'completed', array( 'origin' => array( 'method' => AIPS_Generation_Trigger::METHOD_AUTOMATIC, 'template_id' => $template_id, 'schedule_id' => $schedule_id ) ) );
 
 		$labels = wp_list_pluck( $this->controller->query_jobs( $this->controller->parse_filters( array() ) )['jobs'], 'initiated_by', 'job_id' );
 		$this->assertStringContainsString( 'Template: Weekly news', $labels[ $template ] );

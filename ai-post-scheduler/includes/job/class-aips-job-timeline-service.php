@@ -58,7 +58,9 @@ class AIPS_Job_Timeline_Service {
 		usort(
 			$items,
 			static function ( array $a, array $b ): int {
-				return array( $b['timestamp'], $b['sort_id'] ) <=> array( $a['timestamp'], $a['sort_id'] );
+				// Activity entries have no history_id. They go above history of the
+				// same second, because sort IDs of the two are from different tables.
+				return array( $b['timestamp'], 0 === $b['history_id'], $b['sort_id'] ) <=> array( $a['timestamp'], 0 === $a['history_id'], $a['sort_id'] );
 			}
 		);
 

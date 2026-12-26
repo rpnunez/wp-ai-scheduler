@@ -187,7 +187,7 @@ class AIPS_Autolink_Run_Service {
 				'status'      => AIPS_Job_Record::STATUS_RUNNING,
 				'total'       => count( $targets ),
 				'payload'     => array( 'items' => $targets, 'scope' => $scope ),
-				'origin'      => AIPS_Job_Origin::normalize( array( 'source' => AIPS_Job_Origin::SOURCE_LINK_REPORT ) ),
+				'origin'      => array( 'source' => AIPS_Job_Origin::SOURCE_LINK_REPORT ),
 				'next_run_at' => time(),
 			)
 		);

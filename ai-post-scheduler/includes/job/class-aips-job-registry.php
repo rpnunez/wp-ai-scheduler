@@ -21,6 +21,9 @@ class AIPS_Job_Registry {
 	const GROUP_EMBEDDINGS    = 'aips-embeddings';
 	const GROUP_SCHEDULES     = 'aips-schedules';
 
+	// A type that writes generation history for its own batches and posts must
+	// also be listed in AIPS_Job_Activity_Recorder::applies_to(). Otherwise its
+	// timeline shows activity entries next to the same work's history.
 	const TYPE_AUTHOR_TOPIC_SLICE       = 'author_topic_slice';
 	const TYPE_AUTHOR_TOPIC_EMBEDDINGS  = 'author_topic_embeddings';
 	const TYPE_BULK_BATCH_SLICE         = 'bulk_batch_slice';

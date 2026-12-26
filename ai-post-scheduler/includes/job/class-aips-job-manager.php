@@ -119,7 +119,7 @@ class AIPS_Job_Manager {
 				'status'      => AIPS_Job_Record::STATUS_PENDING,
 				'total'       => $total,
 				'payload'     => $payload,
-				'origin'      => AIPS_Job_Origin::normalize( isset( $options['origin'] ) ? (array) $options['origin'] : array() ),
+				'origin'      => isset( $options['origin'] ) ? (array) $options['origin'] : array(),
 				'max_retries' => $max_retries,
 				'next_run_at' => $next_run_at,
 			)
@@ -163,7 +163,7 @@ class AIPS_Job_Manager {
 				'status'      => AIPS_Job_Record::STATUS_PENDING,
 				'total'       => $total,
 				'payload'     => $payload,
-				'origin'      => AIPS_Job_Origin::normalize( isset( $options['origin'] ) ? (array) $options['origin'] : array() ),
+				'origin'      => isset( $options['origin'] ) ? (array) $options['origin'] : array(),
 				'max_retries' => $max_retries,
 				'next_run_at' => AIPS_DateTime::now()->timestamp(),
 			)

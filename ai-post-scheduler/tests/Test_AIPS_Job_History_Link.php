@@ -105,6 +105,76 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 		$this->assertSame( '', ( new AIPS_Job_Origin() )->describe( $unknown )['short'] );
 	}
 
+	public function test_every_source_is_saved_and_shown() {
+		foreach ( ( new ReflectionClass( AIPS_Job_Origin::class ) )->getConstants() as $name => $source ) {
+			if ( 0 !== strpos( $name, 'SOURCE_' ) ) {
+				continue;
+			}
+			$job_id = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE, array(), array( 'origin' => array( 'source' => $source ) ) );
+			$job    = $this->jobs->find( $job_id );
+			$this->assertSame( $source, $job->get_origin()['source'] ?? '', $name );
+			$this->assertMatchesRegularExpression( '/^.+ · Manual$/', ( new AIPS_Job_Origin() )->describe( $job )['short'], $name );
+		}
+	}
+
+	public function test_an_unknown_source_is_left_out_and_the_job_is_still_saved() {
+		$job_id = $this->manager->dispatch(
+			AIPS_Job_Registry::TYPE_BULK_POST_GENERATION,
+			array( 'strategy' => 'planner_post' ),
+			array( 'origin' => array( 'source' => 'plannr' ) )
+		);
+
+		$job = $this->jobs->find( $job_id );
+		$this->assertArrayNotHasKey( 'source', $job->get_origin() );
+		$this->assertSame( 'Planner · Manual', ( new AIPS_Job_Origin() )->describe( $job )['short'] );
+	}
+
+	public function test_a_job_inserted_without_an_origin_stores_how_it_was_started() {
+		$job_id = wp_generate_uuid4();
+		$this->jobs->insert( array( 'job_id' => $job_id, 'job_type' => AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE ) );
+
+		$this->assertSame(
+			array( 'method' => AIPS_Generation_Trigger::METHOD_MANUAL, 'user_id' => $this->user_id ),
+			$this->jobs->find( $job_id )->get_origin()
+		);
+	}
+
+	public function test_a_stored_unknown_method_does_not_hide_the_one_from_the_payload() {
+		wp_set_current_user( 0 );
+		$bulk  = $this->manager->dispatch( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, array( 'strategy' => 'planner_post' ) );
+		$other = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+
+		$bulk = $this->jobs->find( $bulk );
+		$this->assertSame( AIPS_Generation_Trigger::METHOD_UNKNOWN, $bulk->get_origin()['method'] );
+		$this->assertSame( AIPS_Generation_Trigger::METHOD_MANUAL, AIPS_Job_Origin::resolve( $bulk )['method'] );
+		$this->assertSame( AIPS_Generation_Trigger::METHOD_UNKNOWN, AIPS_Job_Origin::resolve( $this->jobs->find( $other ) )['method'] );
+	}
+
+	/**
+	 * @dataProvider provide_sort_ids
+	 */
+	public function test_activity_is_above_history_of_the_same_second( int $run_id, int $log_id ) {
+		$history = $this->getMockBuilder( AIPS_History_Repository::class )
+			->onlyMethods( array( 'get_runs_by_job', 'find_id_by_job', 'get_logs_by_history_id' ) )
+			->getMock();
+		$run     = array( 'id' => $run_id, 'post_id' => 0, 'effective_status' => 'completed', 'error_message' => '', 'created_at' => 1700000000 );
+		$log     = array( 'timestamp' => 1700000000, 'details' => wp_json_encode( array( 'message' => 'Paused.' ) ) );
+		$history->method( 'get_runs_by_job' )->willReturn( array( (object) $run, (object) array_merge( $run, array( 'id' => $run_id + 1 ) ) ) );
+		$history->method( 'find_id_by_job' )->willReturn( 1 );
+		$history->method( 'get_logs_by_history_id' )->willReturn( array( (object) array_merge( $log, array( 'id' => $log_id ) ), (object) array_merge( $log, array( 'id' => $log_id + 1 ) ) ) );
+
+		$items = ( new AIPS_Job_Timeline_Service( $history ) )->get_timeline( 'job-1' )['items'];
+
+		$this->assertSame( array( $log_id + 1, $log_id, $run_id + 1, $run_id ), wp_list_pluck( $items, 'sort_id' ) );
+	}
+
+	public static function provide_sort_ids(): array {
+		return array(
+			'history has the higher IDs'  => array( 900, 5 ),
+			'activity has the higher IDs' => array( 5, 900 ),
+		);
+	}
+
 	// History link ----------------------------------------------------------
 
 	public function test_history_created_by_a_slice_is_linked_to_its_job() {
