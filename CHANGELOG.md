@@ -32,6 +32,7 @@
 - Bulk runs started without a signed-in user, such as from WP-CLI, are shown as Manual.
 - A job that cannot be loaded because of a database error is no longer reported as removed, and scheduling and database failures of background jobs are logged.
 - Job details say when the history could not be loaded, instead of showing an empty timeline.
+- The Job details dialog is no longer partly covered by the admin menu on medium screens.
 - The Jobs table refreshes after Pause, Resume, Cancel or Retry gets no answer, because the change may still have been made.
 - A database error no longer adds repeated "Waiting" entries to a job's timeline.
 - The log says which step of the 3.12.1 database upgrade failed, and when timeline entries, their cleanup or an Author Topic Embeddings job could not be saved.
