@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     die;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Admin_Menu

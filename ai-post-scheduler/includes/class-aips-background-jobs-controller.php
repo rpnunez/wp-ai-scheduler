@@ -15,9 +15,11 @@
  * @since 3.8.0
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Background_Jobs_Controller {
 

@@ -10,9 +10,11 @@
  * @since 2.10.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 interface AIPS_Integration_Interface {
 

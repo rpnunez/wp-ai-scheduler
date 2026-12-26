@@ -6,9 +6,11 @@
  * @package AI_Post_Scheduler
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 interface AIPS_Cron_Backend_Interface {
 

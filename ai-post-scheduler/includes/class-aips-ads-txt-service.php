@@ -19,9 +19,11 @@
  * @since 3.9.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Ads_Txt_Service

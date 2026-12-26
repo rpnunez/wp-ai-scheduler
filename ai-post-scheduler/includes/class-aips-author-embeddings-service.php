@@ -10,9 +10,11 @@
  * @since 3.8.0
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Author_Embeddings_Service {
 

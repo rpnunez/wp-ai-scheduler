@@ -15,9 +15,11 @@
  * @since 3.7.20
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Post_Cleanup_Service

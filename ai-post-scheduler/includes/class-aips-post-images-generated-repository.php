@@ -9,9 +9,11 @@
  * @since 3.7.21
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Post_Images_Generated_Repository {
 

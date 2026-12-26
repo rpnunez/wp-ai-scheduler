@@ -9,9 +9,11 @@
  * @since 3.8.5
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Schedule_Catchup_Service

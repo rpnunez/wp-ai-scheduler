@@ -11,9 +11,11 @@
  * @since 3.7.7
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Interface AIPS_Redirect_Provider

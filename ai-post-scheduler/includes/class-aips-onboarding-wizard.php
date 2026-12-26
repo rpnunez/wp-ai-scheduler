@@ -13,9 +13,11 @@
  * @since 1.8.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Onboarding_Wizard {
 

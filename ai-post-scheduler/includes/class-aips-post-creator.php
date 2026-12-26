@@ -6,9 +6,11 @@
  * @since 1.6.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 if (!class_exists('AIPS_Post_Manager')) {
 	require_once __DIR__ . '/class-aips-post-manager.php';

@@ -23,9 +23,11 @@
  * @since 3.7.12
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Relationship_Builder {
 

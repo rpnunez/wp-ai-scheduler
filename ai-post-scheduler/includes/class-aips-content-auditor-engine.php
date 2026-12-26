@@ -14,9 +14,11 @@
  * @since 3.4.2
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Content_Auditor_Engine {
 

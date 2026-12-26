@@ -22,9 +22,11 @@
  * @since 3.2.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Resilience configuration for interactive stress-test requests.

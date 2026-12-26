@@ -10,9 +10,11 @@
  * @since 3.7.11
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Background_Process_Assets {
 
