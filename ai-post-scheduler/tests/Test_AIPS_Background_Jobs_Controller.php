@@ -48,7 +48,8 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 	private function clear_jobs() {
 		global $wpdb;
-		$wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}aips_jobs" );
+		// Not TRUNCATE: it commits, which would keep the history rows of each test.
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_jobs" );
 	}
 
 	private function insert_job( string $type, string $status, array $extra = array() ): string {
@@ -614,5 +615,11 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 
 		$this->assertFalse( $response['success'] );
 		$this->assertSame( 'aips_job_not_found', $response['data']['code'] );
+	}
+
+	public function test_paused_schedule_job_says_that_it_holds_the_schedule() {
+		$job_id = $this->insert_job( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, AIPS_Job_Record::STATUS_PAUSED );
+
+		$this->assertStringContainsString( 'schedule makes no posts', $this->controller->get_job_details( $job_id )['status_note'] );
 	}
 }

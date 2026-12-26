@@ -3,6 +3,8 @@
  * (templates/admin/background-processes.php) rendered by AIPS.BackgroundJobs.
  */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const { loadTemplates, extractTemplate, SKIP_NO_UNDERSCORE } = require('./helpers/templates-harness');
 
@@ -51,4 +53,22 @@ test('details list metadata, status and timeline in that order', needsUnderscore
 	assert.match(html, /R&amp;D post/);
 	assert.equal(html.match(/data-history-id="7"/g).length, 1);
 	assert.doesNotMatch(html, /data-history-id="0"/);
+});
+
+test('an empty timeline claims that nothing happened only before the job starts', needsUnderscore, () => {
+	// The harness drops PHP, so put the translatable texts back first.
+	const source = fs.readFileSync(path.resolve(__dirname, '../..', FILE), 'utf8');
+	const template = source
+		.match(/<script type="text\/html" id="aips-tmpl-job-detail">([\s\S]*?)<\/script>/)[1]
+		.replace(/<\?php esc_html_e\('([^']*)', 'ai-post-scheduler'\); \?>/g, '$1')
+		.replace(/<\?php[\s\S]*?\?>/g, '');
+	const env = loadTemplates();
+	env.document.defineTemplate('aips-tmpl-job-detail', template);
+	const text = (data) => env.Templates.render('aips-tmpl-job-detail', Object.assign({ timeline: [], timeline_complete: true }, data));
+
+	assert.match(text({ status: 'pending', started_at: 0 }), /Nothing has happened yet\./);
+	['paused', 'failed', 'cancelled', 'completed'].forEach((status) => {
+		assert.match(text({ status, started_at: 0 }), /No history has been recorded for this job\./);
+	});
+	assert.doesNotMatch(text({ status: 'pending', started_at: 5 }), /Nothing has happened yet/);
 });

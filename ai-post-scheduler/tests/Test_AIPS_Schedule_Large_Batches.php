@@ -19,6 +19,9 @@ class Test_AIPS_Schedule_Large_Batches extends WP_UnitTestCase {
 	/** @var int Number of posts generated. */
 	private $generated = 0;
 
+	/** @var string[] Background job each post was generated for. */
+	private $job_ids = array();
+
 	public function setUp(): void {
 		parent::setUp();
 		AIPS_DB_Manager::install_tables();
@@ -29,11 +32,13 @@ class Test_AIPS_Schedule_Large_Batches extends WP_UnitTestCase {
 
 		$this->results   = array();
 		$this->generated = 0;
+		$this->job_ids   = array();
 		$this->schedules = new AIPS_Schedule_Repository();
 		$generator       = $this->createMock( AIPS_Generator::class );
 		$generator->method( 'generate_post' )->willReturnCallback(
 			function () {
-				$result = array_shift( $this->results );
+				$this->job_ids[] = AIPS_Job_Scope::get();
+				$result          = array_shift( $this->results );
 				if ( null !== $result ) {
 					return $result;
 				}
@@ -283,5 +288,37 @@ class Test_AIPS_Schedule_Large_Batches extends WP_UnitTestCase {
 		$this->run_slice( $this->slices()[0] );
 
 		$this->assertSame( $next_run, (int) $this->schedules->get_by_id( $id )->next_run );
+	}
+
+	public function test_slices_stay_linked_to_the_job_that_started_the_run() {
+		$id = $this->create_schedule();
+		AIPS_Job_Scope::run( 'job-x', function () {
+			$this->service->process_due_schedules();
+		} );
+		$slices = $this->slices();
+		$this->assertCount( 3, $slices );
+
+		// Slices fire on their own cron hook, after the job has finished.
+		$this->run_slice( $slices[0] );
+		$this->assertSame( 'job-x', $this->state( $id )['job_id'] );
+		$this->results = array( new WP_Error( 'gen_fail', 'No' ) );
+		$this->run_slice( $slices[1] );
+		$this->run_slice( $slices[2] );
+
+		$this->results = array();
+		$this->service->resume_batch( $id );
+		array_map( array( $this, 'run_slice' ), $this->slices() );
+
+		$this->assertSame( 'success', $this->state( $id )['status'] );
+		$this->assertSame( array( 'job-x' ), array_values( array_unique( $this->job_ids ) ) );
+		$this->assertSame( '', AIPS_Job_Scope::get() );
+	}
+
+	public function test_run_started_outside_a_job_is_not_linked() {
+		$this->create_schedule();
+		$this->service->process_due_schedules();
+		array_map( array( $this, 'run_slice' ), $this->slices() );
+
+		$this->assertSame( array( '' ), array_values( array_unique( $this->job_ids ) ) );
 	}
 }

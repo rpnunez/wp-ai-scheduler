@@ -341,7 +341,7 @@ if (!defined('ABSPATH')) {
 			<p class="aips-jobs-sub"><?php esc_html_e('Only the newest entries are shown.', 'ai-post-scheduler'); ?></p>
 			<# } #>
 			<# } else if ( data.timeline_complete ) { #>
-			<p class="aips-jobs-sub"><?php esc_html_e('Nothing has happened yet.', 'ai-post-scheduler'); ?></p>
+			<p class="aips-jobs-sub"><# if ( data.status === 'pending' && ! data.started_at ) { #><?php esc_html_e('Nothing has happened yet.', 'ai-post-scheduler'); ?><# } else { #><?php esc_html_e('No history has been recorded for this job.', 'ai-post-scheduler'); ?><# } #></p>
 			<# } #>
 		</section>
 	</div>

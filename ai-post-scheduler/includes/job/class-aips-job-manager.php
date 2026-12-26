@@ -248,21 +248,26 @@ class AIPS_Job_Manager {
 		$type_spec = $this->registry->get( $record->get_job_type() );
 		$hook      = $type_spec ? $type_spec->get_hook() : AIPS_Job_Registry::DEFAULT_TICK_HOOK;
 
-		$this->cron_backend->unschedule( $hook, array( $job_id ) );
-
-		$paused = $this->repository->update( $job_id, array( 'status' => AIPS_Job_Record::STATUS_PAUSED ) );
-		if ( $paused ) {
-			$this->activity->record_action(
-				$job_id,
-				$record->get_job_type(),
-				AIPS_Job_Activity_Recorder::EVENT_PAUSED,
-				__( 'Paused automatically.', 'ai-post-scheduler' ),
-				/* translators: %s: user display name. */
-				__( 'Paused by %s.', 'ai-post-scheduler' )
-			);
+		$paused = $this->change_status(
+			$record,
+			array( AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING ),
+			array( 'status' => AIPS_Job_Record::STATUS_PAUSED )
+		);
+		if ( ! $paused ) {
+			return false;
 		}
 
-		return $paused;
+		$this->cron_backend->unschedule( $hook, array( $job_id ) );
+		$this->activity->record_action(
+			$job_id,
+			$record->get_job_type(),
+			AIPS_Job_Activity_Recorder::EVENT_PAUSED,
+			__( 'Paused automatically.', 'ai-post-scheduler' ),
+			/* translators: %s: user display name. */
+			__( 'Paused by %s.', 'ai-post-scheduler' )
+		);
+
+		return true;
 	}
 
 	/**
@@ -282,14 +287,19 @@ class AIPS_Job_Manager {
 		$group     = $type_spec ? $type_spec->get_group() : AIPS_Job_Registry::GROUP_DEFAULT;
 		$next_run  = AIPS_DateTime::now()->timestamp();
 
-		$this->repository->update(
-			$job_id,
+		$resumed = $this->change_status(
+			$record,
+			array( AIPS_Job_Record::STATUS_PAUSED ),
 			array(
 				'status'      => AIPS_Job_Record::STATUS_PENDING,
 				'next_run_at' => $next_run,
 			)
 		);
+		if ( ! $resumed ) {
+			return false;
+		}
 
+		$this->schedule_requested_tick( $job_id, $next_run, $hook, $group );
 		$this->activity->record_action(
 			$job_id,
 			$record->get_job_type(),
@@ -299,7 +309,7 @@ class AIPS_Job_Manager {
 			__( 'Resumed by %s.', 'ai-post-scheduler' )
 		);
 
-		return $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group );
+		return true;
 	}
 
 	/**
@@ -317,27 +327,74 @@ class AIPS_Job_Manager {
 		$type_spec = $this->registry->get( $record->get_job_type() );
 		$hook      = $type_spec ? $type_spec->get_hook() : AIPS_Job_Registry::DEFAULT_TICK_HOOK;
 
-		$this->cron_backend->unschedule( $hook, array( $job_id ) );
-
-		$cancelled = $this->repository->update(
-			$job_id,
+		$cancelled = $this->change_status(
+			$record,
+			array( AIPS_Job_Record::STATUS_PENDING, AIPS_Job_Record::STATUS_RUNNING, AIPS_Job_Record::STATUS_PAUSED ),
 			array(
 				'status'      => AIPS_Job_Record::STATUS_CANCELLED,
 				'finished_at' => AIPS_DateTime::now()->timestamp(),
 			)
 		);
-		if ( $cancelled ) {
-			$this->activity->record_action(
-				$job_id,
-				$record->get_job_type(),
-				AIPS_Job_Activity_Recorder::EVENT_CANCELLED,
-				__( 'Stopped.', 'ai-post-scheduler' ),
-				/* translators: %s: user display name. */
-				__( 'Stopped by %s.', 'ai-post-scheduler' )
-			);
+		if ( ! $cancelled ) {
+			return false;
 		}
 
-		return $cancelled;
+		$this->cron_backend->unschedule( $hook, array( $job_id ) );
+		$this->activity->record_action(
+			$job_id,
+			$record->get_job_type(),
+			AIPS_Job_Activity_Recorder::EVENT_CANCELLED,
+			__( 'Stopped.', 'ai-post-scheduler' ),
+			/* translators: %s: user display name. */
+			__( 'Stopped by %s.', 'ai-post-scheduler' )
+		);
+
+		return true;
+	}
+
+	/**
+	 * Change a job's status unless another request already moved it elsewhere.
+	 *
+	 * A slice moves its job between pending and running at any moment, so each
+	 * allowed status is tried, and the one that was read is tried again last.
+	 *
+	 * @param AIPS_Job_Record $record Job as it was read.
+	 * @param string[]        $from   Statuses the change is allowed from.
+	 * @param array           $fields Columns to set.
+	 * @return bool False when the job is in another status now, or the write failed.
+	 */
+	private function change_status( AIPS_Job_Record $record, array $from, array $fields ): bool {
+		$read  = $record->get_status();
+		$tries = array_merge( array( $read ), array_diff( $from, array( $read ) ), array( $read ) );
+
+		foreach ( $tries as $status ) {
+			$written = $this->repository->update_if_status( $record->get_job_id(), $status, $fields );
+			if ( false === $written ) {
+				$this->logger->log( sprintf( 'Job %s could not be changed to %s: the database write failed.', $record->get_job_id(), $fields['status'] ), 'error' );
+				return false;
+			}
+			if ( $written > 0 ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Schedule the tick of a job that a person resumed or retried.
+	 *
+	 * @param string $job_id   Job ID.
+	 * @param int    $next_run Unix timestamp.
+	 * @param string $hook     Cron hook.
+	 * @param string $group    Job group.
+	 * @return void
+	 */
+	private function schedule_requested_tick( string $job_id, int $next_run, string $hook, string $group ): void {
+		if ( ! $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group ) ) {
+			// The row stays pending; recover_stalled_jobs() schedules it again.
+			$this->logger->log( sprintf( 'Job %s is queued but its tick could not be scheduled.', $job_id ), 'error' );
+		}
 	}
 
 	/**
@@ -357,8 +414,9 @@ class AIPS_Job_Manager {
 		$group     = $type_spec ? $type_spec->get_group() : AIPS_Job_Registry::GROUP_DEFAULT;
 		$next_run  = AIPS_DateTime::now()->timestamp();
 
-		$this->repository->update(
-			$job_id,
+		$retried = $this->change_status(
+			$record,
+			array( AIPS_Job_Record::STATUS_FAILED ),
 			array(
 				'status'        => AIPS_Job_Record::STATUS_PENDING,
 				'attempts'      => 0,
@@ -367,7 +425,11 @@ class AIPS_Job_Manager {
 				'finished_at'   => 0,
 			)
 		);
+		if ( ! $retried ) {
+			return false;
+		}
 
+		$this->schedule_requested_tick( $job_id, $next_run, $hook, $group );
 		$this->activity->record_action(
 			$job_id,
 			$record->get_job_type(),
@@ -377,7 +439,7 @@ class AIPS_Job_Manager {
 			__( 'Queued for retry by %s.', 'ai-post-scheduler' )
 		);
 
-		return $this->cron_backend->schedule_single( $next_run, $hook, array( $job_id ), $group );
+		return true;
 	}
 
 	/**
@@ -451,10 +513,73 @@ class AIPS_Job_Manager {
 	/**
 	 * Cron execution handler invoked when a job hook fires.
 	 *
+	 * A slice holds a lock until it has exited. Without it, pausing and resuming
+	 * a job during a slice would start a second one on the same items, because
+	 * the cursor only moves when a slice ends.
+	 *
 	 * @param string $job_id
 	 * @return void
 	 */
 	public function handle_tick( string $job_id ): void {
+		$lock = 'aips-job-' . md5( $job_id );
+		if ( ! AIPS_Lock::acquire_connection( $lock, 0, $this->claim_stale_seconds() ) ) {
+			$this->postpone_tick( $job_id );
+			return;
+		}
+
+		try {
+			$this->run_slice( $job_id );
+		} finally {
+			AIPS_Lock::release_connection( $lock );
+		}
+	}
+
+	/**
+	 * Try a resumed job again later, because its previous slice is still working.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return void
+	 */
+	private function postpone_tick( string $job_id ): void {
+		$record    = $this->repository->find( $job_id );
+		$type_spec = $record ? $this->registry->get( $record->get_job_type() ) : null;
+		if ( ! $type_spec || AIPS_Job_Record::STATUS_PENDING !== $record->get_status() ) {
+			return;
+		}
+
+		$next_tick = AIPS_DateTime::now()->timestamp() + self::WAIT_SECONDS;
+		$this->repository->update_if_status( $job_id, AIPS_Job_Record::STATUS_PENDING, array( 'next_run_at' => $next_tick ) );
+		$this->cron_backend->schedule_single( $next_tick, $type_spec->get_hook(), array( $job_id ), $type_spec->get_group() );
+	}
+
+	/**
+	 * Mark a job completed after its last slice.
+	 *
+	 * The work is done, so this also ends a job that was paused, or paused and
+	 * resumed, during that slice. Leaving it open would repeat the slice later.
+	 *
+	 * @param string $job_id Job ID.
+	 * @param array  $fields Columns to set.
+	 * @return int|false Rows updated, or false on a database error.
+	 */
+	private function write_completion( string $job_id, array $fields ) {
+		foreach ( array( AIPS_Job_Record::STATUS_RUNNING, AIPS_Job_Record::STATUS_PAUSED, AIPS_Job_Record::STATUS_PENDING ) as $status ) {
+			$written = $this->repository->update_if_status( $job_id, $status, $fields );
+			if ( false === $written || $written > 0 ) {
+				return $written;
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Run one slice of a job. The caller holds the job's lock.
+	 *
+	 * @param string $job_id Job ID.
+	 * @return void
+	 */
+	private function run_slice( string $job_id ): void {
 		$record = $this->repository->find( $job_id );
 		if ( ! $record ) {
 			return;
@@ -557,15 +682,14 @@ class AIPS_Job_Manager {
 				return;
 			}
 
-			// A pause during the slice wins over completion and over the next tick.
-			if ( $fresh_record && $fresh_record->is_paused() ) {
+			// A pause during the slice wins over the next tick.
+			if ( $fresh_record && $fresh_record->is_paused() && ! $slice_result->is_complete() ) {
 				return;
 			}
 
 			if ( $slice_result->is_complete() ) {
-				$written = $this->repository->update_if_status(
+				$written = $this->write_completion(
 					$job_id,
-					AIPS_Job_Record::STATUS_RUNNING,
 					array(
 						'status'      => AIPS_Job_Record::STATUS_COMPLETED,
 						'result'      => $slice_result->get_result_data(),

@@ -465,7 +465,8 @@ class AIPS_Background_Jobs_Controller {
 		$row['status_note']       = $this->get_status_note( $job );
 		$row['timeline']          = $timeline['items'];
 		$row['timeline_has_more'] = $timeline['has_more'];
-		// Jobs created before 3.12.1 have no origin, and no history points at them.
+		// Jobs created before 3.12.1 have no origin. History written before the
+		// upgrade is not linked to them, so their timeline may be incomplete.
 		$row['timeline_complete'] = array() !== $job->get_origin();
 
 		return $row;
@@ -528,6 +529,10 @@ class AIPS_Background_Jobs_Controller {
 	 */
 	private function get_status_note( AIPS_Job_Record $job ): string {
 		if ( $job->is_paused() ) {
+			if ( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION === $job->get_job_type() ) {
+				return __( 'Paused. The schedule makes no posts until this job is resumed or cancelled.', 'ai-post-scheduler' );
+			}
+
 			return AIPS_Background_Processes_Controller::has_used_ai_budget( $job )
 				? __( 'Paused because it reached its AI call limit. Resuming it continues without that limit.', 'ai-post-scheduler' )
 				: __( 'Paused. It does nothing until it is resumed.', 'ai-post-scheduler' );

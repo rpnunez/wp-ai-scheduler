@@ -74,6 +74,9 @@ class AIPS_Job_Activity_Recorder {
 	/**
 	 * Add one entry to a job's activity.
 	 *
+	 * Jobs that write generation history get only the events that history does not
+	 * show: what people did to the job, and that it failed.
+	 *
 	 * @param string $job_id   Job ID.
 	 * @param string $job_type Job type slug.
 	 * @param string $event    One of the EVENT_* constants.
@@ -81,7 +84,8 @@ class AIPS_Job_Activity_Recorder {
 	 * @return void
 	 */
 	public function record( string $job_id, string $job_type, string $event, string $message ): void {
-		if ( '' === $job_id || ! self::applies_to( $job_type ) ) {
+		$always = array( self::EVENT_PAUSED, self::EVENT_RESUMED, self::EVENT_RETRIED, self::EVENT_CANCELLED, self::EVENT_FAILED );
+		if ( '' === $job_id || ( ! in_array( $event, $always, true ) && ! self::applies_to( $job_type ) ) || ! AIPS_Job_Repository::has_link_columns() ) {
 			return;
 		}
 
@@ -121,12 +125,16 @@ class AIPS_Job_Activity_Recorder {
 		// A slice may act as a user, but what it does is still the job's own doing.
 		$user = '' === AIPS_Job_Scope::get() ? wp_get_current_user() : null;
 
-		$this->record(
-			$job_id,
-			$job_type,
-			$event,
-			$user && $user->exists() ? sprintf( $by_format, $user->display_name ) : $message
-		);
+		if ( $user && $user->exists() ) {
+			try {
+				$message = sprintf( $by_format, $user->display_name );
+			} catch ( Throwable $e ) {
+				// A translation with a wrong placeholder: keep the text without the name.
+				( new AIPS_Logger() )->log( sprintf( 'Could not name the user in the activity of job %s: %s', $job_id, $e->getMessage() ), 'warning' );
+			}
+		}
+
+		$this->record( $job_id, $job_type, $event, $message );
 	}
 
 	/**

@@ -268,4 +268,58 @@ class Test_AIPS_Autolink_Run_Service extends WP_UnitTestCase {
 		$this->assertSame( AIPS_Job_Record::STATUS_FAILED, $current['status'] );
 		$this->assertSame( array( 'failed' ), $this->timeline_statuses( $job_id ) );
 	}
+
+	/**
+	 * Service whose job row is changed by another request while a batch runs.
+	 *
+	 * @param string $status Status the row gets.
+	 * @return AIPS_Autolink_Run_Service
+	 */
+	private function service_with_status_change( string $status ): AIPS_Autolink_Run_Service {
+		$repo = new class() extends AIPS_Job_Repository {
+			public $newer_status = '';
+
+			public function find( string $job_id ): ?AIPS_Job_Record {
+				$record = parent::find( $job_id );
+				if ( '' !== $this->newer_status ) {
+					$this->update( $job_id, array( 'status' => $this->newer_status ) );
+					$this->newer_status = '';
+				}
+				return $record;
+			}
+		};
+		$repo->newer_status = $status;
+
+		return new AIPS_Autolink_Run_Service( null, null, null, null, null, $repo );
+	}
+
+	public function test_run_stopped_during_its_last_batch_is_not_completed() {
+		$job_id = $this->start_run_of_missing_posts( 3 );
+
+		$this->service_with_status_change( AIPS_Job_Record::STATUS_CANCELLED )->process_tick( $job_id );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_CANCELLED, $this->job_repo->find( $job_id )->get_status() );
+		$this->assertSame( array(), $this->timeline_statuses( $job_id ) );
+	}
+
+	public function test_run_paused_during_its_last_batch_is_completed() {
+		$job_id = $this->start_run_of_missing_posts( 3 );
+
+		$this->service_with_status_change( AIPS_Job_Record::STATUS_PAUSED )->process_tick( $job_id );
+
+		$this->assertSame( AIPS_Job_Record::STATUS_COMPLETED, $this->job_repo->find( $job_id )->get_status() );
+	}
+
+	public function test_pause_is_not_recorded_when_the_write_fails() {
+		$job_id = $this->start_run_of_missing_posts( 3 );
+		$repo   = new class() extends AIPS_Job_Repository {
+			public function update_if_status( string $job_id, string $expected_status, array $fields ): int|false {
+				return false;
+			}
+		};
+
+		$this->assertFalse( ( new AIPS_Autolink_Run_Service( null, null, null, null, null, $repo ) )->pause() );
+		$this->assertSame( AIPS_Job_Record::STATUS_RUNNING, $this->service->get_current()['status'] );
+		$this->assertSame( array(), $this->timeline_statuses( $job_id ) );
+	}
 }

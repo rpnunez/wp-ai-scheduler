@@ -1617,4 +1617,68 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 			);
 		}
 	}
+
+	/**
+	 * While the 3.12.1 upgrade keeps failing, history and jobs are saved without
+	 * the new columns, and the upgrade is retried until it works.
+	 */
+	public function test_failed_job_link_migration_retries_and_does_not_block_history_or_jobs() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$history    = $wpdb->prefix . 'aips_history';
+		$jobs       = $wpdb->prefix . 'aips_jobs';
+		$migrate    = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_1' );
+		$migrate->setAccessible( true );
+		$fail_alter = static function ( $query ) {
+			return preg_match( '/^ALTER TABLE .*(job_id|origin_json)/s', $query ) ? 'INVALID job link fixture' : $query;
+		};
+		$repository = new AIPS_History_Repository();
+		$old_id     = $repository->create( array( 'creation_method' => 'manual' ) );
+		$row_ids    = array( $old_id );
+		$job_ids    = array();
+		$previous   = $wpdb->suppress_errors( true );
+
+		try {
+			$wpdb->query( "ALTER TABLE {$history} DROP COLUMN job_id" );
+			$wpdb->query( "ALTER TABLE {$jobs} DROP COLUMN origin_json" );
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.0' );
+			add_filter( 'query', $fail_alter );
+
+			$this->assertFalse( $migrate->invoke( new AIPS_DB_Migrations() ) );
+			AIPS_DB_Migrations::check_and_run();
+			$this->assertSame( '3.12.0', get_option( 'aips_db_version' ) );
+
+			$job_id    = ( new AIPS_Job_Manager() )->dispatch( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, array(), array( 'origin' => array( 'source' => AIPS_Job_Origin::SOURCE_PLANNER ) ) );
+			$job_ids[] = $job_id;
+			$record_id = AIPS_Job_Scope::run( $job_id, static function () use ( $repository ) {
+				return $repository->create( array( 'creation_method' => 'manual' ) );
+			} );
+			$row_ids[] = $record_id;
+			$this->assertGreaterThan( 0, $record_id );
+			$this->assertTrue( ( new AIPS_Job_Manager() )->pause( $job_id ) );
+			$this->assertSame( array(), ( new AIPS_Job_Timeline_Service() )->get_timeline( $job_id )['items'] );
+		} finally {
+			remove_filter( 'query', $fail_alter );
+			// Recover the schema even if an assertion above fails.
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.0' );
+			$recovered = $migrate->invoke( new AIPS_DB_Migrations() );
+			AIPS_DB_Migrations::check_and_run();
+			$wpdb->suppress_errors( $previous );
+			// ALTER TABLE commits, so these rows are not rolled back.
+			foreach ( array_filter( $row_ids ) as $id ) {
+				$wpdb->delete( $history, array( 'id' => $id ) );
+			}
+			foreach ( $job_ids as $id ) {
+				$wpdb->delete( $jobs, array( 'job_id' => $id ) );
+			}
+			wp_unschedule_hook( AIPS_Job_Registry::DEFAULT_TICK_HOOK );
+		}
+
+		$this->assertTrue( $recovered );
+		$this->assertTrue( $migrate->invoke( new AIPS_DB_Migrations() ), 'The migration can run twice.' );
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+		$this->assertSame( 'job_id', $wpdb->get_var( "SHOW COLUMNS FROM {$history} LIKE 'job_id'" ) );
+		$this->assertNotNull( $wpdb->get_row( "SHOW INDEX FROM {$history} WHERE Key_name = 'job_id'" ) );
+		$this->assertSame( 'origin_json', $wpdb->get_var( "SHOW COLUMNS FROM {$jobs} LIKE 'origin_json'" ) );
+	}
 }

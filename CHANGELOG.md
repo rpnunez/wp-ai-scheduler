@@ -1,19 +1,25 @@
 ## [Unreleased]
 
-### Changed - Background Processes: Jobs (3.12.1)
-- The Jobs table says what started each job ("Initiated by: Author: Jane Doe · Manual"), puts the actions on one line, and has Pause and Resume for each job. A pending or paused job is cancelled rather than stopped. The page buttons are hidden when there is only one page.
-- Job details show the metadata in two columns, then status and progress with the reason a job is waiting, then a timeline of the job's history, newest first. Payload and result are no longer shown.
-- History records are linked to the background job that created them (`aips_history.job_id`), and jobs store what started them (`aips_jobs.origin_json`). Jobs that generate no posts keep an activity record of their own, which is not shown on the History page and is deleted with the job.
-- Jobs created before this version have an incomplete timeline.
-
-### Fixed - Paused topic embeddings
-- The topic similarity check no longer starts a new Author Topic Embeddings job while one is paused.
-
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - Saving a schedule updates the Schedules list in place, and the wizards are no longer partly covered by the admin menu on medium screens.
 - Redesign the Run Now modal on Schedules: it shows the schedule's timing and warnings, the Template, campaign Templates or Persona it will run, and what each run option does to the next run date.
 - Fix modals on Schedules sitting off-center or under the admin bar on small screens, and hide the Screen Options tab while a modal is open.
+
+### Changed - Background Processes: Jobs (3.12.1)
+- The Jobs table says what started each job ("Initiated by: Author: Jane Doe · Manual"), puts the actions on one line, and has Pause and Resume for each job that can be controlled here. A pending or paused job is cancelled rather than stopped. The page buttons are hidden when there is only one page.
+- Job details show the metadata in two columns, then status and progress with the reason a job is waiting, then a timeline of the job's history, newest first. Payload and result are no longer shown.
+- History records are linked to the background job that created them (`aips_history.job_id`), and jobs store what started them (`aips_jobs.origin_json`). Jobs that generate no posts keep an activity record of their own, which is not shown on the History page and is deleted with the job.
+- Jobs created before this version may have an incomplete timeline.
+- Resume and Retry are refused while another job of a type that runs one at a time is open.
+- History and jobs are still saved while the 3.12.1 database upgrade is unfinished.
+
+### Fixed - Pausing and resuming background jobs
+- Pausing a job during its last batch no longer leaves it paused with that batch done, so resuming it cannot make the same posts again and a schedule is not held back.
+- Resuming a job while its previous batch is still running waits for that batch instead of starting a second one on the same items.
+- Pause, Resume, Cancel and Retry no longer overwrite a status that changed in the meantime.
+- Escape or a click outside closes only the front dialog on the plugin's pages.
+- The topic similarity check no longer starts a new Author Topic Embeddings job while one is paused.
 
 ### Fixed - Persona Run Now
 - Run Now on a Persona or Blueprint schedule with "Use the next scheduled run" now moves a future next run forward one interval, so the slot no longer runs twice. A failed run leaves the slot in place.

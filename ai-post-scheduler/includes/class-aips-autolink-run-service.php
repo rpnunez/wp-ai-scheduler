@@ -172,8 +172,8 @@ class AIPS_Autolink_Run_Service {
 			return new WP_Error('aips_autolink_nothing_to_do', __('No posts need inbound links right now.', 'ai-post-scheduler'));
 		}
 
-		$job_id = wp_generate_uuid4();
-		$this->job_repo->insert(
+		$job_id   = wp_generate_uuid4();
+		$inserted = $this->job_repo->insert(
 			array(
 				'job_id'      => $job_id,
 				'job_type'    => self::JOB_TYPE,
@@ -185,6 +185,9 @@ class AIPS_Autolink_Run_Service {
 				'next_run_at' => time(),
 			)
 		);
+		if (!$inserted) {
+			return new WP_Error('aips_autolink_not_saved', __('The auto-link run could not be saved.', 'ai-post-scheduler'));
+		}
 
 		$state = array(
 			'job_id'      => $job_id,
@@ -265,11 +268,12 @@ class AIPS_Autolink_Run_Service {
 		$processed          = $offset + $done;
 		$state['processed'] = $processed;
 
-		$latest = $this->job_repo->find($state['job_id']);
-		$status = $latest ? $latest->status : AIPS_Job_Record::STATUS_RUNNING;
+		// A run paused during its last batch is done too. One stopped meanwhile stays stopped.
+		$open      = array(AIPS_Job_Record::STATUS_RUNNING, 'processing', AIPS_Link_Index_Service::STATUS_PAUSED);
+		$completed = $processed >= (int) $job->total
+			&& $this->change_job_status($state['job_id'], $open, array('status' => AIPS_Job_Record::STATUS_COMPLETED, 'processed' => $processed, 'finished_at' => time()));
 
-		if ($processed >= (int) $job->total) {
-			$this->job_repo->update($state['job_id'], array('status' => AIPS_Job_Record::STATUS_COMPLETED, 'processed' => $processed, 'finished_at' => time()));
+		if ($completed) {
 			$state['status']      = AIPS_Job_Record::STATUS_COMPLETED;
 			$state['finished_at'] = time();
 			$this->save_current($state);
@@ -283,7 +287,15 @@ class AIPS_Autolink_Run_Service {
 			return;
 		}
 
-		$this->job_repo->update($state['job_id'], array('status' => $status, 'processed' => $processed));
+		// The status is only read here: a pause or stop during the batch must stay.
+		$this->job_repo->update($state['job_id'], array('processed' => $processed));
+		$latest = $this->job_repo->find($state['job_id']);
+		$status = $latest ? $latest->status : AIPS_Job_Record::STATUS_RUNNING;
+		if ($status === AIPS_Link_Index_Service::STATUS_CANCELLED) {
+			// cancel() has already saved and archived the run.
+			return;
+		}
+
 		$state['status'] = $status;
 		$this->save_current($state);
 
@@ -647,7 +659,10 @@ class AIPS_Autolink_Run_Service {
 			return false;
 		}
 
-		$this->job_repo->update($state['job_id'], array('status' => $to));
+		// The row of an older run can still say 'processing'.
+		if (!$this->change_job_status($state['job_id'], array_unique(array($state['status'], 'processing')), array('status' => $to))) {
+			return false;
+		}
 		$state['status'] = $to;
 		$this->save_current($state);
 
@@ -658,6 +673,24 @@ class AIPS_Autolink_Run_Service {
 		$this->record_transition($state['job_id'], $to);
 
 		return true;
+	}
+
+	/**
+	 * Update the job row only while it has one of the given statuses.
+	 *
+	 * @param string   $job_id Run ID.
+	 * @param string[] $from   Statuses the change is allowed from.
+	 * @param array    $fields Columns to set.
+	 * @return bool
+	 */
+	private function change_job_status(string $job_id, array $from, array $fields): bool {
+		foreach ($from as $status) {
+			if ($this->job_repo->update_if_status($job_id, $status, $fields)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

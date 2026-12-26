@@ -120,7 +120,7 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 
 		$runs = $this->history->get_runs_by_job( $job_id );
 		$this->assertSame( array( $record_id ), array_map( 'intval', wp_list_pluck( $runs, 'id' ) ) );
-		$this->assertNotSame( $record_id, $outside );
+		$this->assertNull( $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( "SELECT job_id FROM {$GLOBALS['wpdb']->prefix}aips_history WHERE id = %d", $outside ) ) );
 		$this->assertSame( '', AIPS_Job_Scope::get() );
 
 		// Generation history is enough: no separate activity record.
@@ -278,37 +278,32 @@ class Test_AIPS_Job_History_Link extends WP_UnitTestCase {
 		return $this->jobs->query( array( 'job_type' => AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS ) );
 	}
 
-	// Migration -------------------------------------------------------------
-
-	public function test_migration_adds_missing_columns_and_can_run_twice() {
-		global $wpdb;
-		$history = $wpdb->prefix . 'aips_history';
-		$jobs    = $wpdb->prefix . 'aips_jobs';
-		$wpdb->query( "ALTER TABLE {$history} DROP COLUMN job_id" );
-		$wpdb->query( "ALTER TABLE {$jobs} DROP COLUMN origin_json" );
-		$this->assertNull( $wpdb->get_var( "SHOW COLUMNS FROM {$history} LIKE 'job_id'" ) );
-
-		// Temporary test tables are not listed by SHOW TABLES, so answer for them.
-		$method = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_1' );
-		$method->setAccessible( true );
-		$filter = static function ( $sql ) use ( $history, $jobs ) {
-			foreach ( array( $history, $jobs ) as $table ) {
-				if ( str_starts_with( $sql, 'SHOW TABLES LIKE' ) && str_contains( str_replace( '\\', '', $sql ), "'{$table}'" ) ) {
-					return "SELECT '{$table}'";
-				}
-			}
-			return $sql;
+	public function test_generation_jobs_record_what_people_did_and_why_they_failed() {
+		$this->handler = static function () {
+			return AIPS_Job_Slice_Result::failure( array( 'Provider down.' ) );
 		};
-		add_filter( 'query', $filter );
-		$migrations = ( new ReflectionClass( AIPS_DB_Migrations::class ) )->newInstanceWithoutConstructor();
-		$first      = $method->invoke( $migrations );
-		$second     = $method->invoke( $migrations );
-		remove_filter( 'query', $filter );
+		$job_id = $this->manager->dispatch( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, array(), array( 'total' => 2 ) );
+		$this->manager->pause( $job_id );
+		$this->manager->resume( $job_id );
+		$this->manager->handle_tick( $job_id );
+		$this->manager->retry( $job_id );
+		$this->manager->cancel( $job_id );
 
-		$this->assertTrue( $first );
-		$this->assertTrue( $second );
-		$this->assertSame( 'job_id', $wpdb->get_var( "SHOW COLUMNS FROM {$history} LIKE 'job_id'" ) );
-		$this->assertNotNull( $wpdb->get_row( "SHOW INDEX FROM {$history} WHERE Key_name = 'job_id'" ) );
-		$this->assertSame( 'origin_json', $wpdb->get_var( "SHOW COLUMNS FROM {$jobs} LIKE 'origin_json'" ) );
+		// No started or progress entries: the generation history shows those.
+		$this->assertSame( array( 'cancelled', 'retried', 'failed', 'resumed', 'paused' ), $this->statuses( $job_id ) );
+	}
+
+	public function test_a_broken_translation_does_not_stop_a_resume() {
+		$job_id = $this->manager->dispatch( AIPS_Job_Registry::TYPE_RELATIONSHIPS_RECOMPUTE );
+		$this->manager->pause( $job_id );
+		$break = static function ( $translation, $text ) {
+			return 'Resumed by %s.' === $text ? '%1$s %2$s' : $translation;
+		};
+		add_filter( 'gettext', $break, 10, 2 );
+		$resumed = $this->manager->resume( $job_id );
+		remove_filter( 'gettext', $break, 10 );
+
+		$this->assertTrue( $resumed );
+		$this->assertSame( array( 'resumed', 'paused' ), $this->statuses( $job_id ) );
 	}
 }

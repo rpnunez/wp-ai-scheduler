@@ -82,8 +82,24 @@ class AIPS_Job_Repository {
 			'updated_at'    => isset( $data['updated_at'] ) ? (int) $data['updated_at'] : $now,
 		);
 
+		if ( ! self::has_link_columns() ) {
+			unset( $record['origin_json'] );
+		}
+
 		$result = $this->wpdb->insert( $this->table_name, $record );
 		return false !== $result;
+	}
+
+	/**
+	 * Whether the 3.12.1 upgrade has added aips_history.job_id and aips_jobs.origin_json.
+	 *
+	 * They only describe a job, so an upgrade that is still waiting or keeps
+	 * failing must not stop jobs or history from being saved.
+	 *
+	 * @return bool
+	 */
+	public static function has_link_columns(): bool {
+		return version_compare( (string) get_option( 'aips_db_version', '0.0.0' ), '3.12.1', '>=' );
 	}
 
 	/**

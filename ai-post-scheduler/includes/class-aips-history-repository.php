@@ -1261,11 +1261,16 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
             'post_type' => isset($data['post_type']) ? sanitize_key($data['post_type']) : null,
             'created_at' => absint($data['created_at']),
             'record_kind' => AIPS_History_Record_Kind::resolve($data),
-            'job_id' => $this->resolve_job_id($data),
         );
 
-        $format = array('%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%d', '%s', '%s');
-        
+        $format = array('%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%d', '%s');
+
+        $job_id = $this->resolve_job_id($data);
+        if ($job_id !== null && AIPS_Job_Repository::has_link_columns()) {
+            $insert_data['job_id'] = $job_id;
+            $format[]              = '%s';
+        }
+
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         $insert_id = $result ? (int) $this->wpdb->insert_id : false;
         
@@ -1301,6 +1306,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @return object[]
      */
     public function get_runs_by_job(string $job_id, int $limit = 100): array {
+        if (!AIPS_Job_Repository::has_link_columns()) {
+            return array();
+        }
+
         $kinds     = AIPS_History_Sql::kind_condition(array(AIPS_History_Record_Kind::GENERATION, AIPS_History_Record_Kind::JOB), 'h');
         $templates = $this->wpdb->prefix . 'aips_templates';
 
@@ -1331,6 +1340,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @return int 0 when there is none.
      */
     public function find_id_by_job(string $job_id, string $creation_method): int {
+        if (!AIPS_Job_Repository::has_link_columns()) {
+            return 0;
+        }
+
         return (int) $this->wpdb->get_var($this->wpdb->prepare(
             "SELECT id FROM {$this->table_name} WHERE job_id = %s AND creation_method = %s ORDER BY id ASC LIMIT 1",
             $job_id,
@@ -1347,6 +1360,10 @@ class AIPS_History_Repository implements AIPS_History_Repository_Interface {
      * @return int[]
      */
     public function get_orphaned_job_record_ids(string $creation_method, int $cutoff, int $limit = 500): array {
+        if (!AIPS_Job_Repository::has_link_columns()) {
+            return array();
+        }
+
         $jobs = $this->wpdb->prefix . 'aips_jobs';
         $ids  = $this->wpdb->get_col($this->wpdb->prepare(
             "SELECT h.id

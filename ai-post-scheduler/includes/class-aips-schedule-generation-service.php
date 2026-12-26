@@ -1251,7 +1251,7 @@ class AIPS_Schedule_Generation_Service {
 			foreach ( AIPS_Container::get_instance()->get_job_repository()->get_open_jobs( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION ) as $open_job ) {
 				$p = $open_job->get_payload();
 				if ( ! empty( $p['schedule_id'] ) ) {
-					$open_ids[ (int) $p['schedule_id'] ] = true;
+					$open_ids[ (int) $p['schedule_id'] ] = $open_job->is_paused() ? $open_job->get_job_id() : '';
 				}
 			}
 		} catch ( Throwable $e ) {
@@ -1259,7 +1259,14 @@ class AIPS_Schedule_Generation_Service {
 		}
 
 		$due_schedules = array_values( array_filter( $due_schedules, function ( $sched ) use ( $open_ids ) {
-			return empty( $open_ids[ (int) $sched->schedule_id ] );
+			$schedule_id = (int) $sched->schedule_id;
+			if ( ! isset( $open_ids[ $schedule_id ] ) ) {
+				return true;
+			}
+			if ( '' !== $open_ids[ $schedule_id ] ) {
+				$this->logger->log( sprintf( 'Schedule %d is due but skipped: its generation job %s is paused.', $schedule_id, $open_ids[ $schedule_id ] ), 'warning' );
+			}
+			return false;
 		} ) );
 
 		if ( empty( $due_schedules ) ) {
