@@ -23,7 +23,7 @@ This runbook covers repeatable investigation and recovery procedures for queue-b
 **Symptoms**: Posts are not being published/drafted on schedule. Pending or partial count in Queue Health is growing.
 
 1. Open **System Status → Queue Health**. Note the stuck-job count and age.
-2. Open **System Status → Scheduler Health**. If any cron hook shows 0 or duplicate instances, click **Flush WP-Cron Events**.
+2. Open **System Status → Scheduler Health**. If any cron hook shows 0 or duplicate instances, click **Flush WP-Cron Events**. Missing recurring events are normally restored on the next admin page load, WP-Cron request or WP-CLI command; look for "Restored missing recurring cron events" or "Could not restore" in the plugin log.
 3. Open **History**, filter by `status = pending` or `status = partial`. Copy one or more correlation IDs.
 4. Click into a history record. Examine the log entries to identify where the run stopped (`ai_request`, `error`, `partial_completion`).
 5. Confirm AI Engine is reachable:
