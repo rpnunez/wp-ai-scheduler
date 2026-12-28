@@ -521,6 +521,18 @@ class AIPS_Campaign_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the prompt for post excerpt generation.
+	 *
+	 * @return string
+	 */
+	public function get_excerpt_prompt() {
+		if (method_exists($this->inner_context, 'get_excerpt_prompt')) {
+			return (string) $this->inner_context->get_excerpt_prompt();
+		}
+		return '';
+	}
+
+	/**
 	 * Get the prompt for post slug generation.
 	 *
 	 * @return string

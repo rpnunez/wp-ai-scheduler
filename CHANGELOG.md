@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Templates have an optional Excerpt Prompt, under Title & Excerpt Settings in the Template Wizard. The section named excerpts but had no field for them. It adds to the standard 40–60 word excerpt, and a voice's own excerpt instructions replace it.
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - The Template Wizard header says "Edit Template" when editing, the Save button is readable on the last step of both wizards, and the optional Subject Prompt now comes after the Title Prompt.

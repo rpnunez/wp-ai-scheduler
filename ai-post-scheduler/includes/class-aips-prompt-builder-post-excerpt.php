@@ -45,16 +45,16 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	 * @param string      $title Title of the generated article.
 	 * @param string      $content The article content to summarize.
 	 * @param object|null $voice Optional voice object with excerpt instructions.
-	 * @param string|null $topic Optional topic to inject into voice instructions.
+	 * @param string|null $topic Optional topic to inject into the instructions.
 	 * @param mixed       $subject Optional template or generation context.
 	 * @return string
 	 */
 	public function build($title, $content, $voice = null, $topic = null, $subject = null) {
 		$excerpt_prompt = "Write an excerpt for an article. Must be between 40 and 60 words. Write naturally as a human would. Output only the excerpt, no formatting.\n\n";
 
-		$voice_instructions = $this->build_instructions($voice, $topic);
-		if (!empty($voice_instructions)) {
-			$excerpt_prompt .= $voice_instructions . "\n\n";
+		$instructions = $this->build_instructions($voice, $topic, $subject);
+		if (!empty($instructions)) {
+			$excerpt_prompt .= $instructions . "\n\n";
 		}
 
 		$clean_title = str_ireplace(array('<article_data', '</article_data'), array('&lt;article_data', '&lt;/article_data'), (string) $title);
@@ -81,15 +81,16 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	 * part of the prompt. A filter that interpolates them must tolerate that.
 	 *
 	 * @param object|null $voice Optional voice object with excerpt instructions.
-	 * @param string|null $topic Optional topic to inject into voice instructions.
+	 * @param string|null $topic Optional topic to inject into the instructions.
+	 * @param mixed       $subject Optional template or generation context.
 	 * @return string
 	 */
-	public function build_followup($voice = null, $topic = null) {
+	public function build_followup($voice = null, $topic = null, $subject = null) {
 		$excerpt_prompt = "Now write an excerpt for that article. Must be between 40 and 60 words. Write naturally as a human would. Output only the excerpt, no formatting.\n\n";
 
-		$voice_instructions = $this->build_instructions($voice, $topic);
-		if (!empty($voice_instructions)) {
-			$excerpt_prompt .= $voice_instructions . "\n\n";
+		$instructions = $this->build_instructions($voice, $topic, $subject);
+		if (!empty($instructions)) {
+			$excerpt_prompt .= $instructions . "\n\n";
 		}
 
 		$excerpt_prompt .= "Create a compelling excerpt that captures the essence of the article while considering the context.\n\nOutput only 40-60 words of plain text.";
@@ -98,17 +99,30 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	}
 
 	/**
-	 * Build voice-specific excerpt instructions.
+	 * Build the custom excerpt instructions.
+	 *
+	 * The voice's excerpt instructions replace the template's excerpt prompt.
 	 *
 	 * @param object|null $voice Voice configuration object.
 	 * @param string|null $topic Topic to inject into instructions.
-	 * @return string|null
+	 * @param mixed       $subject Optional template or generation context.
+	 * @return string|null Null when neither the voice nor the template has any.
 	 */
-	public function build_instructions($voice, $topic) {
+	public function build_instructions($voice, $topic, $subject = null) {
+		$instructions = '';
 		if ($voice && !empty($voice->excerpt_instructions)) {
-			return $this->template_processor->process($voice->excerpt_instructions, $topic);
+			$instructions = $voice->excerpt_instructions;
+		} elseif ($subject instanceof AIPS_Generation_Context) {
+			// Only template contexts, and campaigns that wrap one, have an excerpt prompt.
+			$instructions = method_exists($subject, 'get_excerpt_prompt') ? $subject->get_excerpt_prompt() : '';
+		} elseif (is_object($subject) && isset($subject->excerpt_prompt)) {
+			$instructions = $subject->excerpt_prompt;
 		}
 
-		return null;
+		if ('' === trim((string) $instructions)) {
+			return null;
+		}
+
+		return $this->template_processor->process($instructions, $topic);
 	}
 }

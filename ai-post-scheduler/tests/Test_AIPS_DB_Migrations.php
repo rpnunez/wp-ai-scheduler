@@ -1731,4 +1731,32 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$this->assertTrue( $has_index() );
 		$this->assertSame( 'job_id', $wpdb->get_var( "SHOW COLUMNS FROM {$history} LIKE 'job_id'" ) );
 	}
+
+	/**
+	 * Upgrading from 3.12.2 adds aips_templates.excerpt_prompt and leaves
+	 * existing templates without one. The migration can run again.
+	 */
+	public function test_migrate_to_3_12_3_adds_template_excerpt_prompt() {
+		global $wpdb;
+		AIPS_DB_Manager::install_tables();
+		$table   = $wpdb->prefix . 'aips_templates';
+		$migrate = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_3' );
+		$migrate->setAccessible( true );
+
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN excerpt_prompt" );
+		$wpdb->insert( $table, array( 'name' => 'Before upgrade', 'prompt_template' => 'Write.' ) );
+		$id = (int) $wpdb->insert_id;
+		$this->assertNotContains( 'excerpt_prompt', $wpdb->get_col( "SHOW COLUMNS FROM {$table}", 0 ) );
+
+		$this->assertTrue( $migrate->invoke( new AIPS_DB_Migrations() ) );
+		$this->assertTrue( $migrate->invoke( new AIPS_DB_Migrations() ) );
+		$this->assertContains( 'excerpt_prompt', $wpdb->get_col( "SHOW COLUMNS FROM {$table}", 0 ) );
+		$this->assertNull( $wpdb->get_var( $wpdb->prepare( "SELECT excerpt_prompt FROM {$table} WHERE id = %d", $id ) ) );
+
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN excerpt_prompt" );
+		AIPS_Config::get_instance()->set_option( 'aips_db_version', '3.12.2' );
+		AIPS_DB_Migrations::check_and_run();
+		$this->assertContains( 'excerpt_prompt', $wpdb->get_col( "SHOW COLUMNS FROM {$table}", 0 ) );
+		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
+	}
 }

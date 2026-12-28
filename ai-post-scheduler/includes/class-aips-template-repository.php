@@ -230,6 +230,10 @@ class AIPS_Template_Repository {
 			$insert_data['subject_prompt'] = AIPS_Utilities::sanitize_prompt($data['subject_prompt']);
 			$format[] = '%s';
 		}
+		if (isset($data['excerpt_prompt'])) {
+			$insert_data['excerpt_prompt'] = AIPS_Utilities::sanitize_prompt($data['excerpt_prompt']);
+			$format[] = '%s';
+		}
 
         $result = $this->wpdb->insert($this->table_name, $insert_data, $format);
         // Read insert_id before cache invalidation: invalidation can write
@@ -382,6 +386,10 @@ class AIPS_Template_Repository {
 		}
 		if (isset($data['subject_prompt'])) {
 			$update_data['subject_prompt'] = AIPS_Utilities::sanitize_prompt($data['subject_prompt']);
+			$format[] = '%s';
+		}
+		if (isset($data['excerpt_prompt'])) {
+			$update_data['excerpt_prompt'] = AIPS_Utilities::sanitize_prompt($data['excerpt_prompt']);
 			$format[] = '%s';
 		}
 

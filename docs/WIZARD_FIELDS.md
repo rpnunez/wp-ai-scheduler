@@ -25,32 +25,33 @@ Form: `templates/admin/templates.php`. Save: `aips_save_template` →
 | 8 | Duplicate prevention: attempts | `[data-policy=attempts]` | `subject_policy` | Checked | 1-10 |
 | 9 | Duplicate prevention: threshold | `[data-policy=threshold]` | `subject_policy` | Checked | 1-100 |
 | 10 | Duplicate prevention: fallback | `[data-policy=fallback]` | `subject_policy` | Checked | `skip`, `draft` or `accept` |
-| 11 | Generate slug | `#generate_slug` | `generate_slug` | Checked | Checkbox, always posts 1 or 0 |
-| 12 | Slug Prompt | `#slug_prompt` | `slug_prompt` | Checked | |
-| 13 | Content Prompt | `#prompt_template` | `prompt_template` | Checked | Required |
-| 14 | Voice search | `#voice_search` | none | n/a | Filters the Voice list |
-| 15 | Voice | `#voice_id` | `voice_id` | Checked | Its title prompt, when set, replaces the Title Prompt |
-| 16 | Number of posts | `#post_quantity` | `post_quantity` | Checked | Minimum 1 |
-| 17 | Include Sources | `#include_sources` | `include_sources` | Not reviewed | Handled in PR 2583 |
-| 18 | Source Groups | `.aips-template-source-group-cb` | `source_group_ids` (JSON) | Not reviewed | Handled in PR 2583 |
-| 19 | Inject Affiliate Links | `#affiliate_links_enabled` | `affiliate_links_enabled` | Checked | Checkbox, always posts 1 or 0 |
-| 20 | Pinned Affiliate Offer | `#template_affiliate_link_override_id` | `affiliate_link_override_id` | Checked | Shown and used only while affiliate links are on; lists enabled offers |
-| 21 | Ad-slot profile | `#template_ad_slot_profile_id` | `ad_slot_profile_id` | Checked | |
-| 22 | Generate featured image | `#generate_featured_image` | `generate_featured_image` | Checked | Checkbox, always posts 1 or 0 |
-| 23 | Featured image source | `#featured_image_source` | `featured_image_source` | Checked | A source turned off in Settings is replaced by the first allowed one |
-| 24 | Image Prompt | `#image_prompt` | `image_prompt` | Checked | Blank uses the post title |
-| 25 | Unsplash keywords | `#featured_image_unsplash_keywords` | `featured_image_unsplash_keywords` | Checked | Required for this source on an active template |
-| 26 | Media Library images | `#featured_image_media_ids` | `featured_image_media_ids` | Checked | Required for this source on an active template. Stored value only; the media picker was not used |
-| 27 | Post image: placement | `.aips-image-placement-select` | `aips_post_images.placement` | Checked | One row per image card |
-| 28 | Post image: source | `.aips-image-source-select` | `aips_post_images.source` | Checked | |
-| 29 | Post image: prompt | `.aips-image-prompt-textarea` | `aips_post_images.image_prompt` | Checked | |
-| 30 | Post image: Unsplash keywords | `.aips-unsplash-keywords-input` | `aips_post_images.unsplash_keywords` | Checked | |
-| 31 | Post image: media | `.aips-media-ids-input` | `aips_post_images.media_ids` | Checked | Stored value only |
-| 32 | Post status | `#post_status` | `post_status` | Checked | |
-| 33 | Categories | `#post_category` | `post_category` (JSON) | Checked | Shown when the post type uses categories, otherwise a note |
-| 34 | Tags | `#post_tags` | `post_tags` | Checked | Shown when the post type uses tags, otherwise a note |
-| 35 | Author | `#post_author` | `post_author` | Checked | |
-| 36 | Template is active | `#is_active` | `is_active` | Checked | Checkbox; Save Draft always stores 0 |
+| 11 | Excerpt Prompt | `#excerpt_prompt` | `excerpt_prompt` | Checked | Blank uses the standard excerpt; a voice's excerpt instructions replace it |
+| 12 | Generate slug | `#generate_slug` | `generate_slug` | Checked | Checkbox, always posts 1 or 0 |
+| 13 | Slug Prompt | `#slug_prompt` | `slug_prompt` | Checked | |
+| 14 | Content Prompt | `#prompt_template` | `prompt_template` | Checked | Required |
+| 15 | Voice search | `#voice_search` | none | n/a | Filters the Voice list |
+| 16 | Voice | `#voice_id` | `voice_id` | Checked | Its title prompt, when set, replaces the Title Prompt |
+| 17 | Number of posts | `#post_quantity` | `post_quantity` | Checked | Minimum 1 |
+| 18 | Include Sources | `#include_sources` | `include_sources` | Not reviewed | Handled in PR 2583 |
+| 19 | Source Groups | `.aips-template-source-group-cb` | `source_group_ids` (JSON) | Not reviewed | Handled in PR 2583 |
+| 20 | Inject Affiliate Links | `#affiliate_links_enabled` | `affiliate_links_enabled` | Checked | Checkbox, always posts 1 or 0 |
+| 21 | Pinned Affiliate Offer | `#template_affiliate_link_override_id` | `affiliate_link_override_id` | Checked | Shown and used only while affiliate links are on; lists enabled offers |
+| 22 | Ad-slot profile | `#template_ad_slot_profile_id` | `ad_slot_profile_id` | Checked | |
+| 23 | Generate featured image | `#generate_featured_image` | `generate_featured_image` | Checked | Checkbox, always posts 1 or 0 |
+| 24 | Featured image source | `#featured_image_source` | `featured_image_source` | Checked | A source turned off in Settings is replaced by the first allowed one |
+| 25 | Image Prompt | `#image_prompt` | `image_prompt` | Checked | Blank uses the post title |
+| 26 | Unsplash keywords | `#featured_image_unsplash_keywords` | `featured_image_unsplash_keywords` | Checked | Required for this source on an active template |
+| 27 | Media Library images | `#featured_image_media_ids` | `featured_image_media_ids` | Checked | Required for this source on an active template. Stored value only; the media picker was not used |
+| 28 | Post image: placement | `.aips-image-placement-select` | `aips_post_images.placement` | Checked | One row per image card |
+| 29 | Post image: source | `.aips-image-source-select` | `aips_post_images.source` | Checked | |
+| 30 | Post image: prompt | `.aips-image-prompt-textarea` | `aips_post_images.image_prompt` | Checked | |
+| 31 | Post image: Unsplash keywords | `.aips-unsplash-keywords-input` | `aips_post_images.unsplash_keywords` | Checked | |
+| 32 | Post image: media | `.aips-media-ids-input` | `aips_post_images.media_ids` | Checked | Stored value only |
+| 33 | Post status | `#post_status` | `post_status` | Checked | |
+| 34 | Categories | `#post_category` | `post_category` (JSON) | Checked | Shown when the post type uses categories, otherwise a note |
+| 35 | Tags | `#post_tags` | `post_tags` | Checked | Shown when the post type uses tags, otherwise a note |
+| 36 | Author | `#post_author` | `post_author` | Checked | |
+| 37 | Template is active | `#is_active` | `is_active` | Checked | Checkbox; Save Draft always stores 0 |
 
 ### Third-party integrations panel
 
@@ -60,13 +61,13 @@ WordPress Custom Fields integration only, not ACF.
 
 | # | Field | Element | Column | Saved |
 |---|---|---|---|---|
-| 37 | Integration | `#aips-integration-select` | `integration_id` | Checked |
-| 38 | Field Group | `#aips-integration-group-select` | `source_key` | Checked |
-| 39 | Standard / advanced fields | `aips-integration-field-visibility` | none | n/a, filters the list |
-| 40 | Field, or custom key | `.aips-integration-field-key-select`, `.aips-integration-custom-field-key-input` | `field_key`, `field_label` | Custom key checked |
-| 41 | Field type | `.aips-integration-custom-field-shape-select` | `field_type` | Checked |
-| 42 | Generate? | `.aips-integration-field-enabled` | `is_active` | Checked |
-| 43 | Generation Instructions | `.aips-integration-field-prompt` | `custom_prompt` | Checked |
+| 38 | Integration | `#aips-integration-select` | `integration_id` | Checked |
+| 39 | Field Group | `#aips-integration-group-select` | `source_key` | Checked |
+| 40 | Standard / advanced fields | `aips-integration-field-visibility` | none | n/a, filters the list |
+| 41 | Field, or custom key | `.aips-integration-field-key-select`, `.aips-integration-custom-field-key-input` | `field_key`, `field_label` | Custom key checked |
+| 42 | Field type | `.aips-integration-custom-field-shape-select` | `field_type` | Checked |
+| 43 | Generate? | `.aips-integration-field-enabled` | `is_active` | Checked |
+| 44 | Generation Instructions | `.aips-integration-field-prompt` | `custom_prompt` | Checked |
 
 ## Schedule Wizard
 

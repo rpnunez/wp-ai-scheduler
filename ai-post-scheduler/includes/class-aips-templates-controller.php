@@ -143,6 +143,7 @@ class AIPS_Templates_Controller {
             'prompt_template' => isset($_POST['prompt_template']) ? AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['prompt_template'])) : '',
 			'subject_prompt' => AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['subject_prompt'] ?? '')),
 			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
+			'excerpt_prompt' => AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['excerpt_prompt'] ?? '')),
             'title_prompt' => isset($_POST['title_prompt']) ? AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['title_prompt']), true) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'post_quantity' => isset($_POST['post_quantity']) ? absint($_POST['post_quantity']) : 1,
@@ -186,7 +187,7 @@ class AIPS_Templates_Controller {
 		}
 		// Older clients omit the controls. Explicit blanks still reset to inheritance.
 		if ($data['id']) {
-			foreach (array('subject_prompt', 'subject_policy', 'generate_slug', 'slug_prompt') as $field) {
+			foreach (array('subject_prompt', 'subject_policy', 'excerpt_prompt', 'generate_slug', 'slug_prompt') as $field) {
 				if (!isset($_POST[$field])) {
 					unset($data[$field]);
 				}
@@ -377,6 +378,7 @@ class AIPS_Templates_Controller {
             'prompt_template' => $template->prompt_template,
 			'subject_prompt' => $template->subject_prompt ?? '',
 			'subject_policy' => $template->subject_policy ?? '',
+			'excerpt_prompt' => $template->excerpt_prompt ?? '',
             'title_prompt' => $template->title_prompt,
             'voice_id' => $template->voice_id,
             'post_quantity' => $template->post_quantity,
@@ -463,6 +465,7 @@ class AIPS_Templates_Controller {
             'prompt_template' => isset($_POST['prompt_template']) ? AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['prompt_template'])) : '',
 			'subject_prompt' => AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['subject_prompt'] ?? '')),
 			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
+			'excerpt_prompt' => AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['excerpt_prompt'] ?? '')),
             'title_prompt' => isset($_POST['title_prompt']) ? AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['title_prompt']), true) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
@@ -557,6 +560,7 @@ class AIPS_Templates_Controller {
             'prompt_template' => isset($_POST['prompt_template']) ? AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['prompt_template'])) : '',
 			'subject_prompt' => AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['subject_prompt'] ?? '')),
 			'subject_policy' => AIPS_Subject_Run::clean(wp_unslash($_POST['subject_policy'] ?? array())),
+			'excerpt_prompt' => AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['excerpt_prompt'] ?? '')),
             'title_prompt' => isset($_POST['title_prompt']) ? AIPS_Utilities::sanitize_prompt(wp_unslash($_POST['title_prompt']), true) : '',
             'voice_id' => isset($_POST['voice_id']) ? absint($_POST['voice_id']) : 0,
             'article_structure_id' => isset($_POST['article_structure_id']) ? absint($_POST['article_structure_id']) : 0,
@@ -597,7 +601,7 @@ class AIPS_Templates_Controller {
 			$title_prompt = (new AIPS_Prompt_Builder_Post_Metadata($title_processor))->resolve_title_instructions($preview_context, $sample_topic);
 			$title_prompt = $title_processor->process(AIPS_Subject_Run::migrate_title($title_prompt), $sample_topic);
 			$sample_content = '[Generated article content would appear here]';
-			$excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($run->title, $sample_content, $voice, $sample_topic);
+			$excerpt_prompt = $prompt_builder->get_post_excerpt_builder()->build($run->title, $sample_content, $voice, $sample_topic, $preview_context);
 			$image_prompt_processed = $prompt_builder->get_post_featured_image_builder()->build($template_data, $sample_topic);
 		} finally {
 			$run->leave();

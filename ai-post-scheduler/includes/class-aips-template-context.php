@@ -111,6 +111,19 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the excerpt prompt.
+	 *
+	 * @return string Excerpt instructions from voice or template.
+	 */
+	public function get_excerpt_prompt() {
+		$voice = $this->get_voice();
+		if ($voice && !empty($voice->excerpt_instructions)) {
+			return $voice->excerpt_instructions;
+		}
+		return isset($this->template->excerpt_prompt) ? $this->template->excerpt_prompt : '';
+	}
+
+	/**
 	 * Get the slug prompt.
 	 *
 	 * @return string Slug prompt from voice or template.
@@ -406,6 +419,7 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 			'name' => $this->get_name(),
 			'content_prompt' => $this->get_content_prompt(),
 			'title_prompt' => $this->get_title_prompt(),
+			'excerpt_prompt' => $this->get_excerpt_prompt(),
 			'slug_prompt' => $this->get_slug_prompt(),
 			'generate_slug' => $this->should_generate_slug(),
 			'post_status' => $this->get_post_status(),

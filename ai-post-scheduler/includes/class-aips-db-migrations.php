@@ -440,6 +440,12 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		if ( version_compare( $from_version, '3.12.3', '<' ) && ! $this->migrate_to_3_12_3() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Template excerpt prompt migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -3419,5 +3425,24 @@ class AIPS_DB_Migrations {
 
 		$this->logger->log( sprintf( 'Migration 3.12.2: could not %s: %s', $step, $wpdb->last_error ), 'error' );
 		return true;
+	}
+
+	/**
+	 * Migration for version 3.12.3.
+	 *
+	 * Adds aips_templates.excerpt_prompt when dbDelta has not already done so.
+	 * Existing templates keep NULL, which means the standard excerpt prompt.
+	 *
+	 * @return bool False when the column could not be added, so the upgrade retries.
+	 */
+	private function migrate_to_3_12_3(): bool {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_templates';
+		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'excerpt_prompt' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			return true;
+		}
+
+		return false !== $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN excerpt_prompt text DEFAULT NULL AFTER subject_policy" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 }

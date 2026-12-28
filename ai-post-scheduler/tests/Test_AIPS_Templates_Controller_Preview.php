@@ -265,4 +265,18 @@ class Test_AIPS_Templates_Controller_Preview extends WP_Ajax_UnitTestCase {
 		$this->assertArrayHasKey('result', $response['data']);
 		$this->assertEmpty($response['data']['result']['slug']);
 	}
+
+	public function test_preview_shows_the_excerpt_prompt() {
+		$_POST['nonce'] = wp_create_nonce('aips_ajax_nonce');
+		$_REQUEST['nonce'] = $_POST['nonce'];
+		$_POST['prompt_template'] = 'Write about {{topic}}';
+		$_POST['excerpt_prompt'] = 'Open with a question about {{subject}}.';
+
+		$controller = new AIPS_Templates_Controller();
+		$response = $this->capture_ajax_callable(array($controller, 'ajax_preview_template_prompts'));
+		unset($_POST['excerpt_prompt']);
+
+		$this->assertTrue($response['success']);
+		$this->assertStringContainsString('Open with a question about Example Topic.', $response['data']['prompts']['excerpt']);
+	}
 }

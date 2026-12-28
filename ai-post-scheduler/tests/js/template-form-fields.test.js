@@ -12,6 +12,12 @@ function method(name) {
 	return source.slice(start, end);
 }
 
+['saveTemplate', 'saveDraftTemplate', 'testTemplate', 'previewPrompts', 'editTemplate'].forEach(function (name) {
+	test(name + ' handles the excerpt prompt', function () {
+		assert.match(method(name), /\$\('#excerpt_prompt'\)\.val\(/);
+	});
+});
+
 ['saveTemplate', 'saveDraftTemplate', 'testTemplate'].forEach(function (name) {
 	test(name + ' sends the slug and source settings', function () {
 		const body = method(name);

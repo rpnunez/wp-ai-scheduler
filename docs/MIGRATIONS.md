@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Template excerpt prompt (3.12.3)
+
+`aips_templates` gains `excerpt_prompt` (`text NULL`). `dbDelta` adds it from `AIPS_DB_Manager::get_schema()`; `migrate_to_3_12_3()` adds it when that did not happen, and can run again. Existing templates keep NULL and use the standard excerpt. A failed ALTER restores the previous version gate and the next request retries. Test: `tests/Test_AIPS_DB_Migrations.php`.
+
 ## Job history link (3.12.2)
 
 `migrate_to_3_12_2()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, `aips_jobs.origin_json` (`text NULL`) and `aips_jobs.slice_until` (`bigint unsigned`, default 0: until when a running slice is considered alive). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_DB_Migrations.php`, `tests/Test_AIPS_Job_History_Link.php`.

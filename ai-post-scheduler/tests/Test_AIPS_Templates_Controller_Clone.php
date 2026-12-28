@@ -66,6 +66,7 @@ class Test_AIPS_Templates_Controller_Clone extends WP_UnitTestCase {
 		$source->featured_image_media_ids = '';
 		$source->generate_slug = 1;
 		$source->slug_prompt = 'custom-slug-prompt';
+		$source->excerpt_prompt = 'custom-excerpt-prompt';
 		$source->post_status = 'draft';
 		$source->post_type = 'product_review';
 		$source->post_category = array();
@@ -96,6 +97,7 @@ class Test_AIPS_Templates_Controller_Clone extends WP_UnitTestCase {
 		$this->assertSame('product_review', $this->templates_stub->saved_data['post_type']);
 		$this->assertSame(1, $this->templates_stub->saved_data['generate_slug']);
 		$this->assertSame('custom-slug-prompt', $this->templates_stub->saved_data['slug_prompt']);
+		$this->assertSame('custom-excerpt-prompt', $this->templates_stub->saved_data['excerpt_prompt']);
 	}
 
 	public function test_clone_duplicates_integration_field_mappings() {
@@ -113,6 +115,7 @@ class Test_AIPS_Templates_Controller_Clone extends WP_UnitTestCase {
 		$source->featured_image_media_ids = '';
 		$source->generate_slug = 1;
 		$source->slug_prompt = 'custom-slug-prompt';
+		$source->excerpt_prompt = 'custom-excerpt-prompt';
 		$source->post_status = 'draft';
 		$source->post_type = 'recipe';
 		$source->post_category = array();
