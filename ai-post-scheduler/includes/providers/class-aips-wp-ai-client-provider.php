@@ -432,7 +432,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	 * @param string $connector_id Connector ID.
 	 * @return bool
 	 */
-	private function is_connector_cooling_down(string $connector_id): bool {
+	public function is_connector_cooling_down(string $connector_id): bool {
 		$health = $this->get_connector_health($connector_id);
 		$error  = isset($health['last_error_code']) ? (string) $health['last_error_code'] : '';
 
@@ -501,15 +501,16 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 				? 'aips_wp_ai_connector_config_cooldown'
 				: 'aips_wp_ai_connector_cooldown'
 		);
+		$now      = time();
 
 		set_transient(
 			$this->get_connector_health_key($connector_id),
 			array(
 				'state'          => 'cooling_down',
 				'failures'       => max(1, $failures),
-				'last_failure'   => time(),
+				'last_failure'   => $now,
 				'last_error_code'=> sanitize_key($error_code),
-				'cooldown_until' => time() + $cooldown,
+				'cooldown_until' => $now + $cooldown,
 			),
 			DAY_IN_SECONDS
 		);

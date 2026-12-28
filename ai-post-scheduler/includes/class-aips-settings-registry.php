@@ -773,8 +773,7 @@ class AIPS_Settings_Registry {
 									<?php
 									$connector  = isset( $connectors[ $connector_id ] ) ? $connectors[ $connector_id ] : null;
 									$name       = is_array( $connector ) && ! empty( $connector['name'] ) ? (string) $connector['name'] : $connector_id;
-									$health     = $provider ? $provider->get_connector_health( $connector_id ) : array();
-									$cooling    = ! empty( $health['cooldown_until'] ) && (int) $health['cooldown_until'] > time();
+									$cooling    = $provider && $provider->is_connector_cooling_down( (string) $connector_id );
 									$approved   = $provider ? $provider->get_connector_approval_status( $connector_id ) : true;
 									$configured = is_array( $connector ) && $provider && $provider->is_connector_configured( $connector );
 									$status     = ! $configured

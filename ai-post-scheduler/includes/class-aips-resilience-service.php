@@ -267,12 +267,13 @@ class AIPS_Resilience_Service {
 
             // An earlier attempt can pause the only connector. Keep the code, which
             // callers treat as temporary, but say what actually went wrong.
-            if ($last_error !== null && 'no_connector' === $error_code) {
+            $previous_message = $last_error !== null ? trim((string) $last_error->get_error_message()) : '';
+            if ('' !== $previous_message && 'no_connector' === $error_code) {
                 $result = new WP_Error($error_code, sprintf(
                     /* translators: 1: error of the latest attempt, 2: error of the attempt before it. */
                     __('%1$s Previous error: %2$s', 'ai-post-scheduler'),
                     $result->get_error_message(),
-                    $last_error->get_error_message()
+                    $previous_message
                 ), $result->get_error_data());
             }
 

@@ -725,6 +725,31 @@ class Test_AIPS_WP_AI_Client_Provider extends WP_UnitTestCase {
 		$this->assertStringContainsString('Upstream timed out.', $second->get_error_message());
 	}
 
+	public function test_settings_show_a_connector_as_unavailable_only_while_it_is_paused() {
+		list($service, $provider) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+		$render = static function(callable $callback): string {
+			ob_start();
+			$returned = $callback();
+			return ob_get_clean() . (string) $returned;
+		};
+		$fields = array(
+			AIPS_Settings_Registry::instance()->get_definition('aips_wp_ai_connectors')->get_render_callback(),
+			array(new AIPS_Settings_UI(), 'wp_ai_connectors_field_callback'),
+		);
+
+		$service->generate_text('First');
+		$this->assertFalse($provider->is_connector_cooling_down('google'));
+		foreach ($fields as $field) {
+			$this->assertStringContainsString('Google (connected)', $render($field), 'One failed request does not pause the connector.');
+		}
+
+		$service->generate_text('Second');
+		$this->assertTrue($provider->is_connector_cooling_down('google'));
+		foreach ($fields as $field) {
+			$this->assertStringContainsString('Google (temporarily unavailable)', $render($field));
+		}
+	}
+
 	public function test_pause_lengths_follow_the_settings() {
 		$config = AIPS_Config::get_instance();
 		$config->set_option('aips_wp_ai_connector_cooldown', 120);
