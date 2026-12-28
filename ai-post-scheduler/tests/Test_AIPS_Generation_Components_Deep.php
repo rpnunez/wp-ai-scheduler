@@ -349,6 +349,30 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 	}
 
 	/**
+	 * AI Edit passes the editor's instruction as the regenerate() directive. The
+	 * real generator must put it in the excerpt prompt, once, and only when given.
+	 */
+	public function test_excerpt_regenerate_sends_directive_to_the_ai() {
+		$post_id = AIPS_Generation_Test_Fixtures::create_draft_post();
+		$context = AIPS_Generation_Test_Fixtures::make_template_context();
+
+		$this->ai_service
+			->queue_text('Directed excerpt.')
+			->queue_text('Plain excerpt.');
+
+		$component = new AIPS_Excerpt_Post_Component(new AIPS_Generator());
+		$this->assertSame('Directed excerpt.', $component->regenerate($post_id, $context, null, 'Mention the free trial'));
+		$this->assertSame('Plain excerpt.', $component->regenerate($post_id, $context));
+
+		$prompts = array_values(array_column(array_filter($this->ai_service->get_call_log(), static function ($entry) {
+			return isset($entry['method']) && $entry['method'] === 'generate_text';
+		}), 'prompt'));
+		$this->assertCount(2, $prompts);
+		$this->assertSame(1, substr_count($prompts[0], 'Follow this directive for the excerpt: Mention the free trial'));
+		$this->assertStringNotContainsString('Follow this directive', $prompts[1]);
+	}
+
+	/**
 	 * Title, Excerpt, Slug, and Abstract_Post_Component cover generate, regenerate,
 	 * generate_variants, empty-result WP_Errors, and backslash preservation via wp_slash().
 	 */
