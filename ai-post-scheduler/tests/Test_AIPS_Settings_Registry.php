@@ -143,6 +143,32 @@ class Test_AIPS_Settings_Registry extends WP_UnitTestCase {
 		$this->assertSame( $defaults, $config_defaults );
 	}
 
+	/**
+	 * Connector timing settings: key, default, minimum, maximum.
+	 *
+	 * @return array<string,array{0:string,1:int,2:int,3:int}>
+	 */
+	public function connector_timing_settings() {
+		return array(
+			'request timeout' => array( 'aips_wp_ai_request_timeout', 90, 30, 300 ),
+			'failure pause'   => array( 'aips_wp_ai_connector_cooldown', 60, 0, 3600 ),
+			'account pause'   => array( 'aips_wp_ai_connector_config_cooldown', 900, 0, 86400 ),
+		);
+	}
+
+	/**
+	 * @dataProvider connector_timing_settings
+	 */
+	public function test_connector_timing_settings_have_defaults_and_limits( $key, $default, $min, $max ) {
+		$definition = AIPS_Settings_Registry::instance()->get_definition( $key );
+
+		$this->assertSame( 'settings-resilience', $definition->get_tab() );
+		$this->assertSame( $default, AIPS_Config::get_instance()->get_default_options()[ $key ] );
+		$this->assertSame( $min, $definition->sanitize( '' ) );
+		$this->assertSame( $max, $definition->sanitize( (string) ( $max + 1 ) ) );
+		$this->assertSame( $default, $definition->sanitize( (string) $default ) );
+	}
+
 	public function test_section_alignments() {
 		$registry = AIPS_Settings_Registry::instance();
 

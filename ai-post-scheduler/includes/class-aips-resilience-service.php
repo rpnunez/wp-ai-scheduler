@@ -263,8 +263,20 @@ class AIPS_Resilience_Service {
                 return $result;
             }
 
-            $last_error = $result;
             $error_code = $result->get_error_code();
+
+            // An earlier attempt can pause the only connector. Keep the code, which
+            // callers treat as temporary, but say what actually went wrong.
+            if ($last_error !== null && 'no_connector' === $error_code) {
+                $result = new WP_Error($error_code, sprintf(
+                    /* translators: 1: error of the latest attempt, 2: error of the attempt before it. */
+                    __('%1$s Previous error: %2$s', 'ai-post-scheduler'),
+                    $result->get_error_message(),
+                    $last_error->get_error_message()
+                ), $result->get_error_data());
+            }
+
+            $last_error = $result;
 
             // Non-fault sentinels (e.g. json_query_unavailable) are not provider errors —
             // retrying them wastes time; the caller handles them via a dedicated fallback path.

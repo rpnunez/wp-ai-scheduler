@@ -458,6 +458,7 @@ class AIPS_Settings_Registry {
 
 			// Resilience & Limits Tab
 			array( 'aips_resilience_retry_section', __( 'Retry & Backoff Policy', 'ai-post-scheduler' ), 'settings-resilience', 10 ),
+			array( 'aips_resilience_connector_section', __( 'WordPress AI Connector Timeouts', 'ai-post-scheduler' ), 'settings-resilience', 15 ),
 			array( 'aips_resilience_rate_limit_section', __( 'API Rate Limiting', 'ai-post-scheduler' ), 'settings-resilience', 20 ),
 			array( 'aips_resilience_batch_section', __( 'Batch Pacing & Resume Cooldown', 'ai-post-scheduler' ), 'settings-resilience', 30 ),
 			array( 'aips_resilience_circuit_breaker_section', __( 'Circuit Breaker Protection', 'ai-post-scheduler' ), 'settings-resilience', 40 ),
@@ -3104,6 +3105,48 @@ class AIPS_Settings_Registry {
 				),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, min( 20, absint( $v ) ) );
+				},
+			),
+			array(
+				'key'          => 'aips_wp_ai_request_timeout',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 90,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_connector_section',
+				'label'        => __( 'AI Request Timeout (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to wait for one AI response, from 30 to 300 seconds. Raise it if long posts or images time out.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 30, 'max' => 300, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 300, max( 30, absint( $v ) ) );
+				},
+			),
+			array(
+				'key'          => 'aips_wp_ai_connector_cooldown',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 60,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_connector_section',
+				'label'        => __( 'Pause After Failed Requests (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to pause a connector after two failed requests in a row. Set to 0 for no pause.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 0, 'max' => 3600, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 3600, absint( $v ) );
+				},
+			),
+			array(
+				'key'          => 'aips_wp_ai_connector_config_cooldown',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 900,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_connector_section',
+				'label'        => __( 'Pause After Account Errors (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to pause a connector after one API key, approval, billing, or quota error. Set to 0 for no pause.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 0, 'max' => 86400, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 86400, absint( $v ) );
 				},
 			),
 			array(
