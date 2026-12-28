@@ -166,6 +166,7 @@ class AIPS_Template_Repository {
      *     @type string       $description             Optional template description.
      *     @type string       $prompt_template         AI prompt template.
      *     @type string       $title_prompt            Title generation prompt.
+     *     @type string       $excerpt_prompt          Optional excerpt instructions. Blank uses the standard excerpt.
      *     @type int          $voice_id                Voice ID.
      *     @type int          $post_quantity           Number of posts to generate.
      *     @type string       $image_prompt            Image generation prompt.

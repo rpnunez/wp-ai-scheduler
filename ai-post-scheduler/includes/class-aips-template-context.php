@@ -111,15 +111,15 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	}
 
 	/**
-	 * Get the excerpt prompt.
+	 * Get the template's own excerpt prompt.
 	 *
-	 * @return string Excerpt instructions from voice or template.
+	 * Ignores the voice: a campaign can replace the template's voice, so
+	 * AIPS_Prompt_Builder_Post_Excerpt::build_instructions() applies the voice
+	 * that is really used.
+	 *
+	 * @return string
 	 */
 	public function get_excerpt_prompt() {
-		$voice = $this->get_voice();
-		if ($voice && !empty($voice->excerpt_instructions)) {
-			return $voice->excerpt_instructions;
-		}
 		return isset($this->template->excerpt_prompt) ? $this->template->excerpt_prompt : '';
 	}
 

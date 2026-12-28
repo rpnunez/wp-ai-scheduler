@@ -3443,6 +3443,11 @@ class AIPS_DB_Migrations {
 			return true;
 		}
 
-		return false !== $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN excerpt_prompt text DEFAULT NULL AFTER subject_policy" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN excerpt_prompt text DEFAULT NULL AFTER subject_policy" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$this->logger->log( sprintf( 'Migration 3.12.3: could not add %s.excerpt_prompt: %s', $table, $wpdb->last_error ), 'error' );
+			return false;
+		}
+
+		return true;
 	}
 }

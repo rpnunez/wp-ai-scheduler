@@ -1514,10 +1514,10 @@ class AIPS_Admin_Assets {
                 'saveDraft'               => __('Save Draft', 'ai-post-scheduler'),
                 // Template wizard summary panel
                 'autoGenerateFromContent' => __('Auto-generate from the subject', 'ai-post-scheduler'),
+                'excerptStandard'         => __('Standard excerpt (40–60 words)', 'ai-post-scheduler'),
                 /* translators: No is displayed when featured image generation is disabled */
                 'featuredImageNo'         => __('No', 'ai-post-scheduler'),
                 /* translators: %s: featured image source name */
-                'excerptStandard'         => __('Standard excerpt (40–60 words)', 'ai-post-scheduler'),
                 'featuredImageYes'        => __('Yes (%s)', 'ai-post-scheduler'),
                 'slugNo'                  => __('No', 'ai-post-scheduler'),
                 'slugYesStandard'         => __('Yes (SEO Standard)', 'ai-post-scheduler'),

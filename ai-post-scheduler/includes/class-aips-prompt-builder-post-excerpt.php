@@ -110,7 +110,7 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	 */
 	public function build_instructions($voice, $topic, $subject = null) {
 		$instructions = '';
-		if ($voice && !empty($voice->excerpt_instructions)) {
+		if ($voice && '' !== trim((string) ($voice->excerpt_instructions ?? ''))) {
 			$instructions = $voice->excerpt_instructions;
 		} elseif ($subject instanceof AIPS_Generation_Context) {
 			// Only template contexts, and campaigns that wrap one, have an excerpt prompt.

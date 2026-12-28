@@ -273,11 +273,13 @@ class Test_Prompt_Builder_Post_Excerpt extends WP_UnitTestCase {
 	}
 
 	public function test_template_prompt_is_used_when_the_voice_has_no_excerpt_instructions() {
-		$voice   = (object) array('id' => 3, 'name' => 'V', 'excerpt_instructions' => '');
-		$context = $this->template_context('Template rule.', $voice);
+		foreach (array('', " \n ") as $blank) {
+			$voice   = (object) array('id' => 3, 'name' => 'V', 'excerpt_instructions' => $blank);
+			$context = $this->template_context('Template rule.', $voice);
 
-		foreach ($this->all_prompts($context, $voice) as $name => $prompt) {
-			$this->assertStringContainsString('Template rule.', $prompt, $name);
+			foreach ($this->all_prompts($context, $voice) as $name => $prompt) {
+				$this->assertStringContainsString('Template rule.', $prompt, $name);
+			}
 		}
 	}
 
@@ -304,13 +306,51 @@ class Test_Prompt_Builder_Post_Excerpt extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_campaign_template_uses_its_excerpt_prompt() {
+	/**
+	 * Campaign wrapping a template context.
+	 *
+	 * @param AIPS_Template_Context $inner    Template context.
+	 * @param int                   $voice_id Campaign default voice ID, or 0.
+	 * @return AIPS_Campaign_Context
+	 */
+	private function campaign_context($inner, $voice_id = 0) {
 		$campaign = (new ReflectionClass(AIPS_Campaign_Context::class))->newInstanceWithoutConstructor();
-		$inner    = new ReflectionProperty(AIPS_Campaign_Context::class, 'inner_context');
-		$inner->setAccessible(true);
-		$inner->setValue($campaign, $this->template_context('Template rule.'));
+		foreach (array('inner_context' => $inner, 'campaign' => (object) array('default_voice_id' => $voice_id)) as $name => $value) {
+			$property = new ReflectionProperty(AIPS_Campaign_Context::class, $name);
+			$property->setAccessible(true);
+			$property->setValue($campaign, $value);
+		}
 
-		$this->assertStringContainsString('Template rule.', $this->builder->build('T', 'C', null, 'Caching', $campaign));
+		return $campaign;
+	}
+
+	public function test_campaign_template_uses_its_excerpt_prompt() {
+		$campaign = $this->campaign_context($this->template_context('Template rule.'));
+
+		foreach ($this->all_prompts($campaign) as $name => $prompt) {
+			$this->assertStringContainsString('Template rule.', $prompt, $name);
+		}
+	}
+
+	/**
+	 * A campaign's voice replaces the template's, so the replaced voice's excerpt
+	 * instructions must not come back when the campaign's voice has none.
+	 */
+	public function test_campaign_voice_without_instructions_does_not_revive_the_template_voice() {
+		$campaign_voice_id = AIPS_Voices_Repository::instance()->create(array(
+			'name'                 => 'Campaign voice',
+			'title_prompt'         => 'Title.',
+			'content_instructions' => 'Content.',
+			'excerpt_instructions' => '',
+		));
+		$template_voice = (object) array('id' => 3, 'name' => 'V', 'excerpt_instructions' => 'Replaced voice rule.');
+		$campaign       = $this->campaign_context($this->template_context('Template rule.', $template_voice), $campaign_voice_id);
+
+		$this->assertSame('Campaign voice', $campaign->get_voice()->name);
+		foreach ($this->all_prompts($campaign, $campaign->get_voice()) as $name => $prompt) {
+			$this->assertStringContainsString('Template rule.', $prompt, $name);
+			$this->assertStringNotContainsString('Replaced voice rule.', $prompt, $name);
+		}
 	}
 
 	public function test_author_topics_have_no_excerpt_prompt() {
