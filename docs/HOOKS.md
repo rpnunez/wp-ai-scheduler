@@ -386,6 +386,17 @@ Filters the maximum number of source-index rows processed per `AIPS_Sources_Cron
 
 ---
 
+### `aips_restore_missing_cron_hooks`
+
+Filters the recurring plugin cron hooks that `AIPS_Cron_Manager::restore_missing_recurring_events()` restores when they are enabled but missing from WP-Cron. It runs on admin page loads and WP-Cron requests. Remove a hook to keep it unscheduled, or return an empty array to turn automatic restoring off.
+
+*   **Type:** `filter`
+*   **Default:** every missing, enabled hook
+*   **Arguments:**
+    *   `string[] $hooks` Hook names of enabled recurring events that are not scheduled.
+
+---
+
 ### `aips_topic_expansion_context_limit`
 
 Filters the maximum number of similar approved topics used as expanded context when `AIPS_Author_Post_Generator` generates a post from an author topic via `AIPS_Topic_Expansion_Service::get_expanded_context()`.

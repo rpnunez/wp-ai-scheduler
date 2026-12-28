@@ -1026,7 +1026,12 @@ final class AI_Post_Scheduler {
     private function boot_cron() {
         // Lazy cron-hook dispatch: the registry maps each plugin cron hook to a
         // Register lazy cron dispatch handlers via AIPS_Cron_Manager.
-        AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->register_dispatch_handlers('cron');
+        $cron_manager = AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class);
+        $cron_manager->register_dispatch_handlers('cron');
+
+        // Any site event triggers this request, so the plugin's own recurring
+        // events come back even when nobody opens an admin page (issue #2634).
+        $cron_manager->restore_missing_recurring_events();
 
         // Research controller registers the aips_scheduled_research cron hook.
         new AIPS_Research_Controller();
