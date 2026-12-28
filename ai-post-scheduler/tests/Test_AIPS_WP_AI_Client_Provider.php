@@ -665,6 +665,154 @@ class Test_AIPS_WP_AI_Client_Provider extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Service with retries on (3 attempts, no delay) and one failing connector.
+	 *
+	 * @param WP_Error $error Error the connector returns.
+	 * @return array{0:AIPS_AI_Service,1:AIPS_WP_AI_Client_Provider,2:AIPS_Test_WP_AI_Client_Builder}
+	 */
+	private function make_retrying_service(WP_Error $error): array {
+		global $aips_wp_ai_client_test_builder, $aips_wp_ai_client_test_connectors;
+
+		$aips_wp_ai_client_test_connectors = array('google' => $this->get_routing_test_connectors()['google']);
+		$aips_wp_ai_client_test_builder    = new AIPS_Test_WP_AI_Client_Builder();
+		$aips_wp_ai_client_test_builder->provider_text_responses = array('google' => $error);
+
+		$config = $this->getMockBuilder(AIPS_Config::class)
+			->disableOriginalConstructor()
+			->onlyMethods(array('get_retry_config', 'get_circuit_breaker_config', 'get_rate_limit_config'))
+			->getMock();
+		$config->method('get_retry_config')->willReturn(array('enabled' => true, 'max_attempts' => 3, 'initial_delay' => 0, 'jitter' => false, 'exponential' => false));
+		$config->method('get_circuit_breaker_config')->willReturn(array('enabled' => false, 'failure_threshold' => 5, 'timeout' => 300));
+		$config->method('get_rate_limit_config')->willReturn(array('enabled' => false, 'requests' => 0, 'period' => 60));
+
+		$provider = new AIPS_WP_AI_Client_Provider();
+		$service  = new AIPS_AI_Service(null, null, new AIPS_Resilience_Service(new AIPS_Logger(), $config), $provider);
+
+		return array($service, $provider, $aips_wp_ai_client_test_builder);
+	}
+
+	public function test_retries_of_one_request_do_not_pause_the_connector() {
+		list($service, $provider, $builder) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+
+		$result = $service->generate_text('Prompt');
+
+		$this->assertSame('prompt_network_error', $result->get_error_code(), 'The real error is reported.');
+		$this->assertCount(3, $builder->attempted_providers, 'Every retry reaches the connector.');
+		$this->assertSame(1, $provider->get_connector_health('google')['failures'], 'One request is one failure.');
+
+		$builder->provider_text_responses = array('google' => 'Recovered');
+		$this->assertSame('Recovered', $service->generate_text('Next prompt'), 'The next request is not blocked.');
+	}
+
+	public function test_json_retries_of_one_request_do_not_pause_the_connector() {
+		list($service, $provider) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+
+		$result = $service->generate_json('Prompt', array('json_schema' => array('type' => 'object')));
+
+		$this->assertSame('prompt_network_error', $result->get_error_code());
+		$this->assertSame(1, $provider->get_connector_health('google')['failures']);
+	}
+
+	public function test_two_failed_requests_still_pause_the_connector_and_keep_the_cause() {
+		list($service, $provider, $builder) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+
+		$service->generate_text('First');
+		$second = $service->generate_text('Second');
+
+		$this->assertSame(2, $provider->get_connector_health('google')['failures']);
+		$this->assertCount(4, $builder->attempted_providers, 'The second request stops once the connector is paused.');
+		$this->assertSame('no_connector', $second->get_error_code());
+		$this->assertStringContainsString('Upstream timed out.', $second->get_error_message());
+	}
+
+	public function test_settings_show_a_connector_as_unavailable_only_while_it_is_paused() {
+		list($service, $provider) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+		$render = static function(callable $callback): string {
+			ob_start();
+			$returned = $callback();
+			return ob_get_clean() . (string) $returned;
+		};
+		$fields = array(
+			AIPS_Settings_Registry::instance()->get_definition('aips_wp_ai_connectors')->get_render_callback(),
+			array(new AIPS_Settings_UI(), 'wp_ai_connectors_field_callback'),
+		);
+
+		$service->generate_text('First');
+		$this->assertFalse($provider->is_connector_cooling_down('google'));
+		foreach ($fields as $field) {
+			$this->assertStringContainsString('Google (connected)', $render($field), 'One failed request does not pause the connector.');
+		}
+
+		$service->generate_text('Second');
+		$this->assertTrue($provider->is_connector_cooling_down('google'));
+		foreach ($fields as $field) {
+			$this->assertStringContainsString('Google (temporarily unavailable)', $render($field));
+		}
+	}
+
+	public function test_pause_lengths_follow_the_settings() {
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_wp_ai_connector_cooldown', 120);
+		$config->set_option('aips_wp_ai_connector_config_cooldown', 1800);
+
+		try {
+			list($service, $provider) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+			$service->generate_text('Prompt');
+			$health = $provider->get_connector_health('google');
+			$this->assertSame(120, $health['cooldown_until'] - $health['last_failure']);
+
+			list($service, $provider) = $this->make_retrying_service(new WP_Error('billing_not_active', 'Billing is off.'));
+			$service->generate_text('Prompt');
+			$health = $provider->get_connector_health('google');
+			$this->assertSame(1800, $health['cooldown_until'] - $health['last_failure']);
+		} finally {
+			$config->set_option('aips_wp_ai_connector_cooldown', 60);
+			$config->set_option('aips_wp_ai_connector_config_cooldown', 900);
+		}
+	}
+
+	public function test_zero_pause_never_blocks_the_connector() {
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_wp_ai_connector_cooldown', 0);
+
+		try {
+			list($service, , $builder) = $this->make_retrying_service(new WP_Error('prompt_network_error', 'Upstream timed out.'));
+			$service->generate_text('First');
+			$this->assertSame('prompt_network_error', $service->generate_text('Second')->get_error_code());
+			$this->assertCount(6, $builder->attempted_providers);
+		} finally {
+			$config->set_option('aips_wp_ai_connector_cooldown', 60);
+		}
+	}
+
+	public function test_request_timeout_follows_the_setting_and_filter() {
+		$config   = AIPS_Config::get_instance();
+		$provider = new AIPS_WP_AI_Client_Provider();
+		$timeout  = new ReflectionMethod($provider, 'get_minimum_request_timeout');
+		$timeout->setAccessible(true);
+		$config->set_option('aips_wp_ai_request_timeout', 180);
+
+		try {
+			$this->assertSame(180.0, $timeout->invoke($provider));
+			add_filter('aips_wp_ai_client_request_timeout', static function($seconds) {
+				return $seconds + 5;
+			});
+			$this->assertSame(185.0, $timeout->invoke($provider));
+		} finally {
+			remove_all_filters('aips_wp_ai_client_request_timeout');
+			$config->set_option('aips_wp_ai_request_timeout', 90);
+		}
+	}
+
+	public function test_billing_failure_still_pauses_the_connector_at_once() {
+		list($service, , $builder) = $this->make_retrying_service(new WP_Error('billing_not_active', 'Billing is off.'));
+
+		$this->assertSame('billing_not_active', $service->generate_text('First')->get_error_code());
+		$this->assertSame('no_connector', $service->generate_text('Second')->get_error_code());
+		$this->assertCount(1, $builder->attempted_providers);
+	}
+
+	/**
 	 * Connector registry entries used by routing tests.
 	 *
 	 * @return array
