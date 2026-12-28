@@ -150,6 +150,7 @@ class AIPS_Template_Type_Selector_Test extends WP_UnitTestCase {
 		
 		$selected_id = $this->selector->select_structure($schedule);
 		$this->assertNotNull($selected_id);
+		$this->assertIsInt($selected_id, 'Pattern-based selection keeps the int|null contract.');
 		
 		// Verify it's a valid structure
 		$structure = $this->structure_repo->get_by_id($selected_id);

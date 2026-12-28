@@ -77,7 +77,8 @@ class AIPS_Template_Type_Selector {
 
 		// If rotation pattern is set, use pattern-based selection
 		if (!empty($schedule->rotation_pattern)) {
-			return $this->select_by_pattern($schedule);
+			$selected = $this->select_by_pattern($schedule);
+			return null === $selected ? null : (int) $selected;
 		}
 		
 		// Fall back to default structure
