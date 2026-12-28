@@ -2,6 +2,8 @@
 
 - Templates have an optional Excerpt Prompt, under Title & Excerpt Settings in the Template Wizard. The section named excerpts but had no field for them. It adds to the standard 40–60 word excerpt, and a voice's own excerpt instructions replace it.
 - AI Edit now follows your instruction or preset when it regenerates an excerpt. It was accepted but never sent to the AI.
+- The plugin restores its own recurring WP-Cron events (post generation, author posts and topics, missed-run check, cleanup and others) when they go missing, on the next admin page load, WP-Cron request or WP-CLI command, and logs a warning. Before, scheduled generation stopped until someone clicked Flush WP-Cron Events. **Behavior change:** an event removed by hand comes back; use the `aips_restore_missing_cron_hooks` filter to keep it off.
+- **Behavior change:** the plugin's scheduled tasks run when cron is started with `wp cron event run`, so a site that uses WP-CLI for cron starts generating its due posts.
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - The Template Wizard header says "Edit Template" when editing, the Save button is readable on the last step of both wizards, and the optional Subject Prompt now comes after the Title Prompt.

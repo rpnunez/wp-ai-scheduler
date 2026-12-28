@@ -215,7 +215,7 @@ if (!defined('ABSPATH')) {
                                     <span class="dashicons dashicons-warning"></span>
                                     <?php esc_html_e('Inactive', 'ai-post-scheduler'); ?>
                                 </span>
-                                <?php esc_html_e('Cron job is not scheduled. Try deactivating and reactivating the plugin.', 'ai-post-scheduler'); ?>
+                                <?php esc_html_e('The plugin could not restore its scheduled tasks. Click Flush WP-Cron Events, and check the plugin log if this message returns.', 'ai-post-scheduler'); ?>
                             </p>
                         <?php endif; ?>
 
