@@ -757,6 +757,9 @@
                 AIPS.toggleFeaturedImageSourceFields($(this).closest('.aips-image-settings-group'));
             });
             $(document).on('change', '#template_post_type', this.toggleTemplatePostTypeFields);
+            $(document).on('change', '#template_content_sections input[type="checkbox"]', function() {
+                AIPS.toggleContentSectionsFields();
+            });
             $(document).on('click', '#featured_image_media_select, .aips-media-select-btn', this.openMediaLibrary);
             $(document).on('click', '#featured_image_media_clear, .aips-media-clear-btn', this.clearMediaSelection);
             $(document).on('click', '.aips-add-post-image-btn', this.addPostImageRow);
@@ -1374,6 +1377,7 @@
             $('#template_affiliate_link_override_id').val('');
             AIPS.toggleAffiliateOffer();
             $('#template_ad_slot_profile_id').val('0');
+            AIPS.setContentSections(null);
             AIPS.setTemplateVoice(0);
             $('#aips-template-modal').find('.aips-modal-title').text(aipsTemplatesL10n.addNewTemplate);
             $('#featured_image_source').val('ai_prompt');
@@ -1418,6 +1422,63 @@
                 value = '0';
             }
             $select.val(value);
+        },
+
+        /**
+         * Read the template wizard's content section fields.
+         *
+         * Each field carries `data-aips-content-section` with its settings
+         * key. Checkboxes send 1/0 and numbers their value; the server
+         * normalises and clamps everything (AIPS_Content_Sections).
+         *
+         * @return {Object} Settings keyed by name, or an empty object when the fieldset is absent.
+         */
+        collectContentSections: function() {
+            var settings = {};
+            $('#template_content_sections [data-aips-content-section]').each(function() {
+                var $field = $(this);
+                var key = $field.data('aips-content-section');
+                settings[key] = $field.is(':checkbox') ? ($field.is(':checked') ? 1 : 0) : $field.val();
+            });
+            return settings;
+        },
+
+        /**
+         * Fill the template wizard's content section fields.
+         *
+         * @param {Object|string|null} settings Saved settings (object or JSON string); empty resets to the defaults in the markup.
+         */
+        setContentSections: function(settings) {
+            if (typeof settings === 'string') {
+                try {
+                    settings = settings ? JSON.parse(settings) : {};
+                } catch (parseErr) {
+                    settings = {};
+                }
+            }
+            settings = settings || {};
+
+            $('#template_content_sections [data-aips-content-section]').each(function() {
+                var $field = $(this);
+                var key = $field.data('aips-content-section');
+                if ($field.is(':checkbox')) {
+                    $field.prop('checked', settings[key] == 1 || settings[key] === true);
+                } else {
+                    $field.val(Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : $field.prop('defaultValue'));
+                }
+            });
+            AIPS.toggleContentSectionsFields();
+        },
+
+        /**
+         * Show each content section's extra fields only while it is on.
+         */
+        toggleContentSectionsFields: function() {
+            $('#template_content_sections [data-aips-content-sections-for]').each(function() {
+                var $sub = $(this);
+                var key = $sub.data('aips-content-sections-for');
+                $sub.toggle($('#template_content_sections [data-aips-content-section="' + key + '"]').is(':checked'));
+            });
         },
 
         /**
@@ -1585,6 +1646,7 @@
                         AIPS.setSavedSelectValue('#template_affiliate_link_override_id', t.affiliate_link_override_id);
                         AIPS.toggleAffiliateOffer();
                         AIPS.setAdSlotProfileSelect('#template_ad_slot_profile_id', t.ad_slot_profile_id);
+                        AIPS.setContentSections(t.content_sections);
 
                         // Restore source group settings.
                         var includeSources = t.include_sources == 1;
@@ -1780,6 +1842,7 @@
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
                     ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
+                    content_sections: AIPS.collectContentSections(),
                     source_group_ids: AIPS.getTemplateSourceGroupIds(),
                     is_active: $('#is_active').is(':checked') ? 1 : 0
                 },
@@ -1867,6 +1930,7 @@
                     affiliate_links_enabled: $('#affiliate_links_enabled').is(':checked') ? 1 : 0,
                     affiliate_link_override_id: $('#template_affiliate_link_override_id').val() || null,
                     ad_slot_profile_id: $('#template_ad_slot_profile_id').val() || 0,
+                    content_sections: AIPS.collectContentSections(),
                     source_group_ids: AIPS.getTemplateSourceGroupIds(),
                     is_active: 0 // Save as inactive draft
                 },
@@ -1971,6 +2035,7 @@
                 post_category: $('#post_category').val(),
                 post_tags: $('#post_tags').val(),
                 post_author: $('#post_author').val(),
+                content_sections: AIPS.collectContentSections(),
                 include_sources: $('#include_sources').is(':checked') ? 1 : 0,
                 source_group_ids: AIPS.getTemplateSourceGroupIds()
             };
@@ -6492,6 +6557,7 @@
                 generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
                 featured_image_source: $('#featured_image_source').val(),
                 include_sources: $('#include_sources').is(':checked') ? 1 : 0,
+                content_sections: AIPS.collectContentSections(),
                 source_group_ids: AIPS.getTemplateSourceGroupIds()
             };
 

@@ -440,6 +440,15 @@ class AIPS_DB_Migrations {
 			return;
 		}
 
+		// migrate_to_3_12_4() confirms aips_templates.content_sections, the
+		// per-template FAQ / table of contents / pros and cons settings
+		// (issue #2548). The ALTER is a no-op once dbDelta has added it.
+		if ( version_compare( $from_version, '3.12.4', '<' ) && ! $this->migrate_to_3_12_4() ) {
+			AIPS_Config::get_instance()->set_option( 'aips_db_version', $from_version );
+			$this->logger->log( 'Content sections migration failed; database upgrade will retry.', 'error' );
+			return;
+		}
+
 		// Use AIPS_Config::set_option() so the per-request option cache is
 		// invalidated immediately; bare update_option() would leave the cache
 		// stale for the rest of this request.
@@ -3078,6 +3087,33 @@ class AIPS_DB_Migrations {
 		if ( $deleted ) {
 			$this->logger->log( sprintf( 'Migration 3.7.22: Deleted %d orphaned aips_history_log rows.', (int) $deleted ), 'info' );
 		}
+	}
+
+	/**
+	 * Migration for version 3.12.4.
+	 *
+	 * Adds aips_templates.content_sections (text, NULL by default). NULL means
+	 * no content sections, so existing templates generate as before. The
+	 * default prompt sections `faq`, `pros_cons` and `who_should_buy` are
+	 * seeded by AIPS_DB_Manager::install_tables(), which only inserts missing
+	 * keys. Idempotent: the column is checked with SHOW COLUMNS first.
+	 *
+	 * @return bool
+	 */
+	private function migrate_to_3_12_4(): bool {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'aips_templates';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return false;
+		}
+
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'content_sections' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! $exists && false === $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `content_sections` text DEFAULT NULL AFTER `ad_slot_profile_id`" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			return false;
+		}
+
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", 'content_sections' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**

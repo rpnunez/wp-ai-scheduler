@@ -219,6 +219,14 @@ class AIPS_Template_Entry {
 	 */
 	public readonly int $ad_slot_profile_id;
 
+	/**
+	 * Content section settings JSON (FAQ, table of contents, pros and cons,
+	 * formatting rules), or null when the template has none.
+	 *
+	 * @var string|null
+	 */
+	public readonly ?string $content_sections;
+
 	// -----------------------------------------------------------------------
 	// Constructor (private — use factory methods)
 	// -----------------------------------------------------------------------
@@ -274,7 +282,8 @@ class AIPS_Template_Entry {
 		?string $source_group_ids,
 		bool $affiliate_links_enabled,
 		int $affiliate_link_override_id,
-		int $ad_slot_profile_id
+		int $ad_slot_profile_id,
+		?string $content_sections = null
 	) {
 		$this->id                               = $id;
 		$this->name                             = $name;
@@ -301,6 +310,7 @@ class AIPS_Template_Entry {
 		$this->affiliate_links_enabled          = $affiliate_links_enabled;
 		$this->affiliate_link_override_id       = $affiliate_link_override_id;
 		$this->ad_slot_profile_id               = $ad_slot_profile_id;
+		$this->content_sections                 = $content_sections;
 	}
 
 	// -----------------------------------------------------------------------
@@ -355,7 +365,8 @@ class AIPS_Template_Entry {
 			isset($source->source_group_ids) && $source->source_group_ids !== '' ? (string) $source->source_group_ids : null,
 			1 === (int) ($source->affiliate_links_enabled ?? 0),
 			(int) ($source->affiliate_link_override_id ?? 0),
-			(int) ($source->ad_slot_profile_id ?? 0)
+			(int) ($source->ad_slot_profile_id ?? 0),
+			isset($source->content_sections) && is_string($source->content_sections) && $source->content_sections !== '' ? $source->content_sections : null
 		);
 	}
 

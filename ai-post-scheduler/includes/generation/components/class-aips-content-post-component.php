@@ -191,6 +191,20 @@ class AIPS_Content_Post_Component extends AIPS_Abstract_Post_Component {
 			return $result;
 		}
 
+		// Parity with full generation: the prompt asked for the template's
+		// content sections, so turn them into the accordion, columns and
+		// table of contents here too (issue #2548).
+		$content_sections = AIPS_Content_Sections::for_subject($context);
+		if (AIPS_Content_Sections::any_enabled($content_sections) && is_string($result) && '' !== trim($result)) {
+			$result    = $generator->normalize_generated_content_for_wordpress($result);
+			$sections  = new AIPS_Content_Sections_Service();
+			$processed = $sections->process($result, $content_sections);
+			$result    = $processed['content'];
+			if ($post_id) {
+				$sections->save_post_meta($post_id, $processed, $content_sections);
+			}
+		}
+
 		if ($post_id && $context->has_content_images()) {
 			$generated_repo = new AIPS_Post_Images_Generated_Repository();
 			$existing_rows  = $generated_repo->get_for_post_history($post_id, $history_id);

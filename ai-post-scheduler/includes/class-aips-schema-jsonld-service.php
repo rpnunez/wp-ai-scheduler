@@ -1,7 +1,8 @@
 <?php
 /**
- * Service for Structured JSON-LD Schema Injection (Product, Offer and
- * AggregateRating) from post custom fields.
+ * Service for Structured JSON-LD Schema Injection: Product, Offer and
+ * AggregateRating from post custom fields, and FAQPage from the FAQ
+ * accordion that content sections add to generated posts (3.12.4).
  *
  * Custom fields read from the post (all optional):
  *   price, currency, availability, sku, brand, affiliate_url, rating,
@@ -84,15 +85,146 @@ class AIPS_Schema_Jsonld_Service {
 			return;
 		}
 
-		if ( ! $this->should_output_for_post( $post->ID ) ) {
-			return;
+		$markup = array();
+
+		if ( $this->should_output_for_post( $post->ID ) ) {
+			$markup[] = $this->render_script_tag( $post->ID );
 		}
 
-		$markup = $this->render_script_tag( $post->ID );
-		if ( '' !== $markup ) {
-			// JSON is encoded with JSON_HEX_TAG, so it cannot close the script element.
-			echo $markup . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		if ( $this->should_output_faq_for_post( $post->ID ) ) {
+			$markup[] = $this->render_faq_script_tag( $post->ID );
 		}
+
+		foreach ( array_filter( $markup ) as $tag ) {
+			// JSON is encoded with JSON_HEX_TAG, so it cannot close the script element.
+			echo $tag . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		}
+	}
+
+	/**
+	 * Whether AIPS should print FAQPage JSON-LD for a post.
+	 *
+	 * Only posts generated with the template's FAQ structured data turned on
+	 * carry the opt-in meta. Defaults to false when a known SEO plugin
+	 * already prints FAQ markup for the post.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	public function should_output_faq_for_post( $post_id ) {
+		$post_id = absint( $post_id );
+		$default = (bool) get_post_meta( $post_id, AIPS_Content_Sections::META_FAQ_SCHEMA, true )
+			&& ! $this->has_conflicting_faq_schema( $post_id );
+
+		/**
+		 * Filter whether AIPS prints FAQPage JSON-LD for a post.
+		 *
+		 * Return false to suppress it, or true to force it on for a post
+		 * whose content has an AIPS FAQ accordion.
+		 *
+		 * @since 3.12.4
+		 *
+		 * @param bool $output  Default: true when the post opted in and no conflicting plugin is detected.
+		 * @param int  $post_id Post ID.
+		 */
+		return (bool) apply_filters( 'aips_output_faq_jsonld', $default, $post_id );
+	}
+
+	/**
+	 * Detect an SEO plugin that already prints FAQ markup for the post:
+	 * the FAQ blocks of Yoast SEO, Rank Math, All in One SEO and SEOPress, or
+	 * a Rank Math FAQ schema attached to the post.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	public function has_conflicting_faq_schema( $post_id ) {
+		$post_id = absint( $post_id );
+		$post    = get_post( $post_id );
+		if ( ! $post ) {
+			return false;
+		}
+
+		if ( function_exists( 'has_block' ) ) {
+			foreach ( array( 'yoast/faq-block', 'rank-math/faq-block', 'aioseo/faq', 'wpseopress/faq-block' ) as $block ) {
+				if ( has_block( $block, $post ) ) {
+					return true;
+				}
+			}
+		}
+
+		if ( defined( 'RANK_MATH_VERSION' ) || class_exists( 'RankMath' ) ) {
+			foreach ( array_keys( (array) get_post_meta( $post_id ) ) as $meta_key ) {
+				if ( 0 === strpos( (string) $meta_key, 'rank_math_schema_' ) && false !== stripos( (string) $meta_key, 'faq' ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Build a FAQPage payload from the FAQ accordion in the post content.
+	 *
+	 * Reading the saved content (not a copy kept at generation time) keeps
+	 * the markup in step with edits made in the editor.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array|null
+	 */
+	public function build_faq_schema_for_post( $post_id ) {
+		$post = get_post( absint( $post_id ) );
+		if ( ! $post ) {
+			return null;
+		}
+
+		$pairs = ( new AIPS_Content_Sections_Service() )->extract_faq_from_markup( (string) $post->post_content );
+		if ( empty( $pairs ) ) {
+			return null;
+		}
+
+		$entities = array();
+		foreach ( $pairs as $pair ) {
+			$entities[] = array(
+				'@type'          => 'Question',
+				'name'           => $this->plain_text( $pair['question'] ),
+				'acceptedAnswer' => array(
+					'@type' => 'Answer',
+					'text'  => $this->plain_text( $pair['answer'] ),
+				),
+			);
+		}
+
+		$schema = array(
+			'@context'   => 'https://schema.org',
+			'@type'      => 'FAQPage',
+			'mainEntity' => $entities,
+		);
+
+		/**
+		 * Filter the FAQPage JSON-LD built for a post.
+		 *
+		 * Return null to emit nothing.
+		 *
+		 * @since 3.12.4
+		 *
+		 * @param array $schema  FAQPage schema.
+		 * @param int   $post_id Post ID.
+		 */
+		$schema = apply_filters( 'aips_faq_jsonld_schema', $schema, $post->ID );
+
+		return is_array( $schema ) && ! empty( $schema ) ? $schema : null;
+	}
+
+	/**
+	 * Render the FAQPage <script type="application/ld+json"> tag for a post.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return string
+	 */
+	public function render_faq_script_tag( $post_id ) {
+		return $this->encode_script_tag( $this->build_faq_schema_for_post( $post_id ) );
 	}
 
 	/**
@@ -348,7 +480,16 @@ class AIPS_Schema_Jsonld_Service {
 	 * @return string
 	 */
 	public function render_script_tag( $post_id ) {
-		$schema = $this->build_schema_for_post( $post_id );
+		return $this->encode_script_tag( $this->build_schema_for_post( $post_id ) );
+	}
+
+	/**
+	 * Encode a schema payload as a JSON-LD script tag.
+	 *
+	 * @param array|null $schema Payload.
+	 * @return string
+	 */
+	private function encode_script_tag( $schema ) {
 		if ( empty( $schema ) ) {
 			return '';
 		}

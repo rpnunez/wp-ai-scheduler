@@ -1,5 +1,8 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Content sections (3.12.4)
+
+`aips_templates` gains `content_sections` (`text DEFAULT NULL`): the template's FAQ, table of contents, pros and cons, who should buy and formatting settings as one JSON object (see `AIPS_Content_Sections`). It is in `AIPS_DB_Manager::get_schema()`, so `install_tables()` (dbDelta) adds it on upgrade; `migrate_to_3_12_4()` then confirms it with `SHOW COLUMNS` and adds it if missing. A failed check restores the previous version gate so the next request retries. Existing templates keep NULL, which reads as every section off, so they generate exactly as before. `install_tables()` also seeds the prompt sections `faq`, `pros_cons` and `who_should_buy` (only keys that do not exist yet), which hold the editable guidance for those sections.
 ## Job history link (3.12.2)
 
 `migrate_to_3_12_2()` adds `aips_history.job_id` (`varchar(36) NULL`) with the `job_id` index, `aips_jobs.origin_json` (`text NULL`) and `aips_jobs.slice_until` (`bigint unsigned`, default 0: until when a running slice is considered alive). Each change is made only when `SHOW COLUMNS` / `SHOW INDEX` does not find it, so it can run again; a failed change restores the previous version gate and the next request retries. Existing rows keep NULL. The same columns are in `AIPS_DB_Manager::get_schema()`. Tests: `tests/Test_AIPS_DB_Migrations.php`, `tests/Test_AIPS_Job_History_Link.php`.

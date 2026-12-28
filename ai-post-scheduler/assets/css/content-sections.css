@@ -1,0 +1,129 @@
+/**
+ * Content sections in generated posts (issue #2548): table of contents,
+ * FAQ accordion, pros and cons, who should buy.
+ *
+ * Loaded only on posts that carry one of these sections. Colors come from
+ * the theme (currentColor and translucent fills) so the blocks fit light and
+ * dark themes.
+ */
+
+.aips-toc {
+	margin: 1.5em 0;
+	padding: 1em 1.25em;
+	border: 1px solid rgba(127, 127, 127, 0.35);
+	border-radius: 6px;
+	background: rgba(127, 127, 127, 0.06);
+}
+
+.aips-toc__title {
+	margin: 0 0 0.5em;
+	font-weight: 600;
+}
+
+.aips-toc ol {
+	margin: 0;
+	padding-left: 1.25em;
+}
+
+.aips-toc ol ol {
+	margin-top: 0.25em;
+}
+
+.aips-toc li {
+	margin: 0.25em 0;
+}
+
+.aips-faq {
+	margin: 1em 0 1.5em;
+}
+
+.aips-faq__item {
+	border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+}
+
+.aips-faq__item:first-child {
+	border-top: 1px solid rgba(127, 127, 127, 0.35);
+}
+
+.aips-faq__question {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1em;
+	padding: 0.75em 0;
+	cursor: pointer;
+	list-style: none;
+}
+
+.aips-faq__question::-webkit-details-marker {
+	display: none;
+}
+
+.aips-faq__question::after {
+	content: "+";
+	flex: none;
+	font-size: 1.25em;
+	line-height: 1;
+}
+
+.aips-faq__item[open] > .aips-faq__question::after {
+	content: "\2212";
+}
+
+.aips-faq__question:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
+.aips-faq__question-text {
+	margin: 0;
+	font-size: 1.05em;
+}
+
+.aips-faq__answer {
+	padding: 0 0 0.75em;
+}
+
+.aips-faq__answer > :last-child {
+	margin-bottom: 0;
+}
+
+.aips-pros-cons {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 1em;
+	margin: 1em 0 1.5em;
+}
+
+.aips-pros-cons__column {
+	padding: 1em 1.25em;
+	border-radius: 6px;
+	border: 1px solid rgba(127, 127, 127, 0.35);
+}
+
+.aips-pros-cons__pros {
+	border-top: 4px solid #2e7d32;
+}
+
+.aips-pros-cons__cons {
+	border-top: 4px solid #c62828;
+}
+
+.aips-pros-cons__column > h3 {
+	margin-top: 0;
+}
+
+.aips-pros-cons__column ul {
+	margin-bottom: 0;
+}
+
+.aips-who-should-buy {
+	margin: 1em 0 1.5em;
+	padding: 1em 1.25em;
+	border-left: 4px solid currentColor;
+	background: rgba(127, 127, 127, 0.06);
+}
+
+.aips-who-should-buy > :last-child {
+	margin-bottom: 0;
+}
