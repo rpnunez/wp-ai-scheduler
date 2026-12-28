@@ -358,7 +358,7 @@ class Test_AIPS_Container extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Test that singleton can be overwritten.
+	 * Test that overwriting a singleton binding invalidates the cached instance.
 	 */
 	public function test_overwriting_singleton_binding() {
 		$this->container->singleton('test_class', function() {
@@ -370,19 +370,7 @@ class Test_AIPS_Container extends WP_UnitTestCase {
 		$instance_v1 = $this->container->make('test_class');
 		$this->assertEquals(1, $instance_v1->version);
 
-		// Overwrite the singleton binding (note: will keep old cached instance until cleared)
-		$this->container->singleton('test_class', function() {
-			$obj = new stdClass();
-			$obj->version = 2;
-			return $obj;
-		});
-
-		// First make should still return cached v1
-		$instance_still_v1 = $this->container->make('test_class');
-		$this->assertEquals(1, $instance_still_v1->version);
-
-		// Clear and re-register to get v2
-		$this->container->clear();
+		// Overwrite the singleton binding — cached instance must be invalidated.
 		$this->container->singleton('test_class', function() {
 			$obj = new stdClass();
 			$obj->version = 2;
@@ -391,6 +379,120 @@ class Test_AIPS_Container extends WP_UnitTestCase {
 
 		$instance_v2 = $this->container->make('test_class');
 		$this->assertEquals(2, $instance_v2->version);
+		$this->assertNotSame($instance_v1, $instance_v2);
+	}
+
+	/**
+	 * Test that instance() registers a pre-built object as a singleton and overrides prior bindings.
+	 */
+	public function test_instance_registers_prebuilt_singleton() {
+		$original = new stdClass();
+		$original->source = 'factory';
+		$this->container->singleton('test_service', function() use ($original) {
+			return $original;
+		});
+		$this->assertSame($original, $this->container->make('test_service'));
+
+		$override = new stdClass();
+		$override->source = 'instance';
+		$this->container->instance('test_service', $override);
+
+		$this->assertTrue($this->container->has('test_service'));
+		$this->assertSame($override, $this->container->make('test_service'));
+		$this->assertSame($override, $this->container->make('test_service'));
+		$this->assertEquals('singleton', $this->container->get_registered_bindings()['test_service']);
+	}
+
+	/**
+	 * Test that make() autowires an unregistered zero-argument concrete class.
+	 */
+	public function test_autowire_zero_arg_class() {
+		$a = $this->container->make(stdClass::class);
+		$b = $this->container->make(stdClass::class);
+
+		$this->assertInstanceOf(stdClass::class, $a);
+		$this->assertInstanceOf(stdClass::class, $b);
+		$this->assertNotSame($a, $b, 'Autowiring should create a new instance unless bound as singleton');
+	}
+
+	/**
+	 * Test that make() autowires typed dependencies, defaults, and nullable parameters.
+	 */
+	public function test_autowire_resolves_typed_dependencies_and_defaults() {
+		$fixture_class = 'AIPS_Test_Autowire_Parent_' . uniqid();
+		$child_class   = 'AIPS_Test_Autowire_Child_' . uniqid();
+
+		eval("
+			class {$child_class} {
+				public \$value = 'child-ok';
+			}
+			class {$fixture_class} {
+				public \$child;
+				public \$label;
+				public \$optional;
+				public function __construct({$child_class} \$child, string \$label = 'default', ?int \$optional = null) {
+					\$this->child    = \$child;
+					\$this->label    = \$label;
+					\$this->optional = \$optional;
+				}
+			}
+		");
+
+		$resolved = $this->container->make($fixture_class);
+		$this->assertInstanceOf($fixture_class, $resolved);
+		$this->assertInstanceOf($child_class, $resolved->child);
+		$this->assertEquals('child-ok', $resolved->child->value);
+		$this->assertEquals('default', $resolved->label);
+		$this->assertNull($resolved->optional);
+
+		// Bound singleton dependency takes precedence over fresh autowired instance.
+		$shared_child = new $child_class();
+		$shared_child->value = 'singleton-override';
+		$this->container->instance($child_class, $shared_child);
+
+		$resolved_with_override = $this->container->make($fixture_class);
+		$this->assertSame($shared_child, $resolved_with_override->child);
+		$this->assertEquals('singleton-override', $resolved_with_override->child->value);
+	}
+
+	/**
+	 * Test that autowiring detects circular dependencies.
+	 */
+	public function test_autowire_detects_circular_dependency() {
+		$class_a = 'AIPS_Test_Circular_A_' . uniqid();
+		$class_b = 'AIPS_Test_Circular_B_' . uniqid();
+
+		eval("
+			class {$class_a} {
+				public function __construct({$class_b} \$b) {}
+			}
+			class {$class_b} {
+				public function __construct({$class_a} \$a) {}
+			}
+		");
+
+		$this->expectException(RuntimeException::class);
+		$this->expectExceptionMessage('Circular dependency detected while resolving');
+
+		$this->container->make($class_a);
+	}
+
+	/**
+	 * Test that autowiring throws when a required scalar parameter has no default.
+	 */
+	public function test_autowire_throws_for_unresolvable_scalar_parameter() {
+		$class_name = 'AIPS_Test_Unresolvable_' . uniqid();
+
+		eval("
+			class {$class_name} {
+				public function __construct(string \$required) {}
+			}
+		");
+
+		$this->expectException(RuntimeException::class);
+		$this->expectExceptionMessage('Cannot autowire parameter $required');
+
+		$this->container->make($class_name);
 	}
 
 	/**

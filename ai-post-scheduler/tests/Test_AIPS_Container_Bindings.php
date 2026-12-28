@@ -110,53 +110,77 @@ class Test_AIPS_Container_Bindings extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Test that all registered bindings have singleton scope.
+	 * Test that every registered binding uses singleton scope.
 	 */
 	public function test_all_registered_bindings_have_singleton_scope() {
-		// Simulate what the plugin does during init
-		$plugin = AI_Post_Scheduler::get_instance();
-
-		$reflection = new ReflectionClass($plugin);
-		$method = $reflection->getMethod('register_container_bindings');
-		$method->setAccessible(true);
-		$method->invoke($plugin);
+		AI_Post_Scheduler::get_instance()->register_container_bindings();
 
 		$registered = $this->container->get_registered_bindings();
+		$this->assertNotEmpty($registered);
+		$this->assertEmpty(array_keys($registered, 'transient', true), 'Expected no transient bindings');
 
-		// All core bindings should be singleton scope
-		$this->assertEquals('singleton', $registered[AIPS_Config::class]);
-		$this->assertEquals('singleton', $registered[AIPS_History_Repository::class]);
-		$this->assertEquals('singleton', $registered[AIPS_History_Repository_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_History_Service::class]);
-		$this->assertEquals('singleton', $registered[AIPS_History_Service_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Notifications_Repository::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Notifications_Repository_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Logger::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Logger_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_AI_Service::class]);
-		$this->assertEquals('singleton', $registered[AIPS_AI_Service_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Schedule_Repository::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Schedule_Repository_Interface::class]);
-		$this->assertEquals('singleton', $registered[AIPS_Template_Repository::class]);
+		foreach ($registered as $id => $scope) {
+			$this->assertSame('singleton', $scope, "Expected singleton scope for {$id}");
+		}
 	}
 
 	/**
-	 * Test that binding count is correct.
+	 * Test that binding registration is idempotent and yields the same binding map.
 	 */
-	public function test_binding_count_is_correct() {
-		// Simulate what the plugin does during init
+	public function test_binding_registration_is_idempotent() {
 		$plugin = AI_Post_Scheduler::get_instance();
 
-		$reflection = new ReflectionClass($plugin);
-		$method = $reflection->getMethod('register_container_bindings');
-		$method->setAccessible(true);
-		$method->invoke($plugin);
+		$plugin->register_container_bindings();
+		$first = $this->container->get_registered_bindings();
+		$this->assertNotEmpty($first);
 
-		$counts = $this->container->get_binding_counts();
+		$plugin->register_container_bindings();
+		$second = $this->container->get_registered_bindings();
 
-		// Should have 70 singleton bindings and no transient bindings
-		$this->assertEquals(0, $counts['transient']);
-		$this->assertEquals(70, $counts['singleton']);
-		$this->assertEquals(70, $counts['total']);
+		$this->assertSame($first, $second);
+	}
+
+	/**
+	 * Smoke test that every registered binding ID exists and all non-provider bindings resolve cleanly.
+	 */
+	public function test_all_registered_bindings_reference_valid_types_and_resolve() {
+		AIPS_Service_Provider::register($this->container);
+
+		$registered = $this->container->get_registered_bindings();
+		$this->assertNotEmpty($registered);
+
+		// Bindings whose factories depend on an active external AI provider plugin.
+		$provider_dependent = array(
+			AIPS_AI_Provider_Interface::class,
+			AIPS_AI_Service::class,
+			AIPS_AI_Service_Interface::class,
+			AIPS_Embeddings_Service::class,
+			AIPS_Content_Indexer_Service::class,
+			AIPS_Deduplication_Service::class,
+			AIPS_Affiliate_Link_Inserter_Service::class,
+			AIPS_Topic_Generation_Strategy::class,
+			AIPS_Author_Persona_Strategy::class,
+			AIPS_Campaign_Generation_Strategy::class,
+			AIPS_Research_Generation_Strategy::class,
+			AIPS_Taxonomy_Generation_Strategy::class,
+			AIPS_Consolidation_Generation_Strategy::class,
+			AIPS_Content_Audit_Strategy::class,
+			AIPS_AI_Assistance_Strategy::class,
+		);
+
+		foreach ($registered as $id => $scope) {
+			$this->assertEquals('singleton', $scope, "Expected singleton scope for {$id}");
+			$this->assertTrue(
+				class_exists($id) || interface_exists($id),
+				"Registered binding {$id} does not match an existing class or interface"
+			);
+
+			if (in_array($id, $provider_dependent, true)) {
+				continue;
+			}
+
+			$instance = $this->container->make($id);
+			$this->assertInstanceOf($id, $instance, "Resolved binding {$id} must be an instance of {$id}");
+		}
 	}
 }

@@ -47,6 +47,11 @@ class AIPS_Container {
 	private $resolving = array();
 
 	/**
+	 * @var array<string, array{instantiable: bool, params: array<int, array{name: string, type: string|null, is_class: bool, has_default: bool, default: mixed, allows_null: bool}>}> Cached reflection metadata for constructor autowiring.
+	 */
+	private static $reflection_cache = array();
+
+	/**
 	 * Get the global container instance.
 	 *
 	 * @return self
@@ -82,6 +87,7 @@ class AIPS_Container {
 	 * Register a singleton binding.
 	 *
 	 * Singleton bindings create an instance once and return the same instance on subsequent calls.
+	 * Overwriting an existing singleton binding invalidates any previously cached instance.
 	 *
 	 * @param string  $id      Class name or abstract identifier.
 	 * @param Closure $factory Factory closure that returns an instance.
@@ -89,7 +95,25 @@ class AIPS_Container {
 	 */
 	public function singleton($id, Closure $factory) {
 		$this->singleton_bindings[$id] = $factory;
-		unset($this->singletons[$id]);
+		unset($this->singletons[$id], $this->bindings[$id]);
+	}
+
+	/**
+	 * Register an existing object instance as a singleton binding.
+	 *
+	 * Useful for sharing pre-built instances or swapping in test doubles
+	 * without wrapping them in a factory closure.
+	 *
+	 * @param string $id       Class name or abstract identifier.
+	 * @param mixed  $instance Pre-built instance to return on make().
+	 * @return void
+	 */
+	public function instance($id, $instance) {
+		unset($this->bindings[$id], $this->resolving[$id]);
+		$this->singleton_bindings[$id] = function() use ($instance) {
+			return $instance;
+		};
+		$this->singletons[$id] = $instance;
 	}
 
 	/**
@@ -142,8 +166,150 @@ class AIPS_Container {
 			}
 		}
 
+		// Fallback: autowire concrete classes that exist without requiring boilerplate bindings
+		if (is_string($id) && class_exists($id)) {
+			return $this->autowire($id);
+		}
+
 		// Binding not found
 		throw new RuntimeException("Binding not found for: {$id}");
+	}
+
+	/**
+	 * Instantiate a concrete class by recursively resolving its constructor dependencies.
+	 *
+	 * Reflection metadata is cached statically per class name to avoid repeated inspection.
+	 *
+	 * @param string $class_name Concrete class name to instantiate.
+	 * @return object
+	 * @throws RuntimeException If the class is not instantiable, has a circular dependency,
+	 *                          or has an unresolvable required constructor parameter.
+	 */
+	private function autowire($class_name) {
+		if (isset($this->resolving[$class_name])) {
+			throw new RuntimeException("Circular dependency detected while resolving: {$class_name}");
+		}
+
+		$metadata = $this->get_constructor_metadata($class_name);
+		if (!$metadata['instantiable']) {
+			throw new RuntimeException("Cannot autowire non-instantiable class: {$class_name}");
+		}
+
+		$this->resolving[$class_name] = true;
+		try {
+			$args = array();
+			foreach ($metadata['params'] as $param) {
+				if ($param['is_class'] && $param['type'] !== null) {
+					$dependency_class = $param['type'];
+					if ($this->has($dependency_class) || $this->is_autowirable($dependency_class)) {
+						$args[] = $this->make($dependency_class);
+						continue;
+					}
+
+					if ($param['has_default']) {
+						$args[] = $param['default'];
+						continue;
+					}
+
+					if ($param['allows_null']) {
+						$args[] = null;
+						continue;
+					}
+
+					throw new RuntimeException(
+						"Cannot resolve dependency {$dependency_class} for parameter \${$param['name']} of {$class_name}"
+					);
+				}
+
+				if ($param['has_default']) {
+					$args[] = $param['default'];
+					continue;
+				}
+
+				if ($param['allows_null']) {
+					$args[] = null;
+					continue;
+				}
+
+				throw new RuntimeException(
+					"Cannot autowire parameter \${$param['name']} of {$class_name}: no default value or resolvable type"
+				);
+			}
+
+			return new $class_name(...$args);
+		} finally {
+			unset($this->resolving[$class_name]);
+		}
+	}
+
+	/**
+	 * Check whether a class name can be autowired directly.
+	 *
+	 * @param string $class_name Class name to check.
+	 * @return bool
+	 */
+	private function is_autowirable($class_name) {
+		if (!class_exists($class_name)) {
+			return false;
+		}
+		$metadata = $this->get_constructor_metadata($class_name);
+		return $metadata['instantiable'];
+	}
+
+	/**
+	 * Reflect and cache constructor parameter metadata for a class.
+	 *
+	 * @param string $class_name Class name to inspect.
+	 * @return array{instantiable: bool, params: array<int, array{name: string, type: string|null, is_class: bool, has_default: bool, default: mixed, allows_null: bool}>}
+	 */
+	private function get_constructor_metadata($class_name) {
+		if (isset(self::$reflection_cache[$class_name])) {
+			return self::$reflection_cache[$class_name];
+		}
+
+		$reflection = new ReflectionClass($class_name);
+		if (!$reflection->isInstantiable()) {
+			self::$reflection_cache[$class_name] = array(
+				'instantiable' => false,
+				'params'       => array(),
+			);
+			return self::$reflection_cache[$class_name];
+		}
+
+		$constructor = $reflection->getConstructor();
+		$params      = array();
+
+		if ($constructor !== null) {
+			foreach ($constructor->getParameters() as $parameter) {
+				$type      = $parameter->getType();
+				$type_name = null;
+				$is_class  = false;
+
+				if ($type instanceof ReflectionNamedType && !$type->isBuiltin()) {
+					$type_name = $type->getName();
+					$is_class  = true;
+				}
+
+				$has_default = $parameter->isDefaultValueAvailable();
+				$default     = $has_default ? $parameter->getDefaultValue() : null;
+
+				$params[] = array(
+					'name'        => $parameter->getName(),
+					'type'        => $type_name,
+					'is_class'    => $is_class,
+					'has_default' => $has_default,
+					'default'     => $default,
+					'allows_null' => $parameter->allowsNull(),
+				);
+			}
+		}
+
+		self::$reflection_cache[$class_name] = array(
+			'instantiable' => true,
+			'params'       => $params,
+		);
+
+		return self::$reflection_cache[$class_name];
 	}
 
 	/**
