@@ -822,6 +822,13 @@ final class AI_Post_Scheduler {
             $this->boot_admin();
         } else {
             $this->boot_frontend();
+
+            // `wp cron event run` defines DOING_CRON only when an event runs, which
+            // is after this dispatch, so WP-CLI needs the cron handlers and the
+            // restore of missing events as well (issue #2634).
+            if (defined('WP_CLI') && WP_CLI) {
+                $this->boot_cron();
+            }
         }
     }
 

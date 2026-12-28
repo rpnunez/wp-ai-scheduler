@@ -388,7 +388,7 @@ Filters the maximum number of source-index rows processed per `AIPS_Sources_Cron
 
 ### `aips_restore_missing_cron_hooks`
 
-Filters the recurring plugin cron hooks that `AIPS_Cron_Manager::restore_missing_recurring_events()` restores when they are enabled but missing from WP-Cron. It runs on admin page loads and WP-Cron requests. Remove a hook to keep it unscheduled, or return an empty array to turn automatic restoring off.
+Filters the recurring plugin cron hooks that `AIPS_Cron_Manager::restore_missing_recurring_events()` restores when they are enabled but missing from WP-Cron. It runs on admin page loads, WP-Cron requests and WP-CLI commands. Remove a hook to keep it unscheduled, or return an empty array to turn automatic restoring off.
 
 *   **Type:** `filter`
 *   **Default:** every missing, enabled hook
