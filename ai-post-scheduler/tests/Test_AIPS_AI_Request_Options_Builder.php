@@ -251,4 +251,23 @@ class Test_AIPS_AI_Request_Options_Builder extends WP_UnitTestCase {
 		$this->assertSame(1, $custom_builder->prepared_calls);
 		$this->assertSame('injected-builder-model', $provider->last_params['model']);
 	}
+
+	public function test_prepare_options_omits_default_model_for_wp_ai_client_but_keeps_it_for_other_providers() {
+		$meow_builder = new AIPS_AI_Request_Options_Builder($this->make_config(array(
+			'provider' => 'meow',
+			'model'    => 'gpt-4o-mini',
+		)));
+		$meow_params = $meow_builder->prepare_options(array(), 'Hello');
+		$this->assertSame('gpt-4o-mini', $meow_params['model']);
+
+		$wp_ai_builder = new AIPS_AI_Request_Options_Builder($this->make_config(array(
+			'provider' => 'wp_ai_client',
+			'model'    => 'gpt-4o-mini',
+		)));
+		$wp_ai_params = $wp_ai_builder->prepare_options(array(), 'Hello');
+		$this->assertArrayNotHasKey('model', $wp_ai_params);
+
+		$wp_ai_explicit = $wp_ai_builder->prepare_options(array('model' => 'claude-sonnet-4-20250514'), 'Hello');
+		$this->assertSame('claude-sonnet-4-20250514', $wp_ai_explicit['model']);
+	}
 }

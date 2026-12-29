@@ -319,4 +319,41 @@ class Test_AIPS_WP_AI_Client_Embeddings extends WP_UnitTestCase {
 
 		$this->assertSame($checks_after_first * 2, AIPS_Test_WP_AI_Embedding_Builder::$support_checks, 'A new provider instance must re-check support.');
 	}
+
+	public function test_multi_connector_default_embeddings_discovers_connector_models_and_fails_over() {
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_embeddings_model', '');
+		$config->set_option('aips_ai_model_embeddings', '');
+		$config->set_option('aips_wp_ai_connector_models', array());
+		delete_transient('aips_wp_ai_available_models_v2');
+
+		$core = $this->enable_meow();
+		AIPS_Test_WP_AI_Embedding_Builder::$supported = array(
+			'google' => array('text-embedding-004'),
+			'openai' => array('text-embedding-3-small'),
+		);
+		AIPS_Test_WP_AI_Embedding_Builder::$results = array(
+			'google' => new WP_Error('server_error', 'Google upstream 503'),
+			'openai' => array(0.7, 0.8),
+		);
+
+		try {
+			$vector = (new AIPS_WP_AI_Client_Provider())->generate_embedding('Default route text', array());
+		} finally {
+			delete_option('aips_embeddings_model');
+			delete_option('aips_ai_model_embeddings');
+			delete_option('aips_wp_ai_connector_models');
+			delete_transient('aips_wp_ai_available_models_v2');
+		}
+
+		$this->assertSame(array(0.7, 0.8), $vector);
+		$this->assertSame(
+			array(
+				array('google', 'text-embedding-004', 0, 'Default route text'),
+				array('openai', 'text-embedding-3-small', 0, 'Default route text'),
+			),
+			AIPS_Test_WP_AI_Embedding_Builder::$calls
+		);
+		$this->assertSame(array(), $core->queries, 'Native connector discovery must run before Meow fallback.');
+	}
 }

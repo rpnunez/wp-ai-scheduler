@@ -114,4 +114,97 @@ class Test_AIPS_Embeddings_Service_Dimensions extends WP_UnitTestCase {
 
 		$this->assertCount(1, $this->calls, 'Negative sizes mean "model default", like 0.');
 	}
+
+	public function test_wp_ai_client_failover_off_resolves_primary_model_and_caches_deterministically() {
+		$connectors_filter = static function() {
+			$connector = static function($name) {
+				return array('name' => $name, 'type' => 'ai_provider', 'authentication' => array('method' => 'none'));
+			};
+			return array('google' => $connector('Google'), 'openai' => $connector('OpenAI'));
+		};
+		$builder_filter = static function() {
+			return new class {
+				public function generate_embedding() {
+					return array();
+				}
+			};
+		};
+
+		add_filter('aips_wp_ai_client_connectors', $connectors_filter);
+		add_filter('aips_wp_ai_client_has_configured_connector', '__return_true');
+		add_filter('aips_wp_ai_client_prompt_builder', $builder_filter);
+
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_ai_provider', 'wp_ai_client');
+		$config->set_option('aips_embeddings_provider', 'wp_ai_client');
+		$config->set_option('aips_embeddings_model', '');
+		$config->set_option('aips_ai_model_embeddings', '');
+		$config->set_option('aips_wp_ai_connector_models', array());
+		$config->set_option('aips_wp_ai_connector_mode', 'all');
+		$config->set_option('aips_wp_ai_connector_ids', array());
+		$config->set_option('aips_wp_ai_connector_failover', false);
+
+		try {
+			$service = $this->make_service();
+			$this->assertSame('connector-default', $service->get_active_model());
+
+			$text = 'Failover off deterministic ' . wp_generate_password(8, false);
+			$service->generate_embedding($text);
+			$service->generate_embedding($text);
+
+			$this->assertCount(1, $this->calls, 'Failover-off route must cache deterministically.');
+			$this->assertArrayNotHasKey('model', $this->calls[0]);
+		} finally {
+			remove_filter('aips_wp_ai_client_connectors', $connectors_filter);
+			remove_filter('aips_wp_ai_client_has_configured_connector', '__return_true');
+			remove_filter('aips_wp_ai_client_prompt_builder', $builder_filter);
+			foreach (array('aips_ai_provider', 'aips_embeddings_provider', 'aips_ai_model_embeddings', 'aips_wp_ai_connector_models', 'aips_wp_ai_connector_mode', 'aips_wp_ai_connector_ids', 'aips_wp_ai_connector_failover') as $opt) {
+				delete_option($opt);
+			}
+			AIPS_Config::get_instance()->flush_option_cache();
+		}
+	}
+
+	public function test_wp_ai_client_single_connector_active_model_matches_generate_embedding_request() {
+		$connectors_filter = static function() {
+			return array(
+				'google' => array('name' => 'Google', 'type' => 'ai_provider', 'authentication' => array('method' => 'none')),
+			);
+		};
+
+		add_filter('aips_wp_ai_client_connectors', $connectors_filter);
+		add_filter('aips_wp_ai_client_has_configured_connector', '__return_true');
+
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_ai_provider', 'wp_ai_client');
+		$config->set_option('aips_embeddings_provider', 'wp_ai_client');
+		$config->set_option('aips_wp_ai_connector_models', array());
+		$config->set_option('aips_ai_model_embeddings', '');
+		$config->set_option('aips_wp_ai_connector_mode', 'all');
+		$config->set_option('aips_wp_ai_connector_ids', array());
+		$config->set_option('aips_wp_ai_connector_failover', true);
+
+		try {
+			// 1. With configured aips_embeddings_model and no per-connector override, both agree on the configured model.
+			$config->set_option('aips_embeddings_model', 'gemini-embedding-001');
+			$service = $this->make_service();
+			$this->assertSame('gemini-embedding-001', $service->get_active_model());
+			$service->generate_embedding('Single connector configured ' . wp_generate_password(8, false));
+			$this->assertSame('gemini-embedding-001', $this->calls[0]['model']);
+
+			// 2. With empty aips_embeddings_model and no per-connector override, active model is connector-default and request omits model.
+			$config->set_option('aips_embeddings_model', '');
+			$service2 = $this->make_service();
+			$this->assertSame('connector-default', $service2->get_active_model());
+			$service2->generate_embedding('Single connector default ' . wp_generate_password(8, false));
+			$this->assertArrayNotHasKey('model', $this->calls[1]);
+		} finally {
+			remove_filter('aips_wp_ai_client_connectors', $connectors_filter);
+			remove_filter('aips_wp_ai_client_has_configured_connector', '__return_true');
+			foreach (array('aips_ai_provider', 'aips_embeddings_provider', 'aips_ai_model_embeddings', 'aips_wp_ai_connector_models', 'aips_wp_ai_connector_mode', 'aips_wp_ai_connector_ids', 'aips_wp_ai_connector_failover') as $opt) {
+				delete_option($opt);
+			}
+			AIPS_Config::get_instance()->flush_option_cache();
+		}
+	}
 }

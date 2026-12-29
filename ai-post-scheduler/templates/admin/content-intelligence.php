@@ -61,7 +61,7 @@ if (!defined('ABSPATH')) {
 				</p>
 			</div>
 			<div>
-				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-ai')); ?>" class="aips-btn aips-btn-sm aips-btn-primary">
+				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-embeddings')); ?>" class="aips-btn aips-btn-sm aips-btn-primary">
 					<span class="dashicons dashicons-admin-generic" aria-hidden="true"></span>
 					<?php esc_html_e('Enable Embeddings', 'ai-post-scheduler'); ?>
 				</a>
@@ -113,7 +113,7 @@ if (!defined('ABSPATH')) {
 				</p>
 			</div>
 			<div>
-				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-ai')); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
+				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-embeddings')); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
 					<span class="dashicons dashicons-admin-generic" aria-hidden="true"></span>
 					<?php esc_html_e('Adjust Limits in Settings', 'ai-post-scheduler'); ?>
 				</a>
@@ -381,7 +381,7 @@ if (!defined('ABSPATH')) {
 				</p>
 			</div>
 			<div>
-				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-ai')); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
+				<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-embeddings')); ?>" class="aips-btn aips-btn-sm aips-btn-secondary">
 					<span class="dashicons dashicons-admin-generic" aria-hidden="true"></span>
 					<?php esc_html_e('Configure Included Post Types', 'ai-post-scheduler'); ?>
 				</a>

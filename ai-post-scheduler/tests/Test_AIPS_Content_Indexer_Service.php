@@ -19,6 +19,13 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		AIPS_DB_Manager::install_tables();
+		update_option( 'aips_embeddings_enabled', 1 );
+		update_option( 'aips_embeddings_scope', 'all' );
+		delete_option( 'aips_pending_index_queue' );
+		delete_option( 'aips_pending_topic_index_queue' );
+		delete_option( 'aips_indexer_paused_until' );
+		delete_option( 'aips_indexer_pause_reason' );
+		AIPS_Config::get_instance()->flush_option_cache();
 
 		$this->embeddings_repo    = new AIPS_Embeddings_Repository();
 		$this->relationships_repo = new AIPS_Relationships_Repository();
@@ -60,6 +67,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 		delete_option( 'aips_pending_topic_index_queue' );
 		delete_option( 'aips_indexer_paused_until' );
 		delete_option( 'aips_indexer_pause_reason' );
+		delete_option( 'aips_embeddings_scope' );
+		delete_option( 'aips_indexer_publish_execution_timing' );
 		parent::tearDown();
 	}
 
@@ -244,6 +253,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 	 * Test continuous sync on_post_save.
 	 */
 	public function test_on_post_save_indexes_and_removes_on_trash() {
+		update_option( 'aips_indexer_publish_execution_timing', 'immediate' );
+		AIPS_Config::get_instance()->flush_option_cache();
 		$post_id = wp_insert_post( array(
 			'post_title'   => 'Beta Article',
 			'post_content' => 'Beta testing content for automated indexing.',

@@ -278,4 +278,47 @@ class Test_AIPS_Embeddings_Model_Catalog extends WP_UnitTestCase {
 		$this->assertStringContainsString('value="text-embedding-3-small"', $html);
 		$this->assertStringContainsString('aips-embeddings-routing-notice', $html, 'The routing notice must still render for an empty setting.');
 	}
+
+	public function test_content_intelligence_banner_uses_wp_ai_connector_model_without_false_positive_mismatch() {
+		AIPS_DB_Manager::install_tables();
+		$repo = new AIPS_Embeddings_Repository();
+		$repo->upsert('post', 987655, array(0.1, 0.2), 'gemini-embedding-001', 1536);
+
+		$previous_connectors = $this->connectors;
+		$this->connectors    = array('google' => $previous_connectors['google']);
+
+		$config = AIPS_Config::get_instance();
+		$config->set_option('aips_embeddings_dimensions', 1536);
+		$config->set_option('aips_embeddings_model', 'text-embedding-3-small');
+		$config->set_option('aips_ai_provider', 'wp_ai_client');
+		$config->set_option('aips_embeddings_provider', '');
+		$config->set_option('aips_wp_ai_connector_models', array('google' => array('embeddings' => 'gemini-embedding-001')));
+		$config->set_option('aips_ai_model_embeddings', '');
+
+		try {
+			$view   = (new AIPS_Content_Indexer_Controller())->get_intelligence_hub_view_data();
+			$banner = $view['banners']['dimension_mismatch'];
+
+			$this->assertSame('gemini-embedding-001', $banner['active_model']);
+			$this->assertFalse($banner['model_mismatch'], 'Connector-level override matching stored model must not trigger false-positive mismatch.');
+			$this->assertFalse($banner['active']);
+
+			$config->set_option('aips_wp_ai_connector_models', array());
+			$config->set_option('aips_ai_model_embeddings', 'gemini-embedding-2');
+
+			$view2   = (new AIPS_Content_Indexer_Controller())->get_intelligence_hub_view_data();
+			$banner2 = $view2['banners']['dimension_mismatch'];
+
+			$this->assertSame('gemini-embedding-2', $banner2['active_model']);
+			$this->assertTrue($banner2['model_mismatch']);
+			$this->assertTrue($banner2['active']);
+			$this->assertStringContainsString('gemini-embedding-2', $banner2['message']);
+		} finally {
+			$this->connectors = $previous_connectors;
+			delete_option('aips_wp_ai_connector_models');
+			delete_option('aips_ai_model_embeddings');
+			AIPS_Config::get_instance()->flush_option_cache();
+			$repo->delete('post', 987655);
+		}
+	}
 }

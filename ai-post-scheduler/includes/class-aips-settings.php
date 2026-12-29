@@ -96,6 +96,13 @@ class AIPS_Settings {
 		$settings = array();
 
 		foreach ($registry->get_all_definitions() as $key => $definition) {
+			// Skip virtual action controls or sub-fields that should not create top-level WP options.
+			if (null === $definition->get_type() || $definition->is_action()) {
+				continue;
+			}
+			if (!empty($definition->get_control_option('sub_key')) || '_action_virtual' === $definition->get_control_option('parent_key')) {
+				continue;
+			}
 			$settings[$key] = array(
 				'sanitize_callback' => $definition->get_sanitize_callback() ?: array($definition, 'sanitize'),
 				'default'           => $definition->get_default(),

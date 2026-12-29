@@ -285,7 +285,7 @@ $site_ctx = AIPS_Site_Context::get();
                 <p class="description" id="aips-auto-approval-effective-policy" style="display: none;">
                     <strong><?php esc_html_e('Effective policy:', 'ai-post-scheduler'); ?></strong>
                     <?php echo esc_html(AIPS_Author_Topic_Approval_Policy::describe_global()); ?>
-                    (<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings')); ?>"><?php esc_html_e('Settings > Authors', 'ai-post-scheduler'); ?></a>)
+                    (<a href="<?php echo esc_url(admin_url('admin.php?page=aips-settings&tab=settings-feedback')); ?>"><?php esc_html_e('Settings > Topics & Deduplication', 'ai-post-scheduler'); ?></a>)
                 </p>
             </div>
 
