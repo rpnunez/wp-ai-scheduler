@@ -98,7 +98,7 @@ class Test_AIPS_Settings_Form_Renderer extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<select name="aips_test_select"', $html );
 		$this->assertStringContainsString( 'value="opt1"', $html );
 		$this->assertStringContainsString( 'value="opt2"', $html );
-		$this->assertSame( 1, preg_match_all( '/\sselected(?:=[\'"]selected[\'"])?/', $html ) );
+		$this->assertSame( 1, preg_match_all( '/<option[^>]*\sselected[=\s>]/', $html ) );
 		$this->assertStringContainsString( 'Second Option', $html );
 	}
 
@@ -140,7 +140,7 @@ class Test_AIPS_Settings_Form_Renderer extends WP_UnitTestCase {
 
 		$html = $this->renderer->get_field_html( $def, array( '2' ) );
 		$this->assertSame( 4, substr_count( $html, '<option ' ) );
-		$this->assertSame( 1, preg_match_all( '/\sselected(?:=[\'"]selected[\'"])?/', $html ) );
+		$this->assertSame( 1, preg_match_all( '/<option[^>]*\sselected[=\s>]/', $html ) );
 		$this->assertStringContainsString( 'name="aips_test_multiselect_dropdown[]"', $html );
 		$this->assertMatchesRegularExpression( '/value="2"\s+selected/', $html );
 	}

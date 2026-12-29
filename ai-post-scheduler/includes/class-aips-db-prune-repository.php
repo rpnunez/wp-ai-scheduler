@@ -9,9 +9,11 @@
  * @since   3.6.7
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_DB_Prune_Repository

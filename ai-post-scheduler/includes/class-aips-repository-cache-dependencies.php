@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Central repository cache dependency map.

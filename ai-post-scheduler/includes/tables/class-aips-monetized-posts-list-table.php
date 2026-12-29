@@ -9,9 +9,11 @@
  * @since 3.7.20
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 

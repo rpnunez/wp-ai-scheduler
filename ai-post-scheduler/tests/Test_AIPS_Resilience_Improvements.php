@@ -15,13 +15,26 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 	// -----------------------------------------------------------------------
 
 	/**
+	 * Store plugin options for a test. The test transaction rolls them back.
+	 *
+	 * @param array $options Option name => value.
+	 */
+	private function set_options( array $options ) {
+		$config = AIPS_Config::get_instance();
+		foreach ( $options as $name => $value ) {
+			$config->set_option( $name, $value );
+		}
+		$config->flush_option_cache();
+	}
+
+	/**
 	 * Create a resilience service with circuit breaker ENABLED and a low threshold.
 	 *
 	 * @param int $threshold Circuit breaker failure threshold.
 	 * @return AIPS_Resilience_Service
 	 */
 	private function make_cb_enabled_service( $threshold = 3 ) {
-		$GLOBALS['aips_test_options'] = array(
+		$this->set_options( array(
 			'aips_enable_circuit_breaker'    => true,
 			'aips_circuit_breaker_threshold' => $threshold,
 			'aips_circuit_breaker_timeout'   => 300,
@@ -30,7 +43,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 			'aips_retry_initial_delay'       => 0,
 			'aips_retry_jitter'              => false,
 			'aips_enable_rate_limiting'      => false,
-		);
+		) );
 
 		// Delete any persisted circuit-breaker state from previous test.
 		delete_transient( 'aips_circuit_breaker_state' );
@@ -45,14 +58,14 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 	 * @return AIPS_Resilience_Service
 	 */
 	private function make_retry_service( $max_attempts = 3 ) {
-		$GLOBALS['aips_test_options'] = array(
+		$this->set_options( array(
 			'aips_enable_circuit_breaker' => false,
 			'aips_enable_retry'           => true,
 			'aips_retry_max_attempts'     => $max_attempts,
 			'aips_retry_initial_delay'    => 0,
 			'aips_retry_jitter'           => false,
 			'aips_enable_rate_limiting'   => false,
-		);
+		) );
 
 		delete_transient( 'aips_circuit_breaker_state' );
 
@@ -359,13 +372,13 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 	// -----------------------------------------------------------------------
 
 	public function test_rate_limit_reached_action_fires_when_limit_exceeded() {
-		$GLOBALS['aips_test_options'] = array(
+		$this->set_options( array(
 			'aips_enable_circuit_breaker' => false,
 			'aips_enable_retry'           => false,
 			'aips_enable_rate_limiting'   => true,
 			'aips_rate_limit_requests'    => 2,
 			'aips_rate_limit_period'      => 60,
-		);
+		) );
 		delete_transient( 'aips_rate_limiter_requests' );
 
 		$service  = new AIPS_Resilience_Service();
@@ -398,7 +411,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 	 * @return AIPS_Resilience_Service
 	 */
 	private function make_full_service( $threshold = 10, $max_attempts = 3 ) {
-		$GLOBALS['aips_test_options'] = array(
+		$this->set_options( array(
 			'aips_enable_circuit_breaker'    => true,
 			'aips_circuit_breaker_threshold' => $threshold,
 			'aips_circuit_breaker_timeout'   => 300,
@@ -407,7 +420,7 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 			'aips_retry_initial_delay'       => 0,
 			'aips_retry_jitter'              => false,
 			'aips_enable_rate_limiting'      => false,
-		);
+		) );
 
 		delete_transient( 'aips_circuit_breaker_state' );
 
@@ -485,13 +498,13 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 	 * @return AIPS_Resilience_Service
 	 */
 	private function make_rate_limited_service( $period = 1, $max_requests = 1 ) {
-		$GLOBALS['aips_test_options'] = array(
+		$this->set_options( array(
 			'aips_enable_circuit_breaker' => false,
 			'aips_enable_retry'           => false,
 			'aips_enable_rate_limiting'   => true,
 			'aips_rate_limit_requests'    => $max_requests,
 			'aips_rate_limit_period'      => $period,
-		);
+		) );
 		update_option( 'aips_enable_circuit_breaker', false );
 		update_option( 'aips_enable_retry', false );
 		update_option( 'aips_enable_rate_limiting', true );
@@ -659,13 +672,13 @@ class Test_AIPS_Resilience_Improvements extends WP_UnitTestCase {
 	 * regardless of the new rate-limit retry logic.
 	 */
 	public function test_execute_safely_circuit_breaker_still_fails_fast() {
-		$GLOBALS['aips_test_options'] = array(
+		$this->set_options( array(
 			'aips_enable_circuit_breaker'    => true,
 			'aips_circuit_breaker_threshold' => 1,
 			'aips_circuit_breaker_timeout'   => 300,
 			'aips_enable_retry'              => false,
 			'aips_enable_rate_limiting'      => false,
-		);
+		) );
 		update_option( 'aips_enable_circuit_breaker', true );
 		update_option( 'aips_circuit_breaker_threshold', 1 );
 		update_option( 'aips_circuit_breaker_timeout', 300 );

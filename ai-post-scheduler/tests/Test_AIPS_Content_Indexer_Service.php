@@ -53,6 +53,10 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 			$this->relationships_repo,
 			$embeddings_service
 		);
+
+		// The default scope only indexes AIPS-generated posts; these tests
+		// index ordinary posts.
+		AIPS_Config::get_instance()->set_option( 'aips_embeddings_scope', 'all' );
 	}
 
 	public function tearDown(): void {
@@ -257,6 +261,8 @@ class Test_AIPS_Content_Indexer_Service extends WP_UnitTestCase {
 			'post_status'  => 'publish',
 			'post_type'    => 'post',
 		) );
+
+		AIPS_Config::get_instance()->set_option( 'aips_indexer_publish_execution_timing', 'immediate' );
 
 		$post = get_post( $post_id );
 		$this->indexer_service->on_post_save( $post_id, $post );

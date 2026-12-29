@@ -10,9 +10,11 @@
  * @since   2.5.0
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Date_Time_DB_Repair {
 

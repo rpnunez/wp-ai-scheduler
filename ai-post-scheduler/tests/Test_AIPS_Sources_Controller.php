@@ -24,13 +24,16 @@ class Test_AIPS_Sources_Controller extends WP_Ajax_UnitTestCase {
 		$_POST['nonce'] = $valid_nonce ? wp_create_nonce( 'aips_source_data_save' ) : 'invalid';
 		$_REQUEST = $_POST;
 		$this->_last_response = '';
+		// WP_Ajax_UnitTestCase's die handler closes the buffer it finds, so
+		// only close ours if it is still open.
+		$level = ob_get_level();
 		ob_start();
 		try {
 			$this->controller->ajax_save_source_data();
 		} catch ( WPAjaxDieContinueException $e ) {
 		} catch ( WPAjaxDieStopException $e ) {
 		}
-		$output = ob_get_clean();
+		$output = ob_get_level() > $level ? ob_get_clean() : '';
 		return json_decode( $this->_last_response ?: $output, true );
 	}
 
@@ -38,13 +41,16 @@ class Test_AIPS_Sources_Controller extends WP_Ajax_UnitTestCase {
 		$_POST = array( 'source_id' => $source_id, 'nonce' => wp_create_nonce( 'aips_ajax_nonce' ) );
 		$_REQUEST = $_POST;
 		$this->_last_response = '';
+		// WP_Ajax_UnitTestCase's die handler closes the buffer it finds, so
+		// only close ours if it is still open.
+		$level = ob_get_level();
 		ob_start();
 		try {
 			$this->controller->ajax_fetch_source_now();
 		} catch ( WPAjaxDieContinueException $error ) {
 		} catch ( WPAjaxDieStopException $error ) {
 		}
-		$output = ob_get_clean();
+		$output = ob_get_level() > $level ? ob_get_clean() : '';
 		return json_decode( $this->_last_response ?: $output, true );
 	}
 
@@ -68,7 +74,7 @@ class Test_AIPS_Sources_Controller extends WP_Ajax_UnitTestCase {
 
 	public function test_manual_fetch_exception_records_attempt_reconciles_schedule_and_releases_lease() {
 		$repo = new AIPS_Sources_Repository();
-		$id = $repo->create( array( 'url' => 'https://example.com/manual-error' ) );
+		$id = $repo->create( array( 'url' => 'https://93.184.215.14/manual-error' ) );
 		$repo->set_fetch_schedule( $id, 'hourly' );
 		$throw = static function () { throw new RuntimeException( 'Fixture transport exception' ); };
 		add_filter( 'pre_http_request', $throw );
@@ -115,13 +121,16 @@ class Test_AIPS_Sources_Controller extends WP_Ajax_UnitTestCase {
 		$_POST = array( 'data_id' => $row->id, 'nonce' => wp_create_nonce( 'aips_source_data_get' ) );
 		$_REQUEST = $_POST;
 		$this->_last_response = '';
+		// WP_Ajax_UnitTestCase's die handler closes the buffer it finds, so
+		// only close ours if it is still open.
+		$level = ob_get_level();
 		ob_start();
 		try {
 			$this->controller->ajax_get_source_data();
 		} catch ( WPAjaxDieContinueException $e ) {
 		} catch ( WPAjaxDieStopException $e ) {
 		}
-		$output = ob_get_clean();
+		$output = ob_get_level() > $level ? ob_get_clean() : '';
 		$response = json_decode( $this->_last_response ?: $output, true );
 
 		$this->assertTrue( $response['success'] );

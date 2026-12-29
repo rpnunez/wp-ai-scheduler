@@ -9,9 +9,11 @@
  * @since 2.5.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Abstract Class AIPS_Author_Slice_Scheduler_Base

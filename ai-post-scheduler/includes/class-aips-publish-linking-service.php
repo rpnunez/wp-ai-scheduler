@@ -19,9 +19,11 @@
  * @since 3.7.6
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Publish_Linking_Service

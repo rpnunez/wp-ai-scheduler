@@ -9,9 +9,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Settings_Form_Renderer {
 

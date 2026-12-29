@@ -19,9 +19,11 @@
  * @since 1.8.0
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 // ---------------------------------------------------------------------------
 // Value object returned by AIPS_Bulk_Generator_Service::run()

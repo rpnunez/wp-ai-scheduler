@@ -9,9 +9,11 @@
  * @since 1.5.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Template_Type_Selector
@@ -75,19 +77,20 @@ class AIPS_Template_Type_Selector {
 
 		// If rotation pattern is set, use pattern-based selection
 		if (!empty($schedule->rotation_pattern)) {
-			return $this->select_by_pattern($schedule);
+			$selected = $this->select_by_pattern($schedule);
+			return null === $selected ? null : (int) $selected;
 		}
 		
 		// Fall back to default structure
 		$default = $this->structure_repository->get_default();
 		if ($default) {
-			return $default->id;
+			return (int) $default->id;
 		}
 
 		// Final fallback: use the first active structure when no default is configured
 		$active_structures = $this->structure_repository->get_all(true);
 		if (!empty($active_structures)) {
-			return $active_structures[0]->id;
+			return (int) $active_structures[0]->id;
 		}
 
 		return null;

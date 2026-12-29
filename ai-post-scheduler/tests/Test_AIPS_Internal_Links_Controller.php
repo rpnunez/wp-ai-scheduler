@@ -26,6 +26,9 @@ class Test_AIPS_Internal_Links_Controller extends WP_Ajax_UnitTestCase {
 	}
 
 	private function call_bulk() {
+		// _handleAjax() appends to _last_response, so a second call in one test
+		// would decode two JSON documents at once.
+		$this->_last_response = '';
 		try {
 			$this->_handleAjax( 'aips_internal_links_bulk_action' );
 		} catch ( WPAjaxDieContinueException $e ) {

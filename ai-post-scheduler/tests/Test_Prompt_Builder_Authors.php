@@ -20,11 +20,10 @@ class Test_Prompt_Builder_Authors extends WP_UnitTestCase {
 			2
 		);
 
-		$this->assertStringContainsString( '"details":', $prompt );
-		$this->assertStringContainsString( '"target_audience":', $prompt );
-		$this->assertStringContainsString( '"expertise_level":', $prompt );
-		$this->assertStringContainsString( '"content_goals":', $prompt );
-		$this->assertStringContainsString( '"preferred_content_length":', $prompt );
+		// The prompt lists each key as `"key" (type)`.
+		foreach ( array( 'details', 'target_audience', 'expertise_level', 'content_goals', 'preferred_content_length' ) as $key ) {
+			$this->assertMatchesRegularExpression( '/"' . $key . '"\s*[:(]/', $prompt, $key );
+		}
 	}
 
 	/**

@@ -7,9 +7,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Settings_Registry {
 
@@ -730,6 +732,13 @@ class AIPS_Settings_Registry {
 				__( 'Automatically retries a single failed AI request when a transient network or API glitch occurs, doubling the wait between attempts (e.g. 1s → 2s → 4s with jitter).', 'ai-post-scheduler' ),
 			),
 			array(
+				'aips_resilience_connector_section',
+				__( 'WordPress AI Connector Timeouts', 'ai-post-scheduler' ),
+				'settings-resilience',
+				15,
+				__( 'Configure per-request timeouts and connector cooldown pauses when using WordPress AI Client connectors.', 'ai-post-scheduler' ),
+			),
+			array(
 				'aips_resilience_rate_limit_section',
 				__( 'API Rate Limiting', 'ai-post-scheduler' ),
 				'settings-resilience',
@@ -1383,8 +1392,7 @@ class AIPS_Settings_Registry {
 									<?php
 									$connector  = isset( $connectors[ $connector_id ] ) ? $connectors[ $connector_id ] : null;
 									$name       = is_array( $connector ) && ! empty( $connector['name'] ) ? (string) $connector['name'] : $connector_id;
-									$health     = $provider ? $provider->get_connector_health( $connector_id ) : array();
-									$cooling    = ! empty( $health['cooldown_until'] ) && (int) $health['cooldown_until'] > time();
+									$cooling    = $provider && $provider->is_connector_cooling_down( (string) $connector_id );
 									$approved   = $provider ? $provider->get_connector_approval_status( $connector_id ) : true;
 									$configured = is_array( $connector ) && $provider && $provider->is_connector_configured( $connector );
 									$status     = ! $configured
@@ -3962,21 +3970,9 @@ class AIPS_Settings_Registry {
 					},
 				),
 				'dependencies' => array( 'field' => 'aips_notif_digest_enabled', 'value' => '1' ),
+				// Drop types that are not digest-eligible (lost in the #2398 registry move).
 				'sanitize_callback' => static function( $value ) {
-					if ( ! is_array( $value ) ) {
-						return array();
-					}
-					$eligible = ( class_exists( 'AIPS_Notification_Registry' ) && method_exists( 'AIPS_Notification_Registry', 'get_digest_eligible_types' ) )
-						? array_keys( AIPS_Notification_Registry::get_digest_eligible_types() )
-						: array( 'post_generated', 'post_ready_for_review' );
-					$sanitized = array();
-					foreach ( $value as $type ) {
-						$type = sanitize_key( (string) $type );
-						if ( in_array( $type, $eligible, true ) ) {
-							$sanitized[] = $type;
-						}
-					}
-					return array_values( array_unique( $sanitized ) );
+					return ( new AIPS_Settings_UI() )->sanitize_digest_types( $value );
 				},
 			),
 			array(
@@ -4077,6 +4073,48 @@ class AIPS_Settings_Registry {
 				),
 				'sanitize_callback' => static function( $v ) {
 					return max( 1, min( 20, absint( $v ) ) );
+				},
+			),
+			array(
+				'key'          => 'aips_wp_ai_request_timeout',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 90,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_connector_section',
+				'label'        => __( 'AI Request Timeout (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to wait for one AI response, from 30 to 300 seconds. Raise it if long posts or images time out.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 30, 'max' => 300, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 300, max( 30, absint( $v ) ) );
+				},
+			),
+			array(
+				'key'          => 'aips_wp_ai_connector_cooldown',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 60,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_connector_section',
+				'label'        => __( 'Pause After Failed Requests (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to pause a connector after two failed requests in a row. Set to 0 for no pause.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 0, 'max' => 3600, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 3600, absint( $v ) );
+				},
+			),
+			array(
+				'key'          => 'aips_wp_ai_connector_config_cooldown',
+				'type'         => AIPS_Setting_Definition::TYPE_INT,
+				'default'      => 900,
+				'tab'          => 'settings-resilience',
+				'section'      => 'aips_resilience_connector_section',
+				'label'        => __( 'Pause After Account Errors (s)', 'ai-post-scheduler' ),
+				'description'  => __( 'How long to pause a connector after one API key, approval, billing, or quota error. Set to 0 for no pause.', 'ai-post-scheduler' ),
+				'control_type' => AIPS_Setting_Definition::CONTROL_NUMBER,
+				'control_options' => array( 'min' => 0, 'max' => 86400, 'step' => 1 ),
+				'sanitize_callback' => static function( $v ) {
+					return min( 86400, absint( $v ) );
 				},
 			),
 			array(

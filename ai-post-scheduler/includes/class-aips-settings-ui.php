@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Settings_UI
@@ -260,8 +262,7 @@ class AIPS_Settings_UI {
 						<?php
 						$connector = isset($connectors[$connector_id]) ? $connectors[$connector_id] : null;
 						$name      = is_array($connector) && !empty($connector['name']) ? (string) $connector['name'] : $connector_id;
-						$health    = $provider->get_connector_health($connector_id);
-						$cooling   = !empty($health['cooldown_until']) && (int) $health['cooldown_until'] > time();
+						$cooling   = $provider->is_connector_cooling_down((string) $connector_id);
 						$approved  = $provider->get_connector_approval_status($connector_id);
 						$configured = is_array($connector) && $provider->is_connector_configured($connector);
 						$status    = !$configured

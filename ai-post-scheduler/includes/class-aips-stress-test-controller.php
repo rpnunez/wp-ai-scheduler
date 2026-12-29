@@ -19,9 +19,11 @@
  * @since   3.2.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Stress_Test_Controller {
 

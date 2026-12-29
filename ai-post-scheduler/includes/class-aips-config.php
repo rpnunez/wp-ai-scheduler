@@ -9,9 +9,11 @@
  * @since 1.5.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Config
@@ -241,16 +243,16 @@ class AIPS_Config {
         if (in_array($option_name, self::$persistent_cache_options) && AIPS_Cache_Factory::instance()->is_available()) {
             AIPS_Cache_Factory::instance()->delete($option_name);
         }
-        $result = update_option($option_name, $value, $autoload);
-        if (!$result && $value === false && !$this->has_option($option_name)) {
-            // WordPress's update_option() short-circuits when both the missing-option
-            // default (false) and the requested value are false, leaving the row absent
-            // so AIPS_Config::get_option() falls back to the authoritative default (which
-            // may be true). Persist 0 via add_option() so explicit false overrides it.
-            $autoload_arg = ($autoload === null) ? 'yes' : ($autoload ? 'yes' : 'no');
-            $result = add_option($option_name, 0, '', $autoload_arg);
+        // update_option() treats a missing option as `false`, so saving `false`
+        // to an option that was never stored is a silent no-op (unless a
+        // register_setting() default happens to be active in this request).
+        // Add it explicitly so a stored "off" overrides the registered default.
+        if (!$this->has_option($option_name) && add_option($option_name, $value, '', $autoload)) {
+            return true;
         }
-        return $result;
+
+        // The option exists, or another request added it after the check.
+        return update_option($option_name, $value, $autoload);
     }
 
     /**
