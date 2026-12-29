@@ -193,7 +193,9 @@ class Test_AIPS_AI_Job_Pacer extends WP_UnitTestCase {
 	public function test_content_indexer_queue_waits_its_turn() {
 		$this->set_delay( 120 );
 		$this->set_lease( array( 'started_at' => time(), 'ended_at' => time() ) );
-		update_option( 'aips_pending_index_queue', array( 123 ), false );
+		// Only a post the slice would really index takes a turn.
+		$post = self::factory()->post->create( array( 'meta_input' => array( '_aips_generated_post' => 1 ) ) );
+		update_option( 'aips_pending_index_queue', array( $post ), false );
 
 		$embeddings = $this->createMock( AIPS_Embeddings_Service::class );
 		$embeddings->method( 'is_enabled' )->willReturn( true );
@@ -202,7 +204,7 @@ class Test_AIPS_AI_Job_Pacer extends WP_UnitTestCase {
 		$indexer = new AIPS_Content_Indexer_Service( null, null, $embeddings );
 
 		$this->assertSame( 'paced', $indexer->process_pending_indexer_queue()['status'] );
-		$this->assertSame( array( 123 ), get_option( 'aips_pending_index_queue' ) );
+		$this->assertSame( array( $post ), get_option( 'aips_pending_index_queue' ) );
 		$this->assertTrue( $indexer->is_queue_worker_scheduled() );
 	}
 
@@ -230,6 +232,79 @@ class Test_AIPS_AI_Job_Pacer extends WP_UnitTestCase {
 		$this->assertSame( array( $posts[1] ), get_option( 'aips_pending_index_queue' ) );
 		$this->assertEqualsWithDelta( 121, wp_next_scheduled( 'aips_process_pending_indexer_queue' ) - time(), 2 );
 		$this->assertGreaterThan( 0, ( new AIPS_Lock_Repository() )->get( AIPS_AI_Job_Pacer::LEASE_OPTION )['ended_at'] );
+	}
+
+	public function test_content_indexer_slice_that_skips_every_post_takes_no_turn() {
+		$this->set_delay( 120 );
+		$this->set_lease( array( 'started_at' => time() - 600, 'ended_at' => time() - 600 ) );
+		$draft = self::factory()->post->create( array( 'post_status' => 'draft' ) );
+		update_option( 'aips_pending_index_queue', array( $draft ), false );
+		delete_option( 'aips_pending_topic_index_queue' );
+
+		$embeddings = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings->method( 'is_enabled' )->willReturn( true );
+		$embeddings->method( 'get_rate_limiter' )->willReturn( new AIPS_Embeddings_Rate_Limiter() );
+		delete_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION );
+		$indexer = new AIPS_Content_Indexer_Service( null, null, $embeddings );
+
+		$result = $indexer->process_pending_indexer_queue();
+		$lease  = ( new AIPS_Lock_Repository() )->get( AIPS_AI_Job_Pacer::LEASE_OPTION );
+
+		$this->assertSame( 'processed', $result['status'] );
+		$this->assertSame( array(), get_option( 'aips_pending_index_queue' ) );
+		// The old lease is untouched, so other AI jobs are not held back for nothing.
+		$this->assertSame( 'other', $lease['token'] );
+		$this->assertEqualsWithDelta( time() - 600, (int) $lease['ended_at'], 2 );
+	}
+
+	public function test_author_slices_are_spaced_at_least_the_delay_apart() {
+		$this->set_delay( 300 );
+		$fire_times = array();
+		$dispatcher = $this->createMock( AIPS_Job_Dispatcher::class );
+		$dispatcher->method( 'dispatch' )->willReturnCallback(
+			function ( AIPS_Job_Definition $job ) use ( &$fire_times ) {
+				$fire_times[] = $job->get_fire_at();
+				return true;
+			}
+		);
+
+		$scheduler = new class() extends AIPS_Author_Topics_Scheduler {
+			public function dispatch_for_test( array $authors, AIPS_Job_Scheduler $job_scheduler ): void {
+				$this->job_scheduler = $job_scheduler;
+				$this->dispatch_author_slices( $authors );
+			}
+		};
+		$scheduler->dispatch_for_test(
+			array( (object) array( 'id' => 1 ), (object) array( 'id' => 2 ), (object) array( 'id' => 3 ) ),
+			new AIPS_Job_Scheduler( null, $dispatcher )
+		);
+
+		$this->assertCount( 3, $fire_times );
+		$this->assertSame( 300, $fire_times[1] - $fire_times[0] );
+		$this->assertSame( 300, $fire_times[2] - $fire_times[1] );
+	}
+
+	public function test_author_slices_keep_their_own_stagger_when_it_is_longer() {
+		$this->set_delay( 5 );
+		$fire_times = array();
+		$dispatcher = $this->createMock( AIPS_Job_Dispatcher::class );
+		$dispatcher->method( 'dispatch' )->willReturnCallback(
+			function ( AIPS_Job_Definition $job ) use ( &$fire_times ) {
+				$fire_times[] = $job->get_fire_at();
+				return true;
+			}
+		);
+
+		$scheduler = new class() extends AIPS_Author_Topics_Scheduler {
+			public function dispatch_for_test( array $authors, AIPS_Job_Scheduler $job_scheduler ): void {
+				$this->job_scheduler = $job_scheduler;
+				$this->dispatch_author_slices( $authors );
+			}
+		};
+		$scheduler->dispatch_for_test( array( (object) array( 'id' => 1 ), (object) array( 'id' => 2 ) ), new AIPS_Job_Scheduler( null, $dispatcher ) );
+
+		// The author topics scheduler's own default stagger is 10 seconds.
+		$this->assertSame( 10, $fire_times[1] - $fire_times[0] );
 	}
 
 	public function test_registry_marks_only_ai_types() {
