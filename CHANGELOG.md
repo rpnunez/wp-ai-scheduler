@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Retrying one failed AI request no longer pauses the AI connector, which made the rest of that post and other posts fail with "No allowed WordPress AI connector is currently available". A connector still pauses after two failed requests in a row, and at once for API key, billing or quota errors. When a retry does find the connector paused, History and the log also show the error that came before.
+- Settings > Resilience & Limits has a new WordPress AI Connector Timeouts section: how long to wait for an AI response, and how long to pause a connector after failed requests or after account errors. The defaults are the previous fixed values (90, 60 and 900 seconds).
 - The plugin restores its own recurring WP-Cron events (post generation, author posts and topics, missed-run check, cleanup and others) when they go missing, on the next admin page load, WP-Cron request or WP-CLI command, and logs a warning. Before, scheduled generation stopped until someone clicked Flush WP-Cron Events. **Behavior change:** an event removed by hand comes back; use the `aips_restore_missing_cron_hooks` filter to keep it off.
 - **Behavior change:** the plugin's scheduled tasks run when cron is started with `wp cron event run`, so a site that uses WP-CLI for cron starts generating its due posts.
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.

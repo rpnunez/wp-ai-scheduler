@@ -191,6 +191,26 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
     }
 
     /**
+     * Send one request through the resilience wrapper.
+     *
+     * Lets the provider treat all retries as one request, when it supports that.
+     *
+     * @param AIPS_AI_Provider_Interface $provider Provider that serves the request.
+     * @param Closure                    $attempt  Runs one attempt.
+     * @param string                     $type     Request type.
+     * @param string                     $prompt   Prompt text.
+     * @param array                      $options  Options for logging.
+     * @return mixed Attempt result or WP_Error.
+     */
+    private function execute_provider_request(AIPS_AI_Provider_Interface $provider, Closure $attempt, $type, $prompt, $options) {
+        $request = function() use ($attempt, $type, $prompt, $options) {
+            return $this->resilience_service->execute_safely($attempt, $type, $prompt, $options);
+        };
+
+        return method_exists($provider, 'run_as_single_request') ? $provider->run_as_single_request($request) : $request();
+    }
+
+    /**
      * Execute a single text generation pass through the resilience wrapper.
      *
      * @param string  $prompt         Prompt text.
@@ -200,7 +220,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
      * @return string|WP_Error
      */
     private function execute_text_request($prompt, array $logged_options, array $params, Closure $on_submission) {
-        return $this->resilience_service->execute_safely(function() use ($prompt, $logged_options, $params, $on_submission) {
+        return $this->execute_provider_request($this->provider, function() use ($prompt, $logged_options, $params, $on_submission) {
             $outcome = array();
             try {
                 $result = $this->invoke_generation('generate_text', $prompt, $params, $on_submission, $outcome);
@@ -411,7 +431,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // generate_text() → execute_safely(), creating a nested resilience context inside a
         // retry iteration.  Instead, return WP_Error('json_query_unavailable', …) as a
         // sentinel so the caller can invoke the fallback after execute_safely() returns.
-        $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params, $on_submission) {
+        $result = $this->execute_provider_request($this->provider, function() use ($prompt, $options, $params, $on_submission) {
             $outcome = array();
             try {
                 // Use the provider's native structured-JSON path. It returns a
@@ -707,7 +727,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
         $this->logger->log('Calling AI Engine for text-based JSON generation: ' . wp_json_encode($log_context), 'info');
 
-        $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params, $on_submission) {
+        $result = $this->execute_provider_request($this->provider, function() use ($prompt, $options, $params, $on_submission) {
             $outcome = array();
             try {
                 $text_response = $this->invoke_generation('generate_text', $prompt, $params, $on_submission, $outcome);
@@ -790,7 +810,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
         // Execute safely with retry, circuit breaker, and rate limiting.
         // CB state is managed by execute_safely — do NOT call record_failure / record_success
         // inside this closure.
-        $result = $this->resilience_service->execute_safely(function() use ($prompt, $options, $params) {
+        $result = $this->execute_provider_request($this->provider, function() use ($prompt, $options, $params) {
             try {
                 $image_url = $this->provider->generate_image($prompt, $params);
 
@@ -914,7 +934,7 @@ class AIPS_AI_Service implements AIPS_AI_Service_Interface {
 
         $params = is_array($options) ? $options : array();
 
-        $result = $this->resilience_service->execute_safely(function() use ($provider, $text, $params, $options) {
+        $result = $this->execute_provider_request($provider, function() use ($provider, $text, $params, $options) {
             try {
                 $embedding = $provider->generate_embedding($text, $params);
 
