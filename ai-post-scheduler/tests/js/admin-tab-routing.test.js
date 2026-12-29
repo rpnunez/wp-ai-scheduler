@@ -46,7 +46,8 @@ function runInitialTab(url, settingsTabs, elements) {
 		return { length: 0 };
 	}
 	const AIPS = { findTabLink() { return { length: 0 }; } };
-	const handler = vm.runInNewContext('(' + handlerSource + ')', { $, AIPS, window, document, URL, URLSearchParams });
+	const aipsAdminL10n = { sectionLabels: { 'aips-generated-posts': 'Generated Posts', 'aips-partial-generations': 'Partial Generations' } };
+	const handler = vm.runInNewContext('(' + handlerSource + ')', { $, AIPS, window, document, URL, URLSearchParams, aipsAdminL10n });
 	handler.call({});
 	return replaced;
 }
@@ -70,11 +71,14 @@ test('legacy content strategy hash selects the Settings strategy tab', function(
 	assert.equal(new URL(result).searchParams.get('tab'), 'settings-content-strategy');
 });
 
-test('legacy partial generation hash selects the Content server tab', function() {
-	const result = runInitialTab('https://example.test/wp-admin/admin.php?page=aips-generated-posts#aips-partial-generations', [], {
-		'aips-partial-generations-tab': { id: 'aips-partial-generations-tab' }
-	});
+test('legacy partial generation hash selects the Content server tab, although its panel is not in the page', function() {
+	const result = runInitialTab('https://example.test/wp-admin/admin.php?page=aips-generated-posts#aips-partial-generations', [], {});
 	assert.equal(new URL(result).searchParams.get('tab'), 'aips-partial-generations');
+});
+
+test('a Content hash that names no tab does not redirect', function() {
+	assert.equal(runInitialTab('https://example.test/wp-admin/admin.php?page=aips-generated-posts#constructor', [], {}), '');
+	assert.equal(runInitialTab('https://example.test/wp-admin/admin.php?page=aips-generated-posts#some-section', [], {}), '');
 });
 
 test('canonical route and unrelated schedule modal hash do not redirect', function() {

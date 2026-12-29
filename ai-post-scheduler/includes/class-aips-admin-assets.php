@@ -219,14 +219,7 @@ class AIPS_Admin_Assets {
 		}
 
         if (self::PAGE_GENERATED_POSTS === $page || $this->hook_contains($hook, self::PAGE_GENERATED_POSTS)) {
-			$this->enqueue_generated_posts_assets();
-			$this->enqueue_content_indexer_assets();
-			$this->enqueue_link_report_assets();
-			$this->enqueue_broken_links_assets();
-			$this->enqueue_link_rules_assets();
-			$this->enqueue_redirects_assets();
-			$this->enqueue_consolidation_assets();
-			$this->enqueue_silos_assets();
+			$this->enqueue_content_tab_assets(AIPS_Generated_Posts_Controller::get_active_tab_key());
 		}
 
         if (
@@ -310,6 +303,54 @@ class AIPS_Admin_Assets {
 			$this->enqueue_logs_tab_assets();
 		}
 
+	}
+
+	/**
+	 * Enqueue the active Content tab's scripts, and the styles the tabs share.
+	 *
+	 * @param string $tab Canonical tab key.
+	 * @return void
+	 */
+	private function enqueue_content_tab_assets($tab) {
+		$styles = array(
+			'aips-admin-post-review'     => 'admin-post-review.css',
+			'aips-content-indexer-style' => 'admin-content-indexer.css',
+			'aips-link-report-style'     => 'admin-link-report.css',
+		);
+		foreach ($styles as $handle => $file) {
+			wp_enqueue_style($handle, AIPS_PLUGIN_URL . 'assets/css/' . $file, array('aips-admin-style'), AIPS_VERSION);
+		}
+
+		switch ($tab) {
+			case 'aips-generated-posts':
+			case 'aips-partial-generations':
+			case 'aips-pending-review':
+				$this->enqueue_generated_posts_assets();
+				break;
+			case 'aips-content-indexer':
+			case 'aips-content-clusters':
+				$this->enqueue_content_indexer_assets();
+				break;
+			case 'aips-content-cannibalization':
+				$this->enqueue_content_indexer_assets();
+				$this->enqueue_consolidation_assets();
+				break;
+			case 'aips-link-report':
+				$this->enqueue_link_report_assets();
+				break;
+			case 'aips-broken-links':
+				$this->enqueue_broken_links_assets();
+				break;
+			case 'aips-link-rules':
+				$this->enqueue_link_rules_assets();
+				break;
+			case 'aips-redirects':
+				$this->enqueue_redirects_assets();
+				break;
+			case 'aips-silos':
+				$this->enqueue_silos_assets();
+				break;
+		}
 	}
 
 	/**

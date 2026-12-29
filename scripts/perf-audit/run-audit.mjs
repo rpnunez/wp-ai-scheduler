@@ -19,6 +19,8 @@ const PAGES = [
   ['dashboard', 'admin.php?page=ai-post-scheduler'], ['campaigns', 'admin.php?page=aips-campaigns'],
   ['automations', 'admin.php?page=aips-automations'], ['studio', 'admin.php?page=aips-studio'],
   ['research', 'admin.php?page=aips-research'], ['content', 'admin.php?page=aips-generated-posts'],
+  ...['partial-generations', 'pending-review', 'content-indexer', 'link-report', 'broken-links', 'link-rules', 'redirects', 'silos', 'content-clusters', 'content-cannibalization', 'monetized-posts']
+    .map(tab => [`content:${tab}`, `admin.php?page=aips-generated-posts&tab=aips-${tab}`]),
   ['history', 'admin.php?page=aips-history'], ['settings', 'admin.php?page=aips-settings'],
   ['diagnostics', 'admin.php?page=aips-diagnostics'], ['diag-bgproc', 'admin.php?page=aips-diagnostics&tab=background-processes'],
   ['diag-system', 'admin.php?page=aips-diagnostics&tab=system-info'], ['author-topics', 'admin.php?page=aips-author-topics'],
@@ -60,10 +62,11 @@ async function visit(name, url, state) {
   const resp = await page.goto(`${BASE}/wp-admin/${url}`, { waitUntil: 'load' }).catch(e => ({ status: () => 0, err: String(e) }));
   const total_ms = Date.now() - t0;
   await page.waitForTimeout(1500); // let heartbeat/ajax settle
+  await page.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {}); // slow tab requests, e.g. clusters
   const recs = recordsSince(start);
   const main = recs.find(r => r.method === 'GET' && r.uri.includes(url.split('?')[0]) && r.label.startsWith(name + ':')) || recs[0] || {};
   const ajax = recs.filter(r => r.ajax_action);
-  if (state === 'warm1') await page.screenshot({ path: path.join(OUT, 'screenshots', `${name}.png`), fullPage: false }).catch(() => {});
+  if (state === 'warm1') await page.screenshot({ path: path.join(OUT, 'screenshots', `${name.replace(':', '-')}.png`), fullPage: false }).catch(() => {});
   return {
     name, state, status: resp.status?.(), browser_ms: total_ms, main,
     ajax: ajax.map(a => ({ action: a.ajax_action, q_aips: a.q_aips, q_aips_ms: a.q_aips_ms, wall_ms: a.wall_ms })),
@@ -72,19 +75,21 @@ async function visit(name, url, state) {
 }
 
 const SKIP = arg('skip', '').split(',').filter(Boolean);
+const ONLY = arg('only', '').split(',').filter(Boolean); // name prefixes, e.g. --only=content
+const wanted = name => !SKIP.includes(name) && (!ONLY.length || ONLY.some(p => name === p || name.startsWith(`${p}:`)));
 const WARM = parseInt(arg('warm', '3'), 10);
 const EXPIRED = arg('expired', '1') === '1';
 const results = [];
 if (mode === 'pages') {
   const flush = () => execSync(`docker exec ${CONTAINER} bash -c "cd /var/www/html && wp --allow-root transient delete --all >/dev/null 2>&1; wp --allow-root cache flush >/dev/null 2>&1; true"`);
-  for (const [name, url] of PAGES.filter(p => !SKIP.includes(p[0]))) {
+  for (const [name, url] of PAGES.filter(p => wanted(p[0]))) {
     flush();
     results.push(await visit(name, url, 'cold'));
     for (let i = 1; i <= WARM; i++) results.push(await visit(name, url, `warm${i}`));
     console.log(name, 'warm median AIPS q:', median(results.filter(r => r.name === name && r.state.startsWith('warm')).map(r => r.main.q_aips ?? 0)));
   }
   // expired-cache state: toolbar summary TTL is 60s
-  for (const [name, url] of EXPIRED ? PAGES.filter(p => ['dashboard', 'ctl-posts'].includes(p[0])) : []) {
+  for (const [name, url] of EXPIRED ? PAGES.filter(p => ['dashboard', 'ctl-posts'].includes(p[0]) && wanted(p[0])) : []) {
     await visit(name, url, 'prime'); await page.waitForTimeout(61000);
     results.push(await visit(name, url, 'expired'));
   }

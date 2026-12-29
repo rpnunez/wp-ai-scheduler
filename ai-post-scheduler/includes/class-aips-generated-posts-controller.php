@@ -33,11 +33,6 @@ class AIPS_Generated_Posts_Controller {
 	private $schedule_repository;
 	
 	/**
-	 * @var AIPS_Post_Review_Repository Repository for post review data
-	 */
-	private $post_review_repository;
-	
-	/**
 	 * @var array Cache for template names to avoid N+1 queries
 	 */
 	private $template_cache = array();
@@ -58,7 +53,6 @@ class AIPS_Generated_Posts_Controller {
 	public function __construct() {
 		$this->history_repository = new AIPS_History_Repository();
 		$this->schedule_repository = new AIPS_Schedule_Repository();
-		$this->post_review_repository = new AIPS_Post_Review_Repository();
 		
 		// Register AJAX handlers
 		add_action('wp_ajax_aips_get_post_session', array($this, 'ajax_get_post_session'));
@@ -70,32 +64,184 @@ class AIPS_Generated_Posts_Controller {
 	}
 	
 	/**
-	 * Render the Generated Posts admin page
+	 * Active Content tab for the current request.
+	 *
+	 * Shared by the page, its Screen Options and its assets, so they always agree.
+	 *
+	 * @return string Canonical tab key; the default tab when the requested one is unknown.
+	 */
+	public static function get_active_tab_key() {
+		$hubs = AIPS_Admin_Page_Context::get_canonical_hubs();
+		$hub  = $hubs[AIPS_Admin_Page_Context::HUB_CONTENT];
+		$tab  = isset($_GET['tab']) && is_string($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : '';
+		$tab  = AIPS_Admin_Page_Context::normalize_tab_key(AIPS_Admin_Page_Context::HUB_CONTENT, $tab);
+
+		return isset($hub['sections'][$tab]) ? $tab : $hub['default_tab'];
+	}
+
+	/**
+	 * Render the Content admin page.
+	 *
+	 * Only the active tab is queried and rendered: every section link loads the page again.
 	 */
 	public function render_page() {
-		// Use separate pagination parameters for each tab
-		$generated_page = isset($_GET['generated_paged']) ? absint($_GET['generated_paged']) : 1;
-		// Pending Review paginates through the WP_List_Table (native 'paged' param).
-		$partial_page = isset($_GET['partial_paged']) ? absint($_GET['partial_paged']) : 1;
-		$search_query = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
-		$author_id = isset($_GET['author_id']) ? absint($_GET['author_id']) : 0;
-		$template_id = isset($_GET['template_id']) ? absint($_GET['template_id']) : 0;
-		$campaign_id = isset($_GET['campaign_id']) ? absint($_GET['campaign_id']) : 0;
-		$post_type_filter = isset($_GET['post_type']) ? sanitize_key(wp_unslash($_GET['post_type'])) : '';
+		$controller = $this;
+		$active_tab = self::get_active_tab_key();
+		$tab_data   = $this->get_tab_view_data($active_tab);
 
-		// Get completed history entries with post IDs (for Generated Posts tab)
+		include AIPS_PLUGIN_DIR . 'templates/admin/content.php';
+	}
+
+	/**
+	 * Data the page header needs as well as the tab. Other tabs load theirs in render_tab_content().
+	 *
+	 * @param string $active_tab Canonical tab key.
+	 * @return array<string, mixed>
+	 */
+	private function get_tab_view_data($active_tab) {
+		switch ($active_tab) {
+			case 'aips-generated-posts':
+				return $this->get_generated_posts_view_data();
+			case 'aips-partial-generations':
+				return $this->get_partial_generations_view_data();
+			case 'aips-pending-review':
+				return $this->get_pending_review_view_data();
+		}
+
+		return array();
+	}
+
+	/**
+	 * Render one Content tab.
+	 *
+	 * @param string               $active_tab Canonical tab key.
+	 * @param array<string, mixed> $tab_data   Data from get_tab_view_data().
+	 * @return void
+	 */
+	public function render_tab_content($active_tab, array $tab_data = array()) {
+		switch ($active_tab) {
+			case 'aips-generated-posts':
+				$this->render_tab(__('Generated Posts', 'ai-post-scheduler'), 'tab-generated-posts.php', $tab_data, true);
+				break;
+			case 'aips-partial-generations':
+				$this->render_tab(__('Partial Generations', 'ai-post-scheduler'), 'tab-partial-generations.php', $tab_data, true);
+				break;
+			case 'aips-pending-review':
+				$this->render_tab(__('Pending Review', 'ai-post-scheduler'), 'tab-pending-review.php', $tab_data, true);
+				break;
+			case 'aips-content-indexer':
+				$this->render_tab(__('Content Indexer', 'ai-post-scheduler'), 'content-intelligence.php', static function() {
+					return (new AIPS_Content_Indexer_Controller())->get_intelligence_hub_view_data();
+				});
+				break;
+			case 'aips-link-report':
+				$this->render_tab(__('Link Report', 'ai-post-scheduler'), 'link-report.php', static function() {
+					return (new AIPS_Link_Report_Controller())->get_view_data();
+				});
+				break;
+			case 'aips-broken-links':
+				$this->render_tab(__('Broken Links', 'ai-post-scheduler'), 'broken-links.php', static function() {
+					return (new AIPS_Broken_Links_Controller())->get_view_data();
+				});
+				break;
+			case 'aips-link-rules':
+				$this->render_tab(__('Link Rules', 'ai-post-scheduler'), 'link-rules.php', static function() {
+					return (new AIPS_Link_Rules_Controller())->get_view_data();
+				});
+				break;
+			case 'aips-redirects':
+				$this->render_tab(__('Redirects', 'ai-post-scheduler'), 'redirects.php', static function() {
+					return (new AIPS_Redirects_Controller())->get_view_data();
+				});
+				break;
+			case 'aips-silos':
+				$this->render_tab(__('Silos', 'ai-post-scheduler'), 'silos.php', static function() {
+					return (new AIPS_Silos_Controller())->get_view_data();
+				});
+				break;
+			case 'aips-content-clusters':
+				$this->render_tab(__('Topic Clusters', 'ai-post-scheduler'), 'content-intelligence-clusters.php', static function() {
+					return (new AIPS_Content_Indexer_Controller())->get_clusters_view_data();
+				});
+				break;
+			case 'aips-content-cannibalization':
+				$this->render_tab(__('Cannibalization Shield', 'ai-post-scheduler'), 'content-intelligence-cannibalization.php', static function() {
+					return array_merge(
+						(new AIPS_Content_Indexer_Controller())->get_cannibalization_view_data(),
+						(new AIPS_Consolidation_Controller())->get_view_data()
+					);
+				});
+				break;
+			case 'aips-monetized-posts':
+				$this->render_tab(__('Monetized Posts', 'ai-post-scheduler'), 'tab-monetized-posts.php', array(), true);
+				break;
+		}
+	}
+
+	/**
+	 * Include a tab template. An error in the tab leaves the rest of the page usable.
+	 *
+	 * @param string         $title     Tab title, for the error message.
+	 * @param string         $template  File in templates/admin/.
+	 * @param array|callable $view_data Template variables, or a callback returning them.
+	 * @param bool           $panel     Whether to wrap the tab in a content panel.
+	 * @return void
+	 */
+	private function render_tab($title, $template, $view_data, $panel = false) {
+		$controller = $this;
+
+		if ($panel) {
+			echo '<div class="aips-content-panel">';
+		}
+
+		AIPS_Admin_Menu_Helper::safe_render(static function() use ($controller, $template, $view_data) {
+			extract(is_callable($view_data) ? $view_data() : $view_data);
+			include AIPS_PLUGIN_DIR . 'templates/admin/' . $template;
+		}, $title, true);
+
+		if ($panel) {
+			echo '</div>';
+		}
+	}
+
+	/**
+	 * Filter values and dropdown options shared by the three article tabs.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_filter_view_data() {
+		return array(
+			'search_query'          => isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '',
+			'author_id'             => isset($_GET['author_id']) ? absint($_GET['author_id']) : 0,
+			'template_id'           => isset($_GET['template_id']) ? absint($_GET['template_id']) : 0,
+			'campaign_id'           => isset($_GET['campaign_id']) ? absint($_GET['campaign_id']) : 0,
+			'post_type_filter'      => isset($_GET['post_type']) ? sanitize_key(wp_unslash($_GET['post_type'])) : '',
+			'templates'             => (new AIPS_Template_Repository())->get_all(),
+			'selectable_post_types' => AIPS_Utilities::get_selectable_post_types(),
+		);
+	}
+
+	/**
+	 * Data for the Generated Posts tab.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_generated_posts_view_data() {
+		$filters      = $this->get_filter_view_data();
+		$current_page = isset($_GET['generated_paged']) ? absint($_GET['generated_paged']) : 1;
+
 		$history = $this->history_repository->get_history(array(
-			'page' => $generated_page,
+			'page' => $current_page,
 			'per_page' => 20,
 			'status' => 'generated', // completed and partial runs both produced a post
-			'search' => $search_query,
-			'author_id' => $author_id,
-			'template_id' => $template_id,
-			'campaign_id' => $campaign_id,
-			'post_type' => $post_type_filter,
+			'search' => $filters['search_query'],
+			'author_id' => $filters['author_id'],
+			'template_id' => $filters['template_id'],
+			'campaign_id' => $filters['campaign_id'],
+			'post_type' => $filters['post_type_filter'],
 			'fields' => 'list', // Explicitly use lightweight list fields for UI listing
 		));
-		
+
 		// Hoist date/time format lookups outside of loops to prevent N+1 query overhead
 		$date_format = get_option('date_format');
 		$time_format = get_option('time_format');
@@ -151,21 +297,48 @@ class AIPS_Generated_Posts_Controller {
 				'source' => $source,
 			);
 		}
-		
-		// Pending Review tab renders through a WP_List_Table subclass so it gains
-		// native Screen Options (drafts-per-page + column show/hide). It reads its
-		// own filters and pagination (via get_pagenum()) and loads its own page of
-		// drafts, including the per-item created-at formatting.
+
+		return array_merge($filters, array(
+			'history'      => $history,
+			'posts_data'   => $posts_data,
+			'current_page' => $current_page,
+			'authors'      => (new AIPS_Authors_Repository())->get_all(),
+			'campaigns'    => AIPS_Campaigns_Repository::instance()->get_campaign_filter_options(),
+		));
+	}
+
+	/**
+	 * Data for the Pending Review tab.
+	 *
+	 * The WP_List_Table reads its own filters and pagination, and gives the tab native
+	 * Screen Options (drafts per page, column show/hide).
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_pending_review_view_data() {
 		$review_table = new AIPS_Pending_Review_List_Table(array('controller' => $this));
 		$review_table->prepare_items();
+
+		return array_merge($this->get_filter_view_data(), array('review_table' => $review_table));
+	}
+
+	/**
+	 * Data for the Partial Generations tab.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_partial_generations_view_data() {
+		$filters         = $this->get_filter_view_data();
+		$partial_page    = isset($_GET['partial_paged']) ? absint($_GET['partial_paged']) : 1;
+		$datetime_format = get_option('date_format') . ' ' . get_option('time_format');
 
 		$partial_generations = $this->history_repository->get_partial_generations(array(
 			'page' => $partial_page,
 			'per_page' => 20,
-			'search' => $search_query,
-			'author_id' => $author_id,
-			'template_id' => $template_id,
-			'post_type' => $post_type_filter,
+			'search' => $filters['search_query'],
+			'author_id' => $filters['author_id'],
+			'template_id' => $filters['template_id'],
+			'post_type' => $filters['post_type_filter'],
 		));
 
 		// Pre-fetch posts for partial generations to avoid N+1 query overhead
@@ -203,8 +376,8 @@ class AIPS_Generated_Posts_Controller {
 				'post_id' => $item->post_id,
 				'post_type' => $post->post_type,
 				'title' => $post->post_title,
-			'date_generated' => AIPS_DateTime::formatRelativeOrAbsolute($item->created_at, $datetime_format),
-			'date_updated' => AIPS_DateTime::formatRelativeOrAbsolute($item->post_modified, $datetime_format),
+				'date_generated' => AIPS_DateTime::formatRelativeOrAbsolute($item->created_at, $datetime_format),
+				'date_updated' => AIPS_DateTime::formatRelativeOrAbsolute($item->post_modified, $datetime_format),
 				'edit_link' => esc_url_raw(get_edit_post_link($item->post_id)),
 				'post_status' => $item->post_status,
 				'is_currently_incomplete' => ('true' === (string) $item->is_currently_incomplete),
@@ -217,31 +390,13 @@ class AIPS_Generated_Posts_Controller {
 				'last_error' => isset($retry_meta['last_error']) ? (string) $retry_meta['last_error'] : '',
 			);
 		}
-		
-		// Pass separate page variables for each tab
-		$current_page = $generated_page; // For Generated Posts tab
-		$partial_current_page = $partial_page; // For Partial Generations tab
-		
-		// Get templates for filter dropdown
-		$template_repository = new AIPS_Template_Repository();
-		$templates = $template_repository->get_all();
-		$campaigns = AIPS_Campaigns_Repository::instance()->get_campaign_filter_options();
 
-		// Get authors for filter dropdown
-		$authors_repository = new AIPS_Authors_Repository();
-		$authors = $authors_repository->get_all();
-
-		// Get selectable post types for filter dropdown
-		$selectable_post_types = AIPS_Utilities::get_selectable_post_types();
-
-		// Get globally-initialized Post Review handler
-		global $aips_post_review_handler;
-		$post_review_handler = isset($aips_post_review_handler) ? $aips_post_review_handler : $this->post_review_repository;
-		
-		// Make controller available to template for formatting
-		$controller = $this;
-		
-		include AIPS_PLUGIN_DIR . 'templates/admin/content.php';
+		return array_merge($filters, array(
+			'partial_generations'  => $partial_generations,
+			'partial_posts_data'   => $partial_posts_data,
+			'partial_current_page' => $partial_page,
+			'authors'              => (new AIPS_Authors_Repository())->get_all(),
+		));
 	}
 
 	/**
