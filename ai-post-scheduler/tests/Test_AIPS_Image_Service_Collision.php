@@ -34,14 +34,14 @@ class Test_AIPS_Image_Service_Collision extends WP_UnitTestCase {
         $title = 'Duplicate Title';
 
         // 2. Upload first image
-        $attachment_id_1 = $this->service->upload_image_from_url( 'http://example.com/image.jpg', $title );
+        $attachment_id_1 = $this->service->upload_image_from_url( 'http://example.com/image.png', $title );
         $this->assertNotWPError( $attachment_id_1, 'First upload failed' );
 
         $file_1 = get_attached_file( $attachment_id_1 );
         $this->assertNotEmpty( $file_1 );
 
         // 3. Upload second image with SAME title
-        $attachment_id_2 = $this->service->upload_image_from_url( 'http://example.com/image.jpg', $title );
+        $attachment_id_2 = $this->service->upload_image_from_url( 'http://example.com/image.png', $title );
         $this->assertNotWPError( $attachment_id_2, 'Second upload failed' );
 
         $file_2 = get_attached_file( $attachment_id_2 );
@@ -67,9 +67,10 @@ class Test_AIPS_Image_Service_Collision extends WP_UnitTestCase {
                 'message' => 'OK',
             ),
             'headers' => array(
-                'content-type' => 'image/jpeg',
+                'content-type' => 'image/png',
             ),
-            'body' => 'fake_image_binary_data',
+            // A real 1x1 PNG: the service now checks that the bytes are an image.
+            'body' => base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' ),
         );
     }
 }

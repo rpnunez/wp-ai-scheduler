@@ -15,9 +15,11 @@
  * @since 3.1.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 

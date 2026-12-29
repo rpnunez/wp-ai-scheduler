@@ -101,7 +101,7 @@ class Test_AIPS_Settings_Manager extends WP_UnitTestCase {
 		ob_start();
 		$this->manager->render_field_callback( array( 'key' => 'aips_related_posts_layout' ) );
 		$rendered = ob_get_clean();
-		$this->assertStringContainsString( 'value="list" selected', $rendered, 'The settings UI must render the saved value as selected.' );
+		$this->assertMatchesRegularExpression( '/value="list"\s+selected/', $rendered, 'The settings UI must render the saved value as selected.' );
 	}
 
 	public function test_render_field_callback_ignores_unknown_key() {

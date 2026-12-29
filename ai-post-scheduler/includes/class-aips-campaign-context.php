@@ -9,9 +9,11 @@
  * @since 3.8.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Campaign_Context implements AIPS_Generation_Context {
 

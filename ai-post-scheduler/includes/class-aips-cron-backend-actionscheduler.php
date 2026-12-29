@@ -5,9 +5,11 @@
  * @package AI_Post_Scheduler
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Cron_Backend_ActionScheduler implements AIPS_Cron_Backend_Interface {
 

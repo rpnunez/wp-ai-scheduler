@@ -8,9 +8,11 @@
  * @since 2.5.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_AI_Assistance_Repository

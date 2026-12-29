@@ -1,6 +1,8 @@
 <?php
 /** Atomic, expiring ownership for manual and scheduled source fetching. */
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) { exit; }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Sources_Fetch_Lease {
 	const OPTION = 'aips_sources_fetch_lease';

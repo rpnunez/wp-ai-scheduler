@@ -7,9 +7,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Settings_Registry {
 
@@ -3018,6 +3020,10 @@ class AIPS_Settings_Registry {
 						return $choices;
 					},
 				),
+				// Drop types that are not digest-eligible (lost in the #2398 registry move).
+				'sanitize_callback' => static function( $value ) {
+					return ( new AIPS_Settings_UI() )->sanitize_digest_types( $value );
+				},
 			),
 			array(
 				'key'          => 'aips_notif_digest_actions',

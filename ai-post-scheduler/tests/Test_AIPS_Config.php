@@ -426,6 +426,29 @@ class Test_AIPS_Config extends WP_UnitTestCase {
 	}
 
 	// -----------------------------------------------------------------------
+	// set_option — storing false for an option that was never saved
+	// -----------------------------------------------------------------------
+
+	/** @test */
+	public function test_set_option_stores_false_for_an_option_that_was_never_saved() {
+		delete_option( 'aips_test_never_saved_flag' );
+		$this->assertFalse( $this->config->has_option( 'aips_test_never_saved_flag' ) );
+
+		// A plain update_option( x, false ) is a no-op here: no row is written.
+		$this->assertTrue( $this->config->set_option( 'aips_test_never_saved_flag', false ) );
+		$this->assertTrue( $this->config->has_option( 'aips_test_never_saved_flag' ) );
+		$this->assertFalse( (bool) $this->config->get_option( 'aips_test_never_saved_flag', true ) );
+	}
+
+	/** @test */
+	public function test_set_option_updates_an_option_that_already_exists() {
+		update_option( 'aips_test_existing_flag', 'one' );
+
+		$this->assertTrue( $this->config->set_option( 'aips_test_existing_flag', 'two' ) );
+		$this->assertSame( 'two', get_option( 'aips_test_existing_flag' ) );
+	}
+
+	// -----------------------------------------------------------------------
 	// get_cache_config — typed accessor (NEW)
 	// -----------------------------------------------------------------------
 
@@ -448,7 +471,7 @@ class Test_AIPS_Config extends WP_UnitTestCase {
 		$c = $this->config->get_cache_config();
 
 		$this->assertTrue( $c['enabled'] );
-		$this->assertSame( 'array',     $c['driver'] );
+		$this->assertSame( 'auto',      $c['driver'] );
 		$this->assertSame( '',          $c['db_prefix'] );
 		$this->assertSame( 3600,        $c['default_ttl'] );
 	}

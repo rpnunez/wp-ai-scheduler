@@ -179,9 +179,21 @@ class Test_AIPS_Stress_Test_Service extends WP_UnitTestCase {
     }
 
     public function test_get_cases_excludes_acf_case_when_acf_unavailable() {
-        // ACF is not installed in the test suite, so its case must not appear.
-        $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_AI_Service(), new AIPS_Test_Stress_Logger());
-        $ids     = wp_list_pluck($service->get_cases(), 'id');
+        // Test_AIPS_Integration_ACF.php defines stub acf_* functions, so in the
+        // full suite ACF looks installed. Take the ACF adapter out of the
+        // registry to model a site without ACF.
+        $without_acf = static function ($map) {
+            unset($map['acf']);
+            return $map;
+        };
+        add_filter('aips_integrations_registry', $without_acf);
+
+        try {
+            $service = new AIPS_Stress_Test_Service(new AIPS_Test_Stress_AI_Service(), new AIPS_Test_Stress_Logger());
+            $ids     = wp_list_pluck($service->get_cases(), 'id');
+        } finally {
+            remove_filter('aips_integrations_registry', $without_acf);
+        }
 
         $this->assertNotContains('meta_fields_acf', $ids);
     }

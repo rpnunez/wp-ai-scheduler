@@ -19,9 +19,11 @@
  * @since 3.9.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Ads_Txt_Service
@@ -721,6 +723,6 @@ class AIPS_Ads_Txt_Service {
 	 * @return void
 	 */
 	protected function finish_request(): void {
-		exit;
+		AIPS_Request_Terminator::terminate('finish_request');
 	}
 }

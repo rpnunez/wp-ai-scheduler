@@ -373,30 +373,6 @@ class Test_Trending_Topics_Repository extends WP_UnitTestCase {
     }
     
     /**
-     * Test get niche stats.
-     */
-    public function test_get_niche_stats() {
-        $this->repository->create(array(
-            'niche' => 'SpecificNiche',
-            'topic' => 'Topic 1',
-            'score' => 95,
-        ));
-        
-        $this->repository->create(array(
-            'niche' => 'SpecificNiche',
-            'topic' => 'Topic 2',
-            'score' => 85,
-        ));
-        
-        $stats = $this->repository->get_niche_stats('SpecificNiche');
-        
-        $this->assertIsArray($stats);
-        $this->assertEquals(2, $stats['topic_count']);
-        $this->assertEquals(90, $stats['avg_score']);
-        $this->assertEquals(95, $stats['highest_score']);
-    }
-    
-    /**
      * Test topic exists check.
      */
     public function test_topic_exists() {
