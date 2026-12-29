@@ -1,7 +1,6 @@
 <?php
 /**
- * Tests for the monetized posts list: matching now happens in one PHP pass instead of
- * one OR-of-LIKEs per affiliate offer (55 s per query at 30x data).
+ * Tests for the Monetized Posts list: filters, order and post changes.
  *
  * @package AI_Post_Scheduler
  */
@@ -12,90 +11,142 @@ if ( ! class_exists( 'WP_List_Table' ) ) {
 
 class Test_AIPS_Monetized_Posts_List_Table extends WP_UnitTestCase {
 
-	private function table() {
-		set_current_screen( 'dashboard' );
-		return new AIPS_Monetized_Posts_List_Table();
-	}
+	const ONE = 'https://shop.example/aff/one';
+	const TWO = 'https://other.example/two';
 
-	private function matching_ids( $table, array $needles, $orderby = 'post_date', $dir = 'DESC' ) {
-		$method = new ReflectionMethod( $table, 'get_matching_post_ids' );
-		$method->setAccessible( true );
-		return $method->invoke( $table, "p.post_type = 'post' AND p.post_status IN ('publish', 'draft', 'future')", array(), $needles, $orderby, $dir );
-	}
+	/** @var int[] Offer IDs keyed by URL. */
+	private $offers = array();
 
-	public function test_posts_linking_to_any_offer_are_matched_case_insensitively() {
-		$hit_a = self::factory()->post->create( array( 'post_content' => '<a href="https://shop.example/AFF/one?x=1">One</a>', 'post_date' => '2026-01-02 00:00:00' ) );
-		$hit_b = self::factory()->post->create( array( 'post_content' => 'see <a href="https://other.example/two">Two</a>', 'post_date' => '2026-01-03 00:00:00' ) );
-		self::factory()->post->create( array( 'post_content' => 'no affiliate links here' ) );
-
-		$ids = $this->matching_ids( $this->table(), array( 'https://shop.example/aff/one', 'https://other.example/two' ) );
-
-		$this->assertSame( array( $hit_b, $hit_a ), $ids, 'Newest first, both offers matched, unrelated post excluded.' );
-	}
-
-	public function test_order_direction_and_title_sort_are_applied() {
-		$b = self::factory()->post->create( array( 'post_title' => 'B post', 'post_content' => 'https://x.example/o' ) );
-		$a = self::factory()->post->create( array( 'post_title' => 'A post', 'post_content' => 'https://x.example/o' ) );
-
-		$this->assertSame( array( $a, $b ), $this->matching_ids( $this->table(), array( 'https://x.example/o' ), 'post_title', 'ASC' ) );
-		$this->assertSame( array( $b, $a ), $this->matching_ids( $this->table(), array( 'https://x.example/o' ), 'post_title', 'DESC' ) );
-	}
-
-	public function test_no_needles_returns_no_posts_without_scanning() {
-		global $wpdb;
-		self::factory()->post->create( array( 'post_content' => 'anything' ) );
-
-		$table  = $this->table();
-		$before = $wpdb->num_queries;
-
-		$this->assertSame( array(), $this->matching_ids( $table, array() ) );
-		$this->assertSame( $before, $wpdb->num_queries );
-	}
-
-	public function test_result_is_cached_until_posts_change() {
-		global $wpdb;
-		$first = self::factory()->post->create( array( 'post_content' => 'https://cache.example/offer' ) );
-		$table = $this->table();
-
-		$this->assertSame( array( $first ), $this->matching_ids( $table, array( 'https://cache.example/offer' ) ) );
-
-		$before = $wpdb->num_queries;
-		$this->assertSame( array( $first ), $this->matching_ids( $table, array( 'https://cache.example/offer' ) ) );
-		$this->assertLessThanOrEqual( $before + 2, $wpdb->num_queries, 'A cached result must not rescan post content.' );
-
-		$second = self::factory()->post->create( array( 'post_content' => 'https://cache.example/offer', 'post_date' => '2099-01-01 00:00:00' ) );
-		$this->assertContains( $second, $this->matching_ids( $table, array( 'https://cache.example/offer' ) ), 'Creating a post must invalidate the cached list.' );
-	}
-
-	public function test_many_offers_do_not_exceed_the_regex_size_limit() {
-		$needles = array();
-		for ( $i = 0; $i < 600; $i++ ) {
-			$needles[] = 'https://partner.example/track/' . $i . '/aff-site/campaign-spring-sale/' . md5( (string) $i ) . md5( 'x' . $i );
+	public function setUp(): void {
+		parent::setUp();
+		delete_option( AIPS_Offer_Match_Index_Service::INDEX_OPTION );
+		AIPS_Config::get_instance()->flush_option_cache(); // It outlives the database rollback.
+		$repository = new AIPS_Affiliate_Links_Repository();
+		foreach ( array( self::ONE, self::TWO ) as $i => $url ) {
+			$this->offers[ $url ] = $repository->insert( array( 'tag' => 'offer' . $i, 'label' => 'Offer ' . $i, 'affiliate_url' => $url ) );
 		}
-		$first = self::factory()->post->create( array( 'post_content' => 'x ' . $needles[0], 'post_date' => '2026-01-01 00:00:00' ) );
-		$last  = self::factory()->post->create( array( 'post_content' => 'x ' . strtoupper( $needles[599] ), 'post_date' => '2026-01-02 00:00:00' ) );
-		self::factory()->post->create( array( 'post_content' => 'https://partner.example/track/none' ) );
-
-		$this->assertSame( array( $last, $first ), $this->matching_ids( $this->table(), $needles ) );
 	}
 
-	public function test_cached_result_survives_a_new_request_without_object_cache() {
-		$id    = self::factory()->post->create( array( 'post_content' => 'https://persist.example/offer' ) );
-		$table = $this->table();
-		$this->matching_ids( $table, array( 'https://persist.example/offer' ) );
+	public function tearDown(): void {
+		$_GET     = array();
+		$_REQUEST = array();
+		parent::tearDown();
+	}
 
-		// What a fresh request sees: core's last_changed value is gone.
-		wp_cache_delete( 'last_changed', 'posts' );
-		$scans         = 0;
-		$count_scans   = static function ( $sql ) use ( &$scans ) {
-			$scans += false !== strpos( $sql, 'p.post_content FROM' ) ? 1 : 0;
+	/** Prepared table for a request. */
+	private function table( array $request = array() ) {
+		$_GET     = $request;
+		$_REQUEST = $request;
+		set_current_screen( 'dashboard' );
+		$table = new AIPS_Monetized_Posts_List_Table();
+		$table->prepare_items();
+		return $table;
+	}
+
+	/** Listed post IDs for a request. */
+	private function listed( array $request = array() ): array {
+		return wp_list_pluck( $this->table( $request )->items, 'id' );
+	}
+
+	private function post( string $url, string $date, array $args = array() ): int {
+		return self::factory()->post->create( $args + array( 'post_content' => '<a href="' . $url . '">Link</a>', 'post_date' => $date ) );
+	}
+
+	public function test_posts_linking_to_any_offer_are_listed_newest_first() {
+		$a = $this->post( self::ONE . '?x=1', '2026-01-02 00:00:00' );
+		$b = $this->post( self::TWO, '2026-01-03 00:00:00' );
+		$this->post( 'https://unrelated.example/', '2026-01-04 00:00:00' );
+
+		$table = $this->table();
+
+		$this->assertSame( array( $b, $a ), wp_list_pluck( $table->items, 'id' ) );
+		$this->assertSame( 2, $table->get_pagination_arg( 'total_items' ) );
+		$this->assertArrayHasKey( $this->offers[ self::TWO ], $table->items[0]->detected_offers );
+	}
+
+	public function test_offer_status_and_search_filters() {
+		$one   = $this->post( self::ONE, '2026-01-02 00:00:00', array( 'post_title' => 'Alpha' ) );
+		$two   = $this->post( self::TWO, '2026-01-03 00:00:00', array( 'post_title' => 'Beta 100%' ) );
+		$draft = $this->post( self::ONE, '2026-01-04 00:00:00', array( 'post_title' => 'Gamma', 'post_status' => 'draft' ) );
+		$this->post( self::ONE, '2026-01-05 00:00:00', array( 'post_status' => 'private' ) );
+
+		$this->assertSame( array( $draft, $two, $one ), $this->listed() );
+		$this->assertSame( array( $draft, $one ), $this->listed( array( 'offer_id' => $this->offers[ self::ONE ] ) ) );
+		$this->assertSame( array( $draft ), $this->listed( array( 'post_status' => 'draft' ) ) );
+		$this->assertSame( array( $two, $one ), $this->listed( array( 'post_status' => 'publish' ) ) );
+		$this->assertSame( array( $draft, $two, $one ), $this->listed( array( 'post_status' => 'private' ) ), 'An unsupported status is ignored.' );
+		$this->assertSame( array( $two ), $this->listed( array( 's' => '100%' ) ) );
+		$this->assertSame( array( $two ), $this->listed( array( 's' => 'other.example' ) ), 'Search covers the content.' );
+	}
+
+	public function test_title_sort_and_paging() {
+		$b = $this->post( self::ONE, '2026-01-02 00:00:00', array( 'post_title' => 'B post' ) );
+		$a = $this->post( self::ONE, '2026-01-01 00:00:00', array( 'post_title' => 'a post' ) );
+
+		$this->assertSame( array( $a, $b ), $this->listed( array( 'orderby' => 'title', 'order' => 'asc' ) ) );
+		$this->assertSame( array( $b, $a ), $this->listed( array( 'orderby' => 'title', 'order' => 'desc' ) ) );
+
+		$one_per_page = static function () {
+			return 1;
+		};
+		add_filter( AIPS_Monetized_Posts_List_Table::PER_PAGE_OPTION, $one_per_page );
+		$table = $this->table( array( 'paged' => 2 ) );
+		$this->assertSame( array( $a ), wp_list_pluck( $table->items, 'id' ) );
+		$this->assertSame( 2, $table->get_pagination_arg( 'total_items' ) );
+	}
+
+	public function test_title_sort_and_search_are_cached_until_a_post_changes() {
+		$a       = $this->post( self::ONE, '2026-01-01 00:00:00', array( 'post_title' => 'Alpha' ) );
+		$b       = $this->post( self::ONE, '2026-01-02 00:00:00', array( 'post_title' => 'Beta' ) );
+		$by_name = array( 'orderby' => 'title', 'order' => 'asc' );
+		$this->assertSame( array( $a, $b ), $this->listed( $by_name ) );
+		$this->assertSame( array( $b ), $this->listed( array( 's' => 'Beta' ) ) );
+
+		$reads = 0;
+		$count = static function ( $sql ) use ( &$reads ) {
+			$reads += false !== strpos( $sql, 'SELECT p.ID, p.post_title FROM' ) ? 1 : 0;
 			return $sql;
 		};
-		add_filter( 'query', $count_scans );
-		$ids = $this->matching_ids( $table, array( 'https://persist.example/offer' ) );
-		remove_filter( 'query', $count_scans );
+		add_filter( 'query', $count );
+		$this->assertSame( array( $a, $b ), $this->listed( $by_name ) );
+		$this->assertSame( array( $b ), $this->listed( array( 's' => 'Beta' ) ) );
+		$this->assertSame( 0, $reads );
 
-		$this->assertSame( array( $id ), $ids );
-		$this->assertSame( 0, $scans, 'The cached list must be reused in the next request.' );
+		wp_update_post( array( 'ID' => $a, 'post_title' => 'Beta two' ) );
+		$this->assertSame( array( $b, $a ), $this->listed( $by_name ) );
+		$this->assertSame( array( $b, $a ), $this->listed( array( 's' => 'Beta' ) ) );
+		remove_filter( 'query', $count );
+	}
+
+	public function test_deleted_trashed_and_unpublished_posts_disappear_and_can_return() {
+		$deleted  = $this->post( self::ONE, '2026-01-01 00:00:00' );
+		$trashed  = $this->post( self::ONE, '2026-01-02 00:00:00' );
+		$pending  = $this->post( self::ONE, '2026-01-03 00:00:00' );
+		$this->assertSame( array( $pending, $trashed, $deleted ), $this->listed() );
+
+		wp_delete_post( $deleted, true );
+		wp_trash_post( $trashed );
+		wp_update_post( array( 'ID' => $pending, 'post_status' => 'pending' ) );
+		$this->assertSame( array(), $this->listed() );
+
+		wp_publish_post( $pending );
+		wp_untrash_post( $trashed );
+		$this->assertSame( array( $pending, $trashed ), $this->listed() );
+	}
+
+	public function test_a_pending_post_is_listed_once_published() {
+		$id = $this->post( self::ONE, '2020-01-01 00:00:00', array( 'post_status' => 'pending' ) );
+		$this->assertSame( array(), $this->listed() );
+
+		wp_publish_post( $id );
+		$this->assertSame( array( $id ), $this->listed() );
+	}
+
+	public function test_no_offers_means_no_posts() {
+		$this->post( self::ONE, '2026-01-01 00:00:00' );
+		foreach ( $this->offers as $id ) {
+			( new AIPS_Affiliate_Links_Repository() )->delete( $id );
+		}
+		$this->assertSame( array(), $this->listed() );
 	}
 }
