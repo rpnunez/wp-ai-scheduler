@@ -968,7 +968,7 @@
 			var createdFormatted = item.created_at_formatted || '';
 			var editUrl = item.edit_url || ('post.php?post=' + postId + '&action=edit');
 			var menuId = 'aips-review-card-actions-' + postId;
-			var historyUrl = 'admin.php?page=aips-generated-posts&tab=history&post_id=' + postId;
+			var historyUrl = 'admin.php?page=aips-history&history_id=' + historyId + '&post_id=' + postId;
 
 			var imageHtml = '';
 			if (item.featured_image) {
@@ -1065,7 +1065,7 @@
 			var createdFormatted = item.created_at_formatted || '';
 			var editUrl          = item.edit_url || ('post.php?post=' + postId + '&action=edit');
 			var menuId           = 'aips-review-row-actions-' + postId;
-			var historyUrl       = 'admin.php?page=aips-generated-posts&tab=history&post_id=' + postId;
+			var historyUrl       = 'admin.php?page=aips-history&history_id=' + historyId + '&post_id=' + postId;
 
 			return '<tr id="post-' + postId + '" data-post-id="' + postId + '" data-history-id="' + (item.id || item.history_id || 0) + '">' +
 				'<th scope="row" class="check-column">' +

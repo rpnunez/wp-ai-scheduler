@@ -10,4 +10,6 @@ The shared handler owns the Authors, Internal Links, Structures, and Taxonomy in
 
 When adding a tab, decide whether it needs a server page load. For a server route, use an absolute admin URL and let the browser navigate. For an in-page tab, add a unique group, a `data-tab` ID, a matching panel where applicable, and `data-route-tab` only when the URL should point to a different hub section. Test a direct URL, a hub landing URL, refresh, and back/forward navigation.
 
+The Content screen queries, renders and loads scripts for the active section only. To add a Content section, register it and its aliases in `AIPS_Admin_Page_Context`, add a case to `AIPS_Generated_Posts_Controller::render_tab_content()`, and add its scripts to `AIPS_Admin_Assets::enqueue_content_tab_assets()`. A section's script must not depend on another section's markup or scripts. `Test_AIPS_Content_Tabs` fails when a registered section has no test case.
+
 Saved list table filters are never applied during page load. When persistence is enabled and filters have been saved for a table, a **Restore saved filters** button applies them only after a click. This keeps unfiltered views and hub links stable.

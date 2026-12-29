@@ -207,3 +207,10 @@ test('syncDocumentTitleFromRail prefers localized section labels and route tabs 
 		'non-rail route tabs keep document.title in sync'
 	);
 });
+
+test('script-built Pending Review rows link to the History page, like the server-built rows', function() {
+	const source = fs.readFileSync(path.join(pluginRoot, 'assets/js/admin-post-review.js'), 'utf8');
+	const links = Array.from(source.matchAll(/var historyUrl\s*= ([^;]+);/g), match => vm.runInNewContext(match[1], { postId: 7, historyId: 42 }));
+	assert.equal(links.length, 2);
+	links.forEach(link => assert.equal(link, 'admin.php?page=aips-history&history_id=42&post_id=7'));
+});
