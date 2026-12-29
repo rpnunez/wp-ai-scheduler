@@ -9,9 +9,11 @@
  * @since 2.0.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Generated_Posts_Controller
@@ -476,7 +478,7 @@ class AIPS_Generated_Posts_Controller {
 			}
 			
 			echo $json_string;
-			exit;
+			AIPS_Request_Terminator::terminate('ajax_download_session_json');
 		}
 		
 		// Small session: generate string and send directly
@@ -504,7 +506,7 @@ class AIPS_Generated_Posts_Controller {
 		
 		echo $json_string;
 		// Terminate immediately to avoid extra output
-		exit;
+		AIPS_Request_Terminator::terminate('ajax_download_session_json');
 	}
 
 	/**

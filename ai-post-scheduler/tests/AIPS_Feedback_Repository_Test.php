@@ -186,8 +186,10 @@ class AIPS_Feedback_Repository_Test extends WP_UnitTestCase {
 		$id = $this->repository->record_approval($this->test_topic_id, 1, 'Test');
 		$feedback = $this->repository->get_by_id($id);
 		
+		// created_at is a Unix timestamp (AIPS_DateTime::now()->timestamp()).
 		$this->assertNotEmpty($feedback->created_at);
-		$this->assertNotFalse(strtotime($feedback->created_at));
+		$this->assertMatchesRegularExpression('/^\d+$/', (string) $feedback->created_at);
+		$this->assertEqualsWithDelta(time(), (int) $feedback->created_at, 60);
 	}
 	
 	public function test_optional_reason() {

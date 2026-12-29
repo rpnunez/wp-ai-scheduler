@@ -22,11 +22,19 @@
  * @package AI_Post_Scheduler
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Cron_Manager {
+
+	/**
+	 * Transient set after a failed restore, so a site whose cron table cannot be
+	 * written does not retry (and log) on every request.
+	 */
+	const RESTORE_COOLDOWN_TRANSIENT = 'aips_cron_restore_cooldown';
 
 	/**
 	 * Declarative registry of plugin cron hooks.
@@ -243,6 +251,65 @@ class AIPS_Cron_Manager {
 	}
 
 	/**
+	 * Restore enabled recurring events that are missing from the cron table.
+	 *
+	 * Without this, losing these events (an interrupted reactivation, a cron table
+	 * overwritten by a migration or another plugin) stops all scheduled generation
+	 * until someone repairs it by hand. Runs on admin page loads and on WP-Cron
+	 * requests, which other plugins' and WordPress' own events keep triggering.
+	 *
+	 * Only adds what is missing: existing events keep their time and recurrence,
+	 * and disabled features stay unscheduled.
+	 *
+	 * @return string[] Hooks that were restored.
+	 */
+	public function restore_missing_recurring_events(): array {
+		$missing = array();
+		foreach ( $this->registry->get_recurring_events() as $hook => $definition ) {
+			if ( ! wp_get_scheduled_event( $hook ) && $this->registry->is_event_enabled( $definition ) ) {
+				$missing[ $hook ] = $this->registry->resolve_recurrence( $definition );
+			}
+		}
+
+		if ( empty( $missing ) || get_transient( self::RESTORE_COOLDOWN_TRANSIENT ) ) {
+			return array();
+		}
+
+		/**
+		 * Filters the missing recurring cron hooks that are restored automatically.
+		 *
+		 * Remove a hook to keep it unscheduled, or return an empty array to turn
+		 * automatic restoring off.
+		 *
+		 * @param string[] $hooks Hook names of enabled events that are not scheduled.
+		 */
+		$allowed = (array) apply_filters( 'aips_restore_missing_cron_hooks', array_keys( $missing ) );
+		$missing = array_intersect_key( $missing, array_flip( array_filter( $allowed, 'is_string' ) ) );
+
+		$first_run = AIPS_DateTime::now()->timestamp() + MINUTE_IN_SECONDS;
+		$restored  = array();
+		$failed    = array();
+		foreach ( $missing as $hook => $recurrence ) {
+			if ( $this->schedule_recurring( $hook, $recurrence, $first_run ) ) {
+				$restored[] = $hook;
+			} else {
+				$failed[] = $hook;
+			}
+		}
+
+		if ( $restored ) {
+			( new AIPS_Logger() )->log( 'Restored missing recurring cron events: ' . implode( ', ', $restored ), 'warning' );
+		}
+
+		if ( $failed ) {
+			set_transient( self::RESTORE_COOLDOWN_TRANSIENT, 1, 5 * MINUTE_IN_SECONDS );
+			( new AIPS_Logger() )->log( 'Could not restore missing recurring cron events: ' . implode( ', ', $failed ), 'error' );
+		}
+
+		return $restored;
+	}
+
+	/**
 	 * Unschedule every plugin cron hook — recurring, optional leaf-scheduled,
 	 * single/tick (with any arguments), and legacy — leaving zero orphaned
 	 * events behind. Called from {@see AI_Post_Scheduler::deactivate()}.
@@ -269,22 +336,21 @@ class AIPS_Cron_Manager {
 	 * Lightweight drift-safety reconciliation for admin page loads.
 	 *
 	 * Replaces the unconditional `ensure_schedule()` object construction that
-	 * `boot_admin()` previously ran on every request. Only the two leaf-scheduled
-	 * services (duplicate scan, Search Console sync) are reconciled here, and only
-	 * when there is actually something to reconcile — a wanted schedule, saved
+	 * `boot_admin()` previously ran on every request. The two leaf-scheduled
+	 * services (duplicate scan, Search Console sync) are reconciled only when
+	 * there is actually something to reconcile — a wanted schedule, saved
 	 * credentials, or a stale event already in the cron table.
 	 *
-	 * Manager-owned recurring events are intentionally NOT force-rescheduled on
-	 * every admin load: that happens at activation (sync_recurring_schedules()),
-	 * on option changes (Settings reconcile hooks), and via the Diagnostics
-	 * "reschedule missed cron" repair. This keeps a deliberately-unscheduled
-	 * recurring event from being silently re-created on the next page view.
+	 * Manager-owned recurring events are restored when they are missing
+	 * ({@see restore_missing_recurring_events()}); existing ones are left alone.
 	 * Ongoing enable/disable/connect transitions are handled by event-driven
 	 * reconcile hooks.
 	 *
 	 * @return void
 	 */
 	public function reconcile_admin_schedules() {
+		$this->restore_missing_recurring_events();
+
 		$config = AIPS_Config::get_instance();
 
 		// Duplicate scan: reconcile when a schedule is wanted, or a stale event lingers.

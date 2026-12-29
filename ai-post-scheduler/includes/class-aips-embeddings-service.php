@@ -10,9 +10,11 @@
  * @since 1.10.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Embeddings_Service

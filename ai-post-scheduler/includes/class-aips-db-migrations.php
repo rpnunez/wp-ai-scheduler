@@ -32,9 +32,11 @@
  * @since   2.3.1
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_DB_Migrations {
 

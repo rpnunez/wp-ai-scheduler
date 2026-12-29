@@ -67,7 +67,9 @@ class Test_AIPS_Sources_List_Tables extends WP_UnitTestCase {
 		$this->assertNotContains($active, $ids);
 		$this->assertTrue($table->has_active_filters());
 
-		$_GET = array('s' => 'alpha');
+		// A real GET request also fills $_REQUEST, which the search filter reads.
+		$_GET     = array('s' => 'alpha');
+		$_REQUEST = $_GET;
 		$table = new AIPS_Sources_List_Table();
 		$table->prepare_items();
 		$ids = array_map(function ($row) { return (int) $row->id; }, $table->items);

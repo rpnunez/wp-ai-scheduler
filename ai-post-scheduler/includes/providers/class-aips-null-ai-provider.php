@@ -12,9 +12,11 @@
  * @since 3.1.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Null_AI_Provider implements AIPS_AI_Provider_Interface {
 

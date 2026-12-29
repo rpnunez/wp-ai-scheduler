@@ -12,9 +12,11 @@
  * @since 2.10.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Integrations_Controller {
 

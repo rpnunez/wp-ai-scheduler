@@ -35,6 +35,7 @@ class Test_AIPS_Cron_Manager extends WP_UnitTestCase {
 		delete_option( 'aips_auto_prune_enabled' );
 		delete_option( 'aips_notif_digest_enabled' );
 		delete_option( 'aips_db_prune_interval' );
+		delete_transient( AIPS_Cron_Manager::RESTORE_COOLDOWN_TRANSIENT );
 		parent::tearDown();
 	}
 
@@ -172,6 +173,99 @@ class Test_AIPS_Cron_Manager extends WP_UnitTestCase {
 		$this->manager->sync_recurring_schedules();
 		$this->assertSame( $first, $this->manager->next_scheduled( 'aips_generate_author_topics' ) );
 		$this->assertSame( 1, $this->count_instances( 'aips_generate_author_topics' ) );
+	}
+
+	// -------------------------------------------------------------------------
+	// restore_missing_recurring_events (issue #2634)
+	// -------------------------------------------------------------------------
+
+	public function test_restore_schedules_every_missing_enabled_event_once() {
+		$before   = time();
+		$expected = $this->registry->get_active_recurring_events();
+
+		$restored = $this->manager->restore_missing_recurring_events();
+
+		$this->assertSame( array_keys( $expected ), $restored );
+		foreach ( $expected as $hook => $config ) {
+			$event = wp_get_scheduled_event( $hook );
+			$this->assertNotFalse( $event, $hook );
+			$this->assertSame( $config['schedule'], $event->schedule, $hook );
+			$this->assertGreaterThanOrEqual( $before + MINUTE_IN_SECONDS, $event->timestamp, $hook );
+			$this->assertSame( 1, $this->count_instances( $hook ), $hook );
+		}
+
+		$this->assertSame( array(), $this->manager->restore_missing_recurring_events(), 'A second pass has nothing to do.' );
+	}
+
+	public function test_restore_leaves_existing_events_untouched() {
+		$timestamp = time() + 1234;
+		wp_schedule_event( $timestamp, 'daily', 'aips_generate_scheduled_posts' );
+
+		$restored = $this->manager->restore_missing_recurring_events();
+
+		$this->assertNotContains( 'aips_generate_scheduled_posts', $restored );
+		$this->assertContains( 'aips_generate_author_posts', $restored );
+		$event = wp_get_scheduled_event( 'aips_generate_scheduled_posts' );
+		$this->assertSame( $timestamp, $event->timestamp );
+		$this->assertSame( 'daily', $event->schedule );
+	}
+
+	public function test_restore_follows_feature_settings() {
+		$config = AIPS_Config::get_instance();
+		$old    = $config->get_option( 'aips_notif_digest_enabled' );
+
+		try {
+			$config->set_option( 'aips_notif_digest_enabled', 0 );
+			$this->manager->restore_missing_recurring_events();
+			$this->assertFalse( wp_next_scheduled( 'aips_notif_digest_cron' ) );
+
+			$config->set_option( 'aips_notif_digest_enabled', 1 );
+			$this->assertSame( array( 'aips_notif_digest_cron' ), $this->manager->restore_missing_recurring_events() );
+		} finally {
+			$config->set_option( 'aips_notif_digest_enabled', $old );
+		}
+	}
+
+	public function test_restore_filter_keeps_a_hook_unscheduled() {
+		add_filter( 'aips_restore_missing_cron_hooks', static function ( $hooks ) {
+			return array_diff( $hooks, array( 'aips_scheduled_research' ) );
+		} );
+
+		$this->manager->restore_missing_recurring_events();
+
+		$this->assertFalse( wp_next_scheduled( 'aips_scheduled_research' ) );
+		$this->assertNotFalse( wp_next_scheduled( 'aips_generate_scheduled_posts' ) );
+	}
+
+	public function test_restore_waits_after_a_failure_then_retries() {
+		$attempts = 0;
+		$refuse   = static function () use ( &$attempts ) {
+			$attempts++;
+			return false;
+		};
+		add_filter( 'pre_schedule_event', $refuse );
+
+		$this->assertSame( array(), $this->manager->restore_missing_recurring_events() );
+		$this->assertGreaterThan( 0, $attempts );
+
+		$after_first = $attempts;
+		$this->manager->restore_missing_recurring_events();
+		$this->assertSame( $after_first, $attempts, 'No new attempt during the cooldown.' );
+
+		remove_filter( 'pre_schedule_event', $refuse );
+		delete_transient( AIPS_Cron_Manager::RESTORE_COOLDOWN_TRANSIENT );
+		$this->assertContains( 'aips_generate_scheduled_posts', $this->manager->restore_missing_recurring_events() );
+	}
+
+	public function test_admin_and_cron_requests_restore_missing_events() {
+		$this->manager->reconcile_admin_schedules();
+		$this->assertNotFalse( wp_next_scheduled( 'aips_generate_scheduled_posts' ), 'Admin page load' );
+
+		$this->clear_all_registry_hooks();
+		$boot_cron = new ReflectionMethod( 'AI_Post_Scheduler', 'boot_cron' );
+		$boot_cron->setAccessible( true );
+		$boot_cron->invoke( AI_Post_Scheduler::get_instance() );
+		$this->assertNotFalse( wp_next_scheduled( 'aips_generate_scheduled_posts' ), 'WP-Cron request' );
 	}
 
 	// -------------------------------------------------------------------------

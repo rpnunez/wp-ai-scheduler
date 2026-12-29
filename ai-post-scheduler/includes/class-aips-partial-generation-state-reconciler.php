@@ -8,9 +8,11 @@
  * @since 1.7.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Partial_Generation_State_Reconciler

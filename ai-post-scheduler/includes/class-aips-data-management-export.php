@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Base class for data export functionality
@@ -62,7 +64,7 @@ abstract class AIPS_Data_Management_Export {
 		
 		// Output the data
 		echo $data;
-		exit;
+		AIPS_Request_Terminator::terminate('send_download');
 	}
 	
 	/**

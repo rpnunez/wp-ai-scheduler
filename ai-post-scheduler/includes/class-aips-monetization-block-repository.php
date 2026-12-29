@@ -6,9 +6,11 @@
  * @since 3.9.0
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Monetization_Block_Repository {
 

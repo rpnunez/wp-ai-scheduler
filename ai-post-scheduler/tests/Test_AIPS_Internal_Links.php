@@ -83,7 +83,7 @@ class Test_AIPS_Internal_Links extends WP_UnitTestCase {
 		$this->assertNotNull( $row );
 		$this->assertEquals( 42, (int) $row->object_id );
 		$this->assertEquals( 'test-model', $row->model );
-		$this->assertEquals( $embedding, json_decode( $row->embedding, true ) );
+		$this->assertEqualsWithDelta( $embedding, $this->embeddings_repo->decode_embedding( $row->embedding ), 1e-6 );
 	}
 
 	/**
@@ -95,7 +95,7 @@ class Test_AIPS_Internal_Links extends WP_UnitTestCase {
 
 		$row = $this->embeddings_repo->get_by_post_id( 1 );
 
-		$this->assertEquals( array( 0.9 ), json_decode( $row->embedding, true ) );
+		$this->assertEqualsWithDelta( array( 0.9 ), $this->embeddings_repo->decode_embedding( $row->embedding ), 1e-6 );
 		$this->assertEquals( 'new-model', $row->model );
 	}
 

@@ -8,9 +8,11 @@
  * @package AI_Post_Scheduler
  * @since 3.12.0
  */
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 // Load the trait directly when the autoloader has not provided it.
 if (!trait_exists('AIPS_Cacheable_Repository')) {

@@ -9,9 +9,11 @@
  * @since 3.6.7
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Post_Insights_Controller {
 

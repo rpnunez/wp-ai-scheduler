@@ -7,7 +7,9 @@
  * and JSON parsers, and the success/failure result paths using WP_HTTP mock.
  *
  * These tests do NOT make real HTTP calls. All WP HTTP responses are simulated
- * through WordPress's pre_http_request filter.
+ * through WordPress's pre_http_request filter. Source URLs use a public IP
+ * literal because wp_http_validate_url() resolves host names, which fails
+ * on machines without DNS.
  *
  * @package AI_Post_Scheduler
  * @since 2.4.0
@@ -164,7 +166,7 @@ class Test_AIPS_Sources_Fetcher extends WP_UnitTestCase {
 	public function test_fetch_returns_error_for_source_with_no_id() {
 		$source      = new stdClass();
 		$source->id  = 0;
-		$source->url = 'https://example.com';
+		$source->url = 'https://93.184.215.14';
 
 		$fetcher = new AIPS_Sources_Fetcher(
 			new AIPS_Sources_Data_Repository(),
@@ -218,7 +220,7 @@ class Test_AIPS_Sources_Fetcher extends WP_UnitTestCase {
 			->with( 1, false );
 
 		$fetcher = new AIPS_Sources_Fetcher( $mock_data_repo, $mock_sources_repo );
-		$result  = $fetcher->fetch( $this->make_source( 1, 'https://example.com' ) );
+		$result  = $fetcher->fetch( $this->make_source( 1, 'https://93.184.215.14' ) );
 
 		remove_filter( 'pre_http_request', $filter_cb, 10 );
 
@@ -254,7 +256,7 @@ class Test_AIPS_Sources_Fetcher extends WP_UnitTestCase {
 			->with( 5, false );
 
 		$fetcher = new AIPS_Sources_Fetcher( $mock_data_repo, $mock_sources_repo );
-		$result  = $fetcher->fetch( $this->make_source( 5, 'https://example.com/404' ) );
+		$result  = $fetcher->fetch( $this->make_source( 5, 'https://93.184.215.14/404' ) );
 
 		remove_filter( 'pre_http_request', $filter_cb, 10 );
 
@@ -304,7 +306,7 @@ class Test_AIPS_Sources_Fetcher extends WP_UnitTestCase {
 			->with( 10, true );
 
 		$fetcher = new AIPS_Sources_Fetcher( $mock_data_repo, $mock_sources_repo );
-		$result  = $fetcher->fetch( $this->make_source( 10, 'https://example.com' ) );
+		$result  = $fetcher->fetch( $this->make_source( 10, 'https://93.184.215.14' ) );
 
 		remove_filter( 'pre_http_request', $filter_cb, 10 );
 
@@ -602,7 +604,7 @@ class Test_AIPS_Sources_Fetcher extends WP_UnitTestCase {
 			->with( 20, true );
 
 		$fetcher = new AIPS_Sources_Fetcher( $mock_data_repo, $mock_sources_repo );
-		$result  = $fetcher->fetch( $this->make_source( 20, 'https://example.com/feed' ) );
+		$result  = $fetcher->fetch( $this->make_source( 20, 'https://93.184.215.14/feed' ) );
 
 		remove_filter( 'pre_http_request', $filter_cb, 10 );
 
@@ -630,7 +632,7 @@ class Test_AIPS_Sources_Fetcher extends WP_UnitTestCase {
 			};
 			add_filter( 'pre_http_request', $filter, 10, 2 );
 			try {
-				$result = ( new AIPS_Sources_Fetcher( $repo, $sources ) )->fetch( $this->make_source( 42, 'https://example.com' ) );
+				$result = ( new AIPS_Sources_Fetcher( $repo, $sources ) )->fetch( $this->make_source( 42, 'https://93.184.215.14' ) );
 				$this->assertWPError( $result );
 			} finally {
 				remove_filter( 'pre_http_request', $filter, 10 );

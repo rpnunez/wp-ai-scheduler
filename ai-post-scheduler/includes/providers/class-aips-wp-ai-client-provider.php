@@ -15,28 +15,16 @@
  * @since 3.1.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 
-    /**
-     * Minimum timeout for AI Client requests created by this adapter.
-     *
-     * Full article and image generations regularly exceed the core client's
-     * 30-second default even when the connector remains healthy.
-     */
-    private const REQUEST_TIMEOUT_SECONDS = 90.0;
-
-	/** Default connector cooldown after a provider-specific failure. */
-	private const CONNECTOR_COOLDOWN_SECONDS = 60;
-
 	/** Minimum seconds between healthy-state rewrites of the connector health transient. */
 	private const CONNECTOR_SUCCESS_REFRESH_SECONDS = 300;
-
-	/** Longer cooldown for credential, billing, and quota failures. */
-	private const CONNECTOR_CONFIGURATION_COOLDOWN_SECONDS = 900;
 
 	/** Connector failures that should cool down immediately. */
 	private const CONNECTOR_CONFIGURATION_FAILURE_CODES = array(
@@ -59,8 +47,31 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	/** @var array<string,bool> Embeddings support per "connector|model|dimensions". */
 	private $embedding_support_cache = array();
 
+	/** @var array<string,true>|null Connectors already counted as failed in the current request, or null outside one. */
+	private $request_failures = null;
+
 	/** @var array<string,mixed> Diagnostics for the latest text or JSON request. */
 	private $last_request_metadata = array();
+
+	/**
+	 * Run one logical request, including its retries.
+	 *
+	 * A connector that fails several attempts of the same request counts as one
+	 * failure, so retrying a single request cannot pause the connector by itself.
+	 *
+	 * @param callable $request Runs the request and all its attempts.
+	 * @return mixed Return value of the callable.
+	 */
+	public function run_as_single_request(callable $request) {
+		$outer                  = $this->request_failures;
+		$this->request_failures = array();
+
+		try {
+			return $request();
+		} finally {
+			$this->request_failures = $outer;
+		}
+	}
 
 	/**
 	 * Return safe diagnostics for the latest text or JSON request.
@@ -426,7 +437,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	 * @param string $connector_id Connector ID.
 	 * @return bool
 	 */
-	private function is_connector_cooling_down(string $connector_id): bool {
+	public function is_connector_cooling_down(string $connector_id): bool {
 		$health = $this->get_connector_health($connector_id);
 		$error  = isset($health['last_error_code']) ? (string) $health['last_error_code'] : '';
 
@@ -472,6 +483,20 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	}
 
 	/**
+	 * Shortest time to allow one AI request, in seconds.
+	 *
+	 * Full article and image generations regularly exceed the core client's
+	 * 30-second default even when the connector remains healthy.
+	 *
+	 * @return float
+	 */
+	private function get_minimum_request_timeout(): float {
+		$timeout = (float) AIPS_Config::get_instance()->get_option('aips_wp_ai_request_timeout');
+
+		return max(0.0, (float) apply_filters('aips_wp_ai_client_request_timeout', $timeout));
+	}
+
+	/**
 	 * Record connector-specific failure state and cooldown.
 	 *
 	 * @param string $connector_id Connector ID.
@@ -480,19 +505,28 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	 */
 	private function record_connector_failure(string $connector_id, string $error_code): void {
 		$health   = $this->get_connector_health($connector_id);
-		$failures = isset($health['failures']) ? (int) $health['failures'] + 1 : 1;
-		$cooldown = in_array($error_code, self::CONNECTOR_CONFIGURATION_FAILURE_CODES, true)
-			? self::CONNECTOR_CONFIGURATION_COOLDOWN_SECONDS
-			: self::CONNECTOR_COOLDOWN_SECONDS;
+		$failures = (int) ($health['failures'] ?? 0);
+		if (!isset($this->request_failures[$connector_id])) {
+			$failures++;
+		}
+		if ($this->request_failures !== null) {
+			$this->request_failures[$connector_id] = true;
+		}
+		$cooldown = (int) AIPS_Config::get_instance()->get_option(
+			in_array($error_code, self::CONNECTOR_CONFIGURATION_FAILURE_CODES, true)
+				? 'aips_wp_ai_connector_config_cooldown'
+				: 'aips_wp_ai_connector_cooldown'
+		);
+		$now      = time();
 
 		set_transient(
 			$this->get_connector_health_key($connector_id),
 			array(
 				'state'          => 'cooling_down',
-				'failures'       => $failures,
-				'last_failure'   => time(),
+				'failures'       => max(1, $failures),
+				'last_failure'   => $now,
 				'last_error_code'=> sanitize_key($error_code),
-				'cooldown_until' => time() + $cooldown,
+				'cooldown_until' => $now + $cooldown,
 			),
 			DAY_IN_SECONDS
 		);
@@ -574,11 +608,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 			return $builder;
 		}
 
-        $minimum_timeout = (float) apply_filters(
-            'aips_wp_ai_client_request_timeout',
-            self::REQUEST_TIMEOUT_SECONDS
-        );
-        $minimum_timeout = max(0.0, $minimum_timeout);
+        $minimum_timeout = $this->get_minimum_request_timeout();
 
         $timeout_filter = static function($default_timeout) use ($minimum_timeout) {
             return max((float) $default_timeout, $minimum_timeout);
@@ -1354,7 +1384,7 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
             return null;
         }
 
-        $minimum_timeout = max(0.0, (float) apply_filters('aips_wp_ai_client_request_timeout', self::REQUEST_TIMEOUT_SECONDS));
+        $minimum_timeout = $this->get_minimum_request_timeout();
         $timeout_filter  = static function($default_timeout) use ($minimum_timeout) {
             return max((float) $default_timeout, $minimum_timeout);
         };

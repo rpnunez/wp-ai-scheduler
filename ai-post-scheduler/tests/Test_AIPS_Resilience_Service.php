@@ -100,6 +100,36 @@ class Test_AIPS_Resilience_Service extends WP_UnitTestCase {
         $this->assertSame('no_connector', $result->get_error_code());
     }
 
+    public function test_no_connector_after_a_failed_attempt_keeps_the_original_error() {
+        $calls = 0;
+
+        $result = $this->service->execute_with_retry(function() use (&$calls) {
+            $calls++;
+            return 1 === $calls
+                ? new WP_Error('prompt_network_error', 'Upstream timed out.')
+                : new WP_Error('no_connector', 'No connector available.');
+        }, 'text', 'prompt', array());
+
+        $this->assertSame(2, $calls);
+        $this->assertSame('no_connector', $result->get_error_code(), 'Schedules still treat the failure as temporary.');
+        $this->assertStringContainsString('No connector available.', $result->get_error_message());
+        $this->assertStringContainsString('Upstream timed out.', $result->get_error_message());
+    }
+
+    public function test_no_connector_after_an_error_without_a_message_adds_nothing() {
+        $calls = 0;
+
+        $result = $this->service->execute_with_retry(function() use (&$calls) {
+            $calls++;
+            return 1 === $calls
+                ? new WP_Error('prompt_network_error', ' ')
+                : new WP_Error('no_connector', 'No connector available.');
+        }, 'text', 'prompt', array());
+
+        $this->assertSame(2, $calls);
+        $this->assertSame('No connector available.', $result->get_error_message());
+    }
+
     public function test_retryable_errors_still_retry_to_max_attempts() {
         $calls = 0;
 

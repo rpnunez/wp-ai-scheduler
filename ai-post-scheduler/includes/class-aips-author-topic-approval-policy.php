@@ -11,9 +11,11 @@
  * @since 3.7.18
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Author_Topic_Approval_Policy {
 

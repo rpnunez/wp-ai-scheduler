@@ -16,9 +16,11 @@
  * @since 3.1.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 interface AIPS_AI_Provider_Interface {
 

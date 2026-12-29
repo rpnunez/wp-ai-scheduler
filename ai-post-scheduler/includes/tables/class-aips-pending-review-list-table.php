@@ -15,9 +15,11 @@
  * @since   4.x
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Pending_Review_List_Table

@@ -30,9 +30,11 @@
  * @since 3.9.0
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Schema_Jsonld_Service {
 

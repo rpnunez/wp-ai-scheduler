@@ -10,9 +10,11 @@
  * @since 3.8.5
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Partial_Generation_Repair_Service

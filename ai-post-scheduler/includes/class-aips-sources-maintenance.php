@@ -1,8 +1,10 @@
 <?php
 /** Opt-in, bounded source archive cleanup. */
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Sources_Maintenance {
 	const HOOK = 'aips_sources_archive_maintenance';
