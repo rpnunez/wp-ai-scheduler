@@ -225,7 +225,7 @@ bash scripts/run-wp-tests-docker.sh        # or: make test-ci
 bash scripts/run-wp-tests-docker.sh coverage
 ```
 
-This script (used by the GitHub Actions workflows) starts the Docker database, recreates a disposable test database, installs WordPress core and `wordpress-tests-lib` on the host, exports `WP_TESTS_DIR`/`WP_CORE_DIR`, and runs the suite with the host's PHP and Composer.
+This script (for CI-style host runs; GitHub Actions workflows use `make test` via Docker) starts the Docker database, recreates a disposable test database, installs WordPress core and `wordpress-tests-lib` on the host, exports `WP_TESTS_DIR`/`WP_CORE_DIR`, and runs the suite with the host's PHP and Composer.
 
 ### Direct execution
 
