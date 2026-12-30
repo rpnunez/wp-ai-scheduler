@@ -141,13 +141,32 @@ class Test_AIPS_Content_Tabs extends WP_UnitTestCase {
 
 	public function test_aliases_and_unknown_tabs_resolve() {
 		$cases = array(
-			'pending-review'       => 'aips-pending-review',
-			'monetized'            => 'aips-monetized-posts',
-			'clusters'             => 'aips-content-clusters',
-			'content-intelligence' => 'aips-content-indexer',
-			'links'                => 'aips-link-report',
-			'no-such-tab'          => 'aips-generated-posts',
-			''                     => 'aips-generated-posts',
+			'content-indexer'         => 'aips-content-indexer',
+			'content-intelligence'    => 'aips-content-indexer',
+			'indexer'                 => 'aips-content-indexer',
+			'embeddings'              => 'aips-content-indexer',
+			'link-report'             => 'aips-link-report',
+			'links'                   => 'aips-link-report',
+			'broken-links'            => 'aips-broken-links',
+			'broken'                  => 'aips-broken-links',
+			'link-rules'              => 'aips-link-rules',
+			'rules'                   => 'aips-link-rules',
+			'redirects'               => 'aips-redirects',
+			'silos'                   => 'aips-silos',
+			'silo'                    => 'aips-silos',
+			'partial-generations'     => 'aips-partial-generations',
+			'partial'                 => 'aips-partial-generations',
+			'pending-review'          => 'aips-pending-review',
+			'pending'                 => 'aips-pending-review',
+			'clusters'                => 'aips-content-clusters',
+			'post-clusters'           => 'aips-content-clusters',
+			'content-clusters'        => 'aips-content-clusters',
+			'cannibalization'         => 'aips-content-cannibalization',
+			'content-cannibalization' => 'aips-content-cannibalization',
+			'monetized-posts'         => 'aips-monetized-posts',
+			'monetized'               => 'aips-monetized-posts',
+			'no-such-tab'             => 'aips-generated-posts',
+			''                        => 'aips-generated-posts',
 		);
 		foreach ($cases as $requested => $expected) {
 			$_GET['tab'] = $requested;
@@ -159,6 +178,21 @@ class Test_AIPS_Content_Tabs extends WP_UnitTestCase {
 
 		unset($_GET['tab']);
 		$this->assertSame('aips-generated-posts', AIPS_Generated_Posts_Controller::get_active_tab_key());
+	}
+
+	public function test_an_error_in_a_tab_shows_a_message_and_closes_the_panel() {
+		$render_tab = new ReflectionMethod('AIPS_Generated_Posts_Controller', 'render_tab');
+		$render_tab->setAccessible(true);
+
+		ob_start();
+		$render_tab->invoke(new AIPS_Generated_Posts_Controller(), 'Silos', 'silos.php', static function() {
+			throw new RuntimeException('secret detail');
+		}, true);
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString('The Silos module is currently unavailable', $html);
+		$this->assertStringNotContainsString('secret detail', $html);
+		$this->assertSame(substr_count($html, '<div'), substr_count($html, '</div>'));
 	}
 
 	public function test_generated_posts_search_does_not_scan_post_content_for_offers() {
