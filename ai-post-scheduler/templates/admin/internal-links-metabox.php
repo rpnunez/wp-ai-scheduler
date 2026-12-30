@@ -40,20 +40,26 @@ if (!defined('ABSPATH')) {
 	<p class="aips-link-panel-message" id="aips-link-panel-message" role="status"></p>
 </script>
 
+<?php /* data.sources: [{ edit, title, anchor }] */ ?>
 <script type="text/html" id="aips-tmpl-link-panel-source">
-	<li><a href="{{edit}}">{{title}}</a> <span class="description">“{{anchor}}”</span></li>
+	<# _.each( data.sources, function( source ) { #>
+	<li><a href="{{ source.edit }}">{{ source.title }}</a> <span class="description">“{{ source.anchor }}”</span></li>
+	<# } ); #>
 </script>
 
+<?php /* data.suggestions: suggestions from the server, each with context_label added in JS. data.labels: { insert, dismiss, undo, inserted } */ ?>
 <script type="text/html" id="aips-tmpl-link-panel-suggestion">
-	<li class="aips-link-panel-suggestion aips-link-suggestion-{{status}}">
-		<a href="{{source_edit}}">{{source_title}}</a>
-		<span class="aips-link-panel-confidence">{{confidence}}%</span>
-		<span class="description aips-link-panel-context">{{context}}</span>
+	<# _.each( data.suggestions, function( item ) { var inserted = 'inserted' === item.status; #>
+	<li class="aips-link-panel-suggestion aips-link-suggestion-{{ item.status }}">
+		<a href="{{ item.source_edit }}">{{ item.source_title }}</a>
+		<span class="aips-link-panel-confidence">{{ item.confidence }}%</span>
+		<span class="description aips-link-panel-context">{{ item.context_label }}</span>
 		<span class="aips-link-panel-actions">
-			<button type="button" class="button button-small button-primary aips-link-panel-apply {{pending_class}}" data-id="{{id}}" {{apply_disabled}}>{{insert_label}}</button>
-			<button type="button" class="button button-small aips-link-panel-dismiss {{pending_class}}" data-id="{{id}}">{{dismiss_label}}</button>
-			<span class="aips-link-panel-inserted {{inserted_class}}">{{inserted_label}}</span>
-			<button type="button" class="button button-small aips-link-panel-revert {{inserted_class}}" data-id="{{id}}">{{undo_label}}</button>
+			<button type="button" class="button button-small button-primary aips-link-panel-apply<# if ( inserted ) { #> hidden<# } #>" data-id="{{ item.id }}"<# if ( ! item.anchor ) { #> disabled<# } #>>{{ data.labels.insert }}</button>
+			<button type="button" class="button button-small aips-link-panel-dismiss<# if ( inserted ) { #> hidden<# } #>" data-id="{{ item.id }}">{{ data.labels.dismiss }}</button>
+			<span class="aips-link-panel-inserted<# if ( ! inserted ) { #> hidden<# } #>">{{ data.labels.inserted }}</span>
+			<button type="button" class="button button-small aips-link-panel-revert<# if ( ! inserted ) { #> hidden<# } #>" data-id="{{ item.id }}">{{ data.labels.undo }}</button>
 		</span>
 	</li>
+	<# } ); #>
 </script>

@@ -617,35 +617,32 @@ $site_ctx = AIPS_Site_Context::get();
 </span>
 <button type="button" class="aips-btn aips-btn-sm aips-btn-secondary aips-queue-page-link" data-page="{{nextPage}}" {{nextDisabled}} aria-label="<?php echo esc_attr__( 'Next page', 'ai-post-scheduler' ); ?>"><span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span></button>
 </script>
-<?php /* ------------------------------------------------------------------ */
-/* HTML template used by AIPS.Templates.renderRaw() in authors.js          */
-/* The {{token}} placeholders are replaced at run-time with data from the   */
-/* AI-generated suggestion object; values are escaped by the template       */
-/* engine so keep the markup as-is.                                         */
-/* ------------------------------------------------------------------ */ ?>
+<?php /* Suggested author cards, rendered once by renderSuggestedAuthors() in authors.js. The template escapes every value.
+   data.suggestions: AI suggestion objects. data.metaFields: [{ key, label }]. data.importLabel: button text. */ ?>
 <script type="text/html" id="aips-tmpl-suggestion-card">
+<# _.each( data.suggestions, function( suggestion, index ) { #>
 <div class="aips-suggestion-card">
     <div class="aips-suggestion-card-header">
         <div class="aips-suggestion-card-identity">
-            <h4 class="aips-suggestion-card-name">{{name}}</h4>
-            <span class="aips-badge aips-badge-neutral">{{field_niche}}</span>
+            <h4 class="aips-suggestion-card-name">{{ suggestion.name }}</h4>
+            <span class="aips-badge aips-badge-neutral">{{ suggestion.field_niche }}</span>
         </div>
         <button type="button"
                 class="aips-btn aips-btn-sm aips-btn-primary aips-import-suggested-author"
-                data-index="{{index}}"
-                aria-label="{{importAriaLabel}}">
+                data-index="{{ index }}"
+                aria-label="{{ data.importLabel }}: {{ suggestion.name }}">
             <span class="dashicons dashicons-download" aria-hidden="true"></span>
-            {{importLabel}}
+            {{ data.importLabel }}
         </button>
     </div>
-    <p class="aips-suggestion-card-description">{{description}}</p>
-    <div class="aips-suggestion-card-meta">{{meta}}</div>
+    <p class="aips-suggestion-card-description">{{ suggestion.description }}</p>
+    <div class="aips-suggestion-card-meta">
+        <# _.each( data.metaFields, function( field ) { if ( suggestion[ field.key ] ) { #>
+        <span class="aips-suggestion-meta-row"><strong>{{ field.label }}:</strong> {{ suggestion[ field.key ] }}</span>
+        <# } } ); #>
+    </div>
 </div>
-</script>
-
-<?php /* Template for a single meta row inside the suggestion card */ ?>
-<script type="text/html" id="aips-tmpl-suggestion-meta-row">
-<span class="aips-suggestion-meta-row"><strong>{{label}}:</strong> {{value}}</span>
+<# } ); #>
 </script>
 
 	<?php include AIPS_PLUGIN_DIR . 'templates/admin/partials/post-image-card-template.php'; ?>

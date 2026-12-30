@@ -264,57 +264,51 @@ if (!defined('ABSPATH')) {
 	</div>
 </script>
 
-<!-- Template: Audit empty state row -->
-<script type="text/html" id="aips-tmpl-indexer-audit-empty">
-	<tr>
-		<td colspan="5" class="aips-audit-empty-cell">
-			{{message}}
-		</td>
-	</tr>
-</script>
-
-<!-- Template: Audit group header for Entity A -->
-<script type="text/html" id="aips-tmpl-indexer-audit-group-header">
-	<tr class="aips-audit-group-header" data-toggle-target=".{{groupId}}" data-audit-type="{{auditType}}">
+<!-- Template: Audit results. One render for the whole table body: each source (Entity A) group,
+     its populated risk tiers, and the candidate rows (Entity B) in each tier.
+     data.groups: [{ groupId, title, postType, sourceId, riskClass, riskLabel, maxSimilarityPct, auditType, badge: { type, label },
+                    tiers: [{ riskGroupId, iconClass, riskClass, riskLabel, count, candidateLabel, expanded,
+                              rows: [{ title, postType, targetId, date, similarityPct, auditType, badge: { type, label }, sourceEditUrl, targetEditUrl, canConsolidate, sourceId }] }] }]
+     data.labels: { editSource, editTarget } -->
+<script type="text/html" id="aips-tmpl-indexer-audit-groups">
+	<# _.each( data.groups, function( group ) { #>
+	<tr class="aips-audit-group-header" data-toggle-target=".{{ group.groupId }}" data-audit-type="{{ group.auditType }}">
 		<td colspan="5">
 			<span class="dashicons dashicons-arrow-down-alt2 aips-group-toggle-icon aips-audit-group-toggle-icon" aria-hidden="true"></span>
-			<strong class="aips-audit-group-title">{{title}}</strong>
-			{{entityBadgeHtml}}
-			<span class="aips-audit-group-meta">{{postType}} #{{sourceId}}</span>
-			<span class="aips-badge {{riskClass}} aips-audit-group-badge">Max: {{riskLabel}} ({{maxSimilarityPct}}%)</span>
+			<strong class="aips-audit-group-title">{{ group.title }}</strong>
+			<span class="aips-entity-badge aips-entity-badge-{{ group.badge.type }}">{{ group.badge.label }}</span>
+			<span class="aips-audit-group-meta">{{ group.postType }} #{{ group.sourceId }}</span>
+			<span class="aips-badge {{ group.riskClass }} aips-audit-group-badge">Max: {{ group.riskLabel }} ({{ group.maxSimilarityPct }}%)</span>
 		</td>
 	</tr>
-</script>
-
-<!-- Template: Audit risk tier header -->
-<script type="text/html" id="aips-tmpl-indexer-audit-risk-header">
-	<tr class="aips-audit-risk-header {{groupId}}" data-toggle-target=".{{riskGroupId}}">
+	<# _.each( group.tiers, function( tier ) { #>
+	<tr class="aips-audit-risk-header {{ group.groupId }}" data-toggle-target=".{{ tier.riskGroupId }}">
 		<td colspan="5" class="aips-audit-risk-cell">
-			<span class="dashicons {{iconClass}} aips-group-toggle-icon aips-audit-risk-icon" aria-hidden="true"></span>
-			<span class="aips-badge {{riskClass}} aips-audit-risk-badge">{{riskLabel}}</span>
-			<span class="aips-audit-risk-count">{{count}} {{candidateLabel}}</span>
+			<span class="dashicons {{ tier.iconClass }} aips-group-toggle-icon aips-audit-risk-icon" aria-hidden="true"></span>
+			<span class="aips-badge {{ tier.riskClass }} aips-audit-risk-badge">{{ tier.riskLabel }}</span>
+			<span class="aips-audit-risk-count">{{ tier.count }} {{ tier.candidateLabel }}</span>
 		</td>
 	</tr>
-</script>
-
-<!-- Template: Audit candidate duplicate row -->
-<script type="text/html" id="aips-tmpl-indexer-audit-row">
-	<tr class="aips-audit-row {{groupId}} {{riskGroupId}} {{collapseClass}}" data-audit-type="{{auditType}}">
+	<# _.each( tier.rows, function( row ) { #>
+	<tr class="aips-audit-row {{ group.groupId }} {{ tier.riskGroupId }}<# if ( ! tier.expanded ) { #> is-collapsed<# } #>" data-audit-type="{{ row.auditType }}">
 		<td class="aips-audit-tree-indent">&rdsh;</td>
 		<td>
-			<strong>{{title}}</strong>
-			{{entityBadgeHtml}}
-			<br><small class="aips-audit-target-meta">{{postType}} #{{targetId}} ({{date}})</small>
+			<strong>{{ row.title }}</strong>
+			<span class="aips-entity-badge aips-entity-badge-{{ row.badge.type }}">{{ row.badge.label }}</span>
+			<br><small class="aips-audit-target-meta">{{ row.postType }} #{{ row.targetId }} ({{ row.date }})</small>
 		</td>
-		<td><strong class="aips-audit-similarity-score">{{similarityPct}}%</strong></td>
-		<td><span class="aips-badge {{riskClass}}">{{riskLabel}}</span></td>
-		<td>{{actions}}</td>
+		<td><strong class="aips-audit-similarity-score">{{ row.similarityPct }}%</strong></td>
+		<td><span class="aips-badge {{ tier.riskClass }}">{{ tier.riskLabel }}</span></td>
+		<td>
+			<# if ( row.sourceEditUrl ) { #><a href="{{ row.sourceEditUrl }}" class="aips-btn aips-btn-xs aips-btn-secondary aips-audit-action-btn" target="_blank">{{ data.labels.editSource }}</a><# } #>
+			<# if ( row.targetEditUrl ) { #><a href="{{ row.targetEditUrl }}" class="aips-btn aips-btn-xs aips-btn-secondary aips-audit-action-btn" target="_blank">{{ data.labels.editTarget }}</a><# } #>
+			<?php /* Post-vs-post pairs can be consolidated (assets/js/admin-consolidation.js). */ ?>
+			<# if ( row.canConsolidate ) { #><button type="button" class="aips-btn aips-btn-xs aips-btn-primary aips-consolidate-open" data-a="{{ row.sourceId }}" data-b="{{ row.targetId }}"><?php esc_html_e('Consolidate', 'ai-post-scheduler'); ?></button><# } #>
+		</td>
 	</tr>
-</script>
-
-<!-- Template: Audit action link button -->
-<script type="text/html" id="aips-tmpl-indexer-audit-action-btn">
-	<a href="{{url}}" class="aips-btn aips-btn-xs aips-btn-secondary aips-audit-action-btn" target="_blank">{{label}}</a>
+	<# } ); #>
+	<# } ); #>
+	<# } ); #>
 </script>
 
 <!-- Template: Clean audit scan result row -->
@@ -326,11 +320,6 @@ if (!defined('ABSPATH')) {
 	</tr>
 </script>
 
-<!-- Template: Entity badge -->
-<?php /* Entity badge for audit rows; styled by .aips-entity-badge-{post|topic|cannibalization} in admin-content-indexer.css. Defined only here: content.php also includes content-intelligence.php, and a second copy would duplicate this ID. */ ?>
-<script type="text/html" id="aips-tmpl-indexer-entity-badge">
-	<span class="aips-entity-badge aips-entity-badge-{{type}}">{{label}}</span>
-</script>
 
 <!-- Consolidation dialog -->
 <div id="aips-consolidate-modal" class="aips-modal" style="display:none;">
@@ -383,11 +372,6 @@ if (!defined('ABSPATH')) {
 		</div>
 	</div>
 </div>
-
-<!-- Template: Consolidate action button (audit row) -->
-<script type="text/html" id="aips-tmpl-consolidate-btn">
-	<button type="button" class="aips-btn aips-btn-xs aips-btn-primary aips-consolidate-open" data-a="{{a}}" data-b="{{b}}"><?php esc_html_e('Consolidate', 'ai-post-scheduler'); ?></button>
-</script>
 
 <!-- Template: Keep choice in the dialog -->
 <script type="text/html" id="aips-tmpl-consolidate-choice">

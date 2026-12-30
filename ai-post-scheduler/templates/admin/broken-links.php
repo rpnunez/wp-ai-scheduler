@@ -95,40 +95,49 @@ if (!defined('ABSPATH')) {
 	</div>
 
 	<!-- Row templates (rendered by AIPS.Templates) -->
+	<?php /* data.rows: [{ source_title, source_edit, anchor, url, occurrences, occurrences_label }] */ ?>
 	<script type="text/html" id="aips-tmpl-broken-row">
-		<tr data-row="{{index}}">
-			<td><a href="{{source_edit}}">{{source_title}}</a></td>
+		<# _.each( data.rows, function( row, index ) { #>
+		<tr data-row="{{ index }}">
+			<td><a href="{{ row.source_edit }}">{{ row.source_title }}</a></td>
 			<td>
-				<strong>{{anchor}}</strong>
-				<span class="aips-text-muted aips-broken-url">{{url}}</span>
-				<span class="aips-text-muted {{occurrences_class}}">{{occurrences_label}}</span>
+				<strong>{{ row.anchor }}</strong>
+				<span class="aips-text-muted aips-broken-url">{{ row.url }}</span>
+				<span class="aips-text-muted<# if ( ! ( row.occurrences > 1 ) ) { #> aips-hidden<# } #>">{{ row.occurrences_label }}</span>
 			</td>
 			<td>
-				<label class="screen-reader-text" for="aips-broken-choice-{{index}}"><?php esc_html_e('Fix with', 'ai-post-scheduler'); ?></label>
-				<select class="aips-form-select aips-broken-choice" id="aips-broken-choice-{{index}}" data-row="{{index}}"></select>
+				<label class="screen-reader-text" for="aips-broken-choice-{{ index }}"><?php esc_html_e('Fix with', 'ai-post-scheduler'); ?></label>
+				<select class="aips-form-select aips-broken-choice" id="aips-broken-choice-{{ index }}" data-row="{{ index }}"></select>
 			</td>
 			<td class="column-actions">
-				<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-broken-fix" data-row="{{index}}"><?php esc_html_e('Fix', 'ai-post-scheduler'); ?></button>
+				<button type="button" class="aips-btn aips-btn-sm aips-btn-primary aips-broken-fix" data-row="{{ index }}"><?php esc_html_e('Fix', 'ai-post-scheduler'); ?></button>
 			</td>
 		</tr>
+		<# } ); #>
 	</script>
 
 	<script type="text/html" id="aips-tmpl-broken-option">
 		<option value="{{value}}">{{label}}</option>
 	</script>
 
+	<?php /* data.fixes: [{ id, action, action_label, source_title, source_edit, old_url, new_url, undone }] */ ?>
 	<script type="text/html" id="aips-tmpl-broken-fix">
+		<# _.each( data.fixes, function( fix ) { #>
 		<li>
-			<span class="aips-badge {{action_class}}">{{action_label}}</span>
-			<a href="{{source_edit}}">{{source_title}}</a>
-			<span class="aips-text-muted">{{detail}}</span>
-			<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-broken-undo {{undo_class}}" data-fix-id="{{id}}"><?php esc_html_e('Undo', 'ai-post-scheduler'); ?></button>
-			<span class="aips-text-muted {{undone_class}}"><?php esc_html_e('Undone', 'ai-post-scheduler'); ?></span>
+			<span class="aips-badge <# if ( 'unlink' === fix.action ) { #>aips-badge-secondary<# } else { #>aips-badge-success<# } #>">{{ fix.action_label }}</span>
+			<a href="{{ fix.source_edit }}">{{ fix.source_title }}</a>
+			<span class="aips-text-muted">{{ fix.old_url }}<# if ( fix.new_url ) { #> → {{ fix.new_url }}<# } #></span>
+			<button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-broken-undo<# if ( fix.undone ) { #> aips-hidden<# } #>" data-fix-id="{{ fix.id }}"><?php esc_html_e('Undo', 'ai-post-scheduler'); ?></button>
+			<span class="aips-text-muted<# if ( ! fix.undone ) { #> aips-hidden<# } #>"><?php esc_html_e('Undone', 'ai-post-scheduler'); ?></span>
 		</li>
+		<# } ); #>
 	</script>
 
+	<?php /* data.posts: [{ id, title }] */ ?>
 	<script type="text/html" id="aips-tmpl-broken-pick-result">
-		<li><button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-broken-pick" data-id="{{id}}" data-title="{{title}}">{{title}}</button></li>
+		<# _.each( data.posts, function( post ) { #>
+		<li><button type="button" class="aips-btn aips-btn-sm aips-btn-ghost aips-broken-pick" data-id="{{ post.id }}" data-title="{{ post.title }}">{{ post.title }}</button></li>
+		<# } ); #>
 	</script>
 
 	<script type="text/html" id="aips-tmpl-broken-links-empty-row">
