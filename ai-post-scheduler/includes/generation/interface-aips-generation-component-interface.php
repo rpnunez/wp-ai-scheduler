@@ -12,9 +12,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Interface AIPS_Generation_Component_Interface

@@ -101,6 +101,9 @@ The tables below document registered option keys and defaults that operators com
 | `aips_enable_retry` | `boolean` | `false` | Settings > Resilience & Limits | Automatically retries failed external API requests. |
 | `aips_retry_max_attempts` | `integer` | `3` | Settings > Resilience & Limits | Maximum retry attempts before recording a permanent failure. |
 | `aips_retry_initial_delay` | `integer` | `1` | Settings > Resilience & Limits | Initial backoff delay in seconds between retries. |
+| `aips_wp_ai_request_timeout` | `integer` | `90` | Settings > Resilience & Limits | Seconds to wait for one WordPress AI Client response (30–300). The `aips_wp_ai_client_request_timeout` filter still overrides it. |
+| `aips_wp_ai_connector_cooldown` | `integer` | `60` | Settings > Resilience & Limits | Seconds a WordPress AI connector is paused after two failed requests in a row (0–3600; 0 means no pause). |
+| `aips_wp_ai_connector_config_cooldown` | `integer` | `900` | Settings > Resilience & Limits | Seconds a WordPress AI connector is paused after one API key, approval, billing, or quota error (0–86400; 0 means no pause). |
 | `aips_enable_rate_limiting` | `boolean` | `false` | Settings > Resilience & Limits | Throttles outbound AI generation requests. |
 | `aips_rate_limit_requests` | `integer` | `10` | Settings > Resilience & Limits | Maximum requests permitted per rate limit window. |
 | `aips_rate_limit_period` | `integer` | `60` | Settings > Resilience & Limits | Rate limit sliding window duration in seconds. |

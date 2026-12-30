@@ -7,8 +7,18 @@
 
 class Test_AIPS_Campaigns_Migration extends WP_UnitTestCase {
 
+	/** @var array<string, int> Plugin row ids before the test. */
+	private $row_id_snapshot = array();
+
+	public function setUp(): void {
+		parent::setUp();
+		$this->row_id_snapshot = _aips_snapshot_plugin_row_ids();
+	}
+
 	public function tearDown(): void {
 		parent::tearDown();
+		// Migrations commit the test transaction; remove the rows they left.
+		_aips_delete_rows_added_since($this->row_id_snapshot);
 		_aips_restore_db_version();
 	}
 

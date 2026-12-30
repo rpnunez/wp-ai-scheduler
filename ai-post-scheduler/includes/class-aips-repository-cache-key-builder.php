@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Builds stable cache keys for repository read operations.

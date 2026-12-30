@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
     exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Shared success/failure rate arithmetic for generation history records.

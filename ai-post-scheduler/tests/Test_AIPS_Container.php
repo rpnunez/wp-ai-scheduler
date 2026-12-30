@@ -370,16 +370,17 @@ class Test_AIPS_Container extends WP_UnitTestCase {
 		$instance_v1 = $this->container->make('test_class');
 		$this->assertEquals(1, $instance_v1->version);
 
-		// Overwrite the singleton binding (note: will keep old cached instance until cleared)
+		// Rebinding a singleton drops the cached instance (since #2413), so the
+		// new factory is used on the next make().
 		$this->container->singleton('test_class', function() {
 			$obj = new stdClass();
 			$obj->version = 2;
 			return $obj;
 		});
 
-		// First make should still return cached v1
-		$instance_still_v1 = $this->container->make('test_class');
-		$this->assertEquals(1, $instance_still_v1->version);
+		$instance_rebound = $this->container->make('test_class');
+		$this->assertEquals(2, $instance_rebound->version);
+		$this->assertSame($instance_rebound, $this->container->make('test_class'));
 
 		// Clear and re-register to get v2
 		$this->container->clear();

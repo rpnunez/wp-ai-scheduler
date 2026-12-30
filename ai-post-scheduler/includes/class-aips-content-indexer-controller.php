@@ -9,9 +9,11 @@
  * @since 3.0.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Content_Indexer_Controller
@@ -957,6 +959,7 @@ class AIPS_Content_Indexer_Controller {
 				'avg_cohesion'    => $avg_cohesion,
 				'orphan_posts'    => $orphan_count,
 				'unlinked_posts'  => $unlinked_posts,
+				'unmeasured_links' => $this->similarity_evaluator->get_last_unmeasured_link_count(),
 			),
 		));
 	}

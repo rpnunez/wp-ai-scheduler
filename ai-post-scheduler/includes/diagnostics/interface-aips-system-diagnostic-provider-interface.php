@@ -1,7 +1,9 @@
 <?php
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Interface AIPS_System_Diagnostic_Provider_Interface

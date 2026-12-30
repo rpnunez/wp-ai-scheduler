@@ -11,9 +11,11 @@
  * @package AI_Post_Scheduler
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 // Ensure the real class is loaded before creating the alias.
 if ( ! class_exists( 'AIPS_DB_Migrations' ) ) {

@@ -8,9 +8,11 @@
  * @since 2.3.1
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 interface AIPS_History_Repository_Interface {
 

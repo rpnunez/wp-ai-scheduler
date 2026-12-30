@@ -441,7 +441,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
     }
 
     public function test_successful_call_increments_provider_counter() {
-        delete_option(AIPS_AI_Call_Counter::OPTION);
+        delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
         $service = $this->make_service(new AIPS_Stub_AI_Provider());
 
         $service->generate_text('Prompt');
@@ -457,7 +457,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
     }
 
     public function test_failed_call_increments_failed_counter() {
-        delete_option(AIPS_AI_Call_Counter::OPTION);
+        delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
         $stub = new AIPS_Stub_AI_Provider();
         $stub->text_throw = 'invalid_api_key';
         $service = $this->make_service($stub);
@@ -470,7 +470,7 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
     }
 
     public function test_unavailable_provider_is_not_counted() {
-        delete_option(AIPS_AI_Call_Counter::OPTION);
+        delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
         $stub = new AIPS_Stub_AI_Provider();
         $stub->available = false;
         $service = $this->make_service($stub);
@@ -482,9 +482,10 @@ class Test_AIPS_AI_Service_With_Provider extends WP_UnitTestCase {
 
     public function test_counter_option_is_not_autoloaded() {
         global $wpdb;
-        delete_option(AIPS_AI_Call_Counter::OPTION);
+        delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
 
         AIPS_AI_Call_Counter::increment('stub', 'text');
+        AIPS_AI_Call_Counter::flush();
 
         $autoload = $wpdb->get_var($wpdb->prepare("SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", AIPS_AI_Call_Counter::OPTION));
         $this->assertContains($autoload, array('no', 'off'));

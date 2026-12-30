@@ -504,7 +504,7 @@ class Test_AIPS_DB_Schema extends WP_UnitTestCase {
 		}
 
 		$index_names = array_unique( wp_list_pluck( $wpdb->get_results( "SHOW INDEX FROM {$table_name}" ), 'Key_name' ) );
-		foreach ( array( 'source_post_id', 'target_link', 'url_hash', 'link_type' ) as $index ) {
+		foreach ( array( 'source_post_id', 'target_link', 'url_hash', 'link_summary' ) as $index ) {
 			$this->assertContains( $index, $index_names, "Index {$index} should exist" );
 		}
 	}

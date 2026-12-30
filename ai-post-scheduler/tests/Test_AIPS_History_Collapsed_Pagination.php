@@ -251,7 +251,7 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 		$this->assertSame($sorted, $seen, 'Ties must be ordered by id DESC, consistently across pages.');
 	}
 
-	public function test_out_of_range_page_returns_no_items_but_keeps_totals() {
+	public function test_out_of_range_page_returns_the_last_page() {
 		$this->seed_rows();
 		$result = (new AIPS_History_Repository())->get_history(array(
 			'post_type' => self::POST_TYPE,
@@ -261,9 +261,10 @@ class Test_AIPS_History_Collapsed_Pagination extends WP_UnitTestCase {
 			'fields'    => 'list',
 		));
 
-		$this->assertSame(array(), $result['items']);
+		$this->assertCount(12, $result['items']);
 		$this->assertSame(62, $result['total_entries']);
 		$this->assertSame(2, $result['pages']);
+		$this->assertSame(2, $result['current_page']);
 	}
 
 	public function test_pagination_partial_shows_entries_when_collapsed() {

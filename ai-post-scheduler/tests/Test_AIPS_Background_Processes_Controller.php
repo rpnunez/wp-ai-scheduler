@@ -458,4 +458,62 @@ class Test_AIPS_Background_Processes_Controller extends WP_UnitTestCase {
 		$this->assertFalse( $snap['can_start'], 'Fill missing should be disabled when 0 posts are missing relationships' );
 		$this->assertTrue( $snap['can_rebuild_all'], 'Rebuild all must remain enabled when indexed posts exist' );
 	}
+
+	public function test_summary_is_cached_with_a_timestamp() {
+		$this->controller->flush_summary();
+
+		$summary = $this->controller->get_summary();
+		$cached  = get_transient( AIPS_Background_Processes_Controller::SUMMARY_TRANSIENT );
+
+		$this->assertIsArray( $cached );
+		$this->assertArrayHasKey( 'at', $cached );
+		$this->assertSame( $summary, $cached['data'] );
+	}
+
+	public function test_fresh_summary_is_served_without_rebuilding() {
+		global $wpdb;
+		$this->controller->get_summary();
+
+		$before = $wpdb->num_queries;
+		$this->controller->get_summary();
+
+		$this->assertSame( $before, $wpdb->num_queries, 'A fresh cached summary must not query the database.' );
+	}
+
+	public function test_stale_summary_is_served_immediately_and_refresh_is_deferred_to_shutdown() {
+		global $wpdb;
+		$marker = array( array( 'key' => 'stale-marker', 'status' => 'idle' ) );
+		set_transient(
+			AIPS_Background_Processes_Controller::SUMMARY_TRANSIENT,
+			array( 'at' => time() - AIPS_Background_Processes_Controller::SUMMARY_TTL - 5, 'data' => $marker ),
+			AIPS_Background_Processes_Controller::SUMMARY_STALE_TTL
+		);
+		delete_transient( AIPS_Background_Processes_Controller::SUMMARY_LOCK );
+
+		$before = $wpdb->num_queries;
+		$served = $this->controller->get_summary();
+
+		$this->assertSame( $marker, $served, 'The stale copy is returned so the page does not pay for the rebuild.' );
+		$this->assertLessThanOrEqual( $before + 4, $wpdb->num_queries, 'Only the transient and lock bookkeeping may run inline.' );
+		$this->assertNotFalse( get_transient( AIPS_Background_Processes_Controller::SUMMARY_LOCK ), 'A single refresher must hold the lock.' );
+		$this->assertNotFalse( has_action( 'shutdown' ) );
+
+		delete_transient( AIPS_Background_Processes_Controller::SUMMARY_LOCK );
+	}
+
+	public function test_a_held_lock_prevents_a_second_refresh_from_being_scheduled() {
+		set_transient(
+			AIPS_Background_Processes_Controller::SUMMARY_TRANSIENT,
+			array( 'at' => time() - 1000, 'data' => array() ),
+			AIPS_Background_Processes_Controller::SUMMARY_STALE_TTL
+		);
+		set_transient( AIPS_Background_Processes_Controller::SUMMARY_LOCK, 1, 30 );
+
+		$count_before = isset( $GLOBALS['wp_filter']['shutdown'] ) ? count( $GLOBALS['wp_filter']['shutdown']->callbacks[ PHP_INT_MAX - 1 ] ?? array() ) : 0;
+		$this->controller->get_summary();
+		$count_after = isset( $GLOBALS['wp_filter']['shutdown'] ) ? count( $GLOBALS['wp_filter']['shutdown']->callbacks[ PHP_INT_MAX - 1 ] ?? array() ) : 0;
+
+		$this->assertSame( $count_before, $count_after );
+		delete_transient( AIPS_Background_Processes_Controller::SUMMARY_LOCK );
+	}
 }

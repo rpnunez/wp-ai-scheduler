@@ -13,9 +13,11 @@
  * @since 2.10.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Integration_Field_Prompt_Builder {
 

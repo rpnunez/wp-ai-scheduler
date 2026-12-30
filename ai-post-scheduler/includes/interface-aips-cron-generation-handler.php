@@ -14,9 +14,11 @@
  * @since 2.2.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 interface AIPS_Cron_Generation_Handler {
 

@@ -178,6 +178,10 @@ class Test_AIPS_Embeddings_Rate_Limiter extends WP_UnitTestCase {
 		);
 		update_option(AIPS_Embeddings_Rate_Limiter::OPTION_NAME, $history, false);
 
+		// setUp() primed the limiter's in-memory history cache, so read the
+		// injected history through a fresh instance.
+		$this->limiter = new AIPS_Embeddings_Rate_Limiter($this->config);
+
 		// Record a new entry, which triggers 30-day pruning
 		$this->limiter->record_usage(1);
 

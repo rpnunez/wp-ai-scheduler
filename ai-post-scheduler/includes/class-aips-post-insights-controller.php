@@ -9,9 +9,11 @@
  * @since 3.6.7
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Post_Insights_Controller {
 
@@ -187,8 +189,8 @@ class AIPS_Post_Insights_Controller {
 				'topic_title'     => !empty($history['topic_title']) ? $history['topic_title'] : '',
 				'created_at'      => $history['created_at'],
 				'created_str'     => !empty($history['created_at']) ? AIPS_DateTime::formatRelativeOrAbsolute($history['created_at']) : '',
-				'tokens_used'     => (int) $history['tokens_used'],
-				'cost'            => (float) $history['cost'],
+				'tokens_used'     => (int) ($history['tokens_used'] ?? 0),
+				'cost'            => (float) ($history['cost'] ?? 0),
 				'creation_method' => $history['creation_method'],
 				'history_url'     => $history_url,
 			);

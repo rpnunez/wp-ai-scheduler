@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Scheduler
  * Plugin URI: https://nunezserver.com/nunezscheduler
- * Version: 3.12.2
+ * Version: 3.12.3
  * Author: Raymond Nunez
  * Author URI: https://nunezserver.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 
 // Define plugin constants
 if (!defined('AIPS_VERSION')) {
-    define('AIPS_VERSION', '3.12.2');
+    define('AIPS_VERSION', '3.12.3');
 }
 
 if (!defined('AIPS_PLUGIN_DIR')) {
@@ -822,6 +822,13 @@ final class AI_Post_Scheduler {
             $this->boot_admin();
         } else {
             $this->boot_frontend();
+
+            // `wp cron event run` defines DOING_CRON only when an event runs, which
+            // is after this dispatch, so WP-CLI needs the cron handlers and the
+            // restore of missing events as well (issue #2634).
+            if (defined('WP_CLI') && WP_CLI) {
+                $this->boot_cron();
+            }
         }
     }
 
@@ -922,6 +929,17 @@ final class AI_Post_Scheduler {
         add_action('aips_post_generated', function ($post_id) {
             AIPS_Container::get_instance()->make(AIPS_Publish_Linking_Service::class)->on_generated($post_id);
         }, 20);
+
+        AIPS_Post_Review_Repository::register_cache_hooks();
+        AIPS_Repository_Cache_Config::register_posts_version_hook();
+
+        add_action('aips_migrate_history_has_context', function () {
+            (new AIPS_DB_Migrations())->migrate_to_3_11_3();
+        });
+
+        add_action(AIPS_DB_Migrations::HISTORY_INDEX_RETRY_HOOK, function () {
+            (new AIPS_DB_Migrations())->migrate_performance_audit_indexes();
+        });
 
         // Re-qualify a post for generation-time linking on its next save, once
         // an earlier pass's "already linked" flag is cleared (see on_run_undone()
@@ -1026,7 +1044,12 @@ final class AI_Post_Scheduler {
     private function boot_cron() {
         // Lazy cron-hook dispatch: the registry maps each plugin cron hook to a
         // Register lazy cron dispatch handlers via AIPS_Cron_Manager.
-        AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->register_dispatch_handlers('cron');
+        $cron_manager = AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class);
+        $cron_manager->register_dispatch_handlers('cron');
+
+        // Any site event triggers this request, so the plugin's own recurring
+        // events come back even when nobody opens an admin page (issue #2634).
+        $cron_manager->restore_missing_recurring_events();
 
         // Research controller registers the aips_scheduled_research cron hook.
         new AIPS_Research_Controller();
@@ -1127,13 +1150,11 @@ final class AI_Post_Scheduler {
         // enable/disable/connect transitions are handled by the event-driven
         // reconcile hooks registered in boot_common().
         AIPS_Container::get_instance()->make(AIPS_Cron_Manager::class)->reconcile_admin_schedules();
-        AIPS_Sources_Cron::instance()->maybe_reconcile();
 
-        // Internal Links controller must be available globally so the admin-menu
-        // render callback can call $controller->render_page() without reconstructing
-        // the object (which would double-register all AJAX hooks).
-        global $aips_internal_links_controller;
-        $aips_internal_links_controller = new AIPS_Internal_Links_Controller();
+        // AIPS_Internal_Links_Controller is constructed lazily in
+        // AIPS_Automations_Controller when its admin tab renders (and on demand
+        // via boot_ajax() for AJAX requests), avoiding 7 service/repo
+        // instantiations on unrelated core admin pages.
 
         // Ensure Seeder admin hooks are registered when developer mode is enabled
         // so the Seeder JS will be enqueued on the Dev Tools diagnostics tab.

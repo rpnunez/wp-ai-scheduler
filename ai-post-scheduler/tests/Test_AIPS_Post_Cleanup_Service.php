@@ -32,6 +32,10 @@ class Test_AIPS_Post_Cleanup_Service extends WP_UnitTestCase {
 		parent::setUp();
 		AIPS_DB_Manager::install_tables();
 
+		// History rows left by other tests can carry the post ID created here.
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}aips_history" );
+
 		$this->embeddings     = new AIPS_Embeddings_Repository();
 		$this->relationships  = new AIPS_Relationships_Repository();
 		$this->internal_links = new AIPS_Internal_Links_Repository();

@@ -15,9 +15,11 @@
  * @since 3.9.1
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Monetization_Tracking_Service {
 
