@@ -9710,6 +9710,9 @@ tr.is-processing.is-success-flash {
 	color: #2271b1;
 	border-radius: 4px;
 	vertical-align: middle;
+	white-space: nowrap;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 .aips-row-processing-indicator .dashicons {

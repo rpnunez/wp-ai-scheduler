@@ -1264,8 +1264,15 @@
                     $el.find('input, button, select, a').prop('disabled', true).attr('aria-disabled', 'true');
 
                     if ($el.is('tr')) {
-                        // Table row: inject inline indicator in first content cell if not already present
-                        var $targetCell = $el.find('.column-primary, .title, .row-title, td:nth-child(2), td:first-child').first();
+                        // Table row: inject inline indicator in primary content cell, never in the checkbox column.
+                        // Pick by explicit priority because jQuery .first() returns DOM order, not selector order.
+                        var $targetCell = $el.find('td.column-primary').not('.check-column, .column-cb').first();
+                        if (!$targetCell.length) {
+                            $targetCell = $el.find('td.column-title, td.title, td.row-title').not('.check-column, .column-cb').first();
+                        }
+                        if (!$targetCell.length) {
+                            $targetCell = $el.find('td').not('.check-column, .column-cb').first();
+                        }
                         if ($targetCell.length && !$targetCell.find('.aips-row-processing-indicator').length) {
                             var $indicator = $(AIPS.Templates.render('aips-tmpl-processing-row-indicator', { label: label }));
                             $targetCell.append($indicator);

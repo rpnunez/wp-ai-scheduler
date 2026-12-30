@@ -839,9 +839,10 @@
 
 .aips-floating-bulk-actions .aips-form-select {
 	height: var(--aips-control-h-sm);
-	padding: 0 var(--aips-control-px-sm);
+	padding: 0 32px 0 var(--aips-control-px-sm);
 	font-size: var(--aips-text-xs);
 	width: auto;
+	min-width: 150px;
 }
 
 .aips-floating-bulk-actions .aips-btn {

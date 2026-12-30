@@ -153,13 +153,38 @@ class AIPS_Post_Review {
 		$template_id = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
 		$post_type = isset($_POST['post_type']) ? sanitize_key(wp_unslash($_POST['post_type'])) : '';
 
-		$draft_posts = $this->get_draft_posts(array(
-			'page' => $page,
-			'per_page' => $per_page,
-			'search' => $search,
-			'template_id' => $template_id,
-			'post_type' => $post_type,
-		));
+		$include_table = isset($_POST['include_table']) && filter_var(wp_unslash($_POST['include_table']), FILTER_VALIDATE_BOOLEAN);
+		if ($include_table) {
+			$table = new AIPS_Pending_Review_List_Table(array(
+				'controller' => new AIPS_Generated_Posts_Controller(),
+				'repository' => $this->repository,
+				'screen'     => 'ai-post-scheduler_page_aips-generated-posts',
+			));
+			$effective_page = $table->prepare_items_from_args(array(
+				'page'        => $page,
+				'per_page'    => $per_page,
+				'search'      => $search,
+				'template_id' => $template_id,
+				'post_type'   => $post_type,
+			));
+			$draft_posts = array(
+				'items'           => $table->items,
+				'total'           => $table->get_total_items(),
+				'pages'           => (int) $table->get_pagination_arg('total_pages'),
+				'current_page'    => $effective_page,
+				'per_page'        => (int) $table->get_pagination_arg('per_page'),
+				'rows_html'       => $table->render_rows_html(),
+				'pagination_html' => $table->render_pagination_html($effective_page),
+			);
+		} else {
+			$draft_posts = $this->get_draft_posts(array(
+				'page' => $page,
+				'per_page' => $per_page,
+				'search' => $search,
+				'template_id' => $template_id,
+				'post_type' => $post_type,
+			));
+		}
 		
 		AIPS_Ajax_Response::success($draft_posts);
 	}
