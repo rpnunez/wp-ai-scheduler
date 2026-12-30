@@ -1,5 +1,7 @@
 # Prompt Builder Review and Improvement Plan
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical review from 2026-08-25; verify against current prompt builders in `ai-post-scheduler/includes/` before making changes.
+
 ## Scope
 
 This review covers the prompt builders, generation contexts, and the final request path used to generate article content and post metadata. It distinguishes the **user prompt** from the AI Engine **context/instructions channel**, because their ordering and authority affect model behavior.

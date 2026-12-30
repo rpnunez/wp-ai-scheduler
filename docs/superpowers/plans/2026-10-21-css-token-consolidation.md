@@ -1,5 +1,7 @@
 # CSS Token Consolidation Implementation Plan
 
+> **Status (2026-12-23, AIPS 3.11.1):** Implemented — `ai-post-scheduler/assets/css/design-tokens.css` is present on `main`.
+
 **Goal:** Complete the outstanding stylesheet token migrations without making shared tokens unavailable to frontend or editor assets.
 
 ## Tasks

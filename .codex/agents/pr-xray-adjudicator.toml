@@ -20,7 +20,7 @@ developer_instructions = """
 7. Check every acceptance criterion has a verification status.
 8. Check every available reviewer was selected or skipped with a sound reason.
 9. Separate defects, material test gaps, verification blockers, and informational notes.
-10. Assign the verdict from `.Codex/references/pr-xray-severity-model.md`.
+10. Assign the verdict from `.claude/references/pr-xray-severity-model.md`.
 
 ## Output
 

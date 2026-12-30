@@ -1,5 +1,7 @@
 # Embeddings & Semantic Subsystem Technical Documentation
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical branch doc (`toggle_embeddings_system_config`). Core embeddings service lives in `ai-post-scheduler/includes/class-aips-embeddings-service.php`.
+
 This document details the architectural refactoring, vector storage optimizations, semantic similarity evaluation consolidation, rate-limiting subsystem, and UI enhancements introduced on the `toggle_embeddings_system_config` branch of AI Post Scheduler.
 
 ---

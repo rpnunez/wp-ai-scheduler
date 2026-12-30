@@ -18,7 +18,7 @@ Resolve and record exact base and head commits before reviewing. If the local br
 
 ## Workflow
 
-Follow `.Codex/workflows/pr-xray.md`:
+Follow `.agents/workflows/pr-xray.md`:
 
 1. Establish intent and acceptance criteria.
 2. Inventory the complete diff and risk.
@@ -29,9 +29,9 @@ Follow `.Codex/workflows/pr-xray.md`:
 
 ## Evidence requirements
 
-- All reviewers use `.Codex/references/pr-xray-finding-contract.md`.
-- Severity, confidence, status, and verdicts use `.Codex/references/pr-xray-severity-model.md`.
-- Reviewer selection uses `.Codex/references/pr-xray-reviewer-routing.md`.
+- All reviewers use `.claude/references/pr-xray-finding-contract.md`.
+- Severity, confidence, status, and verdicts use `.claude/references/pr-xray-severity-model.md`.
+- Reviewer selection uses `.claude/references/pr-xray-reviewer-routing.md`.
 - Every changed file is owned or explicitly excluded.
 - Every acceptance criterion receives a verification status.
 - Reports distinguish inspected, executed, inferred, unavailable, and failed verification.
@@ -45,4 +45,4 @@ Follow `.Codex/workflows/pr-xray.md`:
 
 ## Output
 
-Use `.Codex/references/pr-xray-report-format.md`. Return the verdict, blocking and non-blocking findings, verification performed and missing, plus absolute paths to the report directory and validated ZIP.
+Use `.claude/references/pr-xray-report-format.md`. Return the verdict, blocking and non-blocking findings, verification performed and missing, plus absolute paths to the report directory and validated ZIP.

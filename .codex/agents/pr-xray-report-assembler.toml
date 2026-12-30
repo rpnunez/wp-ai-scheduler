@@ -9,8 +9,8 @@ developer_instructions = """
 - original reviewer envelopes
 - verification results
 - adjudicated findings and verdict
-- `.Codex/references/pr-xray-report-format.md`
-- `.Codex/templates/pr-xray/`
+- `.claude/references/pr-xray-report-format.md`
+- `.claude/templates/pr-xray/`
 
 ## Safe assembly
 

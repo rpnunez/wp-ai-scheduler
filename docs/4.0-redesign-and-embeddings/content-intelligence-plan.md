@@ -1,5 +1,7 @@
 # Content Intelligence: Internal Linking Plan (4.0 redesign + embeddings)
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical planning doc from v3.7.6 / PR #2128 (`feat/content-intelligence-linking`). Content intelligence / embeddings are now in `main` (`class-aips-embeddings-service.php`).
+
 **Status as of 2026-09-24.** Plugin version 3.7.6 on branch `feat/content-intelligence-linking`, PR [#2128](https://github.com/rpnunez/wp-ai-scheduler/pull/2128). The PR goes into `refactor/admin-ia`, which goes into `main` through [#2120](https://github.com/rpnunez/wp-ai-scheduler/pull/2120).
 
 The implementation tracker is in [`enhancements-plan.md`](./enhancements-plan.md). It records the status of each slice, wave, tier item, decision and finding. This document holds the plan itself, meaning the goals, the scope and the order. Update the tracker as work lands, and update this plan when the scope or the order changes.

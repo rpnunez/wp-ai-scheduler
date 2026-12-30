@@ -1,5 +1,7 @@
 # Locking branch review and test follow-up
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical follow-up log for `codex/ownership-safe-repair-locking`. `AIPS_Lock` (`class-aips-lock.php`) is present on `main`.
+
 Branch: `codex/ownership-safe-repair-locking`. Continue on this branch.
 
 ## Findings and implementation plan

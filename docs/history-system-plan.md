@@ -1,5 +1,7 @@
 # History System Audit & Plan
 
+> **Status (2026-12-23, AIPS 3.11.1):** Audit/plan doc from 2026-11-28. `AIPS_Generation_Trigger` (`class-aips-generation-trigger.php`) is present on `main`.
+
 Audit of where History containers and logs are (and are not) created, and the plan to close the gaps.
 Findings come from reading the code; nothing here was verified by running the plugin.
 

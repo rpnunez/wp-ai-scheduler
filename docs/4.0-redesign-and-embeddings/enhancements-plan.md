@@ -1,5 +1,7 @@
 # Enhancements Tracker: Content Intelligence Internal Linking
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical tracker from v3.7.7 / PR #2128. See `docs/FEATURE_LIST.md` for current shipped features.
+
 This tracker follows [`content-intelligence-plan.md`](./content-intelligence-plan.md).
 - **Branch:** `feat/content-intelligence-linking`, PR [#2128](https://github.com/rpnunez/wp-ai-scheduler/pull/2128), into `refactor/admin-ia`
 - **Plugin version:** 3.7.7

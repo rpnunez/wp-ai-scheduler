@@ -1,5 +1,7 @@
 # Settings System Architecture & Developer Guide
 
+> **Status (2026-12-23, AIPS 3.11.1):** Architecture reference for `AIPS_Settings_Registry` (`class-aips-settings-registry.php`). For the option catalog, see `docs/SETTINGS.md`.
+
 ## 1. Overview & Purpose
 
 The Settings Subsystem in **AI Post Scheduler (AIPS)** provides a centralized, declarative, schema-driven architecture for registering, rendering, validating, and persisting plugin configuration options.

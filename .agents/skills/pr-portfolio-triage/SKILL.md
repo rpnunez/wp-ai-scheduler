@@ -23,7 +23,7 @@ Use this skill when the user asks which open PRs to review or merge first, reque
 
 ## Required workflow
 
-Follow `.Codex/workflows/pr-portfolio-triage.md` and use `.Codex/agents/pr-portfolio-analyst.md` for the portfolio assessment.
+Follow `.agents/workflows/pr-portfolio-triage.md` and use `.claude/agents/pr-portfolio-analyst.md` (or `.codex/agents/pr-portfolio-analyst.toml`) for the portfolio assessment.
 
 ## Output
 
@@ -40,4 +40,4 @@ Return a timestamped ranked queue containing:
 
 - `AGENTS.md`
 - `docs/DEVELOPMENT_GUIDELINES.md`
-- `.Codex/skills/pr-xray/SKILL.md`
+- `.agents/skills/pr-xray/SKILL.md`

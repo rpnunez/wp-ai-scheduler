@@ -1,35 +1,14 @@
 ---
 name: pr-triage
-description: Evaluate overlap risk, readiness, risk classification, and review posture for incoming or open pull requests in wp-ai-scheduler.
+description: Evaluate overlap risk, readiness, risk classification, and review posture for incoming or open pull requests in wp-ai-scheduler (alias for pr-portfolio-triage).
 ---
 
 # PR Triage Skill
 
-Use this skill to evaluate overlap risk, readiness, and review posture for incoming work.
+Canonical skill definition: [`.agents/skills/pr-portfolio-triage/SKILL.md`](../../../.agents/skills/pr-portfolio-triage/SKILL.md)
 
-## Scope
-- Duplicate/overlapping work detection.
-- Risk triage and review checklist preparation.
+Read and follow [`.agents/skills/pr-portfolio-triage/SKILL.md`](../../../.agents/skills/pr-portfolio-triage/SKILL.md) without duplicating or diverging from its workflow. This skill is kept as an alias for `pr-portfolio-triage`.
 
-## Required workflow
-1. **Check current open PRs/issues**
-   - Pull open PRs before implementation planning.
-   - Identify overlap by feature area, files, and acceptance criteria.
-2. **Classify PR risk**
-   - Mark changes as low/medium/high risk based on schema changes, cron behavior, AJAX surface, and user-impacting UI changes.
-3. **Review checklist**
-   - Security: nonce/capability/sanitization/escaping.
-   - Architecture: registry usage, repository boundaries, context patterns.
-   - Reliability: retries, idempotency, batch behavior.
-   - Tests: required coverage additions.
-4. **Decision output**
-   - Recommend: proceed, split, defer, or close as duplicate.
-   - Provide concise rationale and next steps.
-
-## Guardrails
-- De-duplication is mandatory unless explicitly overridden.
-- Prefer small, sliceable PRs over broad mixed-scope changes.
-
-## Useful references
-- `AGENTS.md`
-- `docs/DEVELOPMENT_GUIDELINES.md`
+## Useful agents
+- `.codex/agents/pr-triage.toml` — overlap risk and review posture
+- `.codex/agents/pr-portfolio-analyst.toml` — portfolio ranking and merge-order assessment

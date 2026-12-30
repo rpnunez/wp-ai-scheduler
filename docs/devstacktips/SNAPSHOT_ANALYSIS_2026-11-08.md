@@ -1,5 +1,7 @@
 # DevStackTips snapshot analysis (2026-11-08)
 
+> **Status (2026-12-23, AIPS 3.11.1):** Point-in-time production snapshot from 2026-11-08 (AIPS 3.7.24); kept for historical reference.
+
 Source: `export-aips-snapshot.php` run on devstacktips.com at 2026-11-08 05:54 UTC. AIPS 3.7.24 (DB 3.7.24): the same build as this branch, so slugs, post images and the new AI Edit are all available on production. WordPress 7.1.4, PHP 8.3, table prefix `tgnLUT_`. Text AI goes through the WP AI Client (Google connector, failover on). Embeddings: `gemini-embedding-2`, 1024 dimensions.
 
 Stats cover the last 90 days (W33–W45): 1,089 AIPS posts published, 9 drafts, 11 private.

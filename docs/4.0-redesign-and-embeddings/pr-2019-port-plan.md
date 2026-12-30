@@ -1,5 +1,7 @@
 # Porting ideas from PR #2019 into `feat/content-intelligence-linking`
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical decision log from 2026-09-24 for porting ideas from PR #2019.
+
 Date: 2026-09-24. Target branch: `feat/content-intelligence-linking` (PR #2128). Source: PR #2019 (`implement_scheduler_issue_2005`), which is not merged or cherry-picked; these ideas are rebuilt on our link index.
 
 ## Decisions (from the review of #2019)

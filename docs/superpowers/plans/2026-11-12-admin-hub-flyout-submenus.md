@@ -1,5 +1,7 @@
 # Admin Hub Flyout Submenus Implementation Plan
 
+> **Status (2026-12-23, AIPS 3.11.1):** Historical implementation plan. `AIPS_Admin_Page_Context` is present on `main`; see `docs/ADMIN_TAB_NAVIGATION.md` for current navigation docs.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the in-page vertical rails on Content, Automations, Studio, Research, and Diagnostics with accessible WordPress-admin flyout submenus, remove Studio's Launchpad, and leave Settings as the only hub that retains its rail.
