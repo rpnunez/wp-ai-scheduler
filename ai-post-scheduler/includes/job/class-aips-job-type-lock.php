@@ -11,9 +11,11 @@
  * @since 3.12.2
  */
 
+// @codeCoverageIgnoreStart
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Job_Type_Lock {
 

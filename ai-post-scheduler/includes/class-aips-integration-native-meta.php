@@ -14,9 +14,11 @@
  * @since 2.11.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 class AIPS_Integration_Native_Meta implements AIPS_Integration_Interface {
 

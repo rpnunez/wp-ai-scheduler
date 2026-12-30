@@ -163,14 +163,14 @@ class Test_AIPS_AI_Call_Log extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
-		delete_option(AIPS_AI_Call_Counter::OPTION);
+		delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
 		$this->logger   = new AIPS_AI_Call_Log_Test_Logger();
 		$this->log      = new AIPS_AI_Call_Log($this->logger);
 		$this->provider = new AIPS_AI_Call_Log_Test_Provider();
 	}
 
 	public function tearDown(): void {
-		delete_option(AIPS_AI_Call_Counter::OPTION);
+		delete_option(AIPS_AI_Call_Counter::OPTION); AIPS_AI_Call_Counter::reset_pending();
 		parent::tearDown();
 	}
 
@@ -304,5 +304,30 @@ class Test_AIPS_AI_Call_Log extends WP_UnitTestCase {
 		$this->assertFalse($entry['response']['success']);
 		$this->assertSame('error', $this->logger->entries[0]['level']);
 		$this->assertSame('AI text generation failed: ', $this->logger->entries[0]['message']);
+	}
+
+	public function test_counter_buffers_increments_until_flushed() {
+		global $wpdb;
+		AIPS_AI_Call_Counter::increment('buffered', 'text');
+		AIPS_AI_Call_Counter::increment('buffered', 'text', false);
+
+		$before = $wpdb->num_queries;
+		$this->assertNull(get_option(AIPS_AI_Call_Counter::OPTION, null), 'Nothing is persisted before flush.');
+
+		AIPS_AI_Call_Counter::flush();
+		$stored = get_option(AIPS_AI_Call_Counter::OPTION);
+		$this->assertSame(2, $stored['providers']['buffered']['total']);
+		$this->assertSame(1, $stored['providers']['buffered']['failed']);
+		$this->assertSame(2, $stored['providers']['buffered']['by_type']['text']);
+		$this->assertGreaterThan($before, $wpdb->num_queries);
+	}
+
+	public function test_counter_get_counts_includes_unflushed_calls_and_flush_is_idempotent() {
+		AIPS_AI_Call_Counter::increment('buffered', 'image');
+		$this->assertSame(1, AIPS_AI_Call_Counter::get_counts()['providers']['buffered']['total']);
+
+		AIPS_AI_Call_Counter::flush();
+		AIPS_AI_Call_Counter::flush();
+		$this->assertSame(1, AIPS_AI_Call_Counter::get_counts()['providers']['buffered']['total']);
 	}
 }

@@ -16,9 +16,11 @@
  * @since 3.7.7
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Redirects_Service
@@ -654,6 +656,6 @@ class AIPS_Redirects_Service {
 	 * @return void
 	 */
 	protected function finish_request(): void {
-		exit;
+		AIPS_Request_Terminator::terminate('finish_request');
 	}
 }

@@ -86,13 +86,14 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
 		$this->assertEquals('aips-automations', $result);
 
-		$_GET['page'] = 'aips-campaign-detail';
+		// Campaigns has been its own hub since #2308.
+		$_GET['page'] = AIPS_Campaigns_Controller::DETAIL_PAGE_SLUG;
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
-		$this->assertEquals('aips-automations', $result);
+		$this->assertEquals('aips-campaigns', $result);
 
 		$_GET['page'] = AIPS_Campaigns_Controller::PAGE_SLUG;
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
-		$this->assertEquals('aips-automations', $result);
+		$this->assertEquals('aips-campaigns', $result);
 
 		$_GET['page'] = 'aips-templates';
 		$result = $this->admin_menu->fix_author_topics_submenu_file('some-other-file');
@@ -226,7 +227,7 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Test that primary submenu contains exactly the 8 core items.
+	 * Test that primary submenu contains exactly the 9 core items.
 	 */
 	public function test_primary_submenu_has_exact_core_items() {
 		global $submenu;
@@ -238,6 +239,7 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 
 		$expected_core_pages = array(
 			'ai-post-scheduler',
+			'aips-campaigns',
 			'aips-automations',
 			'aips-studio',
 			'aips-research',
@@ -247,7 +249,7 @@ class Test_AIPS_Admin_Menu extends WP_UnitTestCase {
 			'aips-diagnostics',
 		);
 
-		$this->assertEquals($expected_core_pages, $submenu_pages, 'Primary submenu should contain exactly the 8 core hubs.');
+		$this->assertEquals($expected_core_pages, $submenu_pages, 'Primary submenu should contain exactly the 9 core hubs.');
 	}
 
 	/**

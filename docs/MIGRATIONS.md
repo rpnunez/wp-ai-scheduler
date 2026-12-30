@@ -1,8 +1,16 @@
 # AI Post Scheduler - Database Schema Updates
 
-## Template excerpt prompt (3.12.3)
+## Template excerpt prompt (3.12.4)
 
-`aips_templates` gains `excerpt_prompt` (`text NULL`). `dbDelta` adds it from `AIPS_DB_Manager::get_schema()`; `migrate_to_3_12_3()` adds it when that did not happen, and can run again. Existing templates keep NULL and use the standard excerpt. A failed ALTER restores the previous version gate and the next request retries. Test: `tests/Test_AIPS_DB_Migrations.php`.
+`aips_templates` gains `excerpt_prompt` (`text NULL`). `dbDelta` adds it from `AIPS_DB_Manager::get_schema()`; `migrate_to_3_12_4()` adds it when that did not happen, and can run again. Existing templates keep NULL and use the standard excerpt. A failed ALTER restores the previous version gate and the next request retries. Test: `tests/Test_AIPS_DB_Migrations.php`.
+
+## Wider `post_status`, two redundant indexes dropped (3.12.3)
+
+`aips_history.post_status` becomes `(post_id, status, record_kind)`. `dbDelta` cannot change an existing index, so `migrate_performance_audit_indexes()` drops and re-adds it in the same `ALTER TABLE` as the other new indexes. `aips_history.campaign_id` and `aips_link_index.link_type` are dropped once `campaign_cover` and `link_summary`, which start with the same column, exist.
+
+## Performance audit indexes and `has_context` (3.12.3)
+
+For existing sites below 3.12.3, `migrate_performance_audit_indexes()` adds the new `aips_history` indexes in one `ALTER TABLE` before `dbDelta` runs. The `aips_migrate_history_has_context` cron event then adds the generated `aips_history.has_context` column and its index. The column is optional: queries use the longer expression until it exists. The gate is 3.12.3 because 3.12.1 and 3.12.3 are the migrations below, so sites already on those versions still run both steps.
 
 ## Job history link (3.12.2)
 

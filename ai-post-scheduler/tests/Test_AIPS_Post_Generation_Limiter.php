@@ -523,4 +523,47 @@ class Test_AIPS_Post_Generation_Limiter extends WP_UnitTestCase {
 		$exempt_usage = $this->limiter->get_usage('page');
 		$this->assertFalse($exempt_usage['hourly']['reached'], 'Exempt post type must not report reached=true in get_usage().');
 	}
+
+	public function test_clear_cache_is_a_single_option_write_and_invalidates_counts() {
+		global $wpdb;
+		update_option('aips_generation_limit_hourly', 5);
+		$this->create_test_post('publish', '', true, 'post');
+		$this->limiter->clear_cache();
+		$this->assertSame(1, $this->limiter->get_count_for_period('hourly'));
+
+		$before_version = get_option(AIPS_Post_Generation_Limiter::CACHE_VERSION_OPTION);
+		$this->create_test_post('publish', '', true, 'post');
+
+		$wpdb->queries = array();
+		$this->limiter->clear_cache();
+		$deletes = array_filter((array) $wpdb->queries, static function ($q) {
+			return stripos($q[0], 'DELETE') === 0 && stripos($q[0], '_transient_aips_pgen_cnt_') !== false;
+		});
+		$this->assertCount(0, $deletes, 'clear_cache must not delete transients one by one.');
+		$this->assertNotSame($before_version, get_option(AIPS_Post_Generation_Limiter::CACHE_VERSION_OPTION));
+		$this->assertSame(2, $this->limiter->get_count_for_period('hourly'), 'A bumped version forces a recount.');
+	}
+
+	public function test_reservation_ignores_a_count_cached_under_an_old_version() {
+		update_option('aips_generation_limit_hourly', 1);
+		$this->config->flush_option_cache();
+		$this->limiter->clear_cache();
+		$old_version = get_option(AIPS_Post_Generation_Limiter::CACHE_VERSION_OPTION);
+		$this->assertSame(0, $this->limiter->get_count_for_period('hourly'));
+
+		// Another process finishes a post; this one still holds the old version.
+		$this->create_test_post();
+		update_option(AIPS_Post_Generation_Limiter::CACHE_VERSION_OPTION, $old_version);
+		$worker = new AIPS_Post_Generation_Limiter($this->config);
+		$this->assertSame(0, $worker->get_count_for_period('hourly'), 'The old count is still cached.');
+
+		$context = new class {
+			public function get_creation_method() { return 'scheduled'; }
+			public function get_post_type() { return 'post'; }
+		};
+		$result = $worker->check_pre_generate(null, $context);
+
+		$this->assertWPError($result);
+		$this->assertSame('aips_generation_rate_limit_exceeded', $result->get_error_code());
+	}
 }

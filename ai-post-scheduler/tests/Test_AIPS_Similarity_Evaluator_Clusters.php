@@ -269,4 +269,41 @@ class Test_AIPS_Similarity_Evaluator_Clusters extends WP_UnitTestCase {
 	public function test_generate_gap_suggestions_missing_post_returns_error() {
 		$this->assertWPError($this->evaluator->generate_gap_suggestions(999999));
 	}
+
+	public function test_partial_link_index_is_not_used_to_flag_unlinked_posts() {
+		AIPS_Similarity_Evaluator::reset_fallback_budget();
+		delete_post_meta_by_key(AIPS_Link_Index_Service::HASH_META_KEY);
+		update_post_meta($this->post_ids[0], AIPS_Link_Index_Service::HASH_META_KEY, 'scanned');
+		$this->relationships_repo->method('count_incoming_internal_links')->willReturn(2);
+
+		$this->assertSame(array(), $this->evaluator->get_orphan_posts(0.9, 'links'));
+	}
+
+	public function test_inbound_counts_are_reused_in_the_next_request() {
+		AIPS_Similarity_Evaluator::reset_fallback_budget();
+		delete_post_meta_by_key(AIPS_Link_Index_Service::HASH_META_KEY);
+		$this->relationships_repo->expects($this->exactly(3))
+			->method('count_incoming_internal_links')
+			->willReturn(2);
+
+		$this->evaluator->get_orphan_posts(0.9, 'links');
+		wp_cache_delete('last_changed', 'posts');
+		AIPS_Similarity_Evaluator::reset_fallback_budget();
+		$this->evaluator->get_orphan_posts(0.9, 'links');
+	}
+
+	public function test_posts_beyond_the_scan_budget_are_reported_as_unmeasured() {
+		delete_post_meta_by_key(AIPS_Link_Index_Service::HASH_META_KEY);
+		$this->relationships_repo->method('count_incoming_internal_links')->willReturn(0);
+		$scans = new ReflectionProperty(AIPS_Similarity_Evaluator::class, 'fallback_scans');
+		$scans->setAccessible(true);
+		$scans->setValue(null, AIPS_Similarity_Evaluator::FALLBACK_SCAN_BUDGET - 1);
+
+		$orphans    = $this->evaluator->get_orphan_posts(0.9, 'links');
+		$unmeasured = $this->evaluator->get_last_unmeasured_link_count();
+		AIPS_Similarity_Evaluator::reset_fallback_budget();
+
+		$this->assertCount(1, $orphans, 'Only the scanned post is flagged.');
+		$this->assertSame(2, $unmeasured);
+	}
 }

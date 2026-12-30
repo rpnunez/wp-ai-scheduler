@@ -12,9 +12,11 @@
  * @since 3.10.0
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_History_Controller
@@ -197,7 +199,7 @@ class AIPS_History_Controller {
 		$exporter->write($output, !empty($history['items']) ? $history['items'] : array());
 
 		fclose($output);
-		exit;
+		AIPS_Request_Terminator::terminate('ajax_export_history');
 	}
 
 	/**
@@ -331,7 +333,7 @@ class AIPS_History_Controller {
 			'items_html'      => $items_html,
 			'timeline_html'   => $lazy ? '' : $this->renderer->render_timeline_html($history['items']),
 			'pagination_html' => $pagination_html,
-			'paged'           => $filters->page,
+			'paged'           => (int) ($history['current_page'] ?? $filters->page), // May be clamped to the last page.
 			'stats'           => $this->analytics->get_stats($filters->stats_filters()),
 		));
 	}

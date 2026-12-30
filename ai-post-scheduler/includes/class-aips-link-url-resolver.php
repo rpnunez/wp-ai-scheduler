@@ -12,9 +12,11 @@
  * @since 3.7.4
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Link_Url_Resolver

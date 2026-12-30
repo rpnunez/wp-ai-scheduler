@@ -10,9 +10,11 @@
  * @since   3.7.25
  */
 
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * Class AIPS_Taxonomy_Generation_Strategy

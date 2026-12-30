@@ -141,4 +141,14 @@ class Test_AIPS_System_Totals_Repository extends WP_UnitTestCase {
 		$this->assertSame($before['bulk_jobs']['total'] + 1, $after['bulk_jobs']['total']);
 		$this->assertSame($before['bulk_jobs']['processed'] + 6, $after['bulk_jobs']['processed']);
 	}
+
+	public function test_bypassing_the_cache_ignores_a_stored_slow_result() {
+		$epoch = (string) get_option(AIPS_Repository_Cache_Config::SLOW_EPOCH_OPTION, '0');
+		set_transient('aips_system_totals_slow', array('e' => $epoch, 'v' => array('stale' => true)), 60);
+		$totals = $this->totals();
+		delete_transient('aips_system_totals_slow');
+
+		$this->assertArrayNotHasKey('stale', $totals);
+		$this->assertArrayHasKey('history', $totals);
+	}
 }

@@ -9,8 +9,18 @@
 
 class Test_AIPS_History_Generation_Closure extends WP_UnitTestCase {
 
+	/** @var array<string, int> Plugin row ids before the test. */
+	private $row_id_snapshot = array();
+
+	public function setUp(): void {
+		parent::setUp();
+		$this->row_id_snapshot = _aips_snapshot_plugin_row_ids();
+	}
+
 	public function tearDown(): void {
 		parent::tearDown();
+		// Migrations commit the test transaction; remove the rows they left.
+		_aips_delete_rows_added_since($this->row_id_snapshot);
 		_aips_restore_db_version();
 	}
 
@@ -61,6 +71,9 @@ class Test_AIPS_History_Generation_Closure extends WP_UnitTestCase {
 			}
 			public function release_topic_claim(int $topic_id): bool {
 				return true;
+			}
+			public function record_generation_failure(int $topic_id, string $error_message, int $max_attempts = 3, string $terminal_status = 'needs_attention'): int {
+				return 1;
 			}
 			public function invalidate_topic_cache($topic_id = null, $author_id = null) {}
 		};

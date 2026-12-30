@@ -7,9 +7,11 @@
  * @package AI_Post_Scheduler
  * @since 3.12.0
  */
+// @codeCoverageIgnoreStart
 if (!defined('ABSPATH')) {
 	exit;
 }
+// @codeCoverageIgnoreEnd
 
 /**
  * One post's resolved values.
