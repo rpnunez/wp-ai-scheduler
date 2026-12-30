@@ -88,6 +88,13 @@ class AIPS_Pending_Review_List_Table extends AIPS_List_Table {
 	protected $datetime_format = '';
 
 	/**
+	 * Explicit current page override used while rendering pagination HTML during AJAX requests.
+	 *
+	 * @var int|null
+	 */
+	protected $pagenum_override = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param array<string,mixed> $args Configuration. Supports 'controller' and
@@ -277,34 +284,60 @@ class AIPS_Pending_Review_List_Table extends AIPS_List_Table {
 	}
 
 	/**
+	 * Get the current page number, respecting an explicit override during AJAX pagination rendering.
+	 *
+	 * @return int
+	 */
+	public function get_pagenum() {
+		if ($this->pagenum_override !== null) {
+			return max(1, (int) $this->pagenum_override);
+		}
+		return parent::get_pagenum();
+	}
+
+	/**
 	 * Render the pagination markup as an HTML string (for AJAX refreshes).
 	 *
-	 * Ensures page links point to the Content admin page rather than admin-ajax.php.
+	 * Ensures page links use a path-only URI pointing to the Content admin page
+	 * rather than admin-ajax.php, and that WP_List_Table::pagination() uses the
+	 * effective clamped page instead of $_REQUEST['paged'].
 	 *
 	 * @param int $current_page Optional current page override.
 	 * @return string
 	 */
 	public function render_pagination_html($current_page = 0) {
-		if ($current_page > 0) {
-			$this->_pagination_args['paged'] = (int) $current_page;
-		}
 		$original_request_uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : null;
-		$_SERVER['REQUEST_URI'] = admin_url('admin.php?page=aips-generated-posts&tab=aips-pending-review');
+		$original_override    = $this->pagenum_override;
+
+		if ($current_page > 0) {
+			$this->pagenum_override = (int) $current_page;
+		}
+
+		$admin_path = wp_parse_url(admin_url('admin.php'), PHP_URL_PATH);
+		$request_uri = add_query_arg(
+			array(
+				'page' => 'aips-generated-posts',
+				'tab'  => 'aips-pending-review',
+			),
+			$admin_path ? $admin_path : '/wp-admin/admin.php'
+		);
 		if ($current_page > 1) {
-			$_SERVER['REQUEST_URI'] = add_query_arg('paged', (int) $current_page, $_SERVER['REQUEST_URI']);
+			$request_uri = add_query_arg('paged', (int) $current_page, $request_uri);
 		}
+		$_SERVER['REQUEST_URI'] = $request_uri;
 
-		ob_start();
-		$this->pagination('top');
-		$html = (string) ob_get_clean();
-
-		if ($original_request_uri !== null) {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-		} else {
-			unset($_SERVER['REQUEST_URI']);
+		try {
+			ob_start();
+			$this->pagination('top');
+			return (string) ob_get_clean();
+		} finally {
+			$this->pagenum_override = $original_override;
+			if ($original_request_uri !== null) {
+				$_SERVER['REQUEST_URI'] = $original_request_uri;
+			} else {
+				unset($_SERVER['REQUEST_URI']);
+			}
 		}
-
-		return $html;
 	}
 
 	/**

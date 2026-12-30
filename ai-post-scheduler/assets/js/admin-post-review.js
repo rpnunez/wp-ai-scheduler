@@ -338,9 +338,9 @@
 		// -----------------------------------------------------------------
 
 		/**
-		 * Navigate to the page typed into the pagination input on Enter.
+		 * Handle AJAX pagination link clicks in List view.
 		 *
-		 * @param {Event} e Keydown event.
+		 * @param {Event} e Click event.
 		 * @return {void}
 		 */
 		onPaginationLinkClick: function (e) {
@@ -358,6 +358,12 @@
 			this.fetchPosts(page, true);
 		},
 
+		/**
+		 * Navigate to the page typed into the pagination input on Enter.
+		 *
+		 * @param {Event} e Keydown event.
+		 * @return {void}
+		 */
 		onPageJump: function (e) {
 			if (e.key !== 'Enter') {
 				return;
