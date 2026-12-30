@@ -152,7 +152,7 @@ class AIPS_Image_Service {
             'https://api.unsplash.com/photos/random'
         );
 
-        $response = wp_safe_remote_get($endpoint, array('timeout' => 15));
+        $response = AIPS_Http_Client::get($endpoint, array('timeout' => 15));
 
         if (is_wp_error($response)) {
             $this->logger->log($response->get_error_message(), 'error');
@@ -208,8 +208,7 @@ class AIPS_Image_Service {
         require_once(ABSPATH . 'wp-admin/includes/file.php');
         require_once(ABSPATH . 'wp-admin/includes/media.php');
 
-        // SECURITY: Use wp_safe_remote_get to prevent SSRF attacks
-        $response_object = wp_safe_remote_get($image_url);
+        $response_object = AIPS_Http_Client::get($image_url, array('timeout' => 30));
 
         if (is_wp_error($response_object)) {
             $error = new WP_Error(
@@ -452,7 +451,7 @@ class AIPS_Image_Service {
         }
         
         // Use HEAD request to check if URL is accessible
-        $response = wp_safe_remote_head($image_url);
+        $response = AIPS_Http_Client::head($image_url, array('timeout' => 10));
         
         if (is_wp_error($response)) {
             return new WP_Error(
