@@ -61,6 +61,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 3,
 				'retry_backoff_sec' => 120,
 				'batch_size'        => 10,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Author_Topics_Scheduler',
 			),
 			self::TYPE_BULK_POST_GENERATION  => array(
@@ -70,6 +71,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 3,
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 5,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Bulk_Generator_Service',
 			),
 			self::TYPE_BULK_POST_PUBLISH     => array(
@@ -88,6 +90,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 5,
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 25,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Bulk_Generator_Service',
 			),
 			self::TYPE_LINK_INDEX_SCAN          => array(
@@ -106,6 +109,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 2,
 				'retry_backoff_sec' => 120,
 				'batch_size'        => 1,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Schedule_Generation_Service',
 			),
 			self::TYPE_SCHEDULE_BATCH_SLICE     => array(
@@ -115,6 +119,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 3,
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 10,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Schedule_Generation_Service',
 			),
 			self::TYPE_AUTHOR_TOPIC_EMBEDDINGS  => array(
@@ -124,6 +129,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 3,
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 10,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Author_Embeddings_Service',
 			),
 			self::TYPE_INTERNAL_LINKS_INDEXING  => array(
@@ -133,6 +139,7 @@ class AIPS_Job_Registry {
 				'max_retries'       => 3,
 				'retry_backoff_sec' => 60,
 				'batch_size'        => 10,
+				'uses_ai'           => true,
 				'handler'           => 'AIPS_Internal_Links_Indexing_Service',
 			),
 			self::TYPE_RELATIONSHIPS_RECOMPUTE  => array(

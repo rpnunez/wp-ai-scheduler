@@ -555,13 +555,24 @@ class AIPS_Background_Jobs_Controller {
 			return sprintf( __( 'The last attempt failed. It tries again at %s.', 'ai-post-scheduler' ), $when );
 		}
 
-		if ( in_array( $job->get_job_type(), array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING ), true ) && $job->get_started_at() > 0 ) {
+		$embeddings_started = in_array( $job->get_job_type(), array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, AIPS_Job_Registry::TYPE_INTERNAL_LINKS_INDEXING ), true ) && $job->get_started_at() > 0;
+		if ( $embeddings_started ) {
 			$cooldown = ( new AIPS_Embeddings_Rate_Limiter() )->get_cooldown_status();
 			if ( ! empty( $cooldown['is_paused'] ) && ! empty( $cooldown['reason'] ) ) {
 				/* translators: 1: reason, 2: date and time. */
 				return sprintf( __( 'Waiting: %1$s Next try: %2$s.', 'ai-post-scheduler' ), $cooldown['reason'], $when );
 			}
+		}
 
+		// Any AI job type can wait for its turn, also on its first tick (started_at stays 0).
+		$type_spec = $this->registry->get( $job->get_job_type() );
+		$pacing    = AIPS_Config::get_instance()->get_ai_job_delay_seconds();
+		if ( $type_spec && $type_spec->uses_ai() && $pacing > 0 && $next_run <= AIPS_DateTime::now()->timestamp() + $pacing + 1 ) {
+			/* translators: %s: date and time. */
+			return sprintf( __( 'Waiting for the delay between AI background jobs. Next try: %s.', 'ai-post-scheduler' ), $when );
+		}
+
+		if ( $embeddings_started ) {
 			/* translators: %s: date and time. */
 			return sprintf( __( 'Waiting for the embeddings quota. Next try: %s.', 'ai-post-scheduler' ), $when );
 		}

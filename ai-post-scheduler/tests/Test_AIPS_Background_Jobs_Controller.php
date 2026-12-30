@@ -822,6 +822,53 @@ class Test_AIPS_Background_Jobs_Controller extends WP_Ajax_UnitTestCase {
 		$this->assertSame( sprintf( $expected, AIPS_DateTime::fromTimestamp( $next )->toDisplay() ), $note );
 	}
 
+	public function test_details_name_the_delay_between_ai_jobs() {
+		update_option( 'aips_indexer_paused_until', 0 );
+		AIPS_Config::get_instance()->set_option( 'aips_ai_job_delay_seconds', 120 );
+		$type  = AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS;
+		$paced = $this->insert_job( $type, AIPS_Job_Record::STATUS_PENDING, array( 'next_run_at' => time() + 100, 'started_at' => 1700000000 ) );
+		$quota = $this->insert_job( $type, AIPS_Job_Record::STATUS_PENDING, array( 'next_run_at' => time() + 3600, 'started_at' => 1700000000 ) );
+
+		$paced_note = $this->controller->get_job_details( $paced )['status_note'];
+		$quota_note = $this->controller->get_job_details( $quota )['status_note'];
+		AIPS_Config::get_instance()->set_option( 'aips_ai_job_delay_seconds', 0 );
+
+		$this->assertStringStartsWith( 'Waiting for the delay between AI background jobs.', $paced_note );
+		$this->assertStringStartsWith( 'Waiting for the embeddings quota.', $quota_note );
+	}
+
+	/**
+	 * @dataProvider provide_paced_jobs
+	 *
+	 * @param string $type    Job type.
+	 * @param array  $extra   More column values.
+	 * @param int    $delay   Seconds until the next run.
+	 * @param string $expects Start of the expected note.
+	 */
+	public function test_every_ai_job_type_names_the_delay( string $type, array $extra, int $delay, string $expects ) {
+		update_option( 'aips_indexer_paused_until', 0 );
+		AIPS_Config::get_instance()->set_option( 'aips_ai_job_delay_seconds', 120 );
+		$job_id = $this->insert_job( $type, AIPS_Job_Record::STATUS_PENDING, array_merge( array( 'next_run_at' => time() + $delay ), $extra ) );
+
+		$note = $this->controller->get_job_details( $job_id )['status_note'];
+		AIPS_Config::get_instance()->set_option( 'aips_ai_job_delay_seconds', 0 );
+
+		$this->assertStringStartsWith( $expects, $note );
+	}
+
+	public static function provide_paced_jobs(): array {
+		$paced   = 'Waiting for the delay between AI background jobs.';
+		$started = array( 'started_at' => 1700000000 );
+
+		return array(
+			'bulk generation'                => array( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $started, 100, $paced ),
+			'scheduled generation'           => array( AIPS_Job_Registry::TYPE_SCHEDULE_POST_GENERATION, array(), 100, $paced ),
+			'embeddings deferred on 1st tick' => array( AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS, array(), 100, $paced ),
+			'no AI calls'                    => array( AIPS_Job_Registry::TYPE_BULK_POST_PUBLISH, $started, 100, 'Waiting to run at' ),
+			'longer than the delay'          => array( AIPS_Job_Registry::TYPE_BULK_POST_GENERATION, $started, 3600, 'Waiting to run at' ),
+		);
+	}
+
 	public static function provide_status_notes(): array {
 		$bulk       = AIPS_Job_Registry::TYPE_BULK_POST_GENERATION;
 		$embeddings = AIPS_Job_Registry::TYPE_AUTHOR_TOPIC_EMBEDDINGS;

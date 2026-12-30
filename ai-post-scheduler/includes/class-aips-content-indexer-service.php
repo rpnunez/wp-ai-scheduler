@@ -1133,7 +1133,67 @@ class AIPS_Content_Indexer_Service {
 			return array('status' => 'empty', 'processed' => 0);
 		}
 
-		$batch_size = max(1, min(50, (int) $this->config->get_option('aips_indexer_batch_size', 10)));
+		// A slice whose posts would all be skipped calls no AI, so it does not take a turn.
+		$calls_ai = $this->slice_calls_ai($post_queue, $topic_queue);
+		$pacer    = new AIPS_AI_Job_Pacer();
+		$wait     = $calls_ai ? $pacer->begin() : 0;
+		if ($wait > 0) {
+			$this->schedule_queue_worker(AIPS_DateTime::now()->timestamp() + $wait);
+			return array('status' => 'paced', 'processed' => 0, 'reschedule_in' => $wait);
+		}
+
+		try {
+			return $this->process_queue_slice($post_queue, $topic_queue, $rate_limiter, $calls_ai ? $pacer : null);
+		} finally {
+			$pacer->end();
+		}
+	}
+
+	/**
+	 * Whether the next queue slice would index anything, and so call the AI provider.
+	 *
+	 * Mirrors the selection in process_queue_slice(): posts that are missing, not
+	 * published or out of scope are skipped there, and topics only fill a slice
+	 * that has room left after its posts.
+	 *
+	 * @param array $post_queue  Queued post IDs.
+	 * @param array $topic_queue Queued author topic IDs.
+	 * @return bool
+	 */
+	private function slice_calls_ai(array $post_queue, array $topic_queue): bool {
+		$batch_size = $this->get_queue_batch_size();
+		$post_slice = array_slice($post_queue, 0, $batch_size);
+
+		foreach ($post_slice as $post_id) {
+			$post = get_post($post_id);
+			if ($post && 'publish' === $post->post_status && $this->is_post_in_scope($post)) {
+				return true;
+			}
+		}
+
+		return !empty($topic_queue) && count($post_slice) < $batch_size;
+	}
+
+	/**
+	 * Number of queued items one slice handles.
+	 *
+	 * @return int
+	 */
+	private function get_queue_batch_size(): int {
+		return max(1, min(50, (int) $this->config->get_option('aips_indexer_batch_size', 10)));
+	}
+
+	/**
+	 * Index one slice of the queue and schedule the next one.
+	 *
+	 * @param array                        $post_queue   Queued post IDs.
+	 * @param array                        $topic_queue  Queued author topic IDs.
+	 * @param AIPS_Embeddings_Rate_Limiter $rate_limiter Embeddings rate limiter.
+	 * @param AIPS_AI_Job_Pacer|null       $pacer        Pacer holding this slice's turn, or null when no AI is called.
+	 * @return array Processed summary results.
+	 */
+	private function process_queue_slice(array $post_queue, array $topic_queue, AIPS_Embeddings_Rate_Limiter $rate_limiter, ?AIPS_AI_Job_Pacer $pacer = null): array {
+		$batch_size = $this->get_queue_batch_size();
 		$post_slice = array_slice($post_queue, 0, $batch_size);
 		$post_rem   = array_slice($post_queue, count($post_slice));
 
@@ -1206,7 +1266,8 @@ class AIPS_Content_Indexer_Service {
 		// If more items remain and not in cooldown, schedule next batch
 		$cooldown = $rate_limiter->get_cooldown_status();
 		if ($total_remaining > 0) {
-			$next_time = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + 5);
+			$next_delay = $pacer ? $pacer->next_slice_delay(5) : 5;
+			$next_time  = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + $next_delay);
 			$this->schedule_queue_worker($next_time);
 		}
 
