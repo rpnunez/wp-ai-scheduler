@@ -577,7 +577,7 @@ class AIPS_Admin_Menu {
             return;
         }
 
-        $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'aips-generated-posts';
+        $tab = AIPS_Generated_Posts_Controller::get_active_tab_key();
         if ('aips-pending-review' === $tab) {
             $table = new AIPS_Pending_Review_List_Table();
             AIPS_List_Table::register_screen_options($screen->id, $table->get_hideable_columns(), array(
@@ -588,7 +588,7 @@ class AIPS_Admin_Menu {
             return;
         }
 
-        if ('aips-monetized-posts' === $tab || 'monetized-posts' === $tab || 'monetized' === $tab) {
+        if ('aips-monetized-posts' === $tab) {
             $table = new AIPS_Monetized_Posts_List_Table();
             AIPS_List_Table::register_screen_options($screen->id, $table->get_columns(), array(
                 'label'   => __('Monetized posts per page', 'ai-post-scheduler'),

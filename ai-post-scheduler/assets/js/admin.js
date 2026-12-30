@@ -565,7 +565,8 @@
                             }
                         }
                     }
-                } else if (document.getElementById(tabId + '-tab')) {
+                } else if (Object.prototype.hasOwnProperty.call(aipsAdminL10n.sectionLabels || {}, tabId)) {
+                    // Only the active Content tab is in the page, so check the hub's tab list.
                     legacyRoute = tabId;
                 }
                 if (legacyRoute) {
