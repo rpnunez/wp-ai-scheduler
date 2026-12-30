@@ -23,7 +23,10 @@ class AIPS_Offer_Posts_Repository {
 	 */
 	const CHANGE_LOG_OPTION = 'aips_offer_match_changes';
 
-	/** A longer log is dropped, which makes the next reader scan every post. */
+	/** Replaces a log that got too long. Nothing is added to it, and the next reader scans every post. */
+	const FULL_LOG = 'full:';
+
+	/** Longest change log to keep. */
 	const MAX_CHANGE_LOG_BYTES = 20000;
 
 	/** Post statuses that can be listed. */
@@ -81,12 +84,23 @@ class AIPS_Offer_Posts_Repository {
 	public function record_change(int $post_id): void {
 		$this->wpdb->query(
 			$this->wpdb->prepare(
-				"UPDATE {$this->wpdb->options} SET option_value = IF(LENGTH(option_value) > %d, 'full:', CONCAT(option_value, %s)) WHERE option_name = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"UPDATE {$this->wpdb->options} SET option_value = IF(LENGTH(option_value) > %d, %s, CONCAT(option_value, %s)) WHERE option_name = %s AND option_value <> %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				self::MAX_CHANGE_LOG_BYTES,
+				self::FULL_LOG,
 				$post_id . ',',
-				self::CHANGE_LOG_OPTION
+				self::CHANGE_LOG_OPTION,
+				self::FULL_LOG
 			)
 		);
+	}
+
+	/**
+	 * Remove the change log: the next reader scans every post, and nothing is recorded until then.
+	 *
+	 * @return void
+	 */
+	public function delete_change_log(): void {
+		$this->wpdb->delete($this->wpdb->options, array('option_name' => self::CHANGE_LOG_OPTION), array('%s'));
 	}
 
 	/**

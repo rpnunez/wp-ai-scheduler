@@ -149,4 +149,22 @@ class Test_AIPS_Monetized_Posts_List_Table extends WP_UnitTestCase {
 		}
 		$this->assertSame( array(), $this->listed() );
 	}
+
+	public function test_links_with_several_query_parameters_are_listed_in_every_stored_form() {
+		$url = 'https://multi.example/go?a=1&b=2';
+		( new AIPS_Affiliate_Links_Repository() )->insert( array( 'tag' => 'multi', 'label' => 'Multi', 'affiliate_url' => $url ) );
+
+		// The editor and kses store "&amp;", esc_url() writes "&#038;".
+		kses_remove_filters(); // Store each form as written.
+		$raw    = $this->post( $url, '2026-01-01 00:00:00' );
+		$number = $this->post( esc_url( $url ), '2026-01-02 00:00:00' );
+		$named  = $this->post( 'https://multi.example/go?a=1&amp;b=2', '2026-01-03 00:00:00' );
+
+		$this->assertSame( array( $named, $number, $raw ), $this->listed() );
+
+		kses_init_filters(); // What a save without the unfiltered_html capability stores.
+		$filtered = $this->post( $url, '2026-01-04 00:00:00' );
+		kses_remove_filters();
+		$this->assertContains( $filtered, $this->listed() );
+	}
 }

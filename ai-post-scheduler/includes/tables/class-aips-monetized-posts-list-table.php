@@ -217,16 +217,14 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			if ($target_offer && !empty($target_offer->affiliate_url)) {
 				$offer_map[$target_offer->affiliate_url] = $target_offer;
 				$url_conditions[] = true;
-				$needles[]        = $target_offer->affiliate_url;
-				$needles[]        = esc_url($target_offer->affiliate_url);
+				$needles          = AIPS_Offer_Match_Index_Service::get_url_variants($target_offer->affiliate_url);
 			}
 		} else {
 			foreach ($all_offers as $off) {
 				if (!empty($off->affiliate_url)) {
 					$offer_map[$off->affiliate_url] = $off;
 					$url_conditions[] = true;
-					$needles[]        = $off->affiliate_url;
-					$needles[]        = esc_url($off->affiliate_url);
+					array_push($needles, ...AIPS_Offer_Match_Index_Service::get_url_variants($off->affiliate_url));
 				}
 			}
 		}
@@ -253,8 +251,7 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		// The index knows which posts contain which offer URL and only re-checks changed posts.
 		$all_urls = array();
 		foreach ($all_offers as $off) {
-			$all_urls[] = (string) $off->affiliate_url;
-			$all_urls[] = esc_url((string) $off->affiliate_url);
+			array_push($all_urls, ...AIPS_Offer_Match_Index_Service::get_url_variants((string) $off->affiliate_url));
 		}
 		$matching_ids      = (new AIPS_Offer_Match_Index_Service())->get_listed_post_ids($all_urls, $needles, $statuses, $search, $orderby_col, $order_dir);
 		$this->total_items = count($matching_ids);

@@ -74,6 +74,18 @@ class AIPS_Offer_Match_Index_Service {
 	}
 
 	/**
+	 * The forms in which post content can hold an offer URL.
+	 *
+	 * An "&" is stored as is, as "&#038;" (esc_url) or as "&amp;" (kses, the editor and the HTML API).
+	 *
+	 * @param string $url Offer URL.
+	 * @return string[]
+	 */
+	public static function get_url_variants(string $url): array {
+		return array_values(array_unique(array($url, esc_url($url), htmlspecialchars($url, ENT_QUOTES, 'UTF-8'))));
+	}
+
+	/**
 	 * IDs of the posts whose content contains any of the wanted URLs (unordered, any status).
 	 *
 	 * @param string[] $all_urls    URLs of every offer; the index covers all of them.

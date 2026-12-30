@@ -309,4 +309,38 @@ class Test_AIPS_Offer_Match_Index_Service extends WP_UnitTestCase {
 		$this->assertTrue($saved);
 		$this->assertSame(array($first), $this->ids());
 	}
+
+	public function test_a_full_change_log_stops_growing_until_the_next_scan() {
+		$this->ids();
+		$repository = new AIPS_Offer_Posts_Repository();
+		for ($i = 0; $i <= AIPS_Offer_Posts_Repository::MAX_CHANGE_LOG_BYTES / 19 + 1; $i++) {
+			$repository->record_change((int) str_repeat('9', 18));
+		}
+		$full = $repository->get_change_log();
+
+		$repository->record_change(5);
+		$this->assertSame($full, $repository->get_change_log());
+
+		$this->ids();
+		$repository->record_change(5);
+		$this->assertStringEndsWith(':5,', $repository->get_change_log());
+	}
+
+	public function test_edits_made_while_the_plugin_was_inactive_are_found() {
+		$id = $this->old_post('no link');
+		$this->ids();
+
+		AI_Post_Scheduler::get_instance()->deactivate();
+		$this->edit_row($id, array('post_content' => self::URL)); // No plugin hook runs.
+
+		$this->assertSame(array($id), $this->ids());
+	}
+
+	public function test_a_regex_failure_falls_back_to_a_plain_search() {
+		$method = new ReflectionMethod(AIPS_Offer_Match_Index_Service::class, 'find_urls');
+		$method->setAccessible(true);
+		$broken = array(array('pattern' => '/(/', 'urls' => array(self::URL, 'https://other.example/two')));
+
+		$this->assertSame(array(self::URL), $method->invoke(null, 'x ' . strtoupper(self::URL), $broken, array()));
+	}
 }
