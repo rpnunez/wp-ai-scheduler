@@ -41,6 +41,8 @@ ai-post-scheduler/phpunit.xml
 
 # Build artifacts
 .build/
+.artifacts/
+.codex-attachments/
 
 # Node modules (if any)
 node_modules/
