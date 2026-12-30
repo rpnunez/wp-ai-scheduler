@@ -223,7 +223,8 @@
 			// Close preview modal
 			$(document).on('click', '#aips-post-preview-modal .aips-modal-close, #aips-post-preview-modal .aips-modal-overlay', this.closePreviewModal.bind(this));
 
-			// Pagination page-jump (legacy toolbar support)
+			// Pagination links & page-jump (AJAX in List view)
+			$(document).on('click', '#aips-pending-list-pagination .pagination-links a', this.onPaginationLinkClick.bind(this));
 			$(document).on('keydown', '.aips-review-pagination .current-page', this.onPageJump.bind(this));
 		},
 
@@ -342,6 +343,21 @@
 		 * @param {Event} e Keydown event.
 		 * @return {void}
 		 */
+		onPaginationLinkClick: function (e) {
+			if (this.currentView !== 'list') {
+				return;
+			}
+			var href = $(e.currentTarget).attr('href');
+			if (!href) {
+				return;
+			}
+			e.preventDefault();
+			var targetUrl = new URL(href, window.location.href);
+			var page = Math.max(1, parseInt(targetUrl.searchParams.get('paged'), 10) || 1);
+			this.selectedPostIds.clear();
+			this.fetchPosts(page, true);
+		},
+
 		onPageJump: function (e) {
 			if (e.key !== 'Enter') {
 				return;
@@ -350,6 +366,11 @@
 
 			var totalPages = parseInt($('.aips-review-pagination .total-pages').first().text(), 10) || 1;
 			var page       = Math.min(Math.max(parseInt($(e.currentTarget).val(), 10) || 1, 1), totalPages);
+			if (this.currentView === 'list') {
+				this.selectedPostIds.clear();
+				this.fetchPosts(page, true);
+				return;
+			}
 			var url        = new URL(window.location.href);
 
 			url.searchParams.set('paged', page);
@@ -775,7 +796,7 @@
 			this.selectedPostIds.clear();
 			var hasFilters = !!$('#aips-filter-template').val() || !!$('#aips-filter-post-type-review').val() || !!$('#aips-post-search-input').val();
 			$('#aips-pending-clear-filters').toggleClass('aips-hidden', !hasFilters);
-			if (this.currentView === 'list') {
+			if (window.history && window.history.replaceState) {
 				var url = new URL(window.location.href);
 				[['template_id', '#aips-filter-template'], ['post_type', '#aips-filter-post-type-review'], ['s', '#aips-post-search-input']].forEach(function (filter) {
 					var value = $(filter[1]).val();
@@ -786,8 +807,7 @@
 					}
 				});
 				url.searchParams.delete('paged');
-				window.location.href = url.toString();
-				return;
+				window.history.replaceState({}, '', url.toString());
 			}
 			this.fetchPosts(1, true);
 		},
@@ -822,14 +842,20 @@
 			self.isLoading = true;
 
 			var $grid         = $('#aips-pending-posts-grid');
+			var $tbody        = $('#aips-post-review-form tbody');
 			var $loadMoreWrap = $('#aips-pending-load-more-wrap');
 			var $loadMoreBtn  = $('#aips-pending-load-more-btn');
 			var $emptyWrap    = $('#aips-pending-empty-state-wrap');
 			var $postsWrap    = $('#aips-pending-posts-wrap');
 			var $toolbar      = $('.aips-pending-toolbar');
+			var isListView    = self.currentView === 'list';
 
 			if (reset) {
-				$grid.css('opacity', '0.5');
+				if (isListView) {
+					$tbody.css('opacity', '0.5');
+				} else {
+					$grid.css('opacity', '0.5');
+				}
 			} else {
 				$loadMoreBtn.addClass('is-loading');
 			}
@@ -842,62 +868,80 @@
 				url:  aipsPostReviewL10n.ajaxUrl,
 				type: 'POST',
 				data: {
-					action:      'aips_get_draft_posts',
-					page:        page,
-					per_page:    parseInt($grid.data('per-page'), 10) || 12,
-					template_id: templateId,
-					post_type:   postType,
-					search:      search,
-					nonce:       aipsPostReviewL10n.nonce,
+					action:        'aips_get_draft_posts',
+					page:          page,
+					per_page:      parseInt($grid.data('per-page'), 10) || 12,
+					template_id:   templateId,
+					post_type:     postType,
+					search:        search,
+					include_table: isListView ? 1 : 0,
+					nonce:         aipsPostReviewL10n.nonce,
 				},
 				success: function (response) {
 					$grid.css('opacity', '1');
+					$tbody.css('opacity', '1');
 					$loadMoreBtn.removeClass('is-loading');
 					self.isLoading = false;
 
 					if (response && response.success && response.data) {
-						self.listNeedsReload = true;
 						var data  = response.data;
 						var items = data.items || [];
+						var hasServerRows = typeof data.rows_html === 'string';
+						self.listNeedsReload = !hasServerRows;
 						self.currentPage = parseInt(data.current_page, 10) || page;
 						self.totalPages  = parseInt(data.pages, 10) || 1;
 						var totalItems   = parseInt(data.total, 10) || 0;
 
+						if (isListView && window.history && window.history.replaceState) {
+							var pageUrl = new URL(window.location.href);
+							if (self.currentPage > 1) {
+								pageUrl.searchParams.set('paged', self.currentPage);
+							} else {
+								pageUrl.searchParams.delete('paged');
+							}
+							window.history.replaceState({}, '', pageUrl.toString());
+						}
+
 						var cardsHtml = '';
-						var rowsHtml  = '';
+						var rowsHtml  = hasServerRows ? data.rows_html : '';
 						for (var i = 0; i < items.length; i++) {
 							cardsHtml += self.renderCardHtml(items[i]);
-							rowsHtml  += self.renderTableRowHtml(items[i]);
+							if (!hasServerRows) {
+								rowsHtml += self.renderTableRowHtml(items[i]);
+							}
 						}
 
 						if (reset) {
 							$grid.html(cardsHtml);
-							$('#aips-post-review-form tbody').html(rowsHtml);
+							$tbody.html(rowsHtml);
 							$('input[id^="cb-select-all-"], #aips-select-all-cards').prop('checked', false);
 						} else {
 							$grid.append(cardsHtml);
-							$('#aips-post-review-form tbody').append(rowsHtml);
+							$tbody.append(rowsHtml);
 						}
 
-						var currentLoaded = $grid.find('.aips-post-card').length;
+						if (typeof data.pagination_html === 'string') {
+							$('#aips-pending-list-pagination').html(data.pagination_html);
+						}
+
+						var currentLoaded = isListView ? $tbody.find('tr').length : $grid.find('.aips-post-card').length;
 						$('#aips-pending-loaded-count').text(currentLoaded);
 						$('#aips-pending-total-count').text(totalItems);
 						$('.aips-page-header .aips-page-summary-strip .aips-summary-chip-value').first().text(totalItems);
 						$('#aips-pending-review-tab .aips-filter-bar').data('total', totalItems);
 
 						if (totalItems > 0 && currentLoaded > 0) {
-							var currentView = 'cards';
-							try {
-								currentView = localStorage.getItem('aips_pending_review_view') || 'cards';
-							} catch (e) {}
-
-							if (currentView === 'list') {
+							if (self.currentView === 'list') {
 								$('#aips-pending-list-wrap').show();
 								$postsWrap.hide();
+								$('#aips-pending-cards-count').hide();
+								$('#aips-pending-list-pagination').show();
 								$('#aips-select-all-cards-wrap').hide();
 							} else {
 								$postsWrap.show();
 								$('#aips-pending-list-wrap').hide();
+								$('#aips-pending-list-pagination').hide();
+								$('#aips-pending-cards-count').show();
 								$('#aips-select-all-cards-wrap').show();
 							}
 							$toolbar.show();
@@ -940,6 +984,7 @@
 				},
 				error: function () {
 					$grid.css('opacity', '1');
+					$tbody.css('opacity', '1');
 					$loadMoreBtn.removeClass('is-loading');
 					self.isLoading = false;
 					AIPS.Utilities.showToast(aipsPostReviewL10n.fetchError || 'Failed to load posts.', 'error');
@@ -1127,11 +1172,8 @@
 		 */
 		refreshList: function (callback) {
 			this.selectedPostIds.clear();
-			if (this.currentView === 'list') {
-				window.location.reload();
-				return;
-			}
-			this.fetchPosts(1, true, callback);
+			var targetPage = this.currentView === 'list' ? (this.currentPage || 1) : 1;
+			this.fetchPosts(targetPage, true, callback);
 		},
 
 		/**

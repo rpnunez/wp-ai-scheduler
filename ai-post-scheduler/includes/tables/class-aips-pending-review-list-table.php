@@ -196,8 +196,6 @@ class AIPS_Pending_Review_List_Table extends AIPS_List_Table {
 	 * @return void
 	 */
 	public function prepare_items() {
-		$this->_column_headers = $this->get_column_info();
-
 		$per_page = self::bounded_per_page(
 			(int) $this->get_items_per_page(self::PER_PAGE_OPTION, self::PER_PAGE_DEFAULT)
 		);
@@ -208,25 +206,45 @@ class AIPS_Pending_Review_List_Table extends AIPS_List_Table {
 				max($per_page, absint(wp_unslash($_GET['review_per_page'])))
 			);
 		}
-		$current_page = $this->get_pagenum();
 
-		$search      = isset($_REQUEST['s']) ? sanitize_text_field(wp_unslash($_REQUEST['s'])) : '';
-		$template_id = isset($_GET['template_id']) ? absint($_GET['template_id']) : 0;
-		$post_type   = isset($_GET['post_type']) ? sanitize_key(wp_unslash($_GET['post_type'])) : '';
+		$this->prepare_items_from_args(array(
+			'page'        => $this->get_pagenum(),
+			'per_page'    => $per_page,
+			'search'      => isset($_REQUEST['s']) ? sanitize_text_field(wp_unslash($_REQUEST['s'])) : '',
+			'template_id' => isset($_GET['template_id']) ? absint($_GET['template_id']) : 0,
+			'post_type'   => isset($_GET['post_type']) ? sanitize_key(wp_unslash($_GET['post_type'])) : '',
+		));
+	}
+
+	/**
+	 * Populate items and pagination metadata from explicit query arguments.
+	 *
+	 * Shared by normal page rendering (prepare_items()) and the AJAX refresh
+	 * endpoint so table rows, hidden columns, and pagination stay in sync.
+	 *
+	 * @param array<string,mixed> $args Query args: page, per_page, search, template_id, post_type.
+	 * @return int Effective page number after overshot-page clamping.
+	 */
+	public function prepare_items_from_args(array $args) {
+		$this->_column_headers = $this->get_column_info();
+
+		$per_page     = self::bounded_per_page(isset($args['per_page']) ? (int) $args['per_page'] : self::PER_PAGE_DEFAULT);
+		$current_page = max(1, isset($args['page']) ? (int) $args['page'] : 1);
 
 		$query = array(
 			'page'        => $current_page,
 			'per_page'    => $per_page,
-			'search'      => $search,
-			'template_id' => $template_id,
-			'post_type'   => $post_type,
+			'search'      => isset($args['search']) ? (string) $args['search'] : '',
+			'template_id' => isset($args['template_id']) ? absint($args['template_id']) : 0,
+			'post_type'   => isset($args['post_type']) ? sanitize_key((string) $args['post_type']) : '',
 		);
 		$result = $this->repository->get_draft_posts($query);
 
 		// If the requested page overshot the end (e.g. after bulk actions emptied
 		// it), fall back to the last page instead of showing an empty page.
 		if (empty($result['items']) && $current_page > 1 && !empty($result['pages'])) {
-			$query['page'] = (int) $result['pages'];
+			$current_page  = max(1, (int) $result['pages']);
+			$query['page'] = $current_page;
 			$result        = $this->repository->get_draft_posts($query);
 		}
 
@@ -243,6 +261,50 @@ class AIPS_Pending_Review_List_Table extends AIPS_List_Table {
 			'per_page'    => $per_page,
 			'total_pages' => $per_page > 0 ? (int) ceil($this->total_items / $per_page) : 1,
 		));
+
+		return $current_page;
+	}
+
+	/**
+	 * Render just the table body rows as an HTML string (for AJAX refreshes).
+	 *
+	 * @return string
+	 */
+	public function render_rows_html() {
+		ob_start();
+		$this->display_rows();
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Render the pagination markup as an HTML string (for AJAX refreshes).
+	 *
+	 * Ensures page links point to the Content admin page rather than admin-ajax.php.
+	 *
+	 * @param int $current_page Optional current page override.
+	 * @return string
+	 */
+	public function render_pagination_html($current_page = 0) {
+		if ($current_page > 0) {
+			$this->_pagination_args['paged'] = (int) $current_page;
+		}
+		$original_request_uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : null;
+		$_SERVER['REQUEST_URI'] = admin_url('admin.php?page=aips-generated-posts&tab=aips-pending-review');
+		if ($current_page > 1) {
+			$_SERVER['REQUEST_URI'] = add_query_arg('paged', (int) $current_page, $_SERVER['REQUEST_URI']);
+		}
+
+		ob_start();
+		$this->pagination('top');
+		$html = (string) ob_get_clean();
+
+		if ($original_request_uri !== null) {
+			$_SERVER['REQUEST_URI'] = $original_request_uri;
+		} else {
+			unset($_SERVER['REQUEST_URI']);
+		}
+
+		return $html;
 	}
 
 	/**

@@ -21,6 +21,7 @@ class AIPS_Admin_Menu {
      * Hooks into admin_menu and menu/page filters.
      */
     public function __construct() {
+        AIPS_List_Table::init_screen_options();
         add_action('admin_menu', array($this, 'add_menu_pages'));
         add_filter('parent_file', array($this, 'fix_author_topics_parent_file'));
         add_filter('submenu_file', array($this, 'fix_author_topics_submenu_file'));

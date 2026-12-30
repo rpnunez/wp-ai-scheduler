@@ -103,7 +103,11 @@ abstract class AIPS_List_Table extends WP_List_Table {
 	 */
 	public static function save_screen_options($status, $option, $value) {
 		if (strpos($option, 'aips_') === 0) {
-			return (int) $value;
+			$int_value = (int) $value;
+			if ($option === AIPS_Pending_Review_List_Table::PER_PAGE_OPTION) {
+				return AIPS_Pending_Review_List_Table::bounded_per_page($int_value);
+			}
+			return max(1, $int_value);
 		}
 		return $status;
 	}
