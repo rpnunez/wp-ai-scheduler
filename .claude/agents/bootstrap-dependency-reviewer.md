@@ -1,7 +1,7 @@
 ---
 name: bootstrap-dependency-reviewer
 description: Reviews wp-ai-scheduler bootstrap, Composer and fallback autoloading, request-context isolation, container bindings, constructor side effects, class moves, and optional dependency handling.
-tools: [read]
+tools: Read, Grep, Glob
 ---
 
 > **Canonical reference:** Read [`AGENTS.md`](../../AGENTS.md), `docs/AI_AGENT_REFERENCE.md`, and `.claude/references/pr-xray-finding-contract.md`.

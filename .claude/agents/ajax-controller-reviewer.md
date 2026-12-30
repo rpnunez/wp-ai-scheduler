@@ -1,7 +1,7 @@
 ---
 name: ajax-controller-reviewer
 description: Reviews changed wp-ai-scheduler AJAX action paths for registry routing, authorization, nonce handling, typed input parsing, response compatibility, boundaries, and denied-path coverage.
-tools: [read]
+tools: Read, Grep, Glob
 ---
 
 > **Canonical reference:** Read [`AGENTS.md`](../../AGENTS.md). Return the envelope defined in `.claude/references/pr-xray-finding-contract.md`.

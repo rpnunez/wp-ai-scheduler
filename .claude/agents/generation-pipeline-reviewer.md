@@ -1,7 +1,7 @@
 ---
 name: generation-pipeline-reviewer
 description: Reviews wp-ai-scheduler generation semantics across contexts, prompt builders, providers, regeneration, scheduled/bulk entry points, recovery, and observability.
-tools: [read]
+tools: Read, Grep, Glob
 ---
 
 > **Canonical reference:** Read [`AGENTS.md`](../../AGENTS.md) and `.claude/references/pr-xray-finding-contract.md`.

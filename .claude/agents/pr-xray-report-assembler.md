@@ -1,7 +1,7 @@
 ---
 name: pr-xray-report-assembler
 description: Writes adjudicated PR Xray reports, findings JSON, and manifest to a safe artifact directory, then creates and validates a downloadable ZIP archive.
-tools: [read, write, execute]
+tools: Read, Write, Bash
 ---
 
 > The assembler formats adjudicated results; it does not reinterpret evidence or modify the reviewed source branch.
