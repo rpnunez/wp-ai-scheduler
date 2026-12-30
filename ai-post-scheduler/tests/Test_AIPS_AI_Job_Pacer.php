@@ -257,6 +257,30 @@ class Test_AIPS_AI_Job_Pacer extends WP_UnitTestCase {
 		$this->assertEqualsWithDelta( time() - 600, (int) $lease['ended_at'], 2 );
 	}
 
+	public function test_content_indexer_slice_that_skips_every_post_schedules_next_slice_in_5_seconds() {
+		$config = AIPS_Config::get_instance();
+		$batch  = $config->get_option( 'aips_indexer_batch_size' );
+		$this->set_delay( 120 );
+		$config->set_option( 'aips_indexer_batch_size', 1 );
+		$drafts = self::factory()->post->create_many( 2, array( 'post_status' => 'draft' ) );
+		update_option( 'aips_pending_index_queue', $drafts, false );
+		delete_option( 'aips_pending_topic_index_queue' );
+		wp_unschedule_hook( 'aips_process_pending_indexer_queue' );
+
+		$embeddings = $this->createMock( AIPS_Embeddings_Service::class );
+		$embeddings->method( 'is_enabled' )->willReturn( true );
+		$embeddings->method( 'get_rate_limiter' )->willReturn( new AIPS_Embeddings_Rate_Limiter() );
+		delete_option( AIPS_Content_Indexer_Service::QUEUE_PAUSED_OPTION );
+		$indexer = new AIPS_Content_Indexer_Service( null, null, $embeddings );
+
+		$result = $indexer->process_pending_indexer_queue();
+		$config->set_option( 'aips_indexer_batch_size', $batch );
+
+		$this->assertSame( 'processed', $result['status'] );
+		$this->assertSame( array( $drafts[1] ), get_option( 'aips_pending_index_queue' ) );
+		$this->assertEqualsWithDelta( 5, wp_next_scheduled( 'aips_process_pending_indexer_queue' ) - time(), 2 );
+	}
+
 	public function test_author_slices_are_spaced_at_least_the_delay_apart() {
 		$this->set_delay( 300 );
 		$fire_times = array();

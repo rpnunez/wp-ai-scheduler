@@ -1134,15 +1134,16 @@ class AIPS_Content_Indexer_Service {
 		}
 
 		// A slice whose posts would all be skipped calls no AI, so it does not take a turn.
-		$pacer = new AIPS_AI_Job_Pacer();
-		$wait  = $this->slice_calls_ai($post_queue, $topic_queue) ? $pacer->begin() : 0;
+		$calls_ai = $this->slice_calls_ai($post_queue, $topic_queue);
+		$pacer    = new AIPS_AI_Job_Pacer();
+		$wait     = $calls_ai ? $pacer->begin() : 0;
 		if ($wait > 0) {
 			$this->schedule_queue_worker(AIPS_DateTime::now()->timestamp() + $wait);
 			return array('status' => 'paced', 'processed' => 0, 'reschedule_in' => $wait);
 		}
 
 		try {
-			return $this->process_queue_slice($post_queue, $topic_queue, $rate_limiter, $pacer);
+			return $this->process_queue_slice($post_queue, $topic_queue, $rate_limiter, $calls_ai ? $pacer : null);
 		} finally {
 			$pacer->end();
 		}
@@ -1188,10 +1189,10 @@ class AIPS_Content_Indexer_Service {
 	 * @param array                        $post_queue   Queued post IDs.
 	 * @param array                        $topic_queue  Queued author topic IDs.
 	 * @param AIPS_Embeddings_Rate_Limiter $rate_limiter Embeddings rate limiter.
-	 * @param AIPS_AI_Job_Pacer            $pacer        Pacer holding this slice's turn.
+	 * @param AIPS_AI_Job_Pacer|null       $pacer        Pacer holding this slice's turn, or null when no AI is called.
 	 * @return array Processed summary results.
 	 */
-	private function process_queue_slice(array $post_queue, array $topic_queue, AIPS_Embeddings_Rate_Limiter $rate_limiter, AIPS_AI_Job_Pacer $pacer): array {
+	private function process_queue_slice(array $post_queue, array $topic_queue, AIPS_Embeddings_Rate_Limiter $rate_limiter, ?AIPS_AI_Job_Pacer $pacer = null): array {
 		$batch_size = $this->get_queue_batch_size();
 		$post_slice = array_slice($post_queue, 0, $batch_size);
 		$post_rem   = array_slice($post_queue, count($post_slice));
@@ -1265,7 +1266,8 @@ class AIPS_Content_Indexer_Service {
 		// If more items remain and not in cooldown, schedule next batch
 		$cooldown = $rate_limiter->get_cooldown_status();
 		if ($total_remaining > 0) {
-			$next_time = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + $pacer->next_slice_delay(5));
+			$next_delay = $pacer ? $pacer->next_slice_delay(5) : 5;
+			$next_time  = $cooldown['is_paused'] ? ($cooldown['paused_until'] + 5) : (AIPS_DateTime::now()->timestamp() + $next_delay);
 			$this->schedule_queue_worker($next_time);
 		}
 
