@@ -86,6 +86,63 @@ class Test_AIPS_Post_History_UI extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey('aips_ai_edit', $actions);
 	}
 
+	/**
+	 * The popover's History button must open the post's newest generation run, not a
+	 * later background-job row, and rendering must not raise warnings.
+	 *
+	 * @dataProvider provide_prefetch_modes
+	 */
+	public function test_insights_popover_links_to_the_generation_run($prefetch) {
+		global $wpdb, $pagenow;
+		wp_set_current_user(self::factory()->user->create(array('role' => 'administrator')));
+		$post_id = self::factory()->post->create();
+		$other   = self::factory()->post->create();
+		$table   = $wpdb->prefix . 'aips_history';
+
+		$row = array('post_id' => $post_id, 'status' => 'completed', 'created_at' => time() - HOUR_IN_SECONDS);
+		$wpdb->insert($table, $row + array('record_kind' => AIPS_History_Record_Kind::GENERATION));
+		$run_id = (int) $wpdb->insert_id;
+		$wpdb->insert($table, $row + array('record_kind' => AIPS_History_Record_Kind::JOB, 'creation_method' => 'content_indexing'));
+		$wpdb->insert($table, array('post_id' => $other) + $row + array('record_kind' => AIPS_History_Record_Kind::JOB));
+
+		$ui          = new AIPS_Post_History_UI();
+		$old_pagenow = $pagenow;
+		set_current_screen('edit-post');
+		$pagenow = 'edit.php';
+		$errors  = array();
+		set_error_handler(static function ($no, $message) use (&$errors) {
+			$errors[] = $message;
+			return true;
+		});
+		ob_start();
+		try {
+			if ($prefetch) {
+				$ui->bulk_prefetch_posts_data(array(get_post($post_id), get_post($other)), new WP_Query());
+			}
+			$ui->render_insights_column('aips_insights', $post_id);
+			$html = ob_get_contents();
+			ob_clean();
+			$ui->render_insights_column('aips_insights', $other);
+			$other_html = ob_get_contents();
+		} finally {
+			ob_end_clean();
+			restore_error_handler();
+			$pagenow = $old_pagenow;
+			set_current_screen('front');
+		}
+
+		$this->assertSame(array(), $errors);
+		$this->assertStringContainsString('data-history-id="' . $run_id . '"', $html);
+		$this->assertStringContainsString('history_id=' . $run_id, $html);
+		$this->assertStringContainsString('Generated:', $html);
+		$this->assertStringNotContainsString('—', $html);
+		$this->assertStringNotContainsString('aips-open-history-modal', $other_html);
+	}
+
+	public function provide_prefetch_modes() {
+		return array('bulk prefetch' => array(true), 'single lookup' => array(false));
+	}
+
 	public function test_register_insights_column() {
 		$admin_id = self::factory()->user->create(array('role' => 'administrator'));
 		wp_set_current_user($admin_id);

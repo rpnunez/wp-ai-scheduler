@@ -313,5 +313,23 @@ class Test_AIPS_Embeddings_Repository extends WP_UnitTestCase {
 		AIPS_Embeddings_Repository::reset_table_cache();
 		$this->assertTrue( $this->repo->table_exists() );
 	}
-}
 
+	public function test_get_stats_is_memoized_and_invalidated_by_writes() {
+		global $wpdb;
+		wp_cache_flush();
+
+		$first  = $this->repo->get_stats();
+		$before = $wpdb->num_queries;
+		$again  = $this->repo->get_stats();
+
+		$this->assertSame( $first, $again );
+		$this->assertSame( $before, $wpdb->num_queries, 'A repeated get_stats() call must not query the database.' );
+
+		$this->repo->upsert( 'post', 987001, array( 0.1, 0.2, 0.3 ), 'test-model', 3, md5( 'x' ), 'post' );
+		$after_write = $this->repo->get_stats();
+		$this->assertSame( $first['posts'] + 1, $after_write['posts'], 'upsert() must invalidate the memoized stats.' );
+
+		$this->repo->delete( 'post', 987001 );
+		$this->assertSame( $first['posts'], $this->repo->get_stats()['posts'], 'delete() must invalidate the memoized stats.' );
+	}
+}

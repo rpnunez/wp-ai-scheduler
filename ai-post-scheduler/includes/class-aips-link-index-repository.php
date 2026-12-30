@@ -156,6 +156,7 @@ class AIPS_Link_Index_Repository {
 				$written += (int) $result;
 			}
 		}
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
 
 		return $written;
 	}
@@ -171,11 +172,14 @@ class AIPS_Link_Index_Repository {
 			return false;
 		}
 
-		return $this->wpdb->delete(
+		$result = $this->wpdb->delete(
 			$this->table,
 			array('source_post_id' => absint($source_post_id)),
 			array('%d')
 		);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -192,13 +196,16 @@ class AIPS_Link_Index_Repository {
 			return false;
 		}
 
-		return $this->wpdb->update(
+		$result = $this->wpdb->update(
 			$this->table,
 			array('target_post_id' => 0),
 			array('target_post_id' => $target_post_id),
 			array('%d'),
 			array('%d')
 		);
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -211,7 +218,10 @@ class AIPS_Link_Index_Repository {
 			return false;
 		}
 
-		return $this->wpdb->query("DELETE FROM {$this->table}");
+		$result = $this->wpdb->query("DELETE FROM {$this->table}");
+		AIPS_Repository_Cache_Config::bump_slow_epoch();
+
+		return $result;
 	}
 
 	/**
@@ -454,8 +464,19 @@ class AIPS_Link_Index_Repository {
 			{$this->report_joins()}
 			WHERE {$where_sql}";
 
-		return (int) $this->wpdb->get_var(
-			$this->wpdb->prepare($sql, array_merge($this->report_join_args(), $where_args))
+		$prepared = $this->wpdb->prepare($sql, array_merge($this->report_join_args(), $where_args));
+
+		// prepare() replaces "%" with a token that differs per request; a key built from
+		// it would never match again.
+		$key = 'aips_lir_count_' . md5($this->wpdb->remove_placeholder_escape($prepared));
+
+		return (int) AIPS_Repository_Cache_Config::remember_if_slow(
+			$key,
+			2 * MINUTE_IN_SECONDS,
+			function () use ($prepared) {
+				return (int) $this->wpdb->get_var($prepared);
+			},
+			100
 		);
 	}
 

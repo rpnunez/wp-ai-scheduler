@@ -114,4 +114,32 @@ class Test_AIPS_Embeddings_Service_Dimensions extends WP_UnitTestCase {
 
 		$this->assertCount(1, $this->calls, 'Negative sizes mean "model default", like 0.');
 	}
+
+	public function test_identical_embedding_failures_are_logged_once_per_window() {
+		$logger = new class implements AIPS_Logger_Interface {
+			public $lines = array();
+			public function log($message, $level = 'info', $context = array()) {
+				$this->lines[] = array($level, $message);
+			}
+			public function addSeparator($text) {}
+		};
+
+		$ref     = new ReflectionClass(AIPS_Embeddings_Service::class);
+		$service = $ref->newInstanceWithoutConstructor();
+		$prop    = $ref->getProperty('logger');
+		$prop->setAccessible(true);
+		$prop->setValue($service, $logger);
+		$method = $ref->getMethod('log_embedding_failure');
+		$method->setAccessible(true);
+
+		delete_transient('aips_emb_err_' . md5('provider paused'));
+
+		$method->invoke($service, 'provider paused');
+		$method->invoke($service, 'provider paused');
+		$method->invoke($service, 'other failure');
+
+		$this->assertCount(2, $logger->lines);
+		delete_transient('aips_emb_err_' . md5('provider paused'));
+		delete_transient('aips_emb_err_' . md5('other failure'));
+	}
 }

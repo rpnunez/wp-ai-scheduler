@@ -75,6 +75,10 @@ class AIPS_Repository_Refactoring_Test extends WP_UnitTestCase {
 			}
 
 			public function get_results($query, $output = OBJECT) {
+				// The repository cache looks up its transient; that is not a repository query.
+				if (false !== strpos($query, '_transient_')) {
+					return array();
+				}
 				return $this->get_results_return;
 			}
 

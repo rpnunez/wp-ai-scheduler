@@ -23,6 +23,9 @@ if (!defined('ABSPATH')) {
 
 class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 
+	/** Minimum seconds between healthy-state rewrites of the connector health transient. */
+	private const CONNECTOR_SUCCESS_REFRESH_SECONDS = 300;
+
 	/** Connector failures that should cool down immediately. */
 	private const CONNECTOR_CONFIGURATION_FAILURE_CODES = array(
 		'invalid_api_key',
@@ -457,6 +460,17 @@ class AIPS_WP_AI_Client_Provider implements AIPS_AI_Provider_Interface {
 	 * @return void
 	 */
 	private function record_connector_success(string $connector_id): void {
+		// Skip the rewrite while the connector is already healthy and was marked recently:
+		// every AI call used to rewrite this transient (2 to 3 option writes per call).
+		$current = $this->get_connector_health($connector_id);
+		if (
+			isset($current['state'], $current['last_success'])
+			&& 'healthy' === $current['state']
+			&& (time() - (int) $current['last_success']) < self::CONNECTOR_SUCCESS_REFRESH_SECONDS
+		) {
+			return;
+		}
+
 		set_transient(
 			$this->get_connector_health_key($connector_id),
 			array(
