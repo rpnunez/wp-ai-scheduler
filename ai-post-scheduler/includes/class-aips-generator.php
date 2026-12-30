@@ -890,7 +890,7 @@ class AIPS_Generator {
         // In a conversation the article and title are already turns in the
         // transcript, so neither is pasted back into the prompt.
         if ($this->conversation !== null) {
-            $excerpt_prompt = $this->post_excerpt_prompt_builder->build_followup($voice, $topic, $subject);
+            $excerpt_prompt = $this->post_excerpt_prompt_builder->build_followup($voice, $topic, $subject, $title);
         } else {
             $excerpt_prompt = $this->post_excerpt_prompt_builder->build($title, $content, $voice, $topic, $subject);
         }
@@ -935,7 +935,7 @@ class AIPS_Generator {
         // In a conversation the article and title are the two preceding turns, so
         // neither is pasted back into the prompt.
         if ($this->conversation !== null) {
-            $excerpt_prompt = $this->post_excerpt_prompt_builder->build_followup($voice_obj, $topic_str, $context);
+            $excerpt_prompt = $this->post_excerpt_prompt_builder->build_followup($voice_obj, $topic_str, $context, $title);
         } else {
             $excerpt_prompt = $this->post_excerpt_prompt_builder->build($title, $content, $voice_obj, $topic_str, $context);
         }

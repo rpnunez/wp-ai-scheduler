@@ -54,7 +54,7 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	public function build($title, $content, $voice = null, $topic = null, $subject = null) {
 		$excerpt_prompt = "Write an excerpt for an article. Must be between 40 and 60 words. Write naturally as a human would. Output only the excerpt, no formatting.\n\n";
 
-		$instructions = $this->build_instructions($voice, $topic, $subject);
+		$instructions = $this->build_instructions($voice, $topic, $subject, $title);
 		if (!empty($instructions)) {
 			$excerpt_prompt .= $instructions . "\n\n";
 		}
@@ -85,12 +85,13 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	 * @param object|null $voice Optional voice object with excerpt instructions.
 	 * @param string|null $topic Optional topic to inject into the instructions.
 	 * @param mixed       $subject Optional template or generation context.
+	 * @param string|null $title Optional article title, used only to fill {{title}}.
 	 * @return string
 	 */
-	public function build_followup($voice = null, $topic = null, $subject = null) {
+	public function build_followup($voice = null, $topic = null, $subject = null, $title = null) {
 		$excerpt_prompt = "Now write an excerpt for that article. Must be between 40 and 60 words. Write naturally as a human would. Output only the excerpt, no formatting.\n\n";
 
-		$instructions = $this->build_instructions($voice, $topic, $subject);
+		$instructions = $this->build_instructions($voice, $topic, $subject, $title);
 		if (!empty($instructions)) {
 			$excerpt_prompt .= $instructions . "\n\n";
 		}
@@ -105,12 +106,17 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 	 *
 	 * The voice's excerpt instructions replace the template's excerpt prompt.
 	 *
+	 * The template processor fills {{title}} from the subject run, or with the
+	 * topic when there is no run (AI Edit). The supplied title is used then. It is
+	 * held out of process() so placeholders inside the title are left alone.
+	 *
 	 * @param object|null $voice Voice configuration object.
 	 * @param string|null $topic Topic to inject into instructions.
 	 * @param mixed       $subject Optional template or generation context.
+	 * @param string|null $title Optional article title.
 	 * @return string|null Null when neither the voice nor the template has any.
 	 */
-	public function build_instructions($voice, $topic, $subject = null) {
+	public function build_instructions($voice, $topic, $subject = null, $title = null) {
 		$instructions = '';
 		if ($voice && '' !== trim((string) ($voice->excerpt_instructions ?? ''))) {
 			$instructions = $voice->excerpt_instructions;
@@ -125,6 +131,14 @@ class AIPS_Prompt_Builder_Post_Excerpt {
 			return null;
 		}
 
-		return $this->template_processor->process($instructions, $topic);
+		$title = (string) $title;
+		if ('' === trim($title) || AIPS_Subject_Run::current()?->title) {
+			return $this->template_processor->process($instructions, $topic);
+		}
+
+		$sentinel     = "\x00AIPS_EXCERPT_ARTICLE_TITLE\x00";
+		$instructions = (string) preg_replace('/\{\{\s*title\s*\}\}/', $sentinel, $instructions);
+
+		return str_replace($sentinel, $title, $this->template_processor->process($instructions, $topic));
 	}
 }

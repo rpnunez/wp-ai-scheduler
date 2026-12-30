@@ -2076,4 +2076,34 @@ class Test_AIPS_DB_Migrations extends WP_UnitTestCase {
 		$this->assertContains( 'excerpt_prompt', $wpdb->get_col( "SHOW COLUMNS FROM {$table}", 0 ) );
 		$this->assertSame( AIPS_VERSION, get_option( 'aips_db_version' ) );
 	}
+
+	/**
+	 * A failed column lookup must not be read as a missing column, which would
+	 * run the ALTER and log its error instead of the real one.
+	 */
+	public function test_migrate_to_3_12_4_stops_when_the_column_lookup_fails() {
+		global $wpdb;
+		$migrate = new ReflectionMethod( AIPS_DB_Migrations::class, 'migrate_to_3_12_4' );
+		$migrate->setAccessible( true );
+
+		$altered = false;
+		$break   = static function ( $sql ) use ( &$altered ) {
+			if ( false !== strpos( $sql, 'ADD COLUMN excerpt_prompt' ) ) {
+				$altered = true;
+			}
+			return false !== strpos( $sql, "LIKE 'excerpt" ) ? 'SHOW COLUMNS FROM aips_no_such_table' : $sql;
+		};
+
+		add_filter( 'query', $break );
+		$suppressed = $wpdb->suppress_errors( true );
+		try {
+			$result = $migrate->invoke( new AIPS_DB_Migrations() );
+		} finally {
+			$wpdb->suppress_errors( $suppressed );
+			remove_filter( 'query', $break );
+		}
+
+		$this->assertFalse( $result );
+		$this->assertFalse( $altered );
+	}
 }

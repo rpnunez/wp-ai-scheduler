@@ -373,6 +373,29 @@ class Test_AIPS_Generation_Components_Deep extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Regenerating an excerpt outside a subject run fills {{title}} with the
+	 * post's headline, both on its own and inside a conversation.
+	 */
+	public function test_excerpt_regenerate_uses_the_post_headline_for_the_title_variable() {
+		$post_id  = AIPS_Generation_Test_Fixtures::create_draft_post(array('post_title' => 'Five Caching Wins'));
+		$template = (object) array('id' => 1, 'name' => 'T', 'prompt_template' => 'Write.', 'excerpt_prompt' => 'Tease {{title}}.');
+		$context  = new AIPS_Template_Context($template, null, 'Caching');
+		$session  = new AIPS_AI_Conversation();
+		$session->add_exchange('Write.', '<p>Body.</p>');
+
+		$this->ai_service->queue_text('One.')->queue_text('Two.');
+		$component = new AIPS_Excerpt_Post_Component(new AIPS_Generator());
+		$component->regenerate($post_id, $context);
+		$component->regenerate($post_id, $context, $session);
+
+		$prompts = array_column($this->ai_service->get_call_log(), 'prompt');
+		$this->assertCount(2, $prompts);
+		foreach ($prompts as $prompt) {
+			$this->assertStringContainsString('Tease Five Caching Wins.', $prompt);
+		}
+	}
+
+	/**
 	 * Title, Excerpt, Slug, and Abstract_Post_Component cover generate, regenerate,
 	 * generate_variants, empty-result WP_Errors, and backslash preservation via wp_slash().
 	 */

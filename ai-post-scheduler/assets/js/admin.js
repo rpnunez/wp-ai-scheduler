@@ -6298,7 +6298,7 @@
             var titlePrompt = $('#title_prompt').val();
             $modal.find('#summary_title_prompt').text(titlePrompt || aipsTemplatesL10n.autoGenerateFromContent);
 
-            var excerptPrompt = $('#excerpt_prompt').val();
+            var excerptPrompt = ($('#excerpt_prompt').val() || '').trim();
             if (excerptPrompt.length > 100) {
                 excerptPrompt = excerptPrompt.substring(0, 100) + '...';
             }

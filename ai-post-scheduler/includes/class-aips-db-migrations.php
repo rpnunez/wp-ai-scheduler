@@ -3784,7 +3784,13 @@ class AIPS_DB_Migrations {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'aips_templates';
-		if ( $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'excerpt_prompt' ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$exists = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( 'excerpt_prompt' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( '' !== (string) $wpdb->last_error ) {
+			// A failed lookup returns nothing, like a missing column.
+			$this->logger->log( sprintf( 'Migration 3.12.4: could not look for %s.excerpt_prompt: %s', $table, $wpdb->last_error ), 'error' );
+			return false;
+		}
+		if ( $exists ) {
 			return true;
 		}
 

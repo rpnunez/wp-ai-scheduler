@@ -26,3 +26,29 @@ function method(name) {
 		});
 	});
 });
+
+test('the summary treats a whitespace-only excerpt prompt as the standard excerpt', function () {
+	function summary(value) {
+		const texts = {};
+		const element = function (selector) {
+			return {
+				val: function () { return selector === '#excerpt_prompt' ? value : ''; },
+				is: function () { return false; },
+				text: function (text) {
+					if (text === undefined) {
+						return '';
+					}
+					texts[selector] = text;
+				}
+			};
+		};
+		const update = new Function('$', 'AIPS', 'aipsTemplatesL10n', 'aipsAdminL10n',
+			'return {' + method('updateTemplateWizardSummary') + '\n}}.updateTemplateWizardSummary;'
+		)(element, {}, { excerptStandard: 'Standard' }, {});
+		update({ find: element });
+		return texts['#summary_excerpt_prompt'];
+	}
+
+	assert.equal(summary(' \n '), 'Standard');
+	assert.equal(summary(' Ask a question. '), 'Ask a question.');
+});

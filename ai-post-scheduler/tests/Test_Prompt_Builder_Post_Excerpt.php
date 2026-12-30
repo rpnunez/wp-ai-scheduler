@@ -307,6 +307,21 @@ class Test_Prompt_Builder_Post_Excerpt extends WP_UnitTestCase {
 	}
 
 	/**
+	 * AI Edit can regenerate an excerpt with no subject run, where the template
+	 * processor only knows the topic. The post's own headline must be used then.
+	 */
+	public function test_title_variable_is_the_supplied_headline_without_a_subject_run() {
+		$this->assertNull(AIPS_Subject_Run::current());
+		$context  = $this->template_context('Tease {{ title }} on {{subject}}.');
+		$expected = 'Tease Why {{subject}} Caches Win on Caching.';
+		$headline = 'Why {{subject}} Caches Win';
+
+		$this->assertStringContainsString($expected, $this->builder->build($headline, 'C', null, 'Caching', $context));
+		$this->assertStringContainsString($expected, $this->builder->build_followup(null, 'Caching', $context, $headline));
+		$this->assertStringContainsString('Tease Caching on Caching.', $this->builder->build(' ', 'C', null, 'Caching', $context));
+	}
+
+	/**
 	 * Campaign wrapping a template context.
 	 *
 	 * @param AIPS_Template_Context $inner    Template context.
