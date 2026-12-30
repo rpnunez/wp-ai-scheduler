@@ -263,6 +263,9 @@ final class AI_Post_Scheduler {
         // (issue #2369). The container is not bound this early in the request,
         // so construct the manager directly.
         ( new AIPS_Cron_Manager() )->unschedule_all_plugin_crons();
+
+        // Post changes are not recorded while the plugin is inactive.
+        ( new AIPS_Offer_Posts_Repository() )->delete_change_log();
         flush_rewrite_rules();
     }
 
@@ -932,6 +935,7 @@ final class AI_Post_Scheduler {
 
         AIPS_Post_Review_Repository::register_cache_hooks();
         AIPS_Repository_Cache_Config::register_posts_version_hook();
+        AIPS_Offer_Match_Index_Service::register_hooks();
 
         add_action('aips_migrate_history_has_context', function () {
             (new AIPS_DB_Migrations())->migrate_to_3_11_3();

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Content > Monetized Posts opens faster after posts change. It remembers which posts contain which offer URL and re-checks only the changed posts, instead of reading every post again. All posts are still checked again when an offer URL is added or changed, and at most once an hour to catch edits made directly in the database.
+- Content > Monetized Posts lists posts whose offer link has several query parameters. WordPress often stores the "&" in those links as "&amp;", which the list did not look for.
 - The Content screen loads only the section you open. Before, every visit also queried and rendered the other eleven sections, ran a post cluster analysis and loaded their scripts. Old links to a section still work, and `?tab=pending-review` now shows its Screen Options.
 - On Pending Review, View History opens the right post in a new tab for posts added with Load more. Before, it opened the Generated Posts list.
 - Retrying one failed AI request no longer pauses the AI connector, which made the rest of that post and other posts fail with "No allowed WordPress AI connector is currently available". A connector still pauses after two failed requests in a row, and at once for API key, billing or quota errors. When a retry does find the connector paused, History and the log also show the error that came before.

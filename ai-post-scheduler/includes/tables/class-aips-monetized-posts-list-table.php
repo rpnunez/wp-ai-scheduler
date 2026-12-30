@@ -20,9 +20,6 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 	const PER_PAGE_OPTION = 'aips_monetized_posts_per_page';
 	const PER_PAGE_DEFAULT = 20;
 
-	/** Offer URL bytes per regex, well below PCRE's 64 KB compiled limit (about 2 bytes per character). */
-	const MAX_PATTERN_BYTES = 10000;
-
 	/**
 	 * @var wpdb
 	 */
@@ -205,23 +202,11 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		$status_filter     = isset($_GET['post_status']) ? sanitize_key($_GET['post_status']) : '';
 		$search            = isset($_REQUEST['s']) ? trim(sanitize_text_field(wp_unslash($_REQUEST['s']))) : '';
 
-		$allowed_statuses = array('publish', 'draft', 'future');
-		$where = array("p.post_type = 'post'", "p.post_status IN ('publish', 'draft', 'future')");
-		$args  = array();
-
-		if (!empty($status_filter) && in_array($status_filter, $allowed_statuses, true)) {
-			$where[1] = "p.post_status = %s";
-			$args[]   = $status_filter;
+		$statuses = AIPS_Offer_Posts_Repository::STATUSES;
+		if (in_array($status_filter, $statuses, true)) {
+			$statuses = array($status_filter);
 		}
 
-		if (!empty($search)) {
-			$where[] = "(p.post_title LIKE %s OR p.post_content LIKE %s)";
-			$like    = '%' . $this->wpdb->esc_like($search) . '%';
-			$args[]  = $like;
-			$args[]  = $like;
-		}
-
-		$base_args  = $args;
 		$needles    = array();
 		$all_offers = $this->affiliate_repo->get_all();
 		$offer_map  = array();
@@ -232,16 +217,14 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			if ($target_offer && !empty($target_offer->affiliate_url)) {
 				$offer_map[$target_offer->affiliate_url] = $target_offer;
 				$url_conditions[] = true;
-				$needles[]        = $target_offer->affiliate_url;
-				$needles[]        = esc_url($target_offer->affiliate_url);
+				$needles          = AIPS_Offer_Match_Index_Service::get_url_variants($target_offer->affiliate_url);
 			}
 		} else {
 			foreach ($all_offers as $off) {
 				if (!empty($off->affiliate_url)) {
 					$offer_map[$off->affiliate_url] = $off;
 					$url_conditions[] = true;
-					$needles[]        = $off->affiliate_url;
-					$needles[]        = esc_url($off->affiliate_url);
+					array_push($needles, ...AIPS_Offer_Match_Index_Service::get_url_variants($off->affiliate_url));
 				}
 			}
 		}
@@ -257,8 +240,6 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			return;
 		}
 
-		$where_sql = implode(' AND ', $where);
-
 		$allowed_orderby = array(
 			'title' => 'post_title',
 			'date'  => 'post_date',
@@ -267,10 +248,12 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 		$orderby_col = isset($allowed_orderby[$orderby_key]) ? $allowed_orderby[$orderby_key] : 'post_date';
 		$order_dir   = (isset($_GET['order']) && 'asc' === strtolower(sanitize_key($_GET['order']))) ? 'ASC' : 'DESC';
 
-		// One OR of two LIKE '%url%' terms per offer forced a full scan of post_content per offer
-		// (55 s per query at ~30k posts and 600 offers). Scan once in keyset batches and match in PHP,
-		// then cache the ordered ID list until any post changes.
-		$matching_ids      = $this->get_matching_post_ids($where_sql, $base_args, array_values(array_unique($needles)), $orderby_col, $order_dir);
+		// The index knows which posts contain which offer URL and only re-checks changed posts.
+		$all_urls = array();
+		foreach ($all_offers as $off) {
+			array_push($all_urls, ...AIPS_Offer_Match_Index_Service::get_url_variants((string) $off->affiliate_url));
+		}
+		$matching_ids      = (new AIPS_Offer_Match_Index_Service())->get_listed_post_ids($all_urls, $needles, $statuses, $search, $orderby_col, $order_dir);
 		$this->total_items = count($matching_ids);
 		$page_ids          = array_slice($matching_ids, $offset, $per_page);
 
@@ -328,135 +311,5 @@ class AIPS_Monetized_Posts_List_Table extends AIPS_List_Table {
 			'per_page'    => $per_page,
 			'total_pages' => (int) ceil($this->total_items / $per_page),
 		));
-	}
-
-	/**
-	 * IDs of posts whose content links to any offer URL, ordered for display.
-	 *
-	 * @param string   $where_sql    Base WHERE (aliased `p`), without URL conditions.
-	 * @param array    $base_args    Arguments for $where_sql.
-	 * @param string[] $needles      Offer URLs (raw and escaped variants).
-	 * @param string   $orderby_col  post_title|post_date.
-	 * @param string   $order_dir    ASC|DESC.
-	 * @return int[]
-	 */
-	private function get_matching_post_ids(string $where_sql, array $base_args, array $needles, string $orderby_col, string $order_dir): array {
-		$needles = array_values(array_filter($needles, 'strlen'));
-		if (empty($needles)) {
-			return array();
-		}
-
-		// The version is read before the scan, so a post saved meanwhile retires the result.
-		$version   = AIPS_Repository_Cache_Config::posts_version();
-		$cache_key = 'aips_monetized_' . md5(wp_json_encode(array($where_sql, $base_args, $needles, $orderby_col, $order_dir)));
-		$cached    = get_transient($cache_key);
-		if (is_array($cached) && isset($cached['version'], $cached['ids']) && $version === $cached['version']) {
-			return array_map('intval', $cached['ids']);
-		}
-
-		$matchers = $this->build_needle_matchers($needles);
-
-		$matches = array();
-		$last_id = 0;
-		$batch   = 300;
-		$errors  = AIPS_Repository_Cache_Config::query_error_count();
-
-		do {
-			$sql  = "SELECT p.ID, p.post_title, p.post_date, p.post_content FROM {$this->wpdb->posts} p WHERE {$where_sql} AND p.ID > %d ORDER BY p.ID ASC LIMIT %d";
-			$rows = $this->wpdb->get_results($this->wpdb->prepare($sql, ...array_merge($base_args, array($last_id, $batch))));
-			$rows = is_array($rows) ? $rows : array();
-
-			foreach ($rows as $row) {
-				$last_id = (int) $row->ID;
-				if ($this->content_has_needle((string) $row->post_content, $matchers)) {
-					$matches[] = array(
-						'id'    => (int) $row->ID,
-						'title' => (string) $row->post_title,
-						'date'  => (string) $row->post_date,
-					);
-				}
-			}
-		} while (count($rows) === $batch);
-
-		$key = 'post_title' === $orderby_col ? 'title' : 'date';
-		usort($matches, static function ($a, $b) use ($key, $order_dir) {
-			$cmp = strcasecmp($a[$key], $b[$key]);
-			if (0 === $cmp) {
-				$cmp = $a['id'] <=> $b['id'];
-			}
-			return 'ASC' === $order_dir ? $cmp : -$cmp;
-		});
-
-		$ids = array_column($matches, 'id');
-		// A failed batch ends the loop early: show what was found, but scan again next time.
-		if (AIPS_Repository_Cache_Config::query_error_count() === $errors) {
-			set_transient($cache_key, array('version' => $version, 'ids' => $ids), 10 * MINUTE_IN_SECONDS);
-		}
-
-		return $ids;
-	}
-
-	/**
-	 * Split the needles into regexes that stay below PCRE's compiled-size limit.
-	 *
-	 * One regex over a few hundred offer URLs is "too large" and matches nothing.
-	 *
-	 * @param string[] $needles Offer URLs.
-	 * @return array<int, array{pattern:string, needles:string[]}>
-	 */
-	private function build_needle_matchers(array $needles): array {
-		$groups = array();
-		$group  = array();
-		$length = 0;
-
-		foreach ($needles as $needle) {
-			if ($group && $length + strlen($needle) > self::MAX_PATTERN_BYTES) {
-				$groups[] = $group;
-				$group    = array();
-				$length   = 0;
-			}
-			$group[] = $needle;
-			$length += strlen($needle);
-		}
-		if ($group) {
-			$groups[] = $group;
-		}
-
-		return array_map(static function ($group) {
-			$quoted = array_map(static function ($needle) {
-				return preg_quote($needle, '/');
-			}, $group);
-
-			return array(
-				'pattern' => '/' . implode('|', $quoted) . '/i', // Case-insensitive, like the LIKE it replaces.
-				'needles' => $group,
-			);
-		}, $groups);
-	}
-
-	/**
-	 * Whether the content contains any needle.
-	 *
-	 * @param string $content  Post content.
-	 * @param array  $matchers From build_needle_matchers().
-	 * @return bool
-	 */
-	private function content_has_needle(string $content, array $matchers): bool {
-		foreach ($matchers as $matcher) {
-			$result = @preg_match($matcher['pattern'], $content); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			if (1 === $result) {
-				return true;
-			}
-			if (false === $result) {
-				// A regex error is not "no match": check the URLs one by one.
-				foreach ($matcher['needles'] as $needle) {
-					if (false !== stripos($content, $needle)) {
-						return true;
-					}
-				}
-			}
-		}
-
-		return false;
 	}
 }
