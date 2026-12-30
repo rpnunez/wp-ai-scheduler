@@ -67,6 +67,13 @@ class AIPS_Template_Entry {
 	public readonly ?string $title_prompt;
 
 	/**
+	 * Optional AI prompt used to generate the post excerpt.
+	 *
+	 * @var string|null
+	 */
+	public readonly ?string $excerpt_prompt;
+
+	/**
 	 * Optional AI prompt used to generate the post slug.
 	 *
 	 * @var string|null
@@ -232,6 +239,7 @@ class AIPS_Template_Entry {
 	 * @param string      $name                             Template name.
 	 * @param string      $prompt_template                  AI body prompt.
 	 * @param string|null $title_prompt                     Optional title prompt.
+	 * @param string|null $excerpt_prompt                   Optional excerpt prompt.
 	 * @param string|null $slug_prompt                      Optional slug prompt.
 	 * @param bool        $generate_slug                    Whether to generate the slug.
 	 * @param int|null    $voice_id                         Voice ID.
@@ -256,6 +264,7 @@ class AIPS_Template_Entry {
 		string $name,
 		string $prompt_template,
 		?string $title_prompt,
+		?string $excerpt_prompt,
 		?string $slug_prompt,
 		bool $generate_slug,
 		?int $voice_id,
@@ -282,6 +291,7 @@ class AIPS_Template_Entry {
 		$this->name                             = $name;
 		$this->prompt_template                  = $prompt_template;
 		$this->title_prompt                     = $title_prompt;
+		$this->excerpt_prompt                   = $excerpt_prompt;
 		$this->slug_prompt                      = $slug_prompt;
 		$this->generate_slug                    = $generate_slug;
 		$this->voice_id                         = $voice_id;
@@ -337,6 +347,7 @@ class AIPS_Template_Entry {
 			(string) ($source->name ?? ''),
 			(string) ($source->prompt_template ?? ''),
 			isset($source->title_prompt) && $source->title_prompt !== '' ? (string) $source->title_prompt : null,
+			isset($source->excerpt_prompt) && $source->excerpt_prompt !== '' ? (string) $source->excerpt_prompt : null,
 			isset($source->slug_prompt) && $source->slug_prompt !== '' ? (string) $source->slug_prompt : null,
 			1 === (int) ($source->generate_slug ?? 0),
 			absint( $source->voice_id ?? 0 ) ?: null,

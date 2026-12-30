@@ -7,6 +7,8 @@
 - The Add/Edit Schedule modal is now a 4-step wizard (Basics & Template, Cadence, Subject & Content, Summary & Activate). It shows the chosen template's settings and warnings, previews the next three runs, and can run the schedule right after saving.
 - The Template Wizard shows the Subject → Headline → Content flow and has clickable variables that insert at the cursor. The duplicate prevention panel shows its current status.
 - The Template Wizard header says "Edit Template" when editing, the Save button is readable on the last step of both wizards, and the optional Subject Prompt now comes after the Title Prompt.
+- Templates have an optional Excerpt Prompt, under Title & Excerpt Settings in the Template Wizard. The section named excerpts but had no field for them. It adds to the standard 40–60 word excerpt, and a voice's own excerpt instructions replace it.
+- AI Edit now follows your instruction or preset when it regenerates an excerpt. It was accepted but never sent to the AI.
 - Opening another template or schedule while a save is still running no longer mixes the two up or closes the one you opened, and screen readers announce the title of both wizards.
 - Categories and Tags appear in the Template Wizard again. They were hidden for every post type.
 - The Third-Party Plugin Integrations panel in the Template Wizard loads again, so field mappings can be saved, and it no longer shows another template's fields.

@@ -1548,6 +1548,7 @@
                         $('#title_prompt').val(t.title_prompt);
 						$('#subject_prompt').val(t.subject_prompt || '');
 						subjectPolicy('#template_subject_policy', t.subject_policy || {});
+						$('#excerpt_prompt').val(t.excerpt_prompt || '');
                         $('#post_quantity').val(t.post_quantity || 1);
 						AIPS.setTemplateVoice(t.voice_id, t.voice_name);
                         $('#generate_featured_image').prop('checked', t.generate_featured_image == 1);
@@ -1761,6 +1762,7 @@
                     title_prompt: $('#title_prompt').val(),
 					subject_prompt: $('#subject_prompt').val(),
 					subject_policy: subjectPolicy('#template_subject_policy'),
+					excerpt_prompt: $('#excerpt_prompt').val(),
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
@@ -1848,6 +1850,7 @@
                     title_prompt: $('#title_prompt').val(),
 					subject_prompt: $('#subject_prompt').val(),
 					subject_policy: subjectPolicy('#template_subject_policy'),
+					excerpt_prompt: $('#excerpt_prompt').val(),
                     voice_id: $('#voice_id').val(),
                     post_quantity: $('#post_quantity').val(),
                     generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
@@ -1957,6 +1960,7 @@
                 title_prompt: $('#title_prompt').val(),
 					subject_prompt: $('#subject_prompt').val(),
 					subject_policy: subjectPolicy('#template_subject_policy'),
+					excerpt_prompt: $('#excerpt_prompt').val(),
                 voice_id: $('#voice_id').val(),
                 post_quantity: 1, // Force 1 for test
                 generate_featured_image: $('#generate_featured_image').is(':checked') ? 1 : 0,
@@ -6279,7 +6283,7 @@
         /**
          * Populate the template wizard's final summary step with form values.
          *
-         * Reads template name, description, title prompt, content prompt, voice,
+         * Reads template name, description, title, excerpt and content prompts, voice,
          * post quantity, and featured-image settings, then updates the
          * corresponding `#summary_*` elements.
          *
@@ -6293,6 +6297,12 @@
 
             var titlePrompt = $('#title_prompt').val();
             $modal.find('#summary_title_prompt').text(titlePrompt || aipsTemplatesL10n.autoGenerateFromContent);
+
+            var excerptPrompt = ($('#excerpt_prompt').val() || '').trim();
+            if (excerptPrompt.length > 100) {
+                excerptPrompt = excerptPrompt.substring(0, 100) + '...';
+            }
+            $modal.find('#summary_excerpt_prompt').text(excerptPrompt || aipsTemplatesL10n.excerptStandard);
 
             var contentPrompt = $('#prompt_template').val();
             if (contentPrompt.length > 100) {
@@ -6486,6 +6496,7 @@
                 title_prompt: $('#title_prompt').val(),
 					subject_prompt: $('#subject_prompt').val(),
 					subject_policy: subjectPolicy('#template_subject_policy'),
+					excerpt_prompt: $('#excerpt_prompt').val(),
                 voice_id: parseInt($('#voice_id').val()) || 0,
                 article_structure_id: parseInt($('#article_structure_id').val()) || 0,
                 image_prompt: $('#image_prompt').val(),

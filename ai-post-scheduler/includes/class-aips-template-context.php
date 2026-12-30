@@ -113,6 +113,19 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 	}
 
 	/**
+	 * Get the template's own excerpt prompt.
+	 *
+	 * Ignores the voice: a campaign can replace the template's voice, so
+	 * AIPS_Prompt_Builder_Post_Excerpt::build_instructions() applies the voice
+	 * that is really used.
+	 *
+	 * @return string
+	 */
+	public function get_excerpt_prompt() {
+		return isset($this->template->excerpt_prompt) ? $this->template->excerpt_prompt : '';
+	}
+
+	/**
 	 * Get the slug prompt.
 	 *
 	 * @return string Slug prompt from voice or template.
@@ -408,6 +421,7 @@ class AIPS_Template_Context implements AIPS_Generation_Context {
 			'name' => $this->get_name(),
 			'content_prompt' => $this->get_content_prompt(),
 			'title_prompt' => $this->get_title_prompt(),
+			'excerpt_prompt' => $this->get_excerpt_prompt(),
 			'slug_prompt' => $this->get_slug_prompt(),
 			'generate_slug' => $this->should_generate_slug(),
 			'post_status' => $this->get_post_status(),

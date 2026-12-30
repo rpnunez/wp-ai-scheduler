@@ -184,6 +184,7 @@ test('the optional subject fields come after the title prompt and its variables 
 		'aips-ai-variables-instructions',
 		'id="subject_prompt"',
 		"'template_subject_policy'",
+		'id="excerpt_prompt"',
 		'id="generate_slug"'
 	].map(function (needle) {
 		const at = template.indexOf(needle);

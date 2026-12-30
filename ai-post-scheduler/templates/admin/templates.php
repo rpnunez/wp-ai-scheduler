@@ -495,6 +495,26 @@ foreach ((array) $templates as $failed_candidate) {
 						</div>
 						<?php $policy_id = 'template_subject_policy'; include __DIR__ . '/subject-policy.php'; ?>
 
+						<div class="aips-form-row">
+							<label for="excerpt_prompt"><?php esc_html_e('Excerpt Prompt (Optional)', 'ai-post-scheduler'); ?></label>
+							<textarea id="excerpt_prompt" name="excerpt_prompt" rows="3" class="large-text" placeholder="<?php esc_attr_e('e.g., Open with a question and mention who the article is for.', 'ai-post-scheduler'); ?>"></textarea>
+							<div class="aips-var-chips-bar" data-target="#excerpt_prompt" aria-label="<?php esc_attr_e('Insert variable into Excerpt Prompt', 'ai-post-scheduler'); ?>">
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Post', 'ai-post-scheduler'); ?></span>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{subject}}" title="<?php esc_attr_e('The chosen or supplied article subject', 'ai-post-scheduler'); ?>">{{subject}}</button>
+									<button type="button" class="aips-var-chip aips-var-chip-primary" data-var="{{title}}" title="<?php esc_attr_e('The generated headline', 'ai-post-scheduler'); ?>">{{title}}</button>
+								</div>
+								<div class="aips-var-group">
+									<span class="aips-var-group-label"><?php esc_html_e('Context', 'ai-post-scheduler'); ?></span>
+									<?php foreach ($aips_context_vars as $var_token => $var_tip) : ?>
+										<button type="button" class="aips-var-chip" data-var="<?php echo esc_attr($var_token); ?>" title="<?php echo esc_attr($var_tip); ?>"><?php echo esc_html($var_token); ?></button>
+									<?php endforeach; ?>
+								</div>
+							</div>
+							<p class="description"><?php esc_html_e('Extra instructions for the excerpt, which is always 40–60 words. Leave blank for the standard excerpt. Custom AI Variables are not supported here.', 'ai-post-scheduler'); ?></p>
+							<p class="description"><?php esc_html_e('Not used when the selected voice has its own excerpt instructions.', 'ai-post-scheduler'); ?></p>
+						</div>
+
                         <hr style="margin: 20px 0;">
 
                         <h3>
@@ -769,6 +789,10 @@ foreach ((array) $templates as $failed_candidate) {
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Title Prompt:', 'ai-post-scheduler'); ?></strong>
                                     <span id="summary_title_prompt"><?php esc_html_e('Auto-generate from the subject', 'ai-post-scheduler'); ?></span>
+                                </div>
+                                <div class="aips-summary-item">
+                                    <strong><?php esc_html_e('Excerpt Prompt:', 'ai-post-scheduler'); ?></strong>
+                                    <span id="summary_excerpt_prompt"><?php esc_html_e('Standard excerpt (40–60 words)', 'ai-post-scheduler'); ?></span>
                                 </div>
                                 <div class="aips-summary-item">
                                     <strong><?php esc_html_e('Content Prompt:', 'ai-post-scheduler'); ?></strong>

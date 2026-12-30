@@ -71,9 +71,10 @@ class AIPS_Prompt_Builder_Post_Metadata {
 
 		$excerpt_instructions = "Between 40 and 60 words. Write naturally as a human would. Plain text, no formatting.";
 		if ($context->get_type() === 'template') {
-			$voice_obj = $context->get_voice();
-			if ($voice_obj && !empty($voice_obj->excerpt_instructions)) {
-				$excerpt_instructions .= "\n" . $this->template_processor->process($voice_obj->excerpt_instructions, $topic_str);
+			$excerpt_builder     = new AIPS_Prompt_Builder_Post_Excerpt($this->template_processor);
+			$custom_instructions = $excerpt_builder->build_instructions($context->get_voice(), $topic_str, $context);
+			if (!empty($custom_instructions)) {
+				$excerpt_instructions .= "\n" . $custom_instructions;
 			}
 		} elseif (AIPS_Campaign_Context::unwrap($context) instanceof AIPS_Topic_Context) {
 			$author_obj = AIPS_Campaign_Context::unwrap($context)->get_author();

@@ -214,4 +214,166 @@ class Test_Prompt_Builder_Post_Excerpt extends WP_UnitTestCase {
 
 		$this->assertStringContainsString('CUSTOM', $result);
 	}
+
+	// ------------------------------------------------------------------
+	// Template excerpt prompt
+	// ------------------------------------------------------------------
+
+	/**
+	 * Context of a template with an excerpt prompt.
+	 *
+	 * @param string      $prompt Excerpt prompt.
+	 * @param object|null $voice  Voice.
+	 * @return AIPS_Template_Context
+	 */
+	private function template_context($prompt, $voice = null) {
+		$row = (object) array(
+			'name'            => 'Template',
+			'prompt_template' => 'Write.',
+			'excerpt_prompt'  => $prompt,
+		);
+
+		// The entry is what scheduled runs use, so it has to carry the prompt too.
+		return new AIPS_Template_Context(AIPS_Template_Entry::from_template_and_overrides(1, $row, 1), $voice, 'Caching');
+	}
+
+	/**
+	 * All three prompts that can produce the excerpt.
+	 *
+	 * @param AIPS_Generation_Context $context Context.
+	 * @param object|null             $voice   Voice.
+	 * @return array<string,string>
+	 */
+	private function all_prompts($context, $voice = null) {
+		return array(
+			'standalone' => $this->builder->build('T', 'C', $voice, 'Caching', $context),
+			'follow-up'  => $this->builder->build_followup($voice, 'Caching', $context),
+			'metadata'   => (new AIPS_Prompt_Builder_Post_Metadata(new AIPS_Template_Processor()))->build($context),
+			'component'  => (new AIPS_Excerpt_Post_Component())->build_prompt($context),
+		);
+	}
+
+	public function test_template_excerpt_prompt_is_used_by_every_prompt() {
+		$context = $this->template_context('Open with a question about {{subject}}.');
+
+		foreach ($this->all_prompts($context) as $name => $prompt) {
+			$this->assertStringContainsString('Open with a question about Caching.', $prompt, $name);
+			$this->assertStringContainsString('40 and 60 words', $prompt, $name);
+		}
+	}
+
+	public function test_voice_excerpt_instructions_replace_the_template_prompt() {
+		$voice   = (object) array('id' => 3, 'name' => 'V', 'excerpt_instructions' => 'Voice rule.');
+		$context = $this->template_context('Template rule.', $voice);
+
+		foreach ($this->all_prompts($context, $voice) as $name => $prompt) {
+			$this->assertStringContainsString('Voice rule.', $prompt, $name);
+			$this->assertStringNotContainsString('Template rule.', $prompt, $name);
+		}
+	}
+
+	public function test_template_prompt_is_used_when_the_voice_has_no_excerpt_instructions() {
+		foreach (array('', " \n ") as $blank) {
+			$voice   = (object) array('id' => 3, 'name' => 'V', 'excerpt_instructions' => $blank);
+			$context = $this->template_context('Template rule.', $voice);
+
+			foreach ($this->all_prompts($context, $voice) as $name => $prompt) {
+				$this->assertStringContainsString('Template rule.', $prompt, $name);
+			}
+		}
+	}
+
+	public function test_blank_template_prompt_changes_nothing() {
+		$blank = $this->template_context(" \n ");
+
+		$this->assertSame($this->builder->build('T', 'C', null, 'Caching'), $this->builder->build('T', 'C', null, 'Caching', $blank));
+		$this->assertSame($this->builder->build_followup(null, 'Caching'), $this->builder->build_followup(null, 'Caching', $blank));
+	}
+
+	public function test_title_variable_is_the_generated_headline() {
+		$run          = new AIPS_Subject_Run();
+		$run->subject = 'Caching';
+		$run->title   = 'Five Caching Tips';
+		$run->enter();
+		try {
+			$prompts = $this->all_prompts($this->template_context('Tease {{title}} on {{subject}}.'));
+		} finally {
+			$run->leave();
+		}
+
+		foreach ($prompts as $name => $prompt) {
+			$this->assertStringContainsString('Tease Five Caching Tips on Caching.', $prompt, $name);
+		}
+	}
+
+	/**
+	 * AI Edit can regenerate an excerpt with no subject run, where the template
+	 * processor only knows the topic. The post's own headline must be used then.
+	 */
+	public function test_title_variable_is_the_supplied_headline_without_a_subject_run() {
+		$this->assertNull(AIPS_Subject_Run::current());
+		$context  = $this->template_context('Tease {{ title }} on {{subject}}.');
+		$expected = 'Tease Why {{subject}} Caches Win on Caching.';
+		$headline = 'Why {{subject}} Caches Win';
+
+		$this->assertStringContainsString($expected, $this->builder->build($headline, 'C', null, 'Caching', $context));
+		$this->assertStringContainsString($expected, $this->builder->build_followup(null, 'Caching', $context, $headline));
+		$this->assertStringContainsString('Tease Caching on Caching.', $this->builder->build(' ', 'C', null, 'Caching', $context));
+	}
+
+	/**
+	 * Campaign wrapping a template context.
+	 *
+	 * @param AIPS_Template_Context $inner    Template context.
+	 * @param int                   $voice_id Campaign default voice ID, or 0.
+	 * @return AIPS_Campaign_Context
+	 */
+	private function campaign_context($inner, $voice_id = 0) {
+		$campaign = (new ReflectionClass(AIPS_Campaign_Context::class))->newInstanceWithoutConstructor();
+		foreach (array('inner_context' => $inner, 'campaign' => (object) array('default_voice_id' => $voice_id)) as $name => $value) {
+			$property = new ReflectionProperty(AIPS_Campaign_Context::class, $name);
+			$property->setAccessible(true);
+			$property->setValue($campaign, $value);
+		}
+
+		return $campaign;
+	}
+
+	public function test_campaign_template_uses_its_excerpt_prompt() {
+		$campaign = $this->campaign_context($this->template_context('Template rule.'));
+
+		foreach ($this->all_prompts($campaign) as $name => $prompt) {
+			$this->assertStringContainsString('Template rule.', $prompt, $name);
+		}
+	}
+
+	/**
+	 * A campaign's voice replaces the template's, so the replaced voice's excerpt
+	 * instructions must not come back when the campaign's voice has none.
+	 */
+	public function test_campaign_voice_without_instructions_does_not_revive_the_template_voice() {
+		$campaign_voice_id = AIPS_Voices_Repository::instance()->create(array(
+			'name'                 => 'Campaign voice',
+			'title_prompt'         => 'Title.',
+			'content_instructions' => 'Content.',
+			'excerpt_instructions' => '',
+		));
+		$template_voice = (object) array('id' => 3, 'name' => 'V', 'excerpt_instructions' => 'Replaced voice rule.');
+		$campaign       = $this->campaign_context($this->template_context('Template rule.', $template_voice), $campaign_voice_id);
+
+		$this->assertSame('Campaign voice', $campaign->get_voice()->name);
+		foreach ($this->all_prompts($campaign, $campaign->get_voice()) as $name => $prompt) {
+			$this->assertStringContainsString('Template rule.', $prompt, $name);
+			$this->assertStringNotContainsString('Replaced voice rule.', $prompt, $name);
+		}
+	}
+
+	public function test_author_topics_have_no_excerpt_prompt() {
+		$context = new AIPS_Topic_Context(
+			(object) array('id' => 5, 'name' => 'A', 'field_niche' => 'N'),
+			(object) array('id' => 10, 'topic_title' => 'Caching')
+		);
+
+		$this->assertNull($this->builder->build_instructions(null, 'Caching', $context));
+	}
 }

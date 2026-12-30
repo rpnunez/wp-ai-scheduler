@@ -1,5 +1,9 @@
 # AI Post Scheduler - Database Schema Updates
 
+## Template excerpt prompt (3.12.4)
+
+`aips_templates` gains `excerpt_prompt` (`text NULL`). `dbDelta` adds it from `AIPS_DB_Manager::get_schema()`; `migrate_to_3_12_4()` adds it when that did not happen, and can run again. Existing templates keep NULL and use the standard excerpt. A failed ALTER restores the previous version gate and the next request retries. Test: `tests/Test_AIPS_DB_Migrations.php`.
+
 ## Wider `post_status`, two redundant indexes dropped (3.12.3)
 
 `aips_history.post_status` becomes `(post_id, status, record_kind)`. `dbDelta` cannot change an existing index, so `migrate_performance_audit_indexes()` drops and re-adds it in the same `ALTER TABLE` as the other new indexes. `aips_history.campaign_id` and `aips_link_index.link_type` are dropped once `campaign_cover` and `link_summary`, which start with the same column, exist.

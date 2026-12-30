@@ -88,7 +88,7 @@ class AIPS_Templates {
         }
 
 		// Forwarded only when supplied, so an update without them keeps the saved values.
-		foreach (array('subject_prompt', 'subject_policy', 'generate_slug', 'slug_prompt') as $key) {
+		foreach (array('subject_prompt', 'subject_policy', 'excerpt_prompt', 'generate_slug', 'slug_prompt') as $key) {
 			if (isset($data[$key])) {
 				$template_data[$key] = $data[$key];
 			}

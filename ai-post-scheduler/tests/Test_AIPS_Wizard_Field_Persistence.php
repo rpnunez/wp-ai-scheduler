@@ -93,6 +93,7 @@ class Test_AIPS_Wizard_Field_Persistence extends WP_UnitTestCase {
 			'title_prompt'                     => 'Q&A a < b 50%20off <keyword> {{subject}}',
 			'subject_prompt'                   => 'S&P a < b <keyword>',
 			'subject_policy'                   => array( 'enabled' => '1', 'window' => '33', 'attempts' => '4', 'threshold' => '77', 'fallback' => 'draft' ),
+			'excerpt_prompt'                   => "Ask a < b & \"why\"\n{{title}} <keyword>",
 			'generate_slug'                    => '1',
 			'slug_prompt'                      => 'short & <keyword>',
 			'prompt_template'                  => self::PROMPT,
@@ -125,6 +126,7 @@ class Test_AIPS_Wizard_Field_Persistence extends WP_UnitTestCase {
 				'title_prompt'                     => 'Q&A a < b 50%20off <keyword> {{subject}}',
 				'subject_prompt'                   => 'S&P a < b <keyword>',
 				'subject_policy'                   => '{"enabled":1,"window":33,"threshold":77,"attempts":4,"fallback":"draft"}',
+				'excerpt_prompt'                   => "Ask a < b & \"why\"\n{{title}} <keyword>",
 				'generate_slug'                    => '1',
 				'slug_prompt'                      => 'short & <keyword>',
 				'prompt_template'                  => self::PROMPT,
@@ -161,6 +163,7 @@ class Test_AIPS_Wizard_Field_Persistence extends WP_UnitTestCase {
 			'title_prompt'                     => '',
 			'subject_prompt'                   => '',
 			'subject_policy'                   => array( 'enabled' => '', 'window' => '', 'attempts' => '', 'threshold' => '', 'fallback' => '' ),
+			'excerpt_prompt'                   => '',
 			'generate_slug'                    => '0',
 			'slug_prompt'                      => '',
 			'voice_id'                         => '0',
@@ -184,6 +187,7 @@ class Test_AIPS_Wizard_Field_Persistence extends WP_UnitTestCase {
 				'title_prompt'                     => '',
 				'subject_prompt'                   => '',
 				'subject_policy'                   => '[]',
+				'excerpt_prompt'                   => '',
 				'generate_slug'                    => '0',
 				'slug_prompt'                      => '',
 				'voice_id'                         => null,
@@ -205,6 +209,13 @@ class Test_AIPS_Wizard_Field_Persistence extends WP_UnitTestCase {
 			$this->row( 'aips_templates', $id )
 		);
 		$this->assertCount( 0, ( new AIPS_Post_Images_Repository() )->get_content_images_for_entity( 'template', $id ) );
+	}
+
+	public function test_an_update_without_the_excerpt_prompt_keeps_the_saved_one() {
+		$id = $this->save_template( $this->template_fields( array( 'template_id' => '', 'excerpt_prompt' => 'Ask a question.' ) ) );
+		$this->save_template( $this->template_fields( array( 'template_id' => (string) $id ) ) );
+
+		$this->assertSame( 'Ask a question.', $this->row( 'aips_templates', $id )['excerpt_prompt'] );
 	}
 
 	public function test_template_with_no_status_or_author_selected_gets_usable_values() {

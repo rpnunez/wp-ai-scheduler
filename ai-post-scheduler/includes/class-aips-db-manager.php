@@ -256,6 +256,7 @@ class AIPS_DB_Manager {
             title_prompt text,
             subject_prompt text,
             subject_policy text,
+            excerpt_prompt text,
             slug_prompt text,
             voice_id bigint(20) DEFAULT NULL,
             post_quantity int DEFAULT 1,
